@@ -166,6 +166,25 @@ export interface CompanionDocument {
   seatPins?: SavedPin[];
   /** Levels of a multi-floor plan (floors.ts); items say theirs in overrides. */
   floors?: Floor[];
+  /**
+   * 2 when `savedViews` and `seatPins` are in the corrected 3D world (world z
+   * = −plan y). Absent on files written before that fix (1.4.6), whose 3D
+   * world was a mirror image (z = +plan y); reading them flips z back.
+   */
+  world3d?: 2;
+}
+
+/** The 3D world `savedViews` and `seatPins` are written in (see `world3d`). */
+export const WORLD3D = 2;
+
+/** Saved views and pins from a file written in the mirrored 3D world, flipped into today's. */
+export function unmirrorViews(views: SavedView[], pins: SavedPin[]): { views: SavedView[]; pins: SavedPin[] } {
+  const flip = (p: [number, number, number]): [number, number, number] => [p[0], p[1], -p[2]];
+  const flipPins = (list: SavedPin[]) => list.map((pin) => ({ a: flip(pin.a), b: flip(pin.b) }));
+  return {
+    views: views.map((v) => ({ ...v, position: flip(v.position), target: flip(v.target), ...(v.pins ? { pins: flipPins(v.pins) } : {}) })),
+    pins: flipPins(pins),
+  };
 }
 
 /** The sidecar path for a plan. */
@@ -659,8 +678,11 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
   const seating = parseCompanionSeating(value.seating);
   // Absent on every plan predating the brief, which must still open.
   const showBrief = parseShowBrief(value.showBrief);
-  const savedViews = parseSavedViews(value.savedViews);
-  const seatPins = parsePins(value.seatPins);
+  let savedViews = parseSavedViews(value.savedViews);
+  let seatPins = parsePins(value.seatPins);
+  if (value.world3d !== WORLD3D && (savedViews.length || seatPins.length)) {
+    ({ views: savedViews, pins: seatPins } = unmirrorViews(savedViews, seatPins));
+  }
   const floors = parseFloors(value.floors);
   return {
     format: COMPANION_FORMAT,
@@ -684,5 +706,6 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
     ...(savedViews.length ? { savedViews } : {}),
     ...(seatPins.length ? { seatPins } : {}),
     ...(floors.length ? { floors } : {}),
+    ...(savedViews.length || seatPins.length ? { world3d: WORLD3D } : {}),
   };
 }

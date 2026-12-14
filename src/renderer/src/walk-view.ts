@@ -245,7 +245,7 @@ export class WalkView {
   private carHere(map: WalkMap): WalkMap['elevators'][number] | null {
     for (const e of map.elevators) {
       const fx = Math.cos(e.facing);
-      const fz = Math.sin(e.facing);
+      const fz = -Math.sin(e.facing);
       const lx = this.feet.x - e.x;
       const lz = this.feet.z - e.z;
       const along = lx * fx + lz * fz;
@@ -369,6 +369,9 @@ export class WalkView {
   report(): Record<string, unknown> {
     return {
       walking: this.state.active,
+      headingDeg: (Math.round((-this.yaw * 180) / Math.PI) % 360 + 360) % 360,
+      pitchDeg: Math.round((this.pitch * 180) / Math.PI),
+      riding: this.state.riding,
       floor: this.state.floorName,
       x: +this.feet.x.toFixed(2),
       z: +this.feet.z.toFixed(2),

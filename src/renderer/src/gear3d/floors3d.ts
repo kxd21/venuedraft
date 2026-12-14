@@ -146,7 +146,7 @@ export function buildElevator(k: Kit, w: number, d: number, stops: number[], top
 export function footprintCorners(x: number, z: number, w: number, d: number, facing: number): P[] {
   // Local +z (depth) along the facing; local x across it.
   const fx = Math.cos(facing);
-  const fz = Math.sin(facing);
+  const fz = -Math.sin(facing);
   const ax = -fz;
   const az = fx;
   const hw = w / 2;

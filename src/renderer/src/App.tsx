@@ -227,6 +227,7 @@ import type { GroundplanApi } from '../../preload/index.js';
 import { formatViewAngle, normalizeDegrees, nudgeForView, settleTwist } from './view-rotation.js';
 import { Select } from './ui/Select.js';
 import { FileRow } from './ui/FileRow.js';
+import { worldZ as walkWorldZ, planY as walkPlanY, M as walkMetres } from './gear3d/frame.js';
 import { seatControl } from './seat-control.js';
 import { findSavedView, parseSavedView } from '../../format/saved-views.js';
 
@@ -8238,12 +8239,11 @@ export function App() {
         // climb the stairs and ride the elevators between floors.
         if (!scene) throw new Error('no plan is open');
         const action = String(args.action ?? 'status');
-        const M3 = 0.00254; // plan units (tenths of an inch) to metres
         const report = () => {
           const w = seatControl.walk;
           if (!w) return { walking: false, view3d: false };
           const r = w.report() as Record<string, unknown>;
-          return { ...r, x: Number(r.x) / M3, y: Number(r.z) / M3, z: undefined };
+          return { ...r, x: Number(r.x) / walkMetres, y: walkPlanY(Number(r.z)), z: undefined };
         };
         const turning = typeof args.turnRightDeg === 'number' || typeof args.turnUpDeg === 'number';
         if ((action === 'status' && !(turning && seatControl.walk?.active)) || (action === 'stop' && !seatControl.walk?.active)) return report();
@@ -8256,7 +8256,7 @@ export function App() {
         while (!(seatControl.walk && seatControl.current?.ready()) && Date.now() - started < 20000)
           await new Promise((r) => setTimeout(r, 100));
         const walk = seatControl.walk;
-        if (!walk) throw new Error('the 3D view did not open (this computer may not have WebGL)');
+        if (!walk || !seatControl.current?.ready()) throw new Error('the 3D view did not open (this computer may not have WebGL)');
         if (seatControl.current?.seated) seatControl.current.exit();
         const floorKey = args.floor as string | number | undefined;
         const info = floorsInfo;
@@ -8264,11 +8264,11 @@ export function App() {
         if (floorKey != null && !floor) throw new Error(`no floor called ${String(floorKey)}`);
         if (!walk.active) walk.enter(floor?.id ?? info.active ?? null);
         if (action === 'start' && typeof args.x === 'number' && typeof args.y === 'number') {
-          if (!walk.placeAt(args.x * M3, args.y * M3, floor?.id)) throw new Error('there is no floor to stand on there');
+          if (!walk.placeAt(args.x * walkMetres, walkWorldZ(args.y), floor?.id)) throw new Error('there is no floor to stand on there');
         }
         if (action === 'walk_to') {
           if (typeof args.x !== 'number' || typeof args.y !== 'number') throw new Error('walk_to needs xFt and yFt');
-          const there = walk.walkTo(args.x * M3, args.y * M3);
+          const there = walk.walkTo(args.x * walkMetres, walkWorldZ(args.y));
           const r = report();
           return { ...r, arrived: there, ...(there ? {} : { note: 'stopped short: a wall, a drop or the edge of a floor is in the way' }) };
         }
