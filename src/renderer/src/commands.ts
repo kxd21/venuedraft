@@ -116,6 +116,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
   {
     id: 'plan.print',
     title: 'Print / PDF',
+    keywords: ['export', 'save', 'paper', 'printable'],
     section: 'Plan',
     shortcut: '⌘P',
     when: (c) => c.hasDoc,
@@ -151,7 +152,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
     id: 'workspace.inventory',
     title: 'Workspace: Inventory',
     section: 'Workspace',
-    keywords: ['catalog', 'shapes'],
+    keywords: ['catalog', 'shapes', 'equipment', 'stock', 'assets'],
   },
   {
     id: 'mode.browse',
@@ -176,7 +177,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
     subtitle: 'Layers and properties',
     section: 'Workspace',
     shortcut: '⌘⇧B',
-    keywords: ['inspector', 'properties', 'layers'],
+    keywords: ['inspector', 'properties', 'layers', 'selection', 'dimensions'],
     when: (c) => c.workspace === 'plan' && c.hasDoc,
   },
   {
@@ -207,6 +208,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
   {
     id: 'view.fit',
     title: 'Zoom to fit',
+    keywords: ['whole room', 'reset zoom', 'show all', 'center plan'],
     section: 'View',
     shortcut: '⌘0',
     when: (c) => c.hasDoc && c.workspace === 'plan',
@@ -333,7 +335,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
     title: 'Floors…',
     subtitle: 'Name floors, set their heights, add stairs and elevators',
     section: 'View',
-    keywords: ['floor', 'level', 'storey', 'story', 'heights', 'mezzanine', 'raised area'],
+    keywords: ['floor', 'level', 'storey', 'story', 'heights', 'mezzanine', 'raised area', 'balcony', 'basement', 'upstairs'],
     when: (c) => c.hasDoc && c.workspace === 'plan',
   },
   {

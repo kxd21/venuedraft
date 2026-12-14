@@ -367,7 +367,22 @@ export class WalkView {
 
   /** Where the walker is, for the AI bridge (metres). */
   report(): Record<string, unknown> {
+    const map = this.state.active ? this.host.map() : null;
+    const level = (height: number) => map?.floors.find((f) => Math.abs(f.y - height) < 0.01)?.name;
+    const waypoints = map ? [
+      ...map.stairs.flatMap((stair) => [-1, 1].map((sign) => ({
+        id: stair.id,
+        kind: sign < 0 ? 'stairBottom' : 'stairTop',
+        floor: level(sign < 0 ? stair.y0 : stair.y1),
+        x: stair.x + sign * stair.ux * stair.run / 2,
+        z: stair.z + sign * stair.uz * stair.run / 2,
+      }))),
+      ...map.elevators.map((lift) => ({
+        id: lift.id, kind: 'elevator', stops: lift.stops.map((stop) => stop.name), x: lift.x, z: lift.z,
+      })),
+    ] : [];
     return {
+      waypoints,
       walking: this.state.active,
       headingDeg: (Math.round((-this.yaw * 180) / Math.PI) % 360 + 360) % 360,
       pitchDeg: Math.round((this.pitch * 180) / Math.PI),
@@ -400,7 +415,9 @@ export class WalkView {
     if (!map) return false;
     const dx = x - this.feet.x;
     const dz = z - this.feet.z;
-    const n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.1));
+    const distance = Math.hypot(dx, dz);
+    if (!Number.isFinite(distance) || distance > 10000) return false;
+    const n = Math.max(1, Math.ceil(distance / 0.1));
     for (let i = 0; i < n; i++) this.step(map, dx / n, dz / n);
     this.update();
     this.host.request();

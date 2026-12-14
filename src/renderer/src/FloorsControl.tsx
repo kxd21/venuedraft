@@ -47,7 +47,12 @@ function LengthField(props: { value: number; units: UnitSystem; label: string; d
   const text = (v: number) => (v < 0 ? `-${formatLength(-v, props.units)}` : formatLength(v, props.units));
   const [draft, setDraft] = useState(text(props.value));
   useEffect(() => setDraft(text(props.value)), [props.value, props.units]);
+  const cancelled = useRef(false);
   const commit = () => {
+    if (cancelled.current) {
+      cancelled.current = false;
+      return;
+    }
     const raw = draft.trim();
     const neg = raw.startsWith('-');
     const parsed = parseLength(neg ? raw.slice(1) : raw, props.units);
@@ -69,6 +74,8 @@ function LengthField(props: { value: number; units: UnitSystem; label: string; d
       onKeyDown={(e) => {
         if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
         if (e.key === 'Escape') {
+          e.stopPropagation();
+          cancelled.current = true;
           setDraft(text(props.value));
           (e.target as HTMLInputElement).blur();
         }
@@ -105,13 +112,12 @@ export function FloorsControl(props: FloorsControlProps) {
 
   return (
     <>
-      <div className="floors-stack" role="radiogroup" aria-label="Floor">
+      <div className="floors-stack" role="group" aria-label="Floors">
         {top.map((f) => (
           <button
             key={f.id}
             type="button"
-            role="radio"
-            aria-checked={f.id === active.id}
+            aria-pressed={f.id === active.id}
             className={f.id === active.id ? 'is-on' : ''}
             title={`${f.name} · ${f.elevation < 0 ? '-' : '+'}${formatLength(Math.abs(f.elevation), units)}`}
             aria-label={f.name}
@@ -129,14 +135,15 @@ export function FloorsControl(props: FloorsControlProps) {
           aria-expanded={open}
           onClick={() => props.onOpenChange(!open)}
         >
-          ⋯
+          Floors
         </button>
       </div>
       {open && (
         <div ref={panelRef} className="floors-panel" role="dialog" aria-label="Floors">
           <header className="floors-head">
             <h3>Floors</h3>
-            <p>Heights are above the main floor. You edit one floor at a time; the others fade.</p>
+            <p role="status">Editing {active.name} · Page Up / Page Down to switch</p>
+            <p>Set heights relative to the main floor. Other floors stay dimmed.</p>
           </header>
           <div className="floors-rows" role="list">
             <div className="floors-row floors-row-head" aria-hidden>
@@ -166,6 +173,11 @@ export function FloorsControl(props: FloorsControlProps) {
                     else e.target.value = f.name;
                   }}
                   onKeyDown={(e) => {
+                    if (e.key === 'Escape') {
+                      e.stopPropagation();
+                      e.currentTarget.value = f.name;
+                      e.currentTarget.blur();
+                    }
                     if (e.key === 'Enter') (e.target as HTMLInputElement).blur();
                   }}
                 />
@@ -216,7 +228,7 @@ export function FloorsControl(props: FloorsControlProps) {
             </div>
           )}
           <details className="ds-more">
-            <summary>More for {active.name}</summary>
+            <summary>Ceiling and floor area · {active.name}</summary>
             <div className="floors-more">
               <label>
                 <span>Ceiling height</span>

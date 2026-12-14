@@ -24,16 +24,29 @@ interface Props {
   onSearchGear?: (query: string) => void;
 }
 
+// Keep only command ids for this window. Never retain file or gear queries.
+let recentIds: string[] = [];
+
 export function CommandPalette({ open, catalog, context, onClose, platform, onSearchGear }: Props) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
 
+  const runCommand = (cmd: RunnableCommand) => {
+    if (catalog.includes(cmd)) recentIds = [cmd.id, ...recentIds.filter((id) => id !== cmd.id)].slice(0, 5);
+    onClose();
+    queueMicrotask(() => cmd.run());
+  };
+
   const matches = useMemo(() => {
     const found = filterCommands(catalog, context, query) as RunnableCommand[];
     const typed = query.trim();
-    if (!typed || !onSearchGear) return found;
+    if (!typed) {
+      const recent = recentIds.flatMap((id) => found.filter((cmd) => cmd.id === id));
+      return [...recent, ...found.filter((cmd) => !recentIds.includes(cmd.id))];
+    }
+    if (!onSearchGear) return found;
     const gearRow = {
       id: 'gear.search',
       title: `Find “${typed}” in the gear library`,
@@ -41,7 +54,7 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
       run: () => onSearchGear(typed),
     } as unknown as RunnableCommand;
     return [...found, gearRow];
-  }, [catalog, context, query, onSearchGear]);
+  }, [catalog, context, query, onSearchGear, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +71,12 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
   useEffect(() => {
     if (!open) return;
     const onKey = (event: KeyboardEvent) => {
+      if (event.isComposing || event.keyCode === 229) return;
+      if (event.key === 'Tab') {
+        event.preventDefault();
+        inputRef.current?.focus();
+        return;
+      }
       if (event.key === 'Escape') {
         event.preventDefault();
         event.stopPropagation();
@@ -66,20 +85,19 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
       }
       if (event.key === 'ArrowDown') {
         event.preventDefault();
-        setActive((i) => Math.min(matches.length - 1, i + 1));
+        setActive((i) => matches.length ? (i + 1) % matches.length : 0);
         return;
       }
       if (event.key === 'ArrowUp') {
         event.preventDefault();
-        setActive((i) => Math.max(0, i - 1));
+        setActive((i) => matches.length ? (i + matches.length - 1) % matches.length : 0);
         return;
       }
       if (event.key === 'Enter') {
         event.preventDefault();
         const cmd = matches[active];
         if (!cmd) return;
-        onClose();
-        queueMicrotask(() => cmd.run());
+        if (!event.repeat) runCommand(cmd);
       }
     };
     window.addEventListener('keydown', onKey, true);
@@ -111,14 +129,19 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
             className="command-palette-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search actions…"
+            placeholder={onSearchGear ? "Search commands or gear…" : "Search commands…"}
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="true"
+            aria-controls="vd-command-results"
+            aria-activedescendant={matches[active] ? `vd-action-${active}` : undefined}
             aria-label="Search commands"
             autoComplete="off"
             spellCheck={false}
           />
           <kbd className="command-palette-kbd">{mod}K</kbd>
         </header>
-        <div className="command-palette-list" ref={listRef} role="listbox" aria-label="Commands">
+        <div className="command-palette-list" id="vd-command-results" ref={listRef} role="listbox" aria-label="Commands">
           {matches.length === 0 ? (
             <p className="command-palette-empty">No matching actions. Try another word.</p>
           ) : (
@@ -127,21 +150,21 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
                 key={cmd.id}
                 type="button"
                 role="option"
+                id={`vd-action-${index}`}
+                tabIndex={-1}
+                onMouseDown={(event) => event.preventDefault()}
                 data-index={index}
                 aria-selected={index === active}
                 className={`command-palette-item${index === active ? ' is-active' : ''}`}
                 onMouseEnter={() => setActive(index)}
-                onClick={() => {
-                  onClose();
-                  queueMicrotask(() => cmd.run());
-                }}
+                onClick={() => runCommand(cmd)}
               >
                 <span className="command-palette-item-copy">
                   <strong>{cmd.title}</strong>
                   {cmd.subtitle ? <small>{cmd.subtitle}</small> : null}
                 </span>
                 <span className="command-palette-item-meta">
-                  <em>{cmd.section}</em>
+                  <em>{!query.trim() && recentIds.includes(cmd.id) ? 'Recent' : cmd.section}</em>
                   {cmd.shortcut ? <kbd>{keys(cmd.shortcut)}</kbd> : null}
                 </span>
               </button>
@@ -149,6 +172,7 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
           )}
         </div>
         <footer className="command-palette-footer">
+          <span role="status">{matches.length} {matches.length === 1 ? 'result' : 'results'}</span>
           <span>↑↓ to move</span>
           <span>↵ run</span>
           <span>esc close</span>

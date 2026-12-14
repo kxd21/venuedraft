@@ -7,6 +7,8 @@
   bottom: 12px;
   display: flex;
   flex-direction: column;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
   gap: 2px;
   padding: 3px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
@@ -16,6 +18,7 @@
 }
 
 .floors-stack button {
+  flex-shrink: 0;
   min-width: 30px;
   height: 28px;
   padding: 0 6px;
@@ -53,7 +56,9 @@
 .floors-panel {
   position: absolute;
   z-index: 8;
-  left: 58px;
+  left: 84px;
+  box-sizing: border-box;
+  max-width: calc(100% - 96px);
   bottom: 12px;
   width: 340px;
   max-height: calc(100% - 24px);

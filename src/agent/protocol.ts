@@ -883,7 +883,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '"start" stands on floor (default: the active one), at xFt/yFt when given. "walk_to" walks a straight line to ' +
       'xFt/yFt, climbing any stairs on the way; arrived: false means a wall, a drop or a floor edge stopped it. ' +
       '"ride" takes the elevator you stand in to floor. turnRightDeg/turnUpDeg turn the eye. "status" reports the ' +
-      'floor, position and elevator stops; "stop" goes back to the overview on the floor you reached.',
+      'floor, position, headingDeg clockwise from plan top, pitchDeg, elevator stops and stair and elevator waypoints in feet; "stop" goes back to the overview on the floor you reached.',
     inputSchema: {
       type: 'object',
       properties: {

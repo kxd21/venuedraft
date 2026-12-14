@@ -2360,13 +2360,22 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const ask: Record<string, unknown> = { action, turnRightDeg: args.turnRightDeg, turnUpDeg: args.turnUpDeg };
           if (typeof args.floor === 'string' || typeof args.floor === 'number') ask.floor = args.floor;
           if (finite(args.xFt) && finite(args.yFt)) Object.assign(ask, at(args.xFt, args.yFt));
-          else if (action === 'walk_to') throw new Error('walk_to needs xFt and yFt');
+          else if (action === 'walk_to' || (action === 'start' && (args.xFt != null || args.yFt != null)))
+            throw new Error(`${action} needs both xFt and yFt`);
           const seen = await ui('walk.set', ask);
           const frame = frameOf(ctx.session());
           const out: Record<string, unknown> = { ...seen };
           if (finite(seen.x) && finite(seen.y)) {
             out.xFt = Math.round(unitsToFeet(Number(seen.x) - frame.originX) * 10) / 10;
             out.yFt = Math.round(unitsToFeet(frame.originY - Number(seen.y)) * 10) / 10;
+          }
+          if (Array.isArray(seen.waypoints)) {
+            // World +z runs down the plan. The agent measures from the top left.
+            out.waypoints = seen.waypoints.map(({ x, z, ...link }) => ({
+              ...link,
+              xFt: Math.round((Number(x) / 0.3048 - unitsToFeet(frame.originX)) * 100) / 100,
+              yFt: Math.round((Number(z) / 0.3048 + unitsToFeet(frame.originY)) * 100) / 100,
+            }));
           }
           if (finite(seen.heightM)) out.eyeFloorFt = Math.round((Number(seen.heightM) / 0.3048) * 10) / 10;
           delete out.x;
