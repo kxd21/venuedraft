@@ -343,23 +343,6 @@ for (const theme of ['light', 'dark']) {
   }
 }
 
-// Also sample New plan dialog if reachable
-await setTheme('dark');
-// The toolbar's "New" sits in a ribbon panel that is display:none on the
-// welcome screen, where the same action is the sidebar's "New plan". Asking
-// for exactly "New" found only the hidden one in the light pass and logged a
-// 0×0 hit target; matching both lets `findButton` take whichever is visible.
-const NEW_PLAN = { match: '/^New( plan)?$/' };
-await openSurface('new-plan', NEW_PLAN);
-await sleep(200);
-await ev(`(() => {
-  const item = [...document.querySelectorAll('[role=menuitem],button')].find((el) =>
-    /^New plan/i.test((el.textContent || '').trim()),
-  );
-  item?.click();
-})()`);
-await sleep(400);
-await shot(path.join(AUDIT, 'ui-contrast-dark-new-plan.png'));
 for (const theme of ['light', 'dark']) {
   await setTheme(theme);
   await openSurface(welcomeSurface.id, welcomeSurface.open);
@@ -377,6 +360,20 @@ for (const theme of ['light', 'dark']) {
   );
 }
 
+// Open the dialog through the visible welcome action in both themes. The
+// editor's ribbon can be collapsed. Audit before any reload closes the sheet.
+const openNewPlan = async (theme) => {
+  await setTheme(theme);
+  const label = theme === 'dark' ? 'new-plan' : 'new-plan-light';
+  await openSurface(label, { match: '/^New plan$/' });
+  const visible = () => ev("!!document.querySelector('.new-plan-sheet')?.getClientRects().length");
+  for (let i = 0; i < 30 && !(await visible()); i++) await sleep(100);
+  const clicked = !record.some((r) => r.id === 'open:' + label + ':hit-target' && !r.ok);
+  log('dialog:' + theme + ':new-plan', clicked && await visible(), 'visible sheet via pointer');
+  await shot(path.join(AUDIT, 'ui-contrast-' + theme + '-new-plan.png'));
+};
+
+await openNewPlan('dark');
 const newPlanFails = (await auditContrast('dark', 'new-plan')).fails;
 allFails.push(...newPlanFails);
 log(
@@ -388,17 +385,7 @@ log(
 );
 
 await esc();
-await setTheme('light');
-await openSurface('new-plan-light', NEW_PLAN);
-await sleep(200);
-await ev(`(() => {
-  const item = [...document.querySelectorAll('[role=menuitem],button')].find((el) =>
-    /^New plan/i.test((el.textContent || '').trim()),
-  );
-  item?.click();
-})()`);
-await sleep(400);
-await shot(path.join(AUDIT, 'ui-contrast-light-new-plan.png'));
+await openNewPlan('light');
 const newPlanLightFails = (await auditContrast('light', 'new-plan')).fails;
 allFails.push(...newPlanLightFails);
 log(
