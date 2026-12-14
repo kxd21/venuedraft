@@ -116,6 +116,9 @@ check('seated eye is behind a chair facing up the plan', planY(eye.z) < 0);
   drapeRoom.drapes[0]!.joints.reverse();
   const [t] = screenTargets(drapeRoom, new Map());
   assert.ok(t);
+  const elevated = new THREE.Box3(new THREE.Vector3(0, 3, 0), new THREE.Vector3(1, 6, 1));
+  const raised = screenTargets(drapeRoom, new Map([[7, elevated]]))[0]!;
+  check('balcony screen target follows the drape elevation', Math.abs(raised.c.y - t.c.y - 3) < 1e-6);
   const toAudience = new THREE.Vector3(0, t.c.y, worldZ(-5 * FT)).sub(t.c);
   check('a drape screen faces the audience', toAudience.x * t.nx + toAudience.z * t.nz > 0);
   const b = buildScene(drapeRoom, 0, true);
@@ -146,13 +149,16 @@ check('seated eye is behind a chair facing up the plan', planY(eye.z) < 0);
     area: { x: -20 * FT, y: 5 * FT, width: 40 * FT, height: 20 * FT } };
   const stairs = item(50, 'Stairs', 'stair', 4, 10, 4, 16, Math.PI / 2);
   const lift = item(51, 'Elevator', 'elevator', -8, 15, 6, 6, 0);
-  const scene = buildScene({ ...room, items: [stairs, lift] }, 0, true, undefined, {
-    floors: [lower, upper], active: 'b', upTo: Infinity, floorOf: new Map(), base: new Map(),
+  const lowerTruss = item(52, 'Truss', 'truss', 0, 10, 12, 1, 0);
+  const upperTruss = item(53, 'Truss', 'truss', 0, 10, 12, 1, 0);
+  const scene = buildScene({ ...room, items: [stairs, lift, lowerTruss, upperTruss] }, 0, true, undefined, {
+    floors: [lower, upper], active: 'b', upTo: Infinity, floorOf: new Map([[52, 'g'], [53, 'b']]), base: new Map([[53, upper.elevation]]),
     links: new Map<number, import('../src/format/floors.js').FloorItem>([
       [50, { id: 50, floor: 'g', toFloor: 'b', link: 'stair', climb: Math.PI / 2 }],
       [51, { id: 51, floor: 'g', toFloor: 'b', link: 'elevator', climb: 0 }],
     ]),
   });
+  check('only the active level offers rigging snaps', scene.hangers.length === 1 && scene.hangers[0]!.bar > upper.elevation * M);
   const balcony = scene.walk.floors[1]!.rect;
   check('balcony bounds follow the plan', balcony.minZ === worldZ(25 * FT) && balcony.maxZ === worldZ(5 * FT));
   const flight = scene.walk.stairs[0]!;

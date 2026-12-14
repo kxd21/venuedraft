@@ -1195,7 +1195,7 @@ export class SeatView {
         name: it.name,
         x: it.x * M,
         z: wz(it.y),
-        floor: Math.max(0, fp.get(it.id)!.min.y),
+        floor: fp.get(it.id)!.min.y,
         fx: Math.cos(it.facing),
         fz: -Math.sin(it.facing),
       }));

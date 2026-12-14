@@ -90,10 +90,11 @@ export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): Screen
     if (len < 1) continue;
     const ux = (b[0] - a[0]) / len;
     const uy = (b[1] - a[1]) / len;
+    const base = fp.get(run.sectionIds[0] ?? -1)?.min.y ?? 0;
     for (const o of run.openings) {
       const t = o.at / len;
       out.push({
-        c: new THREE.Vector3((a[0] + (b[0] - a[0]) * t) * M, ((o.bottom + o.top) / 2) * M, worldZ(a[1] + (b[1] - a[1]) * t)),
+        c: new THREE.Vector3((a[0] + (b[0] - a[0]) * t) * M, base + ((o.bottom + o.top) / 2) * M, worldZ(a[1] + (b[1] - a[1]) * t)),
         w: o.width * M,
         h: (o.top - o.bottom) * M,
         // The plan normal (-uy, ux), in the world.
@@ -216,7 +217,7 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
       const box = fp.get(it.id);
       if (!box) continue;
       const m = shift(it.id);
-      const c = seatEye(it, Math.max(0, box.min.y) + (m?.dy ?? 0));
+      const c = seatEye(it, box.min.y + (m?.dy ?? 0));
       if (m) c.add(new THREE.Vector3(m.dx, 0, m.dz));
       c.y += HEAD_UP;
       heads.push({ id: it.id, c });
@@ -249,7 +250,7 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
     const box = fp.get(it.id);
     if (!box) continue;
     const m = shift(it.id);
-    const eye = seatEye(it, Math.max(0, box.min.y) + (m?.dy ?? 0));
+    const eye = seatEye(it, box.min.y + (m?.dy ?? 0));
     if (m) eye.add(new THREE.Vector3(m.dx, 0, m.dz));
     const sights: Sight[] = [];
     const nearest = targets

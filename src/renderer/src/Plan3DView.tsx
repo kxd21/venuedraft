@@ -469,7 +469,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
   for (const it of visible) {
     if (it.kind === 'speaker' && LINE_ARRAY.test(it.name)) {
       // A line array over a lift flies from its speaker arm.
-      const l = lifts.find((l) => l.id !== it.id && insideRect(l, it.x, it.y));
+      const l = lifts.find((l) => l.id !== it.id && sameFloor(l.id, it.id) && insideRect(l, it.x, it.y));
       if (l) {
         flown.set(it.id, liftTop(l.name, trim));
         armed.add(l.id);
@@ -478,7 +478,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
     }
     if (!LIFTABLE.has(it.kind)) continue;
     for (const l of lifts) {
-      if (l.id !== it.id && insideRect(l, it.x, it.y)) onLift.set(it.id, liftTop(l.name, trim));
+      if (l.id !== it.id && sameFloor(l.id, it.id) && insideRect(l, it.x, it.y)) onLift.set(it.id, liftTop(l.name, trim));
     }
   }
   // Ground stacks (Prince, Dec 10): subs drawn over subs stack up, and a
@@ -489,7 +489,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
     let base = 0;
     for (const lower of subs) {
       if (lower === sb) break;
-      if (insideRect(lower, sb.x, sb.y)) base = Math.max(base, subTop.get(lower.id)!);
+      if (sameFloor(lower.id, sb.id) && insideRect(lower, sb.x, sb.y)) base = Math.max(base, subTop.get(lower.id)!);
     }
     if (base > 0) onLift.set(sb.id, base);
     subTop.set(sb.id, base + subwooferHeight(sb.w * M));
@@ -497,7 +497,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
   for (const it of visible) {
     if (it.kind !== 'speaker' || onLift.has(it.id) || flown.has(it.id) || LINE_ARRAY.test(it.name) || COLUMN_SPEAKER.test(it.name)) continue;
     let top = 0;
-    for (const sb of subs) if (insideRect(sb, it.x, it.y)) top = Math.max(top, subTop.get(sb.id)!);
+    for (const sb of subs) if (sameFloor(sb.id, it.id) && insideRect(sb, it.x, it.y)) top = Math.max(top, subTop.get(sb.id)!);
     if (top > 0) onLift.set(it.id, top);
   }
   // A flown array hangs from the arm's tip, in front of the mast, and the
@@ -506,7 +506,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
     const arrayOn = new Map<number, Item3D>();
     for (const it of visible) {
       if (!flown.has(it.id)) continue;
-      const l = lifts.find((l) => insideRect(l, it.x, it.y));
+      const l = lifts.find((l) => sameFloor(l.id, it.id) && insideRect(l, it.x, it.y));
       if (l) arrayOn.set(l.id, it);
     }
     const reach = 0.55 / M;
@@ -514,7 +514,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
       const a = arrayOn.get(it.id);
       if (a) return { ...it, facing: a.facing };
       if (flown.has(it.id)) {
-        const l = lifts.find((l) => insideRect(l, it.x, it.y));
+        const l = lifts.find((l) => sameFloor(l.id, it.id) && insideRect(l, it.x, it.y));
         if (l) return { ...it, x: l.x + Math.cos(it.facing) * reach, y: l.y + Math.sin(it.facing) * reach };
       }
       return it;
@@ -531,13 +531,13 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
     const root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
     for (let i = 0; i < trusses.length; i++) {
       for (let j = i + 1; j < trusses.length; j++) {
-        if (rectsTouch(trusses[i]!, trusses[j]!, 6 * UNITS_PER_INCH)) group[root(i)] = root(j);
+        if (sameFloor(trusses[i]!.id, trusses[j]!.id) && rectsTouch(trusses[i]!, trusses[j]!, 6 * UNITS_PER_INCH)) group[root(i)] = root(j);
       }
     }
     const top = new Map<number, number>();
     trusses.forEach((t, i) => {
       for (const l of lifts) {
-        if (insideRect(t, l.x, l.y) || insideRect(l, t.x, t.y)) top.set(root(i), Math.max(top.get(root(i)) ?? -Infinity, liftTop(l.name, trim)));
+        if (sameFloor(t.id, l.id) && (insideRect(t, l.x, l.y) || insideRect(l, t.x, t.y))) top.set(root(i), Math.max(top.get(root(i)) ?? -Infinity, liftTop(l.name, trim)));
       }
     });
     trusses.forEach((t, i) => {
@@ -556,7 +556,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
     if (!FIXTURE.has(it.kind)) continue;
     let bar = -Infinity;
     for (const t of trusses) {
-      if (!rectsTouch(t, it, 12 * UNITS_PER_INCH)) continue;
+      if (!sameFloor(t.id, it.id) || !rectsTouch(t, it, 12 * UNITS_PER_INCH)) continue;
       bar = Math.max(bar, trim - trussSize(t.name, t.w * M, t.d * M) + (onLift.get(t.id) ?? 0));
     }
     if (bar > -Infinity) {
@@ -564,7 +564,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
       onLift.delete(it.id);
       continue;
     }
-    const tree = trees.find((t) => t.id !== it.id && rectsTouch(t, it, 6 * UNITS_PER_INCH));
+    const tree = trees.find((t) => t.id !== it.id && sameFloor(t.id, it.id) && rectsTouch(t, it, 6 * UNITS_PER_INCH));
     if (tree) {
       hung.set(it.id, treeBarUnder(tree.name));
       onTree.add(it.id);
@@ -573,8 +573,9 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
     }
   }
   // What a light dragged in Edit mode can hang on, using the same heights as above.
+  const onActiveLevel = (it: Item3D) => !floors?.active || (floors.floorOf.get(it.id) ?? floors.floors[0]?.id) === floors.active;
   const hangers: Hanger[] = [
-    ...trusses.map((t): Hanger => {
+    ...trusses.filter(onActiveLevel).map((t): Hanger => {
       const long = t.w >= t.d;
       const a = long ? t.facing + Math.PI / 2 : t.facing;
       return {
@@ -584,18 +585,18 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
         ux: Math.cos(a),
         uy: Math.sin(a),
         half: (long ? t.w : t.d) / 2,
-        bar: trim - trussSize(t.name, t.w * M, t.d * M) + (onLift.get(t.id) ?? 0),
+        bar: baseOf(t.id) + trim - trussSize(t.name, t.w * M, t.d * M) + (onLift.get(t.id) ?? 0),
         under: true,
       };
     }),
-    ...trees.map((t): Hanger => ({
+    ...trees.filter(onActiveLevel).map((t): Hanger => ({
       kind: 'tree',
       x: t.x,
       y: t.y,
       ux: Math.cos(t.facing + Math.PI / 2),
       uy: Math.sin(t.facing + Math.PI / 2),
       half: (treeBarLength(t.w * M) / M) * 0.45,
-      bar: treeBarUnder(t.name),
+      bar: baseOf(t.id) + treeBarUnder(t.name),
       under: true,
     })),
   ];
@@ -605,7 +606,7 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
   // Keep 3 ft clear all round a door and its swing, so exit paths stay open.
   const clear = 2 * 36 * UNITS_PER_INCH;
   const exits = visible
-    .filter((it) => it.kind === 'door')
+    .filter((it) => it.kind === 'door' && onActiveLevel(it))
     .map((it) => ({ id: it.id, x: it.x, y: it.y, facing: it.facing, w: it.w + clear, d: it.d + clear }));
   const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) ? 'm' : '');
   const deckUnder = (it: Item3D): number => {
@@ -937,7 +938,7 @@ function sightlineCheck(
       only.push(it.id);
       continue;
     }
-    const eye = seatEye(it, Math.max(0, box.min.y));
+    const eye = seatEye(it, box.min.y);
     const near = targets.some((t) => {
       const far = eye.distanceTo(t);
       ray.set(eye, t.clone().sub(eye).normalize());

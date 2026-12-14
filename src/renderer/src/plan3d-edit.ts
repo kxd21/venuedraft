@@ -650,8 +650,9 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       } else sightGroup.removeFromParent();
       if (drag.kind === 'lift') {
         const { units } = actions.snap();
-        const h = drag.elevation > 0.5 ? formatLength(drag.elevation, units) : '0 (floor)';
-        actions.readout(sight.seats.length ? { text: `Height ${h} · ${sightText(sight.seats, sight.blocker)}` } : { elevation: drag.elevation });
+        const relative = drag.elevation - (host.floorLevel?.() ?? 0) / M;
+        const h = relative > 0.5 ? formatLength(relative, units) : '0 (floor)';
+        actions.readout(sight.seats.length ? { text: `Height ${h} · ${sightText(sight.seats, sight.blocker)}` } : { elevation: relative });
       } else if (!moveNote) actions.readout(sight.seats.length ? { text: sightText(sight.seats, sight.blocker) } : null);
       host.request();
     }, 140);
@@ -693,7 +694,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     let exit: number | null = null;
     for (const z of built.exits ?? []) {
       if (moving.has(z.id)) continue;
-      if (moved.some((m) => m.min.y < 2 && boxHitsRect({ x0: m.min.x / M, y0: py(m.max.z), x1: m.max.x / M, y1: py(m.min.z) }, z))) {
+      if (moved.some((m) => m.min.y < (host.floorLevel?.() ?? 0) + 2 && boxHitsRect({ x0: m.min.x / M, y0: py(m.max.z), x1: m.max.x / M, y1: py(m.min.z) }, z))) {
         exit = z.id;
         break;
       }
@@ -765,11 +766,11 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         text: now.hanger.kind === 'tree' ? 'On the light tree' : 'Hangs on the truss',
       };
     }
-    if (was && box.min.y > 0.3) return { snap: null, rise: -box.min.y, text: was.hanger.kind === 'tree' ? 'Off the tree · stands on the floor' : 'Off the truss · stands on the floor' };
+    if (was && box.min.y > (host.floorLevel?.() ?? 0) + 0.3) return { snap: null, rise: (host.floorLevel?.() ?? 0) - box.min.y, text: was.hanger.kind === 'tree' ? 'Off the tree · stands on the floor' : 'Off the truss · stands on the floor' };
     return null;
   };
 
-  const baseOf = (id: number): number => Math.max(0, host.built()?.footprints.get(id)?.min.y ?? 0);
+  const baseOf = (id: number): number => host.built()?.footprints.get(id)?.min.y ?? 0;
 
   /** Turn about a world pivot by plan degrees (plan +x towards +y is a world yaw of +degrees). */
   const turnMatrix = (pivot: THREE.Vector3, degrees: number): THREE.Matrix4 => {
@@ -1486,7 +1487,8 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     } else {
       const rise = (at.y - drag.startY) / M;
       const stepUnits = editSnapStep(step, units, { shift: e.shiftKey, alt: e.altKey });
-      const elevation = Math.max(0, snapScalar(drag.base / M + rise, stepUnits));
+      const datum = (host.floorLevel?.() ?? 0) / M;
+      const elevation = datum + Math.max(0, snapScalar(drag.base / M - datum + rise, stepUnits));
       drag.elevation = elevation;
       drag.moved = drag.moved || Math.abs(elevation - drag.base / M) > 0.01;
       // Each item rises by the same amount it would end at.
