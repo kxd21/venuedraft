@@ -843,12 +843,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'between the selected objects in turn. show picks which of those. turnRightDeg/turnUpDeg turn the eye. "rate" ' +
       'colors every chair good/fair/poor by its view of the screens (distance in picture heights, angle off the screen, ' +
       'gear in the way; with no screens, the stage) and returns the counts, the current seat\'s rating and the worst ' +
-      'seats with reasons; "worst" sits in the worst one. ratings: false turns the colors off.',
+      'seats with reasons; "worst" sits in the worst one. ratings: false turns the colors off. edit: true turns on ' +
+      'Move so the user can drag selected items from the seat (a click on a chair then selects it; double-click sits); ' +
+      'you move items with move_objects as usual and the seat stays (the eye follows if its own chair moves). ' +
+      'textTool: true lets the user click a spot and type a label; add_label adds one yourself, and plan labels inside ' +
+      'the room show as tags in 3D.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['sit', 'next', 'previous', 'pick', 'exit', 'status', 'measure', 'clear', 'rate', 'worst'] },
         ratings: { type: 'boolean', description: 'Turn seat ratings on or off' },
+        edit: { type: 'boolean', description: 'Turn Move on or off: the user drags selected items from the seat' },
+        textTool: { type: 'boolean', description: 'Turn the Text tool on or off: the user clicks a spot and types' },
         ids: { type: 'array', items: { type: 'number' }, description: 'measure: two object ids' },
         points: {
           type: 'array',

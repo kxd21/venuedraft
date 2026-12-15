@@ -130,6 +130,9 @@ export function hangAt(hangers: readonly Hanger[], x: number, y: number): { hang
   return best && { hanger: best.hanger, x: best.x, y: best.y };
 }
 
+/** A move drag's plane keeps at least this far (metres) above or below the eye. */
+const EYE_CLEAR = 0.6;
+
 export interface EditHost {
   canvas: HTMLCanvasElement;
   camera: THREE.PerspectiveCamera;
@@ -139,6 +142,11 @@ export interface EditHost {
   built: () => EditableBuilt | null;
   /** Another mode (seat view) has the pointer. */
   busy?: () => boolean;
+  /**
+   * Seated in seat view: drags still move items, but the eye is seat view's,
+   * so the orbit controls stay off and arrow keys look around.
+   */
+  seated?: () => boolean;
   /** Height of the floor being edited, metres (multi-floor plans); the ground floor is 0. */
   floorLevel?: () => number;
 }
@@ -1303,7 +1311,17 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         moving = toggle ? [...ids, hit.id] : [hit.id];
         actions.select(moving);
       }
-      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
+      // Drag along a level plane through the grab. From a seat the eye is
+      // about that high, and a plane at eye height sends the item flying at
+      // the slightest move: drag along its foot, or a little below the eye.
+      const eyeY = camera.position.y;
+      let level = hit.point.y;
+      if (Math.abs(level - eyeY) < EYE_CLEAR) {
+        const foot = baseOf(hit.id);
+        level = Math.abs(foot - eyeY) >= EYE_CLEAR ? foot : eyeY - EYE_CLEAR;
+      }
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -level);
+      const start = level === hit.point.y ? hit.point.clone() : (ray.ray.intersectPlane(plane, new THREE.Vector3()) ?? hit.point.clone());
       const followers = actions.follow?.() ?? [];
       const targets = followers.length ? new Map([...bounds].filter(([id]) => !followers.includes(id))) : bounds;
       drag = {
@@ -1312,7 +1330,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         shown: [...new Set([...moving, ...followers])],
         targets,
         plane,
-        start: hit.point.clone(),
+        start,
         dx: 0,
         dy: 0,
         moved: false,
@@ -1510,7 +1528,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     clearSight();
     e.preventDefault();
     e.stopImmediatePropagation();
-    controls.enabled = true;
+    controls.enabled = !host.seated?.();
     canvas.style.cursor = '';
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     if (d.kind === 'menu') {
@@ -1654,7 +1672,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       clearGuides();
       clearClash();
       clearSight();
-      controls.enabled = true;
+      controls.enabled = !host.seated?.();
       setPreview([], null);
       actions.readout(null);
     }
@@ -1668,7 +1686,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
   const onArrow = (e: KeyboardEvent) => {
     const dir = ({ ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as Record<string, [number, number]>)[e.key];
     if (!dir || e.metaKey || e.ctrlKey) return;
-    if (!actions.enabled() || !actions.selection().length || host.busy?.()) return;
+    if (!actions.enabled() || !actions.selection().length || host.busy?.() || host.seated?.()) return;
     if (e.target !== canvas) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1722,7 +1740,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       hoverId = null;
       hoverBox.visible = false;
       preview = null;
-      controls.enabled = true;
+      controls.enabled = !host.seated?.();
       const built = host.built();
       builtRef = built;
       drawn = new Map();

@@ -95,6 +95,8 @@ interface Props {
   onMove?: (dx: number, dy: number) => Promise<unknown>;
   onRotate?: (degrees: number, pivot?: { x: number; y: number }) => Promise<unknown>;
   onLift?: (ids: number[], elevation: number | null) => Promise<unknown>;
+  /** Adds a plan text label at a plan point (seat view's Text tool). */
+  onAddText?: (text: string, x: number, y: number) => Promise<unknown>;
   onDuplicate?: () => void;
   /** Option/Alt-drag: place a copy of the selection (and its chairs) this far away, plan units. */
   onCopy?: (dx: number, dy: number) => Promise<unknown> | void;
@@ -1529,8 +1531,13 @@ export function Plan3DView(props: Props) {
         renderer,
         request,
         built: () => stateRef.current?.built ?? null,
-        // Seat view has the pointer while you pick a seat, sit, or measure.
-        busy: () => !!stateRef.current?.seat && (stateRef.current.seat.active || stateRef.current.seat.measuring || stateRef.current.walk?.active),
+        // Seat view has the pointer while you pick a seat, measure or add
+        // text. Seated, drags on selected items still move them (Move).
+        busy: () => {
+          const st = stateRef.current;
+          return !!st?.seat && (st.seat.mode === 'pick' || st.seat.measuring || st.seat.texting || !!st.walk?.active);
+        },
+        seated: () => !!stateRef.current?.seat.seated,
         floorLevel: () => {
           const st = stackedRef.current;
           const f = st?.floors.find((fl) => fl.id === st.active);
@@ -1614,6 +1621,16 @@ export function Plan3DView(props: Props) {
           liveRef.current.planScene.primitives
             .filter((p) => p.type === 'text' && p.text && p.pts.length >= 2)
             .map((p) => ({ x: p.pts[0]!, y: p.pts[1]!, text: p.text! })),
+        // Text labels only, not the figures on dimension lines.
+        labels: () => {
+          const hidden = live.current.props.hiddenIds;
+          return liveRef.current.planScene.primitives
+            .filter((p) => p.type === 'text' && p.discipline !== 'measurements' && p.text && p.pts.length >= 2 && !hidden?.has(p.nodeId))
+            .map((p) => ({ x: p.pts[0]!, y: p.pts[1]!, text: p.text! }));
+        },
+        addText: (text, x, y) => live.current.props.onAddText?.(text, x, y),
+        canAddText: () => !!(live.current.props.editable && live.current.props.onAddText),
+        editing: () => live.current.editing,
         select: (id, extend) => {
           const { onSelect: select, selectedIds: ids } = liveRef.current;
           if (id == null) select([]);
@@ -1859,6 +1876,11 @@ export function Plan3DView(props: Props) {
     editRef.current?.refresh();
   }, [editOn]);
 
+  // Seated, Move changes what a click does: the seat bar's hint says so.
+  useEffect(() => {
+    stateRef.current?.seat.editChanged();
+  }, [editing]);
+
   // The height field shows the first selected item's height.
   const selectionKey = selectedIds.join(',');
   const currentHeight = useMemo(() => {
@@ -1978,6 +2000,15 @@ export function Plan3DView(props: Props) {
   };
   const saveViewRef = useRef(saveView);
   saveViewRef.current = saveView;
+  // The AI bridge turns Edit (Move, from a seat) on and off through this.
+  useEffect(() => {
+    if (!canEdit) return;
+    const edit = { get: () => live.current.editing, set: (on: boolean) => setEditOn(on) };
+    seatControl.edit = edit;
+    return () => {
+      if (seatControl.edit === edit) seatControl.edit = null;
+    };
+  }, [canEdit]);
   // The window's AI bridge reaches saved views through this.
   useEffect(() => {
     seatControl.views = { save: (name) => saveViewRef.current(name), reload: () => setViewsToken((t) => t + 1), list: () => viewsRef.current };
@@ -1994,7 +2025,7 @@ export function Plan3DView(props: Props) {
 
   return (
     <div
-      className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
+      className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
       ref={wrapRef}
       role="application"
       aria-label="3D view of the plan"
@@ -2372,6 +2403,8 @@ export function Plan3DView(props: Props) {
             distances: (on) => stateRef.current?.seat.setDistances(on),
             show: (patch) => stateRef.current?.seat.setShow(patch),
             measuring: (on) => stateRef.current?.seat.setMeasuring(on),
+            texting: (on) => stateRef.current?.seat.setTexting(on),
+            edit: (on) => setEditOn(on),
             undo: () => stateRef.current?.seat.undoMeasurement(),
             clear: () => stateRef.current?.seat.clearMeasurements(),
             present: () => stateRef.current?.seat.togglePresent(),
@@ -2391,6 +2424,7 @@ export function Plan3DView(props: Props) {
             deleteView: (id) => void writeViews(viewsRef.current.filter((v) => v.id !== id)),
           }}
           views={views}
+          editing={canEdit ? editing : undefined}
         />
       )}
     </div>

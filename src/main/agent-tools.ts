@@ -1049,6 +1049,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             turnUpDeg: args.turnUpDeg,
             show: args.show,
             ratings: args.ratings,
+            edit: args.edit,
+            textTool: args.textTool,
           };
           if (action === 'measure') {
             if (Array.isArray(args.ids) && args.ids.length === 2) ask.ids = idList(args.ids);

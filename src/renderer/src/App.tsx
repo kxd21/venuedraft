@@ -8511,7 +8511,7 @@ export function App() {
         if (action === 'status' || action === 'exit' || (action === 'clear' && !seatControl.current)) {
           const open = seatControl.current;
           if (action === 'exit') open?.exit();
-          return open ? open.report() : { mode: 'off', view3d: false };
+          return open ? { ...open.report(), editing: seatControl.edit?.get() ?? false } : { mode: 'off', view3d: false };
         }
         setPlanView('3d');
         const started = Date.now();
@@ -8528,6 +8528,11 @@ export function App() {
           });
         }
         if (typeof args.ratings === 'boolean') seat.setRatings(args.ratings);
+        if (typeof args.edit === 'boolean') {
+          if (!seatControl.edit) throw new Error('this plan is read-only, so items cannot be moved');
+          seatControl.edit.set(args.edit);
+        }
+        if (typeof args.textTool === 'boolean') seat.setTexting(args.textTool);
         if (action === 'rate') seat.setRatings(true);
         else if (action === 'worst' && !seat.sitWorst()) throw new Error('no seat could be rated: add a screen or a stage');
         if (action === 'measure') {
@@ -8545,7 +8550,8 @@ export function App() {
         else if (action === 'previous') seat.step(-1);
         else if (action === 'pick') seat.enter([]);
         if (num(args.turnRightDeg) || num(args.turnUpDeg)) seat.turn(num(args.turnRightDeg) ?? 0, num(args.turnUpDeg) ?? 0);
-        return seat.report();
+        // Edit was just set: read what the bridge asked for, not the last render.
+        return { ...seat.report(), editing: typeof args.edit === 'boolean' ? args.edit && !!seatControl.edit : (seatControl.edit?.get() ?? false) };
       }
       default:
         throw new Error(`the window does not know "${op}"`);
@@ -11537,6 +11543,10 @@ export function App() {
                         : rotateSelection(degrees)
                     }
                     onLift={liftInThreeD}
+                    onAddText={async (text, x, y) => {
+                      if (!doc?.editable) return;
+                      applied(await api.addLabel(text, x, y));
+                    }}
                     onDuplicate={() => void duplicateSelection()}
                     onDelete={() => void deleteSelection()}
                     onDropGear={dropGear}
