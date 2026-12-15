@@ -4550,18 +4550,15 @@
     "name": "High End Systems SolaFrame 1500",
     "category": "moving-light",
     "dimensions": {
-      "width": 181.1,
-      "depth": 127.6,
-      "height": 285.8
+      "width": 153.1,
+      "depth": 126.0,
+      "height": 330.1
     },
-    "weightLb": 69.9,
+    "weightLb": 87.1,
     "specifications": {
       "Type": "LED moving head with framing shutters",
-      "Dimensions source": "No published sheet found; sized like the SolaFrame 1000 (https://cdn.shopify.com/s/files/1/2260/0347/files/SolaFrame_1000_Datasheet.pdf)"
+      "Dimensions source": "389 x 320 x 838.5 mm, 39.5 kg (https://preworks.at/produkte/high-end-systems/ausgelaufene-modelle/solaframe-1500/)"
     },
-    "tags": [
-      "estimated"
-    ],
     "department": "Lighting"
   },
   {
