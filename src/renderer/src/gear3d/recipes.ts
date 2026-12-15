@@ -14,6 +14,8 @@ import { UNITS_PER_INCH } from '../../../format/units.js';
 import type { Category } from '../../../inventory/classify.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
 import { FT, IN, Kit } from './kit.js';
+import { modelKind } from '../gear-models.js';
+import { buildModel } from './models3d.js';
 
 const DEG = Math.PI / 180;
 
@@ -80,6 +82,9 @@ export function gearKind(name: string): GearKind {
   if (STAGE_BOX.test(name)) return 'stage-box';
   if (MIC_STAND.test(name)) return 'mic-stand';
   if (RACK.test(name)) return 'rack';
+  // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
+  const model = modelKind(name);
+  if (model) return model;
   const c = elevationCategory(name);
   return c === 'not-drawn' ? 'generic' : c;
 }
@@ -104,6 +109,8 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
   // are elevation drawings placed on the plan, not gear on the floor; windows
   // and outlets are drawn on the walls in plan only.
   if (isPlanOnlySymbol(name)) return false;
+  // Named models with a look of their own (gear-models.ts): SB15m, MAC Aura PXL, QL5, URSA...
+  if (buildModel(k, { name, kind, w, d, hung: input.hung, tilt: input.tilt, mounted: input.mounted })) return true;
   switch (kind) {
     case 'door':
       return false;
