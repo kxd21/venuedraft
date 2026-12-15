@@ -21,6 +21,7 @@ import {
   type PdfFoundation,
 } from '../../format/pdf-foundation.js';
 import { readPdfPageVectors, type PdfPageVectors, type PdfPoint } from '../../format/pdf-vectors.js';
+import { parseScaleText, type PdfBlock } from '../../format/pdf-symbols.js';
 import { pickRasterRoom, type PixelPoint, type RasterRoomResult } from '../../format/raster-room.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../../format/units.js';
 import { filterSeatingAssets, pickPreferredSeatingName, PREFERRED_SEATING_CHAIRS } from './seating-options.js';
@@ -131,11 +132,11 @@ export function analyzePage(
   rendered: RenderedPage,
   vectors: PdfPageVectors,
   clicks: PixelPoint[],
-  options: { knownRoomWidth?: number; gapPx?: number } = {},
+  options: { knownRoomWidth?: number; gapPx?: number; pointsPerFoot?: number } = {},
 ): PageAnalysis {
   const picture = isPicturePage(vectors);
   let picked: RasterRoomResult | null = null;
-  const foundationOptions: FoundationOptions = { knownRoomWidth: options.knownRoomWidth };
+  const foundationOptions: FoundationOptions = { knownRoomWidth: options.knownRoomWidth, pointsPerFoot: options.pointsPerFoot };
   if (clicks.length) {
     picked = pickRasterRoom(rendered.image, clicks, { gapPx: options.gapPx });
     if (picked.ok) {
@@ -460,6 +461,57 @@ export interface PdfAgentRequest {
 
 const feet = (units: number) => Math.round((units / UNITS_PER_FOOT) * 100) / 100;
 
+const turn = (deg: number) => {
+  let d = deg % 360;
+  if (d <= -180) d += 360;
+  if (d > 180) d -= 360;
+  return Math.round(d * 10) / 10;
+};
+
+/** A repeated block looks like a chair: 14-30 in each way with a clear back. */
+function chairLike(b: PdfBlock, k: number): boolean {
+  const w = (b.width * k) / UNITS_PER_INCH;
+  const d = (b.depth * k) / UNITS_PER_INCH;
+  return b.heavySideDeg !== null && w >= 13 && d >= 13 && w <= 32 && d <= 32;
+}
+
+/**
+ * Where every copy of the blocks lands, the way place_items takes them: centre
+ * in feet from the room's top-left corner on screen, rotationDeg clockwise.
+ * A chair block is turned to face away from its back (library chairs face up
+ * at 0°); other blocks keep the turn the drawing gives them, plus offsetDeg.
+ */
+export function blockPlacements(
+  f: PdfFoundation,
+  picks: Array<{ id: string; name: string; rotationOffsetDeg?: number }>,
+  shift: { xFt?: number; yFt?: number } = {},
+): { items: Array<{ name: string; xFt: number; yFt: number; rotationDeg: number }>; unknown: string[] } {
+  const k = f.scale.unitsPerPoint;
+  const left = -f.roomWidth / 2;
+  const top = f.roomDepth / 2;
+  const items: Array<{ name: string; xFt: number; yFt: number; rotationDeg: number }> = [];
+  const unknown: string[] = [];
+  for (const pick of picks) {
+    const block = f.blocks.find((b) => b.id.toLowerCase() === String(pick.id).toLowerCase());
+    if (!block) {
+      unknown.push(String(pick.id));
+      continue;
+    }
+    const base = (chairLike(block, k) ? -90 - (block.heavySideDeg ?? 0) : 0) + (pick.rotationOffsetDeg ?? 0);
+    for (const i of block.instances) {
+      const x = (i.x - f.anchor.x) * k;
+      const y = (i.y - f.anchor.y) * k;
+      items.push({
+        name: pick.name,
+        xFt: Math.round(((x - left) / UNITS_PER_FOOT + (shift.xFt ?? 0)) * 100) / 100,
+        yFt: Math.round(((top - y) / UNITS_PER_FOOT + (shift.yFt ?? 0)) * 100) / 100,
+        rotationDeg: turn(base - i.rotation),
+      });
+    }
+  }
+  return { items, unknown };
+}
+
 /**
  * The foundation as an assistant reads plans: feet from the room's top-left
  * corner on screen, x right, y down (see main/agent-tools.ts).
@@ -496,6 +548,30 @@ export function foundationForAssistant(f: PdfFoundation, pageCount: number, pict
       label: st.label,
     })),
     screens: f.screens.map((sc) => ({ ...at(sc), label: sc.label, rotationDeg: Math.round(sc.rotation) })),
+    repeatedBlocks:
+      f.room && f.scale.unitsPerPoint
+        ? f.blocks.slice(0, 25).map((b) => {
+            const k = f.scale.unitsPerPoint;
+            const turns: Record<string, number> = {};
+            for (const i of b.instances) {
+              const key = String(Math.round(turn(-i.rotation)) || 0);
+              turns[key] = (turns[key] ?? 0) + 1;
+            }
+            const first = b.instances[0]!;
+            return {
+              id: b.id,
+              copies: b.instances.length,
+              widthFt: feet(b.width * k),
+              depthFt: feet(b.depth * k),
+              looksLike: chairLike(b, k) ? 'chair' : undefined,
+              turnsDeg: turns,
+              firstAt: at({ x: (first.x - f.anchor.x) * k, y: (first.y - f.anchor.y) * k }),
+            };
+          })
+        : [],
+    repeatedBlocksHint: f.blocks.length
+      ? 'Repeated symbols on the drawing (chairs, gear). place_pdf_blocks puts a library item on every copy of a block in one call.'
+      : undefined,
     coordinates: 'feet from the room’s top-left corner on screen; x right, y down',
   };
 }
@@ -517,11 +593,29 @@ export async function runPdfAgentRequest(
       y: (Number(p.yPct) / 100) * rendered.image.height,
     }));
   const widthFt = typeof args.roomWidthFt === 'number' && args.roomWidthFt > 0 ? args.roomWidthFt : undefined;
+  let pointsPerFoot: number | undefined;
+  if (typeof args.scale === 'string' && args.scale.trim()) {
+    pointsPerFoot = parseScaleText(args.scale) ?? undefined;
+    if (!pointsPerFoot) return { ok: false, reason: `could not read the scale "${args.scale}"; write it like 1/4" = 1' or 1:48` };
+  }
   const analysis = analyzePage(rendered, vectors, clicks, {
     knownRoomWidth: widthFt ? widthFt * UNITS_PER_FOOT : undefined,
+    pointsPerFoot,
   });
   const summary = foundationForAssistant(analysis.foundation, rendered.pageCount, analysis.picture);
   if (request.tool === 'read_pdf_plan') return { ok: true, result: summary };
+  if (request.tool === 'pdf_block_positions') {
+    const f = analysis.foundation;
+    if (!f.room || !f.scale.unitsPerPoint) {
+      return { ok: false, reason: f.reason ?? 'the room or its scale was not found; give scale, or roomPoints and roomWidthFt' };
+    }
+    const picks = Array.isArray(args.blocks) ? (args.blocks as Array<{ id: string; name: string; rotationOffsetDeg?: number }>) : [];
+    const placed = blockPlacements(f, picks, {
+      xFt: typeof args.offsetXFt === 'number' ? args.offsetXFt : 0,
+      yFt: typeof args.offsetYFt === 'number' ? args.offsetYFt : 0,
+    });
+    return { ok: true, result: { ...placed, room: summary.room } };
+  }
 
   const f = analysis.foundation;
   if (!f.ok || !f.room || !f.scale.unitsPerPoint) {

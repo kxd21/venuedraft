@@ -116,7 +116,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         nearXFt: num('With nearYFt: only list objects within radiusFt of this point'),
         nearYFt: num('With nearXFt: only list objects within radiusFt of this point'),
         radiusFt: num('Search radius for nearXFt/nearYFt (default 5)'),
-        limit: num('Most objects to list (default 150)'),
+        limit: num('Most objects to list (default 150, at most 1000)'),
+        offset: num('Skip this many matching objects first, to page through a big plan (the reply says when there are more)'),
       },
     },
   },
@@ -312,6 +313,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               rotationDeg: num('Clockwise; optional'),
               elevationFt: num('Height of its underside above the floor, e.g. 14 for a flown projector (optional)'),
               onTopOf: num('Id of what it stands on (a stage, a lift, a table): it is raised to that object\'s top (optional)'),
+              widthFt: num('Its own size across, feet, with depthFt (e.g. a 30 ft drape panel); optional'),
+              depthFt: num('Its own size front to back, feet, with widthFt; optional'),
               allowOverlap: { type: 'boolean', description: 'Place even where it overlaps something (e.g. a podium on a stage)' },
             },
             required: ['name', 'xFt', 'yFt'],
@@ -320,6 +323,43 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         allowOverlap: { type: 'boolean', description: 'Let every item overlap what is already there' },
       },
       required: ['items'],
+    },
+  },
+  {
+    name: 'place_along',
+    description:
+      'Place copies of one library item along a straight line or an arc in one call, turned to follow it: chairs on a ' +
+      'curved row, drape or LED down a wall, uplights along a truss, lights on a pipe. Give count (ends included) or ' +
+      'spacingFt. On a line, 0° items lie along it; on an arc, they face away from the center (rotationOffsetDeg 180 ' +
+      'faces them in). Arc angles are degrees clockwise from the right (+x), so 90 is straight down on screen. Copies may ' +
+      'touch (allowOverlap false refuses overlaps). At most 200 per call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str('Library name from search_library'),
+        from: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+        to: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+        arc: {
+          type: 'object',
+          properties: {
+            centerXFt: { type: 'number' },
+            centerYFt: { type: 'number' },
+            radiusFt: { type: 'number' },
+            startDeg: { type: 'number' },
+            endDeg: { type: 'number' },
+          },
+          required: ['centerXFt', 'centerYFt', 'radiusFt', 'startDeg', 'endDeg'],
+        },
+        count: num('How many, ends included'),
+        spacingFt: num('Center to center, instead of count'),
+        turnWithPath: { type: 'boolean', description: 'Turn each copy to follow the line or arc (default true)' },
+        rotationOffsetDeg: num('Extra clockwise turn for every copy'),
+        widthFt: num('Size each copy, with depthFt'),
+        depthFt: num('Size each copy, with widthFt'),
+        elevationFt: num('Height of each copy\'s underside above the floor (a light on a pipe)'),
+        allowOverlap: { type: 'boolean', description: 'Default true' },
+      },
+      required: ['name'],
     },
   },
   {
@@ -353,6 +393,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         faceYFt: num('With faceXFt'),
         stagger: { type: 'boolean', description: 'Offset alternate rows of tables (banquet/crescent)' },
         tablesAcross: num('Tables per row across the room'),
+        tableDiameterFt: num('Round table size, feet, when the table name does not give it'),
+        crescent: { type: 'boolean', description: 'Leave the front of each round open (same as style "crescent")' },
       },
       required: ['style', 'chair'],
     },
@@ -592,14 +634,17 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'redo',
     description: 'Redo the last change that undo took back, exactly like pressing Redo.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: { type: 'object', properties: { steps: num('Default 1, at most 50') } },
   },
   {
     name: 'read_pdf_plan',
     description:
       'Read a venue floor plan PDF without changing anything: page count, whether the page is drawn lines or only a picture, ' +
-      'and, for drawn plans, the room size, scale (from its dimension labels), airwalls, round tables with seat counts, stages ' +
-      'and screens, in feet. A picture page needs roomPoints (where the room is) and roomWidthFt (one real length) to be read.',
+      'and, for drawn plans, the room size, scale (from its dimension labels, a scale note, or guessed from repeated chair ' +
+      'symbols), airwalls, round tables with seat counts, stages and screens, in feet. It also lists repeatedBlocks: symbols ' +
+      'a CAD drawing (Vectorworks, AutoCAD) repeats, such as chairs, speakers and lights, with how many copies and their size; ' +
+      'place_pdf_blocks puts library items on them. A picture page needs roomPoints (where the room is) and roomWidthFt ' +
+      '(one real length) to be read.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -617,6 +662,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           },
         },
         roomWidthFt: num('The room’s real width, left to right on the page; sets the scale when the page has no dimension labels'),
+        scale: str('The drawing scale when you know it, e.g. 1/4" = 1\' or 1:48 (title blocks say it); wins over the page'),
       },
       required: ['path'],
     },
@@ -641,6 +687,16 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           },
         },
         roomWidthFt: { type: 'number' },
+        scale: str('Drawing scale, e.g. 1/4" = 1\' or 1:48'),
+        blocks: {
+          type: 'array',
+          description: 'Also place library items on repeated blocks, as place_pdf_blocks does: [{id: "B1", name: "Banquet Chair..."}]',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'string' }, name: { type: 'string' }, rotationOffsetDeg: { type: 'number' } },
+            required: ['id', 'name'],
+          },
+        },
         name: str('Plan name (default: the room name on the page, or the file name)'),
         intoOpenPlan: { type: 'boolean', description: 'Replace the open plan’s room instead of starting a new plan' },
         underlay: { type: 'boolean', description: 'Place the PDF underneath (default true)' },
@@ -651,6 +707,41 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
 
+  {
+    name: 'place_pdf_blocks',
+    description:
+      'Place a library item on every copy of a repeated block on a CAD drawing PDF (read_pdf_plan lists them as ' +
+      'repeatedBlocks B1, B2...), at the true spot and turn, in one call: 444 chairs off a Vectorworks seating plan, every ' +
+      'speaker or light. Chair blocks are turned to face away from their backs; other blocks keep the drawing\'s turn ' +
+      'plus rotationOffsetDeg. Positions are in the room read off the same page, so build the room from that page first ' +
+      '(build_from_pdf), or give offsetXFt/offsetYFt to line it up with a room you drew. They may touch; nothing is refused ' +
+      'for overlapping. Each item is one Undo step.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Absolute path to the .pdf on this computer'),
+        page: num('Page number, from 1 (default 1)'),
+        scale: str('Drawing scale, e.g. 1/4" = 1\' or 1:48 (default: as read_pdf_plan found it)'),
+        roomWidthFt: num('The room’s real width, when the page needed it for read_pdf_plan'),
+        blocks: {
+          type: 'array',
+          description: 'Which blocks get which library item',
+          items: {
+            type: 'object',
+            properties: {
+              id: str('Block id from read_pdf_plan, e.g. "B1"'),
+              name: str('Library name from search_library'),
+              rotationOffsetDeg: num('Extra clockwise turn for every copy, e.g. 180 if they came out backwards'),
+            },
+            required: ['id', 'name'],
+          },
+        },
+        offsetXFt: num('Shift every copy right by this much, feet'),
+        offsetYFt: num('Shift every copy down by this much, feet'),
+      },
+      required: ['path', 'blocks'],
+    },
+  },
   {
     name: 'trace_image',
     description:
@@ -1296,14 +1387,15 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'list (.json); "import" {path} reads a pull sheet PDF into a list; "restore" brings back the last removed ' +
       'row; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
       '{department, description, quantity, parentId for a package piece}; "update" {itemId, quantity, description, ' +
-      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan; "save" saves it; ' +
+      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan; "match" sorts every row into ' +
+      'gear the library has (with the name to place), close guesses, and gear it is missing; "save" saves it; ' +
       '"export-csv" {path} writes a CSV without a dialog.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'compare', 'link', 'save', 'export-csv'],
+          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'compare', 'match', 'link', 'save', 'export-csv'],
         },
         listIndex: num('Which list in the document (default 0)'),
         department: str('Department name or id, for add'),
@@ -1572,6 +1664,21 @@ for (const tool of AGENT_TOOLS) {
     readOnlyHint: READ_ONLY_TOOLS.has(tool.name),
     destructiveHint: DESTRUCTIVE_TOOLS.has(tool.name),
   };
+}
+
+/**
+ * Arguments a tool does not take. An assistant that sends set_height
+ * {elevationFt} instead of {heightFt} used to get a silent no-op; now it is
+ * told which names the tool takes. "id" is fine where the tool takes "ids".
+ */
+export function unknownArguments(name: string, args: Record<string, unknown>): { unknown: string[]; takes: string[] } | null {
+  const tool = AGENT_TOOLS.find((t) => t.name === name);
+  const schema = tool?.inputSchema as { properties?: Record<string, unknown>; additionalProperties?: unknown } | undefined;
+  if (!schema?.properties || schema.additionalProperties === true) return null;
+  const takes = Object.keys(schema.properties);
+  if (!takes.length && !Object.keys(args).length) return null;
+  const unknown = Object.keys(args).filter((key) => !(key in schema.properties!) && !(key === 'id' && 'ids' in schema.properties!));
+  return unknown.length ? { unknown, takes } : null;
 }
 
 export function isAgentTool(name: string): boolean {

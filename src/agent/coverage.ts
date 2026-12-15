@@ -27,6 +27,8 @@
 export const AI_FEATURES: readonly string[] = [
   'Rooms: any shape, curved walls, columns, airwalls (search "airwall"), doors including roll-up and sectional load-in doors, dimensions.',
   'Venue PDFs: read a floor plan PDF and build the room at true size over it.',
+  'CAD show drawings (Vectorworks, AutoCAD PDFs): read the scale and room in seconds, and place library gear on every repeated chair or gear symbol at its true spot in one call (place_pdf_blocks).',
+  'Rows of gear along a straight line or an arc, turned to follow it (place_along).',
   'Trace over a floor plan picture or PDF: put it faded under the drawing, scale it from two points (trace_image).',
   'Seating: theatre, classroom, banquet, crescent, cabaret and more, with counts and table numbers.',
   'Stages from stock decks with stairs and a build list.',
