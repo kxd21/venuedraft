@@ -201,5 +201,38 @@ console.log('\nthe root declares a real paper size');
   check('and states the unit rather than a bare pixel count', / width="[\d.]+in"/.test(svg));
 }
 
+console.log('\na background lands where the plan puts it');
+{
+  // Plan space is y up; the picture's x/y is its bottom-left corner. A PDF
+  // underlay from 1,000 to 3,000 units up the plan must come out between
+  // svg y -3,000 and -1,000, not mirrored to +1,000..+3,000.
+  const svg = toSvg(roomScene(60, 40), visible, 'fit', {
+    name: 'plan.pdf',
+    dataUrl: 'data:image/png;base64,iVBORw0KGgo=',
+    visible: true,
+    opacity: 0.5,
+    x: 0,
+    y: 1000,
+    width: 4000,
+    height: 2000,
+    rotation: 0,
+    flipX: false,
+    flipY: false,
+    locked: true,
+    includeInExport: true,
+    blendMode: 'normal',
+    brightness: 1,
+    contrast: 1,
+    saturation: 1,
+    grayscale: 0,
+  });
+  const image = /<image [^>]*y="([-\d.]+)"[^>]*height="([\d.]+)"/.exec(svg);
+  check(
+    'the underlay is not mirrored about y = 0',
+    !!image && Math.abs(Number(image[1]) + 3000) < 0.01 && Math.abs(Number(image[2]) - 2000) < 0.01,
+    image ? `y ${image[1]}, height ${image[2]}` : 'no image',
+  );
+}
+
 console.log(`\n${passed}/${passed + failed} checks passed`);
 if (failed) process.exit(1);

@@ -225,21 +225,36 @@ function placeItems(
     const elev = given || (onLift ?? onDeck);
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
+    const profile = linkProfile ?? elevationProfile({ name: item.name, span, across, facing: planView, trimHeight, mounted: onLift != null });
+    // A set height is where the underside goes, as in 3D. Truss and flown
+    // speakers draw themselves at trim, so they move down by that much rather
+    // than stacking the set height on top of trim.
+    const flownAt = given > 0 && !linkProfile ? lowestPoint(profile) : 0;
     return {
       id: item.id,
       name: item.name,
       left: along - span / 2,
-      bottom: (linkProfile ? 0 : elev) + (item.floorBase ?? 0),
+      bottom: (linkProfile ? 0 : elev - flownAt) + (item.floorBase ?? 0),
       // Front: the viewer stands at the bottom of the plan, so the top of the
       // plan is farthest. Side: the viewer stands at the right.
       depth: axis === 'y' ? -item.x : item.y,
-      profile: linkProfile ?? elevationProfile({ name: item.name, span, across, facing: planView, trimHeight, mounted: onLift != null }),
+      profile,
       selected: selected.has(item.id),
     };
   });
   // Farthest first, so nearer gear paints over it.
   placed.sort((a, b) => a.depth - b.depth);
   return placed;
+}
+
+/** How far above its own floor line a profile starts: flown gear starts at trim. */
+function lowestPoint(profile: Profile): number {
+  let low = Infinity;
+  for (const op of profile.ops) {
+    if (op.k === 'circle') low = Math.min(low, op.cy - op.r);
+    else for (let i = 1; i < op.pts.length; i += 2) low = Math.min(low, op.pts[i]!);
+  }
+  return Number.isFinite(low) && low > 1 * FT ? low : 0;
 }
 
 function sectionFor(placed: Placed[], room: ElevationRoom | null | undefined, planView: 'front' | 'side', floors?: FloorsInfo): Section {

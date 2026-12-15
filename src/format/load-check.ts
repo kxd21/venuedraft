@@ -17,6 +17,7 @@
  * Units are the plan's: logical units (tenths of an inch) and pounds.
  */
 
+import { LED_WALL } from './led.js';
 import type { Category } from '../inventory/classify.js';
 
 const FOOT = 120;
@@ -36,6 +37,12 @@ export interface SpatialItem {
   top: number;
   /** From the item's definition. */
   weightLb?: number;
+  /**
+   * The item's own turned rectangle, when it is turned off the axes (a drape
+   * wing at 30 degrees). Its axis-aligned box above is much bigger and used to
+   * catch gear standing clear of it.
+   */
+  corners?: Array<{ x: number; y: number }>;
 }
 
 export interface Rating {
@@ -342,7 +349,58 @@ function footprintOverlap(a: SpatialItem, b: SpatialItem): number {
   // Shrink by half an inch so items that only touch do not count.
   const w = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) - INCH / 2;
   const h = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) - INCH / 2;
-  return w > 0 && h > 0 ? w * h : 0;
+  if (!(w > 0 && h > 0)) return 0;
+  if (!a.corners && !b.corners) return w * h;
+  // A turned item: overlap of the real rectangles, less the same touching margin.
+  const area = convexIntersectionArea(outlineOf(a), outlineOf(b));
+  return area > INCH * INCH ? area : 0;
+}
+
+function outlineOf(item: SpatialItem): Array<{ x: number; y: number }> {
+  return (
+    item.corners ?? [
+      { x: item.minX, y: item.minY },
+      { x: item.maxX, y: item.minY },
+      { x: item.maxX, y: item.maxY },
+      { x: item.minX, y: item.maxY },
+    ]
+  );
+}
+
+/** Area shared by two convex polygons (Sutherland-Hodgman clip, then shoelace). */
+export function convexIntersectionArea(subject: Array<{ x: number; y: number }>, clip: Array<{ x: number; y: number }>): number {
+  const signed = (poly: Array<{ x: number; y: number }>) =>
+    poly.reduce((sum, p, i) => {
+      const q = poly[(i + 1) % poly.length]!;
+      return sum + p.x * q.y - q.x * p.y;
+    }, 0) / 2;
+  // Clip against a counter-clockwise outline.
+  const ccw = signed(clip) < 0 ? [...clip].reverse() : clip;
+  let out = subject;
+  for (let i = 0; i < ccw.length && out.length; i++) {
+    const a = ccw[i]!;
+    const b = ccw[(i + 1) % ccw.length]!;
+    const inside = (p: { x: number; y: number }) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0;
+    const cross = (p: { x: number; y: number }, q: { x: number; y: number }) => {
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const ex = b.x - a.x;
+      const ey = b.y - a.y;
+      const t = (ex * (a.y - p.y) - ey * (a.x - p.x)) / (ex * dy - ey * dx);
+      return { x: p.x + t * dx, y: p.y + t * dy };
+    };
+    const input = out;
+    out = [];
+    for (let j = 0; j < input.length; j++) {
+      const p = input[j]!;
+      const q = input[(j + 1) % input.length]!;
+      if (inside(q)) {
+        if (!inside(p)) out.push(cross(p, q));
+        out.push(q);
+      } else if (inside(p)) out.push(cross(p, q));
+    }
+  }
+  return out.length >= 3 ? Math.abs(signed(out)) : 0;
 }
 
 /** Front/side/rear drawings of an object are not the object in the room. */
@@ -366,6 +424,9 @@ export function kindOf(name: string, category?: Category): Category | undefined 
   return category;
 }
 
+/** Floor covering: carpet, dance floor vinyl, turf. */
+const CARPET = /\b(carpet|rug|runner|marley|turf)\b(?!\s*kicker)/i;
+
 /** Pairs that share space on purpose. */
 function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   const pair = new Set([a.category, b.category]);
@@ -375,6 +436,11 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   if (pair.size === 1 && a.category === 'chair') return true;
   // Boxes of one model stacked or hung together are a line array, not a clash.
   if (pair.size === 1 && (a.category === 'speaker' || a.category === 'subwoofer') && a.name === b.name) return true;
+  // LED walls butt into each other: a curved wing's columns, and a wing
+  // meeting a flat wall, are one band of tiles.
+  if (LED_WALL.test(a.name) && LED_WALL.test(b.name)) return true;
+  // Carpet lies flat under everything that stands on it.
+  if (CARPET.test(a.name) || CARPET.test(b.name)) return true;
   return (
     both('chair', 'table-round') ||
     both('chair', 'table-rect') ||

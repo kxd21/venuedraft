@@ -14,9 +14,13 @@
  * name does not give a height.
  */
 
+import { LED_WALL } from '../../format/led.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
+
+import { pushModelProfile } from './elevation-models.js';
+import { modelKind } from './gear-models.js';
 
 const IN = UNITS_PER_INCH;
 const FT = 12 * IN;
@@ -79,7 +83,7 @@ export const TECH_DRAPE = /\btech(nical)?\s*drape\b|\bfoh\s*drape\b|\btech\s*(ta
  * Height of a drape section from its name, in plan units. Drape is named
  * length by height ("10' x 8' Pipe and Drape"), so a two-part size gives the
  * height second. Tech drape defaults to 4′, other drape to 8′, and no drape
- * stands over 16′.
+ * stands over 30′ (the tallest triple-upright pipe and drape).
  */
 export function drapeHeight(name: string): number {
   return Math.min(drapeHeightAsNamed(name), DRAPE_MAX);
@@ -106,8 +110,8 @@ export function lightTreeTop(name: string): number {
   return lightTreeStyle(name) === 'pipe' ? 10 * FT : 12 * FT;
 }
 
-/** Drape stands at most 16′: uprights go no higher. */
-export const DRAPE_MAX = 16 * FT;
+/** Drape stands at most 30′: triple uprights go no higher. */
+export const DRAPE_MAX = 30 * FT;
 /** A drape section is 10′ wide. */
 export const DRAPE_SECTION = 10 * FT;
 
@@ -300,6 +304,9 @@ export function elevationCategory(name: string): Category {
   if (SUB_MODEL.test(name)) return 'subwoofer';
   // A countdown timer for presenters, not a loudspeaker.
   if (/\btimer\b|\bclock\b/i.test(name)) return 'flat-panel';
+  // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
+  const model = modelKind(name);
+  if (model) return model;
   const { category } = classify(name);
   if (category !== 'not-drawn') return category;
   if (/\bstandard\s+18|\bchairs?\b|\bstool\b|\bbanquet chair|\bchiavari/i.test(name)) return 'chair';
@@ -317,7 +324,7 @@ export function elevationCategory(name: string): Category {
   if (/\btripod\s+\d/i.test(name)) return 'screen'; // tripod screen "Tripod 8'x8'"
   if (/\boval\b/i.test(name)) return 'table-round';
   if (/\bscreen\b|fast.?fold/i.test(name)) return 'screen';
-  if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name)) return 'flat-panel';
+  if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name) || LED_WALL.test(name)) return 'flat-panel';
   if (/\bsub(woofer)?\b/i.test(name)) return 'subwoofer';
   if (/\bspeaker\b|\bpa\b|\bevox\b|\brcf\b|\bjbl\b|\bqsc\b|\bk1[02]\b|line array|\bwedge\b/i.test(name)) return 'speaker';
   if (/\bcamera\b|camcorder|\bptz\b/i.test(name)) return 'camera';
@@ -325,7 +332,7 @@ export function elevationCategory(name: string): Category {
   return category;
 }
 
-export const SUB_MODEL = /\bsb\s?-?\d{3,4}|\bbh\s?-?\d{3}|\b[5-7][05]0-?(r2|hp|p)\b|\b1100-?lfc\b|\bsub\s?-?\d{2,3}\b|\bsubwoofer\b/i;
+export const SUB_MODEL = /\bsb\s?-?\d{3,4}|\bsb\s?(10|15|18|28)\s?[mip]?\b|\bks\s?28\b|\bbh\s?-?\d{3}|\b[5-7][05]0-?(r2|hp|p)\b|\b1100-?lfc\b|\bsub\s?-?\d{2,3}\b|\bsubwoofer\b/i;
 
 /**
  * Large-format boxes (EAW KF850, Meyer MSL-4, big footprints) are stacked on
@@ -394,6 +401,23 @@ export function elevationProfile(input: ProfileInput): Profile {
   const mid = span / 2;
   let cat: Profile['category'] = category;
 
+  if (LED_WALL.test(name)) {
+    // LED video wall: cabinets from the base to the named height, seams every
+    // 500mm face-on; edge-on, the cabinet depth with its ground-support brace.
+    const h = given ?? 9 * FT;
+    const tile = (500 / 25.4) * IN;
+    if (facing === 'front') {
+      ops.push(rect(0, 0, span, h, 'sheet'));
+      for (let y = tile; y < h - 1 * IN; y += tile) ops.push(thin(0, y, span, y));
+      for (let x = tile; x < span - 1 * IN; x += tile) ops.push(thin(x, 0, x, h));
+    } else {
+      const cab = Math.min(across, 5 * IN);
+      ops.push(rect(mid - cab / 2, 0, mid + cab / 2, h, 'sheet'));
+      ops.push(line(mid - cab / 2, h * 0.6, mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0));
+      ops.push(rect(mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0, mid + cab / 2, 1.5 * IN, 'sheet'));
+    }
+    return boundsOf('flat-panel', ops, span);
+  }
   if (/\bevox\b|column (array|speaker|system)|\bmaui\b|\bl1 pro\b/i.test(name)) {
     // Column PA: sub on the floor, spacer pole, slim column of small
     // drivers on top (RCF EVOX style).
@@ -566,6 +590,9 @@ export function elevationProfile(input: ProfileInput): Profile {
       ops.push(line(x0 + 2 * IN + run * 0.7, 1 * IN + rise * 0.7, Math.min(span, x0 + run + 8 * IN), 1 * IN)); // back brace
     }
     cat = 'generic';
+  } else if (pushModelProfile(ops, { name, category, span, across, facing })) {
+    // Named models (gear-models.ts): MAC Aura PXL, SB15m, QL5, Road Hog 4, URSA, PTZ...
+    cat = category;
   } else switch (category) {
     case 'chair':
       ops.push(...chair(span, facing));
@@ -1051,6 +1078,10 @@ export function elevationProfile(input: ProfileInput): Profile {
     }
   }
 
+  return boundsOf(cat, ops, span);
+}
+
+function boundsOf(cat: Profile['category'], ops: ProfileOp[], span: number): Profile {
   let minX = 0;
   let maxX = span;
   let height = 0;

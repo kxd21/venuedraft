@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import { Kit } from '../src/renderer/src/gear3d/kit.js';
 import { isMouseWheel, orbitBy, panBy, panGrab, zoomAt } from '../src/renderer/src/plan3d-nav.js';
 import { chainDrape, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
-import { buildGear, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
+import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
 import { drapeHeight, elevationProfile, lightTreeStyle, materialLiftTop } from '../src/renderer/src/elevation-profiles.js';
 import { gearSize } from '../src/format/place.js';
 import { findDuplicateItems, fixedCopyName } from '../src/format/fix-show.js';
@@ -102,6 +102,29 @@ for (const name of names) {
   const k = new Kit();
   buildGear(k, { name: 'Stage 24\' x 12\' x 32"', w: m(288), d: m(144) });
   assert.ok(Math.abs(k.build().box.max.y - m(32)) < 0.005, 'deck height from the name');
+}
+// A DSM surround is the white panel hiding the monitors, not a monitor;
+// the monitors themselves still face the stage as confidence monitors.
+assert.equal(gearKind('White DSM Hardset Surround 12\' x 30"H'), 'generic');
+assert.equal(gearKind('55" DSM on Floor Stand'), 'confidence-monitor');
+assert.equal(gearKind('Stage 32\' x 12\' x 24" White Surround'), 'riser');
+{
+  // "White" in the name: white stage, white steps, white panel; no black skirt.
+  const mats = (name: string, w = 2, d = 1) => {
+    const k = new Kit();
+    buildGear(k, { name, w, d });
+    return new Set(k.parts.map((p) => p.material));
+  };
+  assert.ok(!mats('Stage 32\' x 12\' x 24" White Surround', 9.7, 3.6).has('fabric:velour'), 'white stage has no velour skirt');
+  assert.ok(mats('Stage 32\' x 12\' x 24"', 9.7, 3.6).has('fabric:velour'), 'plain stage keeps its black skirt');
+  assert.ok(mats('White Steps w/ Acrylic Handrail 24"', 1.2, 1.2).has('matte:white'), 'white steps');
+  assert.ok(mats('White DSM Hardset Surround 12\' x 30"H', 3.6, 0.05).has('matte:white'), 'white surround panel');
+  // Fills and foldback sit on the floor: no tripod, so nothing reaches 5 ft.
+  const fill = new Kit();
+  buildGear(fill, { name: 'QSC K8.2 Front Fill', w: 0.28, d: 0.27 });
+  assert.ok(fill.build().box.max.y < 0.8, 'front fill has no tripod');
+  assert.equal(drapeFabric("White Drape 30'H x 10'W"), 'fabric:linen');
+  assert.equal(drapeFabric("Black Velour 16'"), 'fabric:velour');
 }
 assert.equal(gearKind('Standard 18"x18"'), 'chair');
 assert.equal(gearKind('Door - Double (In)'), 'door');
@@ -404,7 +427,9 @@ assert.equal(throwRatio('Projector'), 1.5);
   assert.equal(drapeHeight('Tech Drape'), 4 * FT, 'tech drape defaults to 4 ft');
   assert.equal(drapeHeight('Pipe and Drape'), 8 * FT);
   assert.equal(drapeHeight("Tech Drape 3' tall"), 3 * FT);
-  assert.equal(drapeHeight("10' x 20' Pipe and Drape"), 16 * FT, 'drape stands 16 ft at most');
+  assert.equal(drapeHeight("10' x 20' Pipe and Drape"), 20 * FT, 'a 20 ft drape stands 20 ft');
+  assert.equal(drapeHeight("White Drape 30'H x 10'W"), 30 * FT, "30'H drape stands 30 ft");
+  assert.equal(drapeHeight("10' x 40' Pipe and Drape"), 30 * FT, 'drape stands 30 ft at most');
   assert.equal(gearKind("8' x 4' Tech Drape"), 'drape');
   const placed = gearSize("10' x 4' Tech Drape");
   assert.equal(placed.width, 10 * FT, 'placed as a 10 ft section');

@@ -18,6 +18,7 @@
  * top-left corner as seen on screen, which is how an assistant addresses it.
  */
 
+import { findPdfBlocks, guessScaleFromChairs, type PdfBlock } from './pdf-symbols.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH, parseLength } from './units.js';
 import type { PdfPageVectors, PdfPath, PdfPoint, PdfTextRun } from './pdf-vectors.js';
 
@@ -29,7 +30,7 @@ export interface FoundationPoint {
 export interface FoundationScale {
   /** Plan units (0.1 in) per PDF point. 0 when no scale was found. */
   unitsPerPoint: number;
-  source: 'dimensions' | 'scale-note' | 'known-length' | 'none';
+  source: 'dimensions' | 'scale-note' | 'known-length' | 'stated' | 'chairs' | 'none';
   /** The labels that agreed, e.g. ["66 ft 8 in", "102 ft 6 in"]. */
   agreeing: string[];
   /** Labels that were read but disagreed with the winner. */
@@ -102,6 +103,11 @@ export interface PdfFoundation {
   roomName?: string;
   /** Totals the page prints, e.g. "22 Tables of 6", "132 seats", for a cross-check. */
   statedTotals: string[];
+  /**
+   * Symbols the drawing repeats (chairs, speakers, lights), inside the room
+   * when one was found. Page points; see pdf-symbols.ts.
+   */
+  blocks: PdfBlock[];
   /** Where the PDF page lands on the plan, for the underlay. */
   underlay: { x: number; y: number; width: number; height: number } | null;
 }
@@ -121,6 +127,11 @@ export interface FoundationOptions {
   shapes?: PageShape[];
   /** Airwalls found where picked areas meet (page points, y up). */
   dividers?: Array<{ a: PdfPoint; b: PdfPoint }>;
+  /**
+   * The drawing's scale as the person or assistant states it, page points per
+   * real foot (1/4" = 1' is 18). Wins over everything read off the page.
+   */
+  pointsPerFoot?: number;
 }
 
 /** A closed drawn shape found in a picture, mapped to page points. */
@@ -436,22 +447,40 @@ function findRoom(
  */
 function outerLoop(segs: Seg[], tol: number): PdfPoint[] | null {
   if (segs.length < 3) return null;
-  // Snap endpoints together.
+  // Snap endpoints together. A grid of tol-sized cells keeps this linear: a
+  // Vectorworks show drawing has tens of thousands of lines, and comparing
+  // every end with every node took minutes.
   const nodes: PdfPoint[] = [];
   const sums: Array<{ x: number; y: number; n: number }> = [];
+  const cell = Math.max(tol, 1e-6);
+  const grid = new Map<string, number[]>();
+  const cellKey = (cx: number, cy: number) => `${cx},${cy}`;
   const nodeOf = (p: PdfPoint): number => {
-    for (let i = 0; i < nodes.length; i++) {
-      if (dist(nodes[i]!, p) <= tol) {
-        const s = sums[i]!;
-        s.x += p.x;
-        s.y += p.y;
-        s.n++;
-        nodes[i] = { x: s.x / s.n, y: s.y / s.n };
-        return i;
+    const cx = Math.floor(p.x / cell);
+    const cy = Math.floor(p.y / cell);
+    // The first node made that is in reach, as the old scan picked.
+    let found = -1;
+    for (let gx = cx - 1; gx <= cx + 1; gx++) {
+      for (let gy = cy - 1; gy <= cy + 1; gy++) {
+        for (const i of grid.get(cellKey(gx, gy)) ?? []) {
+          if ((found < 0 || i < found) && dist(nodes[i]!, p) <= tol) found = i;
+        }
       }
+    }
+    if (found >= 0) {
+      const s = sums[found]!;
+      s.x += p.x;
+      s.y += p.y;
+      s.n++;
+      nodes[found] = { x: s.x / s.n, y: s.y / s.n };
+      return found;
     }
     nodes.push({ ...p });
     sums.push({ x: p.x, y: p.y, n: 1 });
+    const k = cellKey(cx, cy);
+    const list = grid.get(k);
+    if (list) list.push(nodes.length - 1);
+    else grid.set(k, [nodes.length - 1]);
     return nodes.length - 1;
   };
   let edges: Array<[number, number]> = [];
@@ -460,25 +489,56 @@ function outerLoop(segs: Seg[], tol: number): PdfPoint[] | null {
     const j = nodeOf(s.b);
     if (i !== j) edges.push([i, j]);
   }
-  // Split edges at nodes that lie on them (T-junctions).
-  let split = true;
-  let guard = 0;
-  while (split && guard++ < 2000) {
-    split = false;
-    for (let e = 0; e < edges.length; e++) {
-      const [i, j] = edges[e]!;
-      for (let k = 0; k < nodes.length; k++) {
-        if (k === i || k === j) continue;
-        const { d, t } = pointSegment(nodes[k]!, nodes[i]!, nodes[j]!);
-        if (d <= tol && t > 0.001 && t < 0.999) {
-          edges.splice(e, 1, [i, k], [k, j]);
-          split = true;
-          break;
+  // Split edges at every node that lies on them (T-junctions), looking only
+  // in the grid cells the edge passes over.
+  const byCell = new Map<string, number[]>();
+  nodes.forEach((p, i) => {
+    const k = cellKey(Math.floor(p.x / cell), Math.floor(p.y / cell));
+    const list = byCell.get(k);
+    if (list) list.push(i);
+    else byCell.set(k, [i]);
+  });
+  const splitEdges: Array<[number, number]> = [];
+  for (const [i, j] of edges) {
+    const a = nodes[i]!;
+    const b = nodes[j]!;
+    const x0 = Math.floor((Math.min(a.x, b.x) - tol) / cell);
+    const x1 = Math.floor((Math.max(a.x, b.x) + tol) / cell);
+    const y0 = Math.floor((Math.min(a.y, b.y) - tol) / cell);
+    const y1 = Math.floor((Math.max(a.y, b.y) + tol) / cell);
+    const on: Array<{ k: number; t: number }> = [];
+    const cells = (x1 - x0 + 1) * (y1 - y0 + 1);
+    const visit = (k: number) => {
+      if (k === i || k === j) return;
+      const { d, t } = pointSegment(nodes[k]!, a, b);
+      if (d <= tol && t > 0.001 && t < 0.999) on.push({ k, t });
+    };
+    if (cells > nodes.length) {
+      for (let k = 0; k < nodes.length; k++) visit(k);
+    } else {
+      // Walk only the cells near the line, not its whole bounding box.
+      const len = dist(a, b);
+      for (let gx = x0; gx <= x1; gx++) {
+        for (let gy = y0; gy <= y1; gy++) {
+          const centre = { x: (gx + 0.5) * cell, y: (gy + 0.5) * cell };
+          if (pointSegment(centre, a, b).d > tol + cell || len === 0) continue;
+          for (const k of byCell.get(cellKey(gx, gy)) ?? []) visit(k);
         }
       }
-      if (split) break;
     }
+    if (!on.length) {
+      splitEdges.push([i, j]);
+      continue;
+    }
+    on.sort((p, q) => p.t - q.t);
+    let prev = i;
+    for (const { k } of on) {
+      if (k !== prev) splitEdges.push([prev, k]);
+      prev = k;
+    }
+    if (prev !== j) splitEdges.push([prev, j]);
   }
+  edges = splitEdges;
   const key = (a: number, b: number) => (a < b ? `${a}:${b}` : `${b}:${a}`);
   const unique = new Map<string, [number, number]>();
   for (const [a, b] of edges) unique.set(key(a, b), [a, b]);
@@ -896,12 +956,29 @@ export function analyzePdfFoundation(page: PdfPageVectors, options: FoundationOp
 
   const picked = options.room && options.room.length >= 3 ? options.room.map((p) => ({ ...p })) : null;
   const ring = picked ?? findRoom(page.paths, segs, usedSegments, page);
+  // Repeated symbols: chairs and gear on CAD show drawings (Vectorworks,
+  // Spotlight, AutoCAD), which rarely carry dimension labels.
+  const blocks = page.paths.length >= 12 ? findPdfBlocks(page.paths, page, ring ? { within: ring } : {}) : [];
   const roomName = page.texts
     .map((t) => t.str.match(/^room\s*:\s*(.+)$/i)?.[1]?.trim())
     .find((name): name is string => !!name);
   const statedTotals = page.texts
     .map((t) => t.str)
     .filter((s) => /\b\d+\s+(tables?|seats|chairs|guests|pax)\b/i.test(s));
+
+  if (!scale.unitsPerPoint && !(options.knownRoomWidth && options.knownRoomWidth > 0)) {
+    const guess = guessScaleFromChairs(blocks);
+    if (guess) {
+      scale = {
+        ...EMPTY_SCALE,
+        unitsPerPoint: UNITS_PER_FOOT / guess.pointsPerFoot,
+        source: 'chairs',
+        note:
+          `Scale guessed as ${guess.label} from ${blocks[0]!.instances.length} repeated chair-sized symbols ` +
+          `(${guess.chairIn} in across). Check the room size; give the scale if it is wrong.`,
+      };
+    }
+  }
 
   if (options.knownRoomWidth && options.knownRoomWidth > 0 && ring) {
     const b = bbox(ring);
@@ -910,6 +987,15 @@ export function analyzePdfFoundation(page: PdfPageVectors, options: FoundationOp
       unitsPerPoint: options.knownRoomWidth / b.w,
       source: 'known-length',
       note: 'Scale set from the room width you entered.',
+    };
+  }
+
+  if (options.pointsPerFoot && options.pointsPerFoot > 0) {
+    scale = {
+      ...EMPTY_SCALE,
+      unitsPerPoint: UNITS_PER_FOOT / options.pointsPerFoot,
+      source: 'stated',
+      note: 'Scale set from the scale you gave.',
     };
   }
 
@@ -929,6 +1015,7 @@ export function analyzePdfFoundation(page: PdfPageVectors, options: FoundationOp
     screens: [],
     roomName,
     statedTotals,
+    blocks,
     underlay: null,
   };
 

@@ -31,12 +31,12 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, drapeHeight } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
 import { readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
-import { buildGear, drapeScreen, drapeSection, heightFromName, liftTop, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
+import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, liftTop, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
 import { WALK_START, WalkView, type WalkState } from './walk-view.js';
@@ -93,6 +93,7 @@ interface Props {
   /** Point lights from the 3D view (plan units). */
   onAim?: (ids: number[], target: { x: number; y: number; z: number } | null) => Promise<unknown> | void;
   onMove?: (dx: number, dy: number) => Promise<unknown>;
+  /** Turns the selection, in degrees clockwise on screen. */
   onRotate?: (degrees: number, pivot?: { x: number; y: number }) => Promise<unknown>;
   onLift?: (ids: number[], elevation: number | null) => Promise<unknown>;
   /** Adds a plan text label at a plan point (seat view's Text tool). */
@@ -709,8 +710,8 @@ export function buildScene(
     const tallestScreen = openings.reduce((t, o) => Math.max(t, o.top), 0);
     // With screens cut in, the drape line stands 12″ over the tallest one so
     // a 12″ valance dresses its top; otherwise the name's height, or 8′.
-    // Drape stands 16′ at most (Prince, Dec 9).
-    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, 16 * FT, ceiling - 1 * FT);
+    // Drape stands DRAPE_MAX (30′) at most, and 1′ under the ceiling.
+    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, DRAPE_MAX, ceiling - 1 * FT);
     // Turn the run's local +x onto its direction; +z (drape face) to the audience.
     const turn = yawAlong(Math.atan2(uy, ux));
     const rot = new THREE.Quaternion().setFromAxisAngle(up, turn);
@@ -726,10 +727,17 @@ export function buildScene(
       // An upright that would stand in front of a screen is left out: the
       // screen's own frame carries the drape there.
       const inScreen = (x: number) => openings.some((o) => Math.abs(x - o.at) < o.width / 2 + 0.05);
-      drapeSection(kit, len, h, cuts, {
-        start: !inScreen(from),
-        end: i === run.sectionIds.length - 1 && !inScreen(from + len),
-      });
+      drapeSection(
+        kit,
+        len,
+        h,
+        cuts,
+        {
+          start: !inScreen(from),
+          end: i === run.sectionIds.length - 1 && !inScreen(from + len),
+        },
+        drapeFabric(run.sectionNames[i] ?? run.sectionNames[0] ?? ''),
+      );
       const model = kit.build();
       const origin = new THREE.Vector3(p[0] * M, runBase, worldZ(p[1]));
       const placeAt = new THREE.Matrix4().compose(origin, rot, unit);
@@ -1578,7 +1586,9 @@ export function Plan3DView(props: Props) {
         select: (ids) => live.current.props.onSelect(ids),
         move: async (dx, dy) => live.current.props.onMove?.(dx, dy),
         copy: async (dx, dy) => live.current.props.onCopy?.(dx, dy),
-        rotate: async (degrees, pivot) => live.current.props.onRotate?.(degrees, pivot),
+        // The edit layer turns in plan degrees (counterclockwise on screen);
+        // onRotate takes degrees clockwise, like the Turn buttons below.
+        rotate: async (degrees, pivot) => live.current.props.onRotate?.(-degrees, pivot),
         aim: async (ids, target) => live.current.props.onAim?.(ids, target),
         cable: async (kind, points, ends) => live.current.props.onCable?.(kind, points, ends),
         sightlines: (ids, move) => {

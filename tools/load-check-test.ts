@@ -3,6 +3,7 @@
  *
  *   npx tsx tools/load-check-test.ts
  */
+import { SpecLibrary } from '../src/format/definition.js';
 import { publishedWeightLb, ratingFor, spatialCheck, trussCapacity, weightOf, type SpatialItem } from '../src/format/load-check.js';
 
 let passed = 0;
@@ -106,6 +107,28 @@ report = spatialCheck([box('Chair', 'chair', 0, 0, 1.7, 1.9, 0, 3), box('Chair',
 check('banquet chairs that tuck together are not a clash', report.conflicts.length === 0, report.conflicts);
 report = spatialCheck([box('L-Acoustics K2', 'speaker', 0, 0, 4.4, 1.7, 10, 12), box('L-Acoustics K2', 'speaker', 0, 0, 4.4, 1.7, 11, 13)]);
 check('boxes of one line array are not a clash', report.conflicts.length === 0, report.conflicts);
+
+report = spatialCheck([box("SL LED Wing 13.1' W x 14.8' H", undefined, 0, 0, 1.2, 1.7, 3, 17.8), box("SL LED Wing 13.1' W x 14.8' H", undefined, 1, 0, 1.2, 1.7, 3, 17.8), box("SL LED Wall 27.9' W x 14.8' H", undefined, 2, 0, 27.9, 0.5, 3, 17.8)]);
+check('the columns of a curved LED wall, and a wing meeting a flat wall, are not a clash', report.conflicts.length === 0, report.conflicts);
+report = spatialCheck([box("White Carpet (12' X 32')", undefined, 0, 0, 32, 12, 2, 2.1), box('Barstool', 'chair', 5, 5, 1.5, 1.5, 2, 5)]);
+check('gear standing on carpet is not a clash', report.conflicts.length === 0, report.conflicts);
+
+// A drape wing at 45 degrees: its axis box covers a light standing clear of it.
+{
+  const wing = box("White Drape 30'H x 10'W", 'drape', 0, 0, 7.1, 7.1, 0, 30);
+  const r = 3.55 * FT;
+  const h = 0.25 * FT;
+  wing.corners = [
+    { x: r - 5 * FT, y: r - 5 * FT - h }, { x: r + 5 * FT, y: r + 5 * FT - h }, { x: r + 5 * FT, y: r + 5 * FT + h }, { x: r - 5 * FT, y: r - 5 * FT + h },
+  ].map((p) => ({ x: p.x - h, y: p.y + h }));
+  const clear = box('Chauvet Maverick MK3 Wash', 'moving-light', 5, 0.5, 1.5, 1.5, 0, 2);
+  check('a light beside a turned drape wing is not a clash', spatialCheck([wing, clear]).conflicts.length === 0, spatialCheck([wing, clear]).conflicts);
+  const on = box('Chauvet Maverick MK3 Wash', 'moving-light', 2.8, 2.8, 1.5, 1.5, 0, 2);
+  check('a light on the turned drape line still clashes', spatialCheck([wing, on]).conflicts.length === 1);
+}
+
+const kiva = new SpecLibrary([]).resolve('L-Acoustics Kiva II');
+check('modern gear brings its real height and weight (Kiva II 6.6 in, 30.9 lb)', kiva.height === 66.1 && kiva.weightLb === 30.9 && !kiva.inferred, kiva);
 
 check('a 12" box corner block weighs 12.3 lb (F34 corner box)', publishedWeightLb(box('12" Box Truss Corner Block 2-Way Corner', 'truss', 0, 0, 1, 1, 0, 1)) === 12.3);
 check('a 20.5" corner block weighs 35 lb', publishedWeightLb(box('20.5" Box Truss Corner Block 6-Way Block', 'truss', 0, 0, 2, 2, 0, 2)) === 35);

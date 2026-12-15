@@ -16,7 +16,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import type { RVNode } from '../format/rv.js';
-import { measureNode, nodeCentre, shapeFacing } from '../format/edit.js';
+import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
@@ -50,6 +50,7 @@ import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
+import { gearModel } from '../renderer/src/gear-models.js';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const VIEW_MODES = new Set(['top', 'front', 'side', '3d']);
@@ -239,9 +240,9 @@ let describing: Session | null = null;
 
 /** Which way an item faces, clockwise on screen, 0 to 359. */
 function facingDegrees(node: RVNode): number | undefined {
-  const facing = shapeFacing(node);
+  const facing = facingClockwiseDegrees(node);
   if (facing == null) return undefined;
-  return ((Math.round((facing * 180) / Math.PI) % 360) + 360) % 360;
+  return ((Math.round(facing) % 360) + 360) % 360;
 }
 
 /** One object as an assistant sees it: where it is and how big, in feet. */
@@ -316,6 +317,7 @@ function describePlan(session: Session, args: Record<string, unknown>) {
   const frame = frameOf(session);
   const needle = typeof args.nameContains === 'string' ? args.nameContains.toLowerCase() : null;
   const limit = finite(args.limit) && args.limit >= 0 ? Math.min(1000, Math.floor(args.limit)) : 150;
+  const offset = finite(args.offset) && args.offset > 0 ? Math.floor(args.offset) : 0;
   const near =
     finite(args.nearXFt) && finite(args.nearYFt)
       ? { x: args.nearXFt, y: args.nearYFt, r: finite(args.radiusFt) && args.radiusFt > 0 ? args.radiusFt : 5 }
@@ -324,6 +326,7 @@ function describePlan(session: Session, args: Record<string, unknown>) {
   const seen = new Set<number>();
   const objects: Array<Record<string, unknown>> = [];
   let total = 0;
+  let matched = 0;
   for (const primitive of session.scene.primitives) {
     if (seen.has(primitive.selectId)) continue;
     seen.add(primitive.selectId);
@@ -332,9 +335,14 @@ function describePlan(session: Session, args: Record<string, unknown>) {
     total++;
     const name = nameOf(node);
     if (needle && !(name ?? '').toLowerCase().includes(needle)) continue;
-    if (objects.length >= limit) continue;
+    if (!near && (matched >= offset + limit || matched < offset)) {
+      matched++;
+      continue;
+    }
     const described = describeObject(node, frame, String(primitive.discipline ?? primitive.layer));
     if (near && Math.hypot(Number(described.xFt) - near.x, Number(described.yFt) - near.y) > near.r) continue;
+    matched++;
+    if (matched <= offset || objects.length >= limit) continue;
     objects.push(described);
   }
   const schedule = buildSchedule(session.loaded.document);
@@ -352,7 +360,12 @@ function describePlan(session: Session, args: Record<string, unknown>) {
       'The front of the room (stage end, where seating faces) is the bottom wall, y = room depth.',
     counts: schedule.groups.map((group) => ({ name: group.name, count: group.count })),
     objectsOnPlan: total,
+    matching: matched,
     listed: objects.length,
+    more:
+      matched > offset + objects.length
+        ? `${matched - offset - objects.length} more; call get_plan again with offset ${offset + objects.length} (or narrow it with nameContains / nearXFt)`
+        : undefined,
     objects,
   };
 }
@@ -407,6 +420,9 @@ function detailObject(
     }
   }
   if (node.children?.length) out.parts = node.children.length;
+  // Named gear drawn as its real fixture in Front/Side and 3D (gear-models.ts).
+  const model = typeof out.name === 'string' ? gearModel(out.name) : null;
+  if (model) out.model3d = { id: model.id, look: model.look, specIn: { w: +model.w.toFixed(1), d: +model.d.toFixed(1), h: +model.h.toFixed(1) } };
   const partners = linked?.(id).filter((other) => other !== id) ?? [];
   if (partners.length) out.linkedWith = partners;
   const item = joints?.get(id);
@@ -494,6 +510,11 @@ function searchTokens(text: string): string[] {
     .map((t) => (t.length > 3 && t.endsWith('s') && !/\d/.test(t) ? t.slice(0, -1) : t));
 }
 
+/** Pull sheet rows that say nothing on their own ("Package", "Case"). */
+const GENERIC_ROW_WORDS = new Set(['package', 'case', 'bag', 'kit', 'box', 'each', 'contain', 'item', 'misc']);
+/** Words that make two otherwise alike items different gear. */
+const KIND_WORDS = new Set(['wash', 'spot', 'beam', 'profile', 'case', 'cart', 'cable', 'adapter', 'amplifier', 'sub', 'subwoofer', 'barrel', 'clamp', 'bracket', 'cover']);
+
 /** How many query words a name holds; a bare number matches that size in inches or feet. */
 function matchScore(query: string[], name: string[]): number {
   let score = 0;
@@ -536,6 +557,26 @@ const ALIGN_MODES: Record<string, string> = {
 };
 
 /** Every placed item as a box in space, for clash and load checks. */
+/** The turned rectangle of an item set at an angle off the axes; none when it is square to them. */
+function turnedCorners(node: RVNode, box: { minX: number; minY: number; maxX: number; maxY: number }): Array<{ x: number; y: number }> | undefined {
+  const own = orientedExtent(node);
+  if (!own || Math.abs(Math.sin(2 * own.angleRadians)) < 0.05) return undefined;
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  const c = Math.cos(own.angleRadians);
+  const s = Math.sin(own.angleRadians);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([u, v]) => {
+    const x = (u! * own.width) / 2;
+    const y = (v! * own.height) / 2;
+    return { x: cx + x * c - y * s, y: cy + x * s + y * c };
+  });
+}
+
 export function spatialItems(session: Session): SpatialItem[] {
   const out: SpatialItem[] = [];
   // Items on an upper floor stand that much higher, so they never clash with the floor below.
@@ -556,6 +597,7 @@ export function spatialItems(session: Session): SpatialItem[] {
       bottom: item.elevation + (base?.get(item.nodeId) ?? 0),
       top: Math.max(item.top, item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
+      corners: node ? turnedCorners(node, box) : undefined,
     });
   }
   return out;
@@ -1275,6 +1317,78 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             case 'compare':
               needPlan();
               return { ok: true, result: { report: (await ctx.invoke('gear:reconcile', listIndex)) ?? null } };
+            case 'match': {
+              // Each pull sheet row against the library, so an assistant knows
+              // at once which gear it can place by name and which is missing,
+              // instead of a search_library call per row.
+              const gear = state();
+              const list = gear?.lists[listIndex];
+              if (!list) throw new Error('no gear list is open; import a pull sheet first (action "import")');
+              const inventory = (await ctx.invoke('inventory:list', '', null, null)) as {
+                items?: Array<{ name: string; department?: string; category?: string; view?: string; width?: number; height?: number }>;
+              };
+              const library = (inventory?.items ?? [])
+                .filter((item) => !item.view || item.view === 'plan' || item.view === 'top')
+                .map((item) => ({ item, tokens: searchTokens(`${item.name} ${item.category ?? ''}`) }));
+              const flat: Array<{ department: string; item: GearItem }> = [];
+              const walk = (department: string, items: GearItem[]) => {
+                for (const item of items) {
+                  flat.push({ department, item });
+                  walk(department, item.children);
+                }
+              };
+              for (const d of list.departments) walk(d.name, d.items);
+              // A model number ("SB15m", "ULXD2", "PXL") says more than "speaker".
+              // Not "4k", "1080p", "60hz", "12ru" or "nl4": those are specs any number of products share.
+              const isModel = (t: string) =>
+                t.length >= 3 && /\d/.test(t) && /[a-z]/.test(t) && !/^\d+(k|p|hz|w|v|a|u|ru|ch|mm|cm|m)$/.test(t) && !/^(nl|xlr|cat|dmx|sdi|hdmi)\d+$/.test(t);
+              const weight = (t: string) => (isModel(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
+              const matched: unknown[] = [];
+              const unsure: unknown[] = [];
+              const missing: unknown[] = [];
+              for (const { department, item } of flat) {
+                const words = searchTokens(item.description);
+                if (!words.length) continue;
+                const total = words.reduce((sum, w) => sum + weight(w), 0);
+                const scored = library
+                  .map(({ item: lib, tokens }) => {
+                    let hit = 0;
+                    for (const w of words) if (matchScore([w], tokens) > 0) hit += weight(w);
+                    return { lib, share: hit / total, model: words.some((w) => isModel(w) && matchScore([w], tokens) > 0) };
+                  })
+                  .filter((r) => r.share > 0)
+                  .sort((a, b) => b.share - a.share || a.lib.name.length - b.lib.name.length);
+                const top = scored[0];
+                const row = { itemId: item.id, department, quantity: item.quantity, description: item.description };
+                if (words.every((w) => GENERIC_ROW_WORDS.has(w))) continue;
+                // A different size or kind is a different thing: an 8' drape is not a 16' one, a wash light is
+                // not a spot, a speaker case is not the speaker.
+                const libWords = top ? searchTokens(top.lib.name) : [];
+                const sizes = (list: string[]) => list.filter((w) => /^\d+(\.\d+)?['"]/.test(w));
+                const sizeClash = sizes(words).length > 0 && sizes(libWords).length > 0 && !sizes(words).every((w) => libWords.includes(w));
+                const kindClash = [...KIND_WORDS].some((k) => words.includes(k) !== libWords.includes(k));
+                if (top && !sizeClash && !kindClash && ((top.model && top.share >= 0.5) || top.share >= 0.8)) {
+                  matched.push({ ...row, library: top.lib.name, widthFt: finite(top.lib.width) ? unitsToFeet(top.lib.width) : undefined, depthFt: finite(top.lib.height) ? unitsToFeet(top.lib.height) : undefined });
+                } else if (top && top.share >= 0.4) {
+                  unsure.push({ ...row, candidates: scored.slice(0, 3).map((r) => r.lib.name) });
+                } else {
+                  missing.push(row);
+                }
+              }
+              return {
+                ok: true,
+                result: {
+                  rows: flat.length,
+                  matched,
+                  unsure,
+                  missing,
+                  note:
+                    'matched: place by the library name. unsure: check the candidates with search_library. missing: not in the ' +
+                    'library (many are cables and parts nobody draws); for gear that is drawn, place the closest item and rename ' +
+                    'it, or add it with edit_gear.',
+                },
+              };
+            }
             case 'save': {
               const reply = (await ctx.invoke('gear:save', false)) as { ok?: boolean; reason?: string; path?: string; cancelled?: boolean } | null;
               if (!reply || reply.cancelled) return { ok: false, reason: 'the user cancelled' };
@@ -1716,8 +1830,15 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             columns: Math.max(1, Math.floor(Number(args.columns))),
             rows: Math.max(1, Math.floor(Number(args.rows))),
             name: typeof args.name === 'string' ? args.name : undefined,
+            rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
+            curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
           })) as EditReply & { wall?: unknown };
-          return finish(reply, { wall: reply.wall, buildList: reply.buildList });
+          if (!reply.ok) return finish(reply);
+          const made = Array.isArray(reply.created) ? (reply.created as number[]) : [];
+          // A curved wall is one piece per column: keep them together.
+          if (made.length > 1) await call('edit:group', made);
+          if (finite(args.elevationFt) && args.elevationFt > 0 && made.length) await setHeights(made, args.elevationFt);
+          return finish(reply, { wall: reply.wall, buildList: reply.buildList, pieces: made.length });
         }
 
         case 'export_plan': {
@@ -2053,6 +2174,27 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               continue;
             }
             const id = placed.created?.[0];
+            if (id != null && (finite(item.widthFt) || finite(item.depthFt))) {
+              // A size of its own (a 30 ft drape panel, a custom riser): resize,
+              // then put its centre back on the spot asked for.
+              if (!finite(item.widthFt) || !finite(item.depthFt) || item.widthFt <= 0 || item.depthFt <= 0) {
+                results.push({ name, ok: true, id, how: placed.method, sizeNote: 'give both widthFt and depthFt to size it' });
+                continue;
+              }
+              if (lastDoc) ctx.showDoc(lastDoc, false);
+              const sized = await call('plan:resize', id, feetToUnits(item.widthFt), feetToUnits(item.depthFt));
+              if (sized.doc) lastDoc = sized.doc;
+              if (sized.ok) {
+                if (lastDoc) ctx.showDoc(lastDoc, false);
+                const live = ctx.session();
+                const node = live?.index.byId.get(id);
+                if (live && node) {
+                  const now = drawnCentre(live, node);
+                  const moved = await call('edit:batch', 'move', [id], point.x - now.x, point.y - now.y, { allowOverlap: true });
+                  if (moved.doc) lastDoc = moved.doc;
+                }
+              }
+            }
             if (id != null && finite(item.rotationDeg) && item.rotationDeg % 360 !== 0) {
               const turned = await call('plan:rotate', id, item.rotationDeg);
               if (turned.doc) lastDoc = turned.doc;
@@ -2084,6 +2226,71 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               loadProblems: loadProblems?.length ? loadProblems : undefined,
             },
           };
+        }
+
+        case 'place_along': {
+          needPlan();
+          const name = typeof args.name === 'string' ? args.name.trim() : '';
+          if (!name) throw new Error('name is required (a library name from search_library)');
+          const arc = args.arc && typeof args.arc === 'object' ? (args.arc as Record<string, unknown>) : null;
+          const from = args.from && typeof args.from === 'object' ? (args.from as Record<string, unknown>) : null;
+          const to = args.to && typeof args.to === 'object' ? (args.to as Record<string, unknown>) : null;
+          let length: number;
+          let pointAt: (t: number) => { x: number; y: number; dir: number };
+          if (arc) {
+            requireNumbers(arc, ['centerXFt', 'centerYFt', 'radiusFt', 'startDeg', 'endDeg']);
+            const cx = Number(arc.centerXFt);
+            const cy = Number(arc.centerYFt);
+            const r = Number(arc.radiusFt);
+            const a0 = Number(arc.startDeg);
+            const a1 = Number(arc.endDeg);
+            if (!(r > 0)) throw new Error('arc.radiusFt must be more than 0');
+            length = (Math.abs(a1 - a0) * Math.PI * r) / 180;
+            const sense = a1 >= a0 ? 1 : -1;
+            pointAt = (t) => {
+              const a = ((a0 + (a1 - a0) * t) * Math.PI) / 180;
+              return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), dir: a0 + (a1 - a0) * t + 90 * sense };
+            };
+          } else if (from && to) {
+            requireNumbers(from, ['xFt', 'yFt']);
+            requireNumbers(to, ['xFt', 'yFt']);
+            const x0 = Number(from.xFt);
+            const y0 = Number(from.yFt);
+            const x1 = Number(to.xFt);
+            const y1 = Number(to.yFt);
+            length = Math.hypot(x1 - x0, y1 - y0);
+            const dir = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+            pointAt = (t) => ({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, dir });
+          } else {
+            throw new Error('give from and to (a straight line) or arc (centerXFt, centerYFt, radiusFt, startDeg, endDeg)');
+          }
+          let ts: number[];
+          if (finite(args.count) && args.count >= 1) {
+            const n = Math.min(200, Math.floor(args.count));
+            ts = n === 1 ? [0.5] : Array.from({ length: n }, (_, i) => i / (n - 1));
+          } else if (finite(args.spacingFt) && args.spacingFt > 0) {
+            const spacing = args.spacingFt;
+            if (length / spacing > 200) throw new Error('that spacing gives more than 200 items; space them wider or split the run');
+            const n = Math.floor(length / spacing + 1e-6) + 1;
+            ts = Array.from({ length: n }, (_, i) => (length ? (i * spacing) / length : 0));
+          } else {
+            throw new Error('give count (items, ends included) or spacingFt (center to center)');
+          }
+          const turnWith = args.turnWithPath !== false;
+          const offset = finite(args.rotationOffsetDeg) ? args.rotationOffsetDeg : 0;
+          const items = ts.map((t) => {
+            const p = pointAt(t);
+            return {
+              name,
+              xFt: Math.round(p.x * 1000) / 1000,
+              yFt: Math.round(p.y * 1000) / 1000,
+              rotationDeg: Math.round(((turnWith ? p.dir : 0) + offset) * 100) / 100,
+              ...(finite(args.widthFt) ? { widthFt: args.widthFt } : {}),
+              ...(finite(args.depthFt) ? { depthFt: args.depthFt } : {}),
+              ...(finite(args.elevationFt) ? { elevationFt: args.elevationFt } : {}),
+            };
+          });
+          return run('place_items', { items, allowOverlap: args.allowOverlap !== false });
         }
 
         case 'fill_seating': {
@@ -2198,6 +2405,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           requireNumbers(args, ['id']);
           const id = Number(args.id);
           if (!session.index.byId.has(id)) throw new Error(`no object with id ${id}; use get_plan`);
+          // An id from inside an object (its outline, a part) would take the
+          // size change and then refuse the name, leaving half an edit behind.
+          if (!session.scene.primitives.some((p) => p.selectId === id)) {
+            throw new Error(`id ${id} is part of an object, not an object; use the object's id from get_plan`);
+          }
           const steps: string[] = [];
           if (finite(args.widthFt) || finite(args.depthFt)) {
             requireNumbers(args, ['widthFt', 'depthFt']);

@@ -149,6 +149,8 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
+  clockwiseToPlanRadians,
+  planRadiansToClockwise,
   nodeCentre,
   resizeNode,
   measureNode,
@@ -452,7 +454,7 @@ import {
 } from './plan-folders.js';
 import { agentBridgeStatus, startAgentBridge, stopAgentBridge, type AgentDispatch } from './agent-bridge.js';
 import { createAgentDispatcher, spatialItems } from './agent-tools.js';
-import { isAgentTool, type BridgeCallReply } from '../agent/protocol.js';
+import { isAgentTool, unknownArguments, type BridgeCallReply } from '../agent/protocol.js';
 import { runMcpStdio } from '../agent/mcp-stdio.js';
 import { installShapeCatalog } from './shape-libraries.js';
 import {
@@ -1229,12 +1231,15 @@ function findDocNode(doc: RVDocument, id: number): RVNode | null {
  * After a successful place inside applyEdit: block, nudge, or allow overlap.
  * Returning ok:false rolls the place back via applyEdit.
  */
-/** The "turn while placing" angle from place options, in radians (0 when unset). */
+/**
+ * The "turn while placing" angle from place options (degrees clockwise on
+ * screen), as plan radians for `rotateNode` (0 when unset).
+ */
 function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
   const degrees = options?.rotate;
   if (typeof degrees !== 'number' || !Number.isFinite(degrees)) return 0;
   const wrapped = ((degrees % 360) + 360) % 360;
-  return wrapped === 0 ? 0 : (wrapped * Math.PI) / 180;
+  return wrapped === 0 ? 0 : clockwiseToPlanRadians(wrapped);
 }
 
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
@@ -2673,6 +2678,15 @@ function describePlanWindows(): Array<Record<string, unknown>> {
  * front.
  */
 const agentDispatch: AgentDispatch = async (tool, args) => {
+  const stray = unknownArguments(tool, args ?? {});
+  if (stray) {
+    return {
+      ok: false,
+      reason:
+        `${tool} does not take ${stray.unknown.join(', ')}; nothing was changed. ` +
+        `It takes: ${stray.takes.join(', ') || 'no arguments'}.`,
+    };
+  }
   if (tool === 'run_steps') {
     const steps = Array.isArray(args.steps) ? (args.steps as Array<{ tool?: unknown; args?: unknown }>) : [];
     if (!steps.length) return { ok: false, reason: 'steps must list at least one {tool, args}' };
@@ -2756,11 +2770,81 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
       },
     };
   }
-  if (tool === 'read_pdf_plan' || tool === 'build_from_pdf') return pdfAgentRequest(tool, args);
+  if (tool === 'read_pdf_plan') return pdfAgentRequest(tool, args);
+  if (tool === 'build_from_pdf') {
+    const built = await pdfAgentRequest(tool, args);
+    if (!built.ok || !Array.isArray(args.blocks) || !args.blocks.length) return built;
+    const placed = await placePdfBlocks(args);
+    return {
+      ...placed,
+      ok: built.ok && placed.ok,
+      reason: placed.ok ? undefined : `the plan was built, but the blocks were not placed: ${placed.reason}`,
+      result: { ...(built.result as Record<string, unknown>), blocks: placed.ok ? placed.result : undefined },
+    };
+  }
+  if (tool === 'place_pdf_blocks') return placePdfBlocks(args);
   const ctx = agentWindowContext();
   if (!ctx) return agentToolDispatch(tool, args);
   return withPlanContext(ctx, () => agentToolDispatch(tool, args));
 };
+
+/**
+ * Puts a library item on every copy of a repeated block on a CAD drawing
+ * (place_pdf_blocks): the window works out where the copies are, then they go
+ * in through place_items, 200 at a time. The drawing already spaced them, so
+ * they may touch.
+ */
+async function placePdfBlocks(args: Record<string, unknown>): Promise<BridgeCallReply> {
+  const picks = Array.isArray(args.blocks) ? (args.blocks as Array<Record<string, unknown>>) : [];
+  if (!picks.length) return { ok: false, reason: 'blocks must list at least one {id, name}; read_pdf_plan lists the ids' };
+  for (const pick of picks) {
+    if (typeof pick?.id !== 'string' || typeof pick?.name !== 'string' || !pick.name.trim()) {
+      return { ok: false, reason: 'each block needs id (e.g. "B1" from read_pdf_plan) and name (a library name from search_library)' };
+    }
+  }
+  const read = await pdfAgentRequest('pdf_block_positions', args);
+  if (!read.ok) return read;
+  const found = read.result as { items: Array<Record<string, unknown>>; unknown: string[] };
+  if (found.unknown.length) {
+    return { ok: false, reason: `no block ${found.unknown.join(', ')} on that page; read_pdf_plan lists the ids (B1, B2...)` };
+  }
+  if (!found.items.length) return { ok: false, reason: 'those blocks have no copies inside the room' };
+  const created: unknown[] = [];
+  const problems: unknown[] = [];
+  for (let i = 0; i < found.items.length; i += 200) {
+    const chunk = found.items.slice(i, i + 200);
+    const reply = await agentDispatch('place_items', { items: chunk, allowOverlap: true });
+    if (!reply.ok) {
+      return {
+        ok: false,
+        reason: `placed ${i} of ${found.items.length}, then place_items refused: ${reply.reason}. Undo takes back what was placed.`,
+      };
+    }
+    const result = (reply.result ?? {}) as Record<string, unknown>;
+    if (Array.isArray(result.results)) {
+      for (const r of result.results as Array<Record<string, unknown>>) {
+        if (r.ok && r.id != null) created.push(r.id);
+        else if (!r.ok) problems.push(r);
+      }
+    }
+    for (const key of ['clashes', 'loadProblems']) {
+      if (Array.isArray(result[key]) && (result[key] as unknown[]).length) problems.push(...(result[key] as unknown[]));
+    }
+  }
+  const byName: Record<string, number> = {};
+  for (const item of found.items) byName[String(item.name)] = (byName[String(item.name)] ?? 0) + 1;
+  return {
+    ok: true,
+    result: {
+      placed: created.length,
+      of: found.items.length,
+      byName,
+      ids: created.length <= 60 ? created : `${created.length} ids (first ${String(created[0])}, last ${String(created.at(-1))})`,
+      problems: problems.length ? problems.slice(0, 20) : undefined,
+      next: 'Check with get_plan_image. Chairs face away from their backs on the drawing; if a block came out turned, undo and give rotationOffsetDeg.',
+    },
+  };
+}
 
 /**
  * PDF floor plans are read in the window, not here: picking a room off a
@@ -7484,7 +7568,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return rotateNode(s.loaded.document, node, (degrees * Math.PI) / 180);
+      // Degrees clockwise on screen, as place_items' rotationDeg gives them.
+      return rotateNode(s.loaded.document, node, clockwiseToPlanRadians(degrees));
     }),
   );
 
@@ -8019,7 +8104,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle(
     'plan:led-wall',
-    (_event, x: number, y: number, request: { panel: string; columns: number; rows: number; name?: string }) => {
+    (
+      _event,
+      x: number,
+      y: number,
+      request: { panel: string; columns: number; rows: number; name?: string; rotationDeg?: number; curveDeg?: number },
+    ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {
         const result = addLedWall(s, x, y, request);
@@ -9401,7 +9491,9 @@ function seedSeatingTemplate(
               result = moveNode(s.loaded.document, node, moveDx, moveDy);
               break;
             case 'rotate': {
-              const radians = (a * Math.PI) / 180;
+              // Every caller gives degrees clockwise on screen: the Turn
+              // buttons, ] and [, Properties, the grip, 3D and the AI bridge.
+              const radians = clockwiseToPlanRadians(a);
               result = options?.pivot
                 ? rotateNodeAboutPoint(s.loaded.document, node, radians, options.pivot)
                 : rotatePivot
@@ -9410,12 +9502,13 @@ function seedSeatingTemplate(
               break;
             }
             case 'rotate-each': {
-              result = rotateNode(s.loaded.document, node, (a * Math.PI) / 180);
+              result = rotateNode(s.loaded.document, node, clockwiseToPlanRadians(a));
               break;
             }
             case 'orient': {
-              // Absolute facing in degrees — spin each piece in place to that angle.
-              const target = (a * Math.PI) / 180;
+              // Absolute facing in degrees clockwise on screen — spin each
+              // piece in place to that angle.
+              const target = clockwiseToPlanRadians(a);
               const current = shapeFacing(node) ?? 0;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
@@ -9757,10 +9850,12 @@ function seedSeatingTemplate(
     /** Degrees clockwise, normalised to [-180, 180) so nothing shows "512". */
     const normalise = (degrees: number): number =>
       Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    // Both angles are plan radians (counterclockwise on screen); Properties
+    // shows and takes degrees clockwise on screen.
     const facing = own
-      ? normalise((own.angleRadians * 180) / Math.PI)
+      ? normalise(planRadiansToClockwise(own.angleRadians))
       : shapeFacing(node) != null
-        ? normalise((shapeFacing(node)! * 180) / Math.PI)
+        ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;
     const chairsAround = isTableNode(node)
       ? (() => {

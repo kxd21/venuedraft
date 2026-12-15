@@ -3584,6 +3584,20 @@ export function App() {
     ]);
   }, [doc, visible, lockedLayers, lockedObjectIds, hiddenObjectIds]);
 
+  // What the 3D view leaves out: items on hidden layers and items hidden one
+  // by one in Layers, the same as the plan. Without this the 3D view drew every
+  // layer, and a hidden layer's labels still floated over the room as tags.
+  const hidden3dIds = useMemo(() => {
+    if (!doc) return undefined;
+    const ids = new Set<number>();
+    for (const p of doc.scene.primitives) {
+      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId)) continue;
+      ids.add(p.selectId);
+      ids.add(p.nodeId);
+    }
+    return ids.size ? ids : undefined;
+  }, [doc, visible, hiddenObjectIds]);
+
   const printPdf = useCallback(async () => {
     if (!doc || printBusy || visible.size === 0) return;
     setPrintBusy(true);
@@ -6688,7 +6702,9 @@ export function App() {
             nodeId: selection.nodeId,
             width: selection.widthUnits,
             height: selection.heightUnits,
-            angleDegrees: selection.angleDegrees,
+            // Properties shows degrees clockwise on screen; the canvas frame
+            // works in plan degrees (counterclockwise, plan y up).
+            angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
             canResize: canResizeSelection,
             canRotate: canTransformSelection,
           }
@@ -11513,6 +11529,7 @@ export function App() {
                     onSelect={setSelectedIds}
                     units={unitSystem}
                     warningIds={spaceWarningIds}
+                    hiddenIds={hidden3dIds}
                     editable={doc.editable}
                     snapStep={snapStep}
                     objectSnap={objectSnap}
@@ -11561,7 +11578,8 @@ export function App() {
                             y: selection.y,
                             width: selection.widthUnits,
                             height: selection.heightUnits,
-                            angle: selection.angleDegrees ?? 0,
+                            // Plan degrees (counterclockwise); Properties is clockwise.
+                            angle: -(selection.angleDegrees ?? 0),
                           }
                         : null
                     }
@@ -11603,6 +11621,7 @@ export function App() {
                   }))}
                   items={(() => {
                     const byOwner = new Map<number, ElevationItem>();
+                    const bounds = new Map<number, [number, number, number, number]>();
                     for (const prim of doc.scene.primitives) {
                       if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
                         continue;
@@ -11627,25 +11646,30 @@ export function App() {
                         if (y > maxY) maxY = y;
                       }
                       if (!Number.isFinite(minX)) continue;
+                      // One object can be drawn as several pieces (a straight
+                      // LED wall is a strip of column rectangles): it stands
+                      // up as the union of all of them, not its biggest piece.
                       const existing = byOwner.get(id);
+                      const seen = bounds.get(id);
+                      if (seen) {
+                        minX = Math.min(minX, seen[0]);
+                        minY = Math.min(minY, seen[1]);
+                        maxX = Math.max(maxX, seen[2]);
+                        maxY = Math.max(maxY, seen[3]);
+                      }
+                      bounds.set(id, [minX, minY, maxX, maxY]);
                       const width = Math.max(120, maxX - minX);
                       const height = Math.max(120, maxY - minY);
-                      const next: ElevationItem = {
+                      byOwner.set(id, {
                         id,
-                        name: prim.owner || prim.cls || `Object ${id}`,
+                        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
                         x: (minX + maxX) / 2,
                         y: (minY + maxY) / 2,
                         width,
                         height,
                         elevation: elevations3d.get(id) ?? 0,
                         floorBase: floorBase.get(id) ?? 0,
-                      };
-                      if (
-                        !existing ||
-                        next.width * next.height > existing.width * existing.height
-                      ) {
-                        byOwner.set(id, next);
-                      }
+                      });
                     }
                     return [...byOwner.values()];
                   })()}
