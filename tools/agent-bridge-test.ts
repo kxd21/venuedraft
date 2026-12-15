@@ -16,7 +16,7 @@ import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { AGENT_TOOLS, BRIDGE_FILE_NAME, NOT_LISTENING, readBridgeInfo } from '../src/agent/protocol.js';
+import { AGENT_TOOLS, BRIDGE_FILE_NAME, NOT_LISTENING, readBridgeInfo, unknownArguments } from '../src/agent/protocol.js';
 import { handleMcpMessage } from '../src/agent/mcp-stdio.js';
 import { startAgentBridge, stopAgentBridge } from '../src/main/agent-bridge.js';
 import { createAgentDispatcher } from '../src/main/agent-tools.js';
@@ -185,6 +185,102 @@ async function main() {
     invoked.some((c) => c.channel === 'plan:rotate' && c.args[0] === 9001 && c.args[1] === 90),
   );
   check('the window is shown the result', shown.length > 0 && shown.every((s) => !s.opened));
+
+  // place_along: a straight run turns every copy along it; an arc faces out.
+  invoked.length = 0;
+  const along = await dispatch('place_along', { name: 'Uplight', from: { xFt: 10, yFt: 10 }, to: { xFt: 10, yFt: 40 }, count: 4 });
+  const lights = invoked.filter((c) => c.channel === 'plan:place-gear');
+  check('place_along places count copies, ends included', along.ok && lights.length === 4, along);
+  check(
+    'place_along spaces them evenly down the line',
+    lights[0]?.args[2] === extent.maxY - 1200 && lights[3]?.args[2] === extent.maxY - 4800,
+    lights.map((c) => c.args),
+  );
+  check(
+    'place_along turns them to follow a line running down the screen',
+    invoked.filter((c) => c.channel === 'plan:rotate').every((c) => c.args[1] === 90),
+    invoked.filter((c) => c.channel === 'plan:rotate'),
+  );
+  invoked.length = 0;
+  await dispatch('place_along', { name: 'Chair', arc: { centerXFt: 50, centerYFt: 25, radiusFt: 10, startDeg: 180, endDeg: 360 }, spacingFt: Math.PI * 10 / 4 });
+  // Copies at 180°, 225°, 270° (top), 315°, 360°: each turned to its tangent,
+  // so the top one stays at 0° and faces up, away from the center.
+  const arcTurns = invoked.filter((c) => c.channel === 'plan:rotate').map((c) => ((Number(c.args[1]) % 360) + 360) % 360);
+  check(
+    'place_along on an arc places by spacing and faces copies out',
+    invoked.filter((c) => c.channel === 'plan:place-gear').length === 5 && arcTurns.sort((a, b) => a - b).join() === '45,90,270,315',
+    arcTurns,
+  );
+  // widthFt/depthFt size a placed item.
+  invoked.length = 0;
+  await dispatch('place_items', { items: [{ name: 'Drape', xFt: 20, yFt: 5, widthFt: 10, depthFt: 1 }] });
+  check(
+    'place_items with widthFt/depthFt resizes the new item',
+    invoked.some((c) => c.channel === 'plan:resize' && c.args[0] === 9001 && c.args[1] === 1200 && c.args[2] === 120),
+    invoked.map((c) => c.channel),
+  );
+  // Unknown arguments are named back instead of being ignored.
+  const stray = unknownArguments('set_height', { ids: [1], elevationFt: 3 });
+  check('an argument a tool does not take is caught', !!stray && stray.unknown.join() === 'elevationFt' && stray.takes.includes('heightFt'), stray);
+  check('"id" is allowed where a tool takes "ids"', unknownArguments('move_objects', { id: 5, dxFt: 1, dyFt: 0 }) === null);
+  check('known arguments pass', unknownArguments('place_items', { items: [], allowOverlap: true }) === null);
+  // get_plan pages through a big plan.
+  const paged = (await dispatch('get_plan', { limit: 1, offset: 0 })).result as { listed: number; matching: number; more?: string };
+  check('get_plan says how to page on', paged.listed <= 1 && (paged.matching <= 1 || /offset 1/.test(paged.more ?? '')), paged);
+
+  // gear_list match: pull sheet rows sorted against the library in one call.
+  {
+    const row = (id: string, quantity: number, description: string) => ({ id, quantity, description, children: [], checked: false, note: '' });
+    const matcher = createAgentDispatcher({
+      invoke: async (channel) =>
+        channel === 'inventory:list'
+          ? {
+              items: [
+                { name: 'L-Acoustics Kiva II', category: 'speaker', width: 160, height: 100 },
+                { name: 'Chauvet Maverick MK3 Spot', width: 200, height: 200 },
+                { name: 'Velour Drape 16\'H x 5\'W', width: 600, height: 12 },
+                { name: 'ATEM 2 M/E Constellation 4K', width: 200, height: 100 },
+              ],
+            }
+          : { ok: true },
+      session: () => session,
+      capturePng: async () => null,
+      showDoc: () => undefined,
+      openPlan: async () => null,
+      gearState: () => ({
+        dirty: false,
+        lists: [
+          {
+            title: 'Pull',
+            departments: [
+              {
+                id: 'd1',
+                name: 'Audio',
+                items: [
+                  row('a', 16, 'L-Acoustics Kiva II Passive Speaker'),
+                  row('b', 2, 'Kiva II Case'),
+                  row('c', 4, 'Chauvet Professional Maverick MK3 Wash'),
+                  row('d', 10, "Black Velour Drape w/ Pockets - 8'H x 5'W"),
+                  row('e', 30, "HDMI 4K (60 Frame/Sec) - 15'"),
+                  row('f', 1, 'Shure Axient AD4D Dual Wireless Mic Package'),
+                ],
+              },
+            ],
+          },
+        ],
+      } as never),
+    });
+    const reply = await matcher('gear_list', { action: 'match' });
+    const result = (reply.result ?? {}) as { matched?: Array<{ description: string; library: string }>; unsure?: unknown[]; missing?: Array<{ description: string }> };
+    const matchedNames = (result.matched ?? []).map((m) => m.description);
+    check('a pull sheet row is matched to its library item', matchedNames.length === 1 && result.matched?.[0]?.library === 'L-Acoustics Kiva II', result);
+    check(
+      'a case, a wash for a spot, another drape height and a 4K cable are not matched',
+      !matchedNames.some((d) => /Case|Wash|8'H|HDMI/.test(d)),
+      matchedNames,
+    );
+    check('gear the library lacks is listed as missing', (result.missing ?? []).some((m) => m.description.startsWith('Shure Axient')), result.missing);
+  }
 
   await dispatch('move_objects', { ids: [5, 6], dxFt: 2.5, dyFt: -1 });
   const moved = invoked.at(-1)!;

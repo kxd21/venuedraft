@@ -42,6 +42,7 @@
     "dev:e2e": "node tools/dev-e2e.mjs",
     "mcp": "tsx tools/groundplan-mcp.ts",
     "mcp:live": "tsx tools/groundplan-mcp-live.ts",
+    "agent:cloud": "node tools/agent-cloud.mjs",
     "make:stream-deck": "tsx tools/make-stream-deck-plugin.ts",
     "pack:stream-deck": "tsx tools/make-stream-deck-plugin.ts --pack",
     "test:agent": "tsx tools/agent-bridge-test.ts",

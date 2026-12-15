@@ -15,6 +15,8 @@
 import { readPdfPageVectors } from '../src/format/pdf-vectors.js';
 import { analyzePdfFoundation, foundationSeatCount, readDimensionLabel } from '../src/format/pdf-foundation.js';
 import { pickRasterRoom } from '../src/format/raster-room.js';
+import { parseScaleText } from '../src/format/pdf-symbols.js';
+import type { PdfPath, PdfPoint } from '../src/format/pdf-vectors.js';
 import { UNITS_PER_FOOT, loadBuffer } from '../src/format/index.js';
 import { createBlankPlan } from '../src/format/blank.js';
 import { indexDocument, nodeCentre } from '../src/format/edit.js';
@@ -250,6 +252,100 @@ async function main(): Promise<void> {
     diff = ((diff % 360) + 360) % 360;
     check('the ring turns by the requested angle', near(diff, 45, 3), diff.toFixed(1));
   }
+
+  // ---------------------------------------------------------------- 4. CAD show drawings
+  // A Vectorworks seating plan: no dimension labels, tens of thousands of
+  // short lines, and every chair a copy of one symbol, some turned 15°.
+  {
+    const ppf = 18; // 1/4" = 1'
+    // A chair 17 in x 21 in with a curved back: most vertices sit on the back.
+    const chair: PdfPoint[] = [
+      { x: -8.5, y: -10.5 },
+      { x: 8.5, y: -10.5 },
+      { x: 8.5, y: 6 },
+      ...Array.from({ length: 9 }, (_, i) => {
+        const a = (i / 8) * Math.PI;
+        return { x: 8.5 * Math.cos(a), y: 6 + 4.5 * Math.sin(a) };
+      }),
+      { x: -8.5, y: 6 },
+    ].map((p) => ({ x: (p.x / 12) * ppf, y: (p.y / 12) * ppf }));
+    const copy = (cx: number, cy: number, deg: number): PdfPath => {
+      const r = (deg * Math.PI) / 180;
+      return {
+        points: chair.map((p) => ({ x: cx + p.x * Math.cos(r) - p.y * Math.sin(r), y: cy + p.x * Math.sin(r) + p.y * Math.cos(r) })),
+        closed: true,
+        curved: true,
+        stroked: true,
+        filled: false,
+        stroke: '#000000',
+        fill: '#000000',
+        lineWidth: 0.5,
+        group: 0,
+      };
+    };
+    const line = (a: PdfPoint, b: PdfPoint, w = 0.5): PdfPath => ({
+      points: [a, b],
+      closed: false,
+      curved: false,
+      stroked: true,
+      filled: false,
+      stroke: '#000000',
+      fill: '#000000',
+      lineWidth: w,
+      group: 0,
+    });
+    const paths: PdfPath[] = [];
+    // Room 100 ft x 60 ft in heavy walls, offset on a big sheet.
+    const x0 = 300;
+    const y0 = 200;
+    const room = [
+      { x: x0, y: y0 },
+      { x: x0 + 100 * ppf, y: y0 },
+      { x: x0 + 100 * ppf, y: y0 + 60 * ppf },
+      { x: x0, y: y0 + 60 * ppf },
+    ];
+    room.forEach((p, i) => paths.push(line(p, room[(i + 1) % 4]!, 4)));
+    // Hatching and detail: 30,000 short thin lines, the load that used to take minutes.
+    let seed = 7;
+    const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 30000; i++) {
+      const p = { x: x0 + rand() * 100 * ppf, y: y0 + rand() * 60 * ppf };
+      paths.push(line(p, { x: p.x + 3 + rand() * 6, y: p.y + rand() * 3 }));
+    }
+    // 10 rows of 20 chairs facing down the page, plus two wings turned ±15°.
+    const truth: Array<{ x: number; y: number; deg: number }> = [];
+    for (let row = 0; row < 10; row++) {
+      for (let c = 0; c < 20; c++) truth.push({ x: x0 + (30 + c * 2) * ppf, y: y0 + (50 - row * 3) * ppf, deg: 0 });
+      for (let c = 0; c < 6; c++) truth.push({ x: x0 + (8 + c * 2) * ppf, y: y0 + (48 - row * 3 + c * 0.5) * ppf, deg: 15 });
+      for (let c = 0; c < 6; c++) truth.push({ x: x0 + (82 + c * 2) * ppf, y: y0 + (48 - row * 3 - c * 0.5) * ppf, deg: -15 });
+    }
+    for (const t of truth) paths.push(copy(t.x, t.y, t.deg), { ...copy(t.x, t.y, t.deg), closed: false });
+    const page = { width: 2600, height: 1600, paths, texts: [] };
+
+    const started = Date.now();
+    const f = analyzePdfFoundation(page);
+    const took = Date.now() - started;
+    check('a 30,000-line show drawing reads in under 10 s', took < 10_000, `${took} ms`);
+    check('its room is found', !!f.room, f.reason);
+    const chairs = f.blocks[0];
+    check('every copy of the chair symbol is one block', chairs?.instances.length === truth.length, `${chairs?.instances.length} of ${truth.length}`);
+    check('the chair block is 17 x 21 in', !!chairs && near(chairs.width, (17 / 12) * ppf, 0.5) && near(chairs.depth, (21 / 12) * ppf, 0.5), chairs ? `${chairs.width} x ${chairs.depth}` : undefined);
+    check('the scale is guessed as 1/4" = 1\' from the chairs', f.scale.source === 'chairs' && near(f.scale.unitsPerPoint, UNITS_PER_FOOT / 18, 0.01), f.scale.note);
+    check('the room comes out 100 x 60 ft', near(f.roomWidth / UNITS_PER_FOOT, 100, 0.5) && near(f.roomDepth / UNITS_PER_FOOT, 60, 0.5), `${f.roomWidth} x ${f.roomDepth}`);
+    const turns = new Map<number, number>();
+    for (const i of chairs?.instances ?? []) turns.set(Math.round(i.rotation), (turns.get(Math.round(i.rotation)) ?? 0) + 1);
+    check('the wings are turned ±15°', turns.get(0) === 200 && turns.get(15) === 60 && turns.get(-15) === 60, JSON.stringify([...turns]));
+    check('each copy lands on its spot', !!chairs && truth.every((t) => chairs.instances.some((i) => near(i.x, t.x, 1.5) && near(i.y, t.y, 2))));
+    // The curved back is the heavy side: up the page (90°), so they face down.
+    check('the chair back is found', chairs?.heavySideDeg !== null && near(chairs?.heavySideDeg ?? 0, 90, 5), String(chairs?.heavySideDeg));
+    const stated = analyzePdfFoundation(page, { pointsPerFoot: 36 });
+    check('a stated scale wins', stated.scale.source === 'stated' && near(stated.roomWidth / UNITS_PER_FOOT, 50, 0.5));
+  }
+  check('1/4" = 1\' is 18 points a foot', parseScaleText('1/4" = 1\'') === 18);
+  check('3/16" = 1\'-0" reads', parseScaleText('3/16" = 1\'-0"') === 13.5);
+  check('1:48 is the same as 1/4" = 1\'', parseScaleText('1:48') === 18);
+  check('1/8in=1ft reads', parseScaleText('1/8in=1ft') === 9);
+  check('nonsense is refused', parseScaleText('quarter inch') === null);
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);
