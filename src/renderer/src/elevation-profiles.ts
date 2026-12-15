@@ -80,7 +80,7 @@ export const TECH_DRAPE = /\btech(nical)?\s*drape\b|\bfoh\s*drape\b|\btech\s*(ta
  * Height of a drape section from its name, in plan units. Drape is named
  * length by height ("10' x 8' Pipe and Drape"), so a two-part size gives the
  * height second. Tech drape defaults to 4′, other drape to 8′, and no drape
- * stands over 16′.
+ * stands over 30′ (the tallest triple-upright pipe and drape).
  */
 export function drapeHeight(name: string): number {
   return Math.min(drapeHeightAsNamed(name), DRAPE_MAX);
@@ -107,8 +107,8 @@ export function lightTreeTop(name: string): number {
   return lightTreeStyle(name) === 'pipe' ? 10 * FT : 12 * FT;
 }
 
-/** Drape stands at most 16′: uprights go no higher. */
-export const DRAPE_MAX = 16 * FT;
+/** Drape stands at most 30′: triple uprights go no higher. */
+export const DRAPE_MAX = 30 * FT;
 /** A drape section is 10′ wide. */
 export const DRAPE_SECTION = 10 * FT;
 
