@@ -1,4 +1,7 @@
 /** Settings → Graphics: Auto picks Fast on built-in Intel or software graphics. */
+import * as THREE from 'three';
+import { Kit } from '../src/renderer/src/gear3d/kit.js';
+import { buildGear } from '../src/renderer/src/gear3d/recipes.js';
 import { graphicsQuality, isGraphicsSetting, isWeakGpuName, shadowMapSize, viewPixelRatios } from '../src/renderer/src/graphics-quality.js';
 
 let failed = 0;
@@ -32,6 +35,20 @@ check('High caps a 3x screen at 2x', viewPixelRatios('high', 3, false).rest === 
 check('software graphics is always 1x', viewPixelRatios('high', 2, true).rest === 1);
 check('a 1x screen stays 1x', viewPixelRatios('fast', 1, false).rest === 1);
 check('Fast shadows are smaller', shadowMapSize('fast') < shadowMapSize('high'));
+
+// Lite detail: the same gear in far fewer triangles, at the same size.
+const chair = (lite: boolean) => {
+  const k = new Kit({ lite });
+  const w = 0.52, d = 0.59;
+  buildGear(k, { name: 'Chair 20.5W X 23.23D', w, d, trim: 5, outline: [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]] });
+  const model = k.build();
+  const tris = model.pieces.reduce((n, p) => n + (p.geometry.index ? p.geometry.index.count : p.geometry.attributes.position!.count) / 3, 0);
+  return { tris, size: model.box.getSize(new THREE.Vector3()) };
+};
+const full = chair(false);
+const lite = chair(true);
+check('lite chair has under a third of the triangles', lite.tris * 3 < full.tris, `${full.tris} → ${lite.tris}`);
+check('lite chair is the same size', lite.size.distanceTo(full.size) < 0.02, `${full.size.toArray().map((v) => v.toFixed(3))} vs ${lite.size.toArray().map((v) => v.toFixed(3))}`);
 
 if (failed) {
   console.error(`${failed} graphics quality check(s) failed`);

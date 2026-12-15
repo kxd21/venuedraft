@@ -95,6 +95,8 @@ interface Props {
   onMove?: (dx: number, dy: number) => Promise<unknown>;
   onRotate?: (degrees: number, pivot?: { x: number; y: number }) => Promise<unknown>;
   onLift?: (ids: number[], elevation: number | null) => Promise<unknown>;
+  /** Adds a plan text label at a plan point (seat view's Text tool). */
+  onAddText?: (text: string, x: number, y: number) => Promise<unknown>;
   onDuplicate?: () => void;
   /** Option/Alt-drag: place a copy of the selection (and its chairs) this far away, plan units. */
   onCopy?: (dx: number, dy: number) => Promise<unknown> | void;
@@ -217,8 +219,8 @@ const FIXTURE = new Set<string>(['moving-light', 'par-light', 'ellipsoidal']);
 /** Gear a material lift can carry on its forks, drawn without its own stand. */
 const LIFTABLE = new Set<string>(['speaker', 'moving-light', 'par-light', 'ellipsoidal', 'light-batten', 'generic']);
 
-function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number): BuiltModel | null {
-  const kit = new Kit();
+function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false): BuiltModel | null {
+  const kit = new Kit({ lite });
   const phi = facingAngle(it);
   const c = Math.cos(phi);
   const s = Math.sin(phi);
@@ -281,7 +283,17 @@ function rectsTouch(a: Item3D, b: Item3D, pad: number): boolean {
   return true;
 }
 
-export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, hidden?: ReadonlySet<number>, floors?: Floors3D): Built {
+/** Gear repeated at least this often is drawn in lite detail when graphics is Fast. */
+export const LITE_REPEAT = 12;
+
+export function buildScene(
+  room: Room3D,
+  ceilingUnits: number,
+  paper: boolean,
+  hidden?: ReadonlySet<number>,
+  floors?: Floors3D,
+  quality: GraphicsQuality = 'high',
+): Built {
   const scene = new THREE.Scene();
   const disposables: Array<{ dispose: () => void }> = [];
   const pick: THREE.Object3D[] = [];
@@ -640,7 +652,10 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
   const one = new THREE.Vector3(1, 1, 1);
   for (const list of groups.values()) {
     const first = list[0]!;
-    const model = buildModel(first, trim, ceiling, mountOf(first), flown.get(first.id));
+    // A ballroom of chairs is millions of triangles; on built-in graphics
+    // (Fast) the many copies get the lite build of the same shape.
+    const lite = quality === 'fast' && list.length >= LITE_REPEAT;
+    const model = buildModel(first, trim, ceiling, mountOf(first), flown.get(first.id), lite);
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);
@@ -1356,6 +1371,10 @@ export function Plan3DView(props: Props) {
     let slow = false;
     let gpuWaits = 0;
     let gpuBehind = 0;
+    // Frames in a row the camera has actually moved. A click or a held
+    // button alone must not change the resolution: each change resizes the
+    // canvas, and on built-in graphics that showed as a flash.
+    let movingFrames = 0;
     // Keep at most one frame in flight. Without this, a fast hand on slow
     // graphics queues frames faster than they are drawn, until one wait runs
     // so long that the browser resets graphics (a blank view).
@@ -1381,6 +1400,18 @@ export function Plan3DView(props: Props) {
       const moving = st.walk.takesControl() ? st.walk.tick() : st.seat.takesControl() ? st.seat.tick() : controls.update();
       drawing = false;
       if (updateWalls(st.built, camera, st.seat.seated || st.walk.active ? 'up' : wallModeRef.current)) renderer.shadowMap.needsUpdate = true;
+      const motion = gesture || moving;
+      movingFrames = moving ? movingFrames + 1 : 0;
+      // Pick the resolution before drawing, never after: resizing the canvas
+      // clears it, and a cleared canvas left on screen is a blank flash.
+      const r = ratios();
+      const want =
+        movingFrames >= 3 && (slow || r.moving < r.rest)
+          ? slow ? 1 : r.moving
+          : motion
+            ? renderer.getPixelRatio() // paused mid-gesture: hold what we have
+            : r.rest;
+      if (renderer.getPixelRatio() !== want) renderer.setPixelRatio(want);
       const t0 = performance.now();
       renderer.render(st.built.scene, camera);
       const took = performance.now() - t0;
@@ -1393,17 +1424,12 @@ export function Plan3DView(props: Props) {
         st.retired = null;
       }
       st.seat.afterRender();
-      const motion = gesture || moving;
-      if (motion && !slow && (took > 14 || gpuBehind > 0)) slow = true;
-      const r = ratios();
-      const want = motion ? (slow ? 1 : r.moving) : r.rest;
-      const changed = renderer.getPixelRatio() !== want;
-      if (changed) renderer.setPixelRatio(want);
+      if (movingFrames >= 3 && !slow && (took > 14 || gpuBehind > 0)) slow = true;
       if (motion || settle-- > 0) frame = requestAnimationFrame(draw);
       else {
         slow = false;
-        // The still, sharp picture after the view comes to rest.
-        if (changed) frame = requestAnimationFrame(draw);
+        // Come back to the still, sharp picture if this frame was a light one.
+        if (renderer.getPixelRatio() !== r.rest) frame = requestAnimationFrame(draw);
       }
     };
     const request = () => {
@@ -1529,8 +1555,13 @@ export function Plan3DView(props: Props) {
         renderer,
         request,
         built: () => stateRef.current?.built ?? null,
-        // Seat view has the pointer while you pick a seat, sit, or measure.
-        busy: () => !!stateRef.current?.seat && (stateRef.current.seat.active || stateRef.current.seat.measuring || stateRef.current.walk?.active),
+        // Seat view has the pointer while you pick a seat, measure or add
+        // text. Seated, drags on selected items still move them (Move).
+        busy: () => {
+          const st = stateRef.current;
+          return !!st?.seat && (st.seat.mode === 'pick' || st.seat.measuring || st.seat.texting || !!st.walk?.active);
+        },
+        seated: () => !!stateRef.current?.seat.seated,
         floorLevel: () => {
           const st = stackedRef.current;
           const f = st?.floors.find((fl) => fl.id === st.active);
@@ -1614,6 +1645,16 @@ export function Plan3DView(props: Props) {
           liveRef.current.planScene.primitives
             .filter((p) => p.type === 'text' && p.text && p.pts.length >= 2)
             .map((p) => ({ x: p.pts[0]!, y: p.pts[1]!, text: p.text! })),
+        // Text labels only, not the figures on dimension lines.
+        labels: () => {
+          const hidden = live.current.props.hiddenIds;
+          return liveRef.current.planScene.primitives
+            .filter((p) => p.type === 'text' && p.discipline !== 'measurements' && p.text && p.pts.length >= 2 && !hidden?.has(p.nodeId))
+            .map((p) => ({ x: p.pts[0]!, y: p.pts[1]!, text: p.text! }));
+        },
+        addText: (text, x, y) => live.current.props.onAddText?.(text, x, y),
+        canAddText: () => !!(live.current.props.editable && live.current.props.onAddText),
+        editing: () => live.current.editing,
         select: (id, extend) => {
           const { onSelect: select, selectedIds: ids } = liveRef.current;
           if (id == null) select([]);
@@ -1720,7 +1761,7 @@ export function Plan3DView(props: Props) {
         if (a && Math.hypot(a.x - it.x, a.y - it.y) > 1) it.facing = Math.atan2(a.y - it.y, a.x - it.x);
       }
     }
-    const built = buildScene(room, ceiling, paper, hiddenIds, stacked);
+    const built = buildScene(room, ceiling, paper, hiddenIds, stacked, graphicsQuality(graphicsSetting3d));
     built.scene.environment = st.env;
     built.scene.environmentIntensity = 0.35;
     built.scene.background = new THREE.Color(paper ? '#f4f4f2' : '#0b0b0c');
@@ -1859,6 +1900,11 @@ export function Plan3DView(props: Props) {
     editRef.current?.refresh();
   }, [editOn]);
 
+  // Seated, Move changes what a click does: the seat bar's hint says so.
+  useEffect(() => {
+    stateRef.current?.seat.editChanged();
+  }, [editing]);
+
   // The height field shows the first selected item's height.
   const selectionKey = selectedIds.join(',');
   const currentHeight = useMemo(() => {
@@ -1978,6 +2024,15 @@ export function Plan3DView(props: Props) {
   };
   const saveViewRef = useRef(saveView);
   saveViewRef.current = saveView;
+  // The AI bridge turns Edit (Move, from a seat) on and off through this.
+  useEffect(() => {
+    if (!canEdit) return;
+    const edit = { get: () => live.current.editing, set: (on: boolean) => setEditOn(on) };
+    seatControl.edit = edit;
+    return () => {
+      if (seatControl.edit === edit) seatControl.edit = null;
+    };
+  }, [canEdit]);
   // The window's AI bridge reaches saved views through this.
   useEffect(() => {
     seatControl.views = { save: (name) => saveViewRef.current(name), reload: () => setViewsToken((t) => t + 1), list: () => viewsRef.current };
@@ -1994,7 +2049,7 @@ export function Plan3DView(props: Props) {
 
   return (
     <div
-      className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
+      className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
       ref={wrapRef}
       role="application"
       aria-label="3D view of the plan"
@@ -2372,6 +2427,8 @@ export function Plan3DView(props: Props) {
             distances: (on) => stateRef.current?.seat.setDistances(on),
             show: (patch) => stateRef.current?.seat.setShow(patch),
             measuring: (on) => stateRef.current?.seat.setMeasuring(on),
+            texting: (on) => stateRef.current?.seat.setTexting(on),
+            edit: (on) => setEditOn(on),
             undo: () => stateRef.current?.seat.undoMeasurement(),
             clear: () => stateRef.current?.seat.clearMeasurements(),
             present: () => stateRef.current?.seat.togglePresent(),
@@ -2391,6 +2448,7 @@ export function Plan3DView(props: Props) {
             deleteView: (id) => void writeViews(viewsRef.current.filter((v) => v.id !== id)),
           }}
           views={views}
+          editing={canEdit ? editing : undefined}
         />
       )}
     </div>

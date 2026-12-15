@@ -807,7 +807,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'plan only, no toolbars, for showing a client). Your coordinates stay the same in every view. Use ' +
       'get_plan_image with view to look at the result. interfaceSize sets how big text and buttons are, like Settings → ' +
       'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks. ' +
-      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs), "high" is ' +
+      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs) with lighter ' +
+      'models for gear repeated many times, such as a room of chairs; "high" is ' +
       'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
       'when the user says the app or 3D is slow or laggy.',
     inputSchema: {
@@ -843,12 +844,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'between the selected objects in turn. show picks which of those. turnRightDeg/turnUpDeg turn the eye. "rate" ' +
       'colors every chair good/fair/poor by its view of the screens (distance in picture heights, angle off the screen, ' +
       'gear in the way; with no screens, the stage) and returns the counts, the current seat\'s rating and the worst ' +
-      'seats with reasons; "worst" sits in the worst one. ratings: false turns the colors off.',
+      'seats with reasons; "worst" sits in the worst one. ratings: false turns the colors off. edit: true turns on ' +
+      'Move so the user can drag selected items from the seat (a click on a chair then selects it; double-click sits); ' +
+      'you move items with move_objects as usual and the seat stays (the eye follows if its own chair moves). ' +
+      'textTool: true lets the user click a spot and type a label; add_label adds one yourself, and plan labels inside ' +
+      'the room show as tags in 3D.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['sit', 'next', 'previous', 'pick', 'exit', 'status', 'measure', 'clear', 'rate', 'worst'] },
         ratings: { type: 'boolean', description: 'Turn seat ratings on or off' },
+        edit: { type: 'boolean', description: 'Turn Move on or off: the user drags selected items from the seat' },
+        textTool: { type: 'boolean', description: 'Turn the Text tool on or off: the user clicks a spot and types' },
         ids: { type: 'array', items: { type: 'number' }, description: 'measure: two object ids' },
         points: {
           type: 'array',

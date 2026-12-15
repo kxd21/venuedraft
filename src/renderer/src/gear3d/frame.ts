@@ -10,7 +10,9 @@
  * Every conversion between plan units and world metres goes through here.
  */
 import { UNITS_PER_INCH } from '../../../format/units.js';
-import { IN } from './kit.js';
+// Metres per inch, as in kit.ts; kept here so the 2D app can use these
+// helpers without loading the 3D engine (three.js) at startup.
+const IN = 0.0254;
 
 /** World metres per plan unit. */
 export const M = IN / UNITS_PER_INCH;

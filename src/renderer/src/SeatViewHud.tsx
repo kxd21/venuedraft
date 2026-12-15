@@ -22,6 +22,10 @@ export interface SeatActions {
   distances: (on: boolean) => void;
   show: (patch: Partial<DistanceKinds>) => void;
   measuring: (on: boolean) => void;
+  /** Text tool: click a spot, type, Enter. */
+  texting: (on: boolean) => void;
+  /** 3D Edit on or off (move items from the seat). */
+  edit: (on: boolean) => void;
   undo: () => void;
   clear: () => void;
   present: () => void;
@@ -42,9 +46,11 @@ interface Props {
   state: SeatState;
   act: SeatActions;
   views: SavedView[];
+  /** 3D Edit is on; undefined when the plan can't be edited. */
+  editing?: boolean;
 }
 
-export function SeatViewHud({ state, act, views }: Props) {
+export function SeatViewHud({ state, act, views, editing }: Props) {
   const tools = (
     <>
       <button
@@ -58,6 +64,19 @@ export function SeatViewHud({ state, act, views }: Props) {
         <RulerIcon />
         Measure
       </button>
+      {editing !== undefined ? (
+        <button
+          type="button"
+          className={`seat-toggle${state.texting ? ' is-on' : ''}`}
+          aria-pressed={state.texting}
+          aria-keyshortcuts="T"
+          title="Click a spot to add text there (T)"
+          onClick={() => act.texting(!state.texting)}
+        >
+          <TextIcon />
+          Text
+        </button>
+      ) : null}
       <DistancesButton state={state} act={act} views={views} />
       <button
         type="button"
@@ -106,6 +125,19 @@ export function SeatViewHud({ state, act, views }: Props) {
               <Chevron dir="right" />
             </button>
             <span className="seat-sep" aria-hidden="true" />
+            {editing !== undefined ? (
+              <button
+                type="button"
+                className={`seat-toggle${editing ? ' is-on' : ''}`}
+                aria-pressed={editing}
+                aria-keyshortcuts="E"
+                title={editing ? 'Stop moving items (E)' : 'Move items from this seat: select, then drag (E)'}
+                onClick={() => act.edit(!editing)}
+              >
+                <MoveIcon />
+                Move
+              </button>
+            ) : null}
             {tools}
             <span className="seat-sep" aria-hidden="true" />
             <button type="button" className="seat-outline" title="Turn back to the stage (R, or double-click)" onClick={act.lookAhead}>
@@ -115,7 +147,9 @@ export function SeatViewHud({ state, act, views }: Props) {
               Done
             </button>
           </div>
-          <p className="seat-hint">Drag to look around, pinch to zoom, or click another chair to move.</p>
+          <p className="seat-hint">
+            {editing ? 'Drag a selected item to move it. Double-click a chair to sit in it.' : 'Drag to look around, pinch to zoom, or click another chair to move.'}
+          </p>
         </div>
       ) : (
         <div className="seat-bar is-top" role="toolbar" aria-label="Seat view and measuring">
@@ -158,6 +192,13 @@ export function SeatViewHud({ state, act, views }: Props) {
             </button>
           ) : null}
           <button type="button" className="seat-link is-strong" title="Stop measuring and keep the measurements (Esc)" onClick={() => act.measuring(false)}>
+            Done
+          </button>
+        </div>
+      ) : state.texting ? (
+        <div className="seat-banner is-measure" role="status">
+          <span>Click where the text goes.</span>
+          <button type="button" className="seat-link is-strong" title="Stop adding text (Esc)" onClick={() => act.texting(false)}>
             Done
           </button>
         </div>
@@ -431,6 +472,7 @@ function KeysCard({ seated, onClose }: { seated: boolean; onClose: () => void })
   const rows: Array<[string, string]> = [
     ['M', 'Measure: click two spots'],
     ['Backspace', 'Take off the last measurement'],
+    ['T', 'Text: click a spot, type, Enter'],
     ['D', 'Show or hide distances'],
     ['G', 'Rate seats by their view'],
     ['F', 'Present: hide the panels'],
@@ -441,6 +483,7 @@ function KeysCard({ seated, onClose }: { seated: boolean; onClose: () => void })
           ['Pinch', 'Zoom'],
           ['[  ]', 'Previous / next seat'],
           ['R', 'Face the stage'],
+          ['E', 'Move items: drag what is selected'],
         ] as Array<[string, string]>)
       : ([['Shift-click', 'Pick items to see the gaps']] as Array<[string, string]>)),
     ['Esc', 'Go back one step'],
@@ -552,6 +595,29 @@ function PresentIcon() {
   return (
     <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
       <path d="M2 5.5V2.5h3M14 5.5V2.5h-3M2 10.5v3h3M14 10.5v3h-3" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function TextIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M3 3.5h10M8 3.5v9.5M6 13h4" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function MoveIcon() {
+  return (
+    <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+      <path
+        d="M8 1.5v13M1.5 8h13M8 1.5 6 3.5M8 1.5l2 2M8 14.5l-2-2M8 14.5l2-2M1.5 8l2-2M1.5 8l2 2M14.5 8l-2-2M14.5 8l-2 2"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.3"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }
