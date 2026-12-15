@@ -19,6 +19,9 @@ import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
 
+import { pushModelProfile } from './elevation-models.js';
+import { modelKind } from './gear-models.js';
+
 const IN = UNITS_PER_INCH;
 const FT = 12 * IN;
 
@@ -301,6 +304,9 @@ export function elevationCategory(name: string): Category {
   if (SUB_MODEL.test(name)) return 'subwoofer';
   // A countdown timer for presenters, not a loudspeaker.
   if (/\btimer\b|\bclock\b/i.test(name)) return 'flat-panel';
+  // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
+  const model = modelKind(name);
+  if (model) return model;
   const { category } = classify(name);
   if (category !== 'not-drawn') return category;
   if (/\bstandard\s+18|\bchairs?\b|\bstool\b|\bbanquet chair|\bchiavari/i.test(name)) return 'chair';
@@ -584,6 +590,9 @@ export function elevationProfile(input: ProfileInput): Profile {
       ops.push(line(x0 + 2 * IN + run * 0.7, 1 * IN + rise * 0.7, Math.min(span, x0 + run + 8 * IN), 1 * IN)); // back brace
     }
     cat = 'generic';
+  } else if (pushModelProfile(ops, { name, category, span, across, facing })) {
+    // Named models (gear-models.ts): MAC Aura PXL, SB15m, QL5, Road Hog 4, URSA, PTZ...
+    cat = category;
   } else switch (category) {
     case 'chair':
       ops.push(...chair(span, facing));

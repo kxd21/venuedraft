@@ -50,6 +50,7 @@ import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
+import { gearModel } from '../renderer/src/gear-models.js';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const VIEW_MODES = new Set(['top', 'front', 'side', '3d']);
@@ -407,6 +408,9 @@ function detailObject(
     }
   }
   if (node.children?.length) out.parts = node.children.length;
+  // Named gear drawn as its real fixture in Front/Side and 3D (gear-models.ts).
+  const model = typeof out.name === 'string' ? gearModel(out.name) : null;
+  if (model) out.model3d = { id: model.id, look: model.look, specIn: { w: +model.w.toFixed(1), d: +model.d.toFixed(1), h: +model.h.toFixed(1) } };
   const partners = linked?.(id).filter((other) => other !== id) ?? [];
   if (partners.length) out.linkedWith = partners;
   const item = joints?.get(id);
