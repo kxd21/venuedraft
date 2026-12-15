@@ -214,6 +214,14 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc && c.workspace === 'plan',
   },
   {
+    id: 'view.zoom-selection',
+    title: 'Go to selection',
+    subtitle: 'Center and frame the selected items',
+    section: 'View',
+    keywords: ['zoom to selection', 'find', 'focus', 'jump', 'frame', 'center'],
+    when: (c) => c.hasDoc && c.workspace === 'plan',
+  },
+  {
     id: 'view.zoom-in',
     title: 'Zoom in',
     section: 'View',

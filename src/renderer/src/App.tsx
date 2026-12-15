@@ -824,7 +824,18 @@ export function App() {
   const [fitToken, setFitToken] = useState(0);
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
-  const [focusRequest, setFocusRequest] = useState({ x: 0, y: 0, span: 0, n: 0 });
+  /**
+   * Take the user to items: every view frames `ids` (the plan centres on
+   * x, y with `span` across) each time `n` changes. See jumpToItems.
+   */
+  const [focusRequest, setFocusRequest] = useState<{
+    x: number;
+    y: number;
+    span: number;
+    n: number;
+    ids: number[];
+    ringSpan?: number;
+  }>({ x: 0, y: 0, span: 0, n: 0, ids: [] });
   /**
    * How far this window's plan view is turned, in degrees clockwise on screen.
    * The plan itself never turns (view-rotation.ts), so this is not saved with
@@ -4883,11 +4894,17 @@ export function App() {
     };
   }, [doc?.revision, selectedTableIds]);
 
+  /** Set by a Layers list click: keep that list in front so the next row is one click away. */
+  const keepPaneOnSelectRef = useRef(false);
   useEffect(() => {
     // Clicking an object asks to see its properties. A placement selecting
     // what it just created does not: the panel being placed from is the one
     // in use, and pulling it away mid-run took the label field out from under
-    // whatever was being typed into it.
+    // whatever was being typed into it. Nor does a row in the Layers list.
+    if (keepPaneOnSelectRef.current) {
+      keepPaneOnSelectRef.current = false;
+      return;
+    }
     if (openPropertiesOnSelect && opensProperties(selectedIds.length, tool)) {
       setInspectorTab('properties');
     }
@@ -5992,16 +6009,57 @@ export function App() {
     [selectLayerSet],
   );
 
+  /**
+   * Frame items in whichever view is showing (plan, Front/Side, 3D) and pulse
+   * a ring round them. Returns false when none of them draws anything.
+   * Multi-floor plans: switch to the items' floor here, before framing.
+   */
+  const scenePrimitivesRef = useRef(doc?.scene.primitives);
+  scenePrimitivesRef.current = doc?.scene.primitives;
+  const jumpToItems = useCallback((ids: number[]): boolean => {
+    const want = new Set(ids);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const prim of scenePrimitivesRef.current ?? []) {
+      if (!want.has(prim.selectId)) continue;
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        const x = prim.pts[i]!;
+        const y = prim.pts[i + 1]!;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (!Number.isFinite(minX)) return false;
+    const extent = Math.max(maxX - minX, maxY - minY);
+    setFocusRequest((r) => ({
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      // Small items keep some room round them, so you can see where they are.
+      span: Math.max(extent, 8 * UNITS_PER_FOOT),
+      ringSpan: Math.hypot(maxX - minX, maxY - minY),
+      n: r.n + 1,
+      ids: [...want],
+    }));
+    return true;
+  }, []);
+
   const selectLayerItem = useCallback(
     (layer: string, item: LayerListItem) => {
       setVisible((current) => new Set(current).add(layer));
       dispatchTool({ type: 'pick', choice: SELECT });
       setSelectionScope(null);
       setSelection(null);
+      keepPaneOnSelectRef.current = true;
       setSelectedIds([item.selectId]);
+      jumpToItems([item.selectId]);
       showStatus(`Selected ${item.label}`);
     },
-    [dispatchTool, showStatus],
+    [dispatchTool, showStatus, jumpToItems],
   );
 
   const selectionScopeMeta = useMemo(() => {
@@ -7591,6 +7649,11 @@ export function App() {
         case 'view.fit':
           setFitToken((t) => t + 1);
           return;
+        case 'view.zoom-selection':
+          if (!selectedIds.length || !jumpToItems(selectedIds)) {
+            showStatus('Select something first, then Go to selection', 2600);
+          }
+          return;
         case 'view.zoom-in':
           setZoomRequest((r) => ({ factor: 1.3, n: r.n + 1 }));
           return;
@@ -7949,6 +8012,8 @@ export function App() {
       planView,
       stepFloor,
       addFloorLink,
+      selectedIds,
+      jumpToItems,
     ],
   );
 
@@ -8093,7 +8158,8 @@ export function App() {
         const ids = idsOf(args.ids);
         setSelectionScope(null);
         setSelectedIds(ids);
-        return { ids };
+        const framed = args.zoom === true && ids.length > 0 ? jumpToItems(ids) : false;
+        return { ids, framed };
       }
       case 'view.set': {
         const mode = args.mode;
@@ -11322,6 +11388,7 @@ export function App() {
                     onDropGear={dropGear}
                     onDropItem={dropItem}
                     followIds={followIds}
+                    focusRequest={focusRequest}
                     frame={
                       selection && selectedIds.length === 1 && selection.nodeId === selectedIds[0] && selection.widthUnits > 0 && selection.heightUnits > 0
                         ? {
@@ -11354,6 +11421,7 @@ export function App() {
               ) : planView !== 'top' && doc ? (
                 <ElevationCanvas
                   planView={planView as 'front' | 'side'}
+                  focusRequest={focusRequest}
                   paper={paper}
                   room={
                     doc.scene.roomExtent
@@ -14950,7 +15018,7 @@ export function App() {
                                     <div className="layer-item-panel-heading">
                                       <span>
                                         <strong>{hasItemSearchMatch ? 'Matching items' : 'Every item'}</strong>
-                                        <small>Choose a row to select it on the plan</small>
+                                        <small>Choose a row to go to it</small>
                                       </span>
                                       <span className="num">{displayedItems.length.toLocaleString()}</span>
                                     </div>
@@ -15293,7 +15361,7 @@ export function App() {
             onJump={(issue) => {
               setSelectionScope(null);
               setSelectedIds(issue.ids);
-              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1 }));
+              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: issue.ids }));
             }}
             onFix={() => runCommand('plan.fix-show')}
           />
