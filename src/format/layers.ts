@@ -51,7 +51,7 @@ export const DEFAULT_LAYERS: Array<Omit<LayerDefinition, 'id'> & { id: string; m
   // where, and how much it weighs. Truss and motors used to land on Lighting,
   // which is who hangs the fixtures but never who signs off the points.
   { id: 'rigging', name: 'Rigging', visible: true, locked: false, order: 45, printed: true, match: /\b(truss|motor|hoist|rigging|rig point|pick point|chain|span ?set|shackle)\b/i },
-  { id: 'audio', name: 'Audio', visible: true, locked: false, order: 50, printed: true, match: /\b(speaker|subwoofer|sub|mic|console|line array|monitor wedge|foh|amp rack)\b/i },
+  { id: 'audio', name: 'Audio', visible: true, locked: false, order: 50, printed: true, match: /\b(speaker|subwoofer|sub|mic|console|line array|monitor wedge|foldback|front fill|foh|amp rack)\b/i },
   { id: 'power', name: 'Power & data', visible: true, locked: false, order: 55, printed: true, match: /\b(cable|feeder|distro|power|signal|dmx|soca|data|network|switch|ethernet)\b/i },
   { id: 'drape', name: 'Drape and scenic', visible: true, locked: false, order: 60, printed: true, match: /\b(drape|pipe|masking|scenic|backdrop)\b/i },
   { id: 'catering', name: 'Catering', visible: true, locked: false, order: 70, printed: true, match: /\b(buffet|bar|catering|service|beverage)\b/i },
@@ -106,6 +106,30 @@ const MATCH_PRECEDENCE: readonly string[] = [
   'seating',
 ];
 
+/** The layer for gear the classifier recognises by model when no crew word matched. */
+const CATEGORY_LAYER: Partial<Record<ReturnType<typeof classify>['category'], string>> = {
+  projector: 'video',
+  screen: 'video',
+  'flat-panel': 'video',
+  camera: 'video',
+  'moving-light': 'lighting',
+  'par-light': 'lighting',
+  ellipsoidal: 'lighting',
+  'light-batten': 'lighting',
+  'light-tree': 'lighting',
+  'lighting-console': 'lighting',
+  speaker: 'audio',
+  subwoofer: 'audio',
+  mixer: 'audio',
+  riser: 'staging',
+  stairs: 'staging',
+  truss: 'rigging',
+  'truss-base': 'rigging',
+  lift: 'rigging',
+  drape: 'drape',
+  'drape-upright': 'drape',
+};
+
 export function suggestLayer(name: string): string {
   const byId = new Map(DEFAULT_LAYERS.map((layer) => [layer.id, layer]));
   for (const id of MATCH_PRECEDENCE) {
@@ -118,6 +142,11 @@ export function suggestLayer(name: string): string {
   if (category === 'door') return 'architecture';
   // Likewise a lectern stands on the stage plot, not in the seat count.
   if (category === 'podium') return 'staging';
+  // Model names ("Martin MAC Aura PXL", "L-Acoustics SB15m", "Yamaha QL5") say
+  // nothing a crew word would match, but the gear classifier knows them. They
+  // used to land on Seating, so hiding the chairs hid the lights and speakers.
+  const byCategory = CATEGORY_LAYER[category];
+  if (byCategory) return byCategory;
   // Anything still unmatched in an event plan is furniture more often than it
   // is anything else. A guess, and labelled as one: the layer is editable.
   return 'seating';
