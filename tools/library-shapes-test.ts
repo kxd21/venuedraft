@@ -16,7 +16,14 @@
 
 import { join } from 'node:path';
 
-import { appendChild, rotateNode, shapeFacing, isLibraryShape } from '../src/format/edit.js';
+import {
+  appendChild,
+  clockwiseToPlanRadians,
+  facingClockwiseDegrees,
+  rotateNode,
+  shapeFacing,
+  isLibraryShape,
+} from '../src/format/edit.js';
 import { libraryOutline, readLibrary } from '../src/format/library.js';
 import { createPlanDocument } from '../src/format/plan-skeleton.js';
 import { parseArchive, walk, type RVDocument, type RVNode } from '../src/format/rv.js';
@@ -141,7 +148,7 @@ const turnBy = Math.PI / 6;
 const turnedResult = rotateNode(doc, upright, turnBy);
 check('a library shape can be rotated', turnedResult.ok, turnedResult.ok ? '' : turnedResult.reason);
 check('rotating does not move its insertion point', upright.points[0].x === before.x && upright.points[0].y === before.y);
-check('rotating clockwise takes the turn off the stored angle', Math.abs((upright.angle ?? 0) + turnBy) < 1e-9);
+check('a plan turn (counterclockwise on screen) takes the turn off the stored angle', Math.abs((upright.angle ?? 0) + turnBy) < 1e-9);
 check('its facing reads as the turn applied', Math.abs((shapeFacing(upright) ?? 0) - turnBy) < 1e-9);
 const reread = parseArchive(serializeArchive(doc), doc.archiveStart);
 const rereadChair = [...walk(reread)].find((n) => n.cls === 'RVShape' && n.id === upright.id);
@@ -149,9 +156,8 @@ check('the new angle is saved', !!rereadChair && Math.abs((rereadChair.angle ?? 
 
 {
   // An item that carries its own outline keeps the angle the same way round.
-  // Room Viewer saves a Technician turned a quarter clockwise as 270, and the
-  // bridge reads facings back from that field, so adding here turned copies
-  // of a Room Viewer plan the wrong way.
+  // Room Viewer's angle counts clockwise on screen (plan y up), so a plan
+  // turn, which is counterclockwise, takes it off.
   const body = [...walk(doc)].find((n) => n.children.includes(upright))!;
   const made = createShape(doc, {
     name: 'Outline Box',
@@ -167,6 +173,43 @@ check('the new angle is saved', !!rereadChair && Math.abs((rereadChair.angle ?? 
   check('an outline item can be rotated', turned.ok);
   check('its stored angle takes the turn off, as Room Viewer stores it', Math.abs((box.angle ?? 0) + turnBy) < 1e-9, `${box.angle}`);
   check('and its facing reads as the turn applied', Math.abs((shapeFacing(box) ?? 0) - turnBy) < 1e-9);
+}
+
+
+{
+  // The Bentley bug: "turn clockwise" turned items counterclockwise on
+  // screen. Plan y grows up the page, so a quarter turn clockwise on screen
+  // takes a point below the item (its front, for a chair facing the foot of
+  // the sheet) round to its left.
+  const body = [...walk(doc)].find((n) => n.children.includes(upright))!;
+  const made = createShape(doc, {
+    name: 'Front Marker',
+    x: 1000,
+    y: 1000,
+    angle: 0,
+    outline: [[{ x: 0, y: 0 }, { x: 0, y: -50 }]],
+  });
+  if (!made.ok || !made.node) throw new Error(`fixture: ${made.reason}`);
+  appendChild(doc, body, made.node);
+  const marker = made.node;
+  const tipOf = (): { x: number; y: number } => {
+    const geometry = marker.children.find((c) => c.cls === 'RVGeometry')!;
+    const all = (n: typeof geometry): Array<{ x: number; y: number }> => [...n.points, ...n.children.flatMap(all)];
+    const pts = all(geometry);
+    return pts.reduce((far, p) => (Math.hypot(p.x, p.y) > Math.hypot(far.x, far.y) ? p : far), { x: 0, y: 0 });
+  };
+  const quarter = rotateNode(doc, marker, clockwiseToPlanRadians(90));
+  const tip = tipOf();
+  check('a quarter turn clockwise moves the front from below to the left', quarter.ok && Math.abs(tip.x + 50) < 1e-6 && Math.abs(tip.y) < 1e-6, `${tip.x},${tip.y}`);
+  check('its facing reads 90 clockwise', Math.abs((facingClockwiseDegrees(marker) ?? 0) - 90) < 1e-9, `${facingClockwiseDegrees(marker)}`);
+  check('and Room Viewer\'s angle field reads 90 too', Math.abs((marker.angle ?? 0) - Math.PI / 2) < 1e-9, `${marker.angle}`);
+
+  // Library shapes turn the same way: drawn from the definition turned by
+  // -angle, so a clockwise turn adds to the stored angle.
+  const startAngle = upright.angle ?? 0;
+  rotateNode(doc, upright, clockwiseToPlanRadians(90));
+  check('a library shape turned clockwise adds 90 to its stored angle', Math.abs((upright.angle ?? 0) - startAngle - Math.PI / 2) < 1e-9);
+  rotateNode(doc, upright, clockwiseToPlanRadians(-90));
 }
 
 console.log('\nlibrary outlines');

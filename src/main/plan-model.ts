@@ -126,7 +126,7 @@ import {
 import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
 import { UNITS_PER_FOOT, type Point, type RVDocument, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, indexDocument, rotateNode, type DocumentIndex } from '../format/edit.js';
+import { addRoot, appendChild, indexDocument, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
 import {
@@ -3222,7 +3222,8 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   const rise = hi.elevation - lo.elevation;
   if (!(spec.x === spec.x && spec.y === spec.y)) return { ok: false, reason: 'Say where it goes.' };
   // The same turn as set_object's rotationDeg, so get_object reads it back unchanged.
-  const turn = ((Number(spec.rotationDeg) || 0) * Math.PI) / 180;
+  // rotationDeg is clockwise on screen; turnOutline turns in plan terms.
+  const turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
   let outline: Array<Array<{ x: number; y: number }>>;
   let name: string;
   if (spec.kind === 'stair') {

@@ -16,7 +16,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import type { RVNode } from '../format/rv.js';
-import { measureNode, nodeCentre, orientedExtent, shapeFacing } from '../format/edit.js';
+import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
@@ -240,9 +240,9 @@ let describing: Session | null = null;
 
 /** Which way an item faces, clockwise on screen, 0 to 359. */
 function facingDegrees(node: RVNode): number | undefined {
-  const facing = shapeFacing(node);
+  const facing = facingClockwiseDegrees(node);
   if (facing == null) return undefined;
-  return ((Math.round((facing * 180) / Math.PI) % 360) + 360) % 360;
+  return ((Math.round(facing) % 360) + 360) % 360;
 }
 
 /** One object as an assistant sees it: where it is and how big, in feet. */

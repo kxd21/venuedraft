@@ -10,7 +10,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - Every length is in FEET. Positions are measured from the top-left corner of the room as it looks on screen: x to the right, y DOWN.
 - The bottom wall is the default "front" (stage end). Seating faces it unless you say otherwise (fill_seating front: "top" | "left" | "right", or a point with faceXFt/faceYFt).
 - Positions you read (get_plan, get_object) and positions you set (place_items, set_object) are the center of the object AS DRAWN, so a value you read can be written straight back.
-- rotationDeg is clockwise on screen. Labels and objects outside the walls (negative x or y) are fine: room names and "PRE FUNCTION" notes usually sit outside.
+- Every turn (rotationDeg, rotate_objects degrees, turnDeg) is clockwise on screen, and get_object reads the same number back. Labels and objects outside the walls (negative x or y) are fine: room names and "PRE FUNCTION" notes usually sit outside.
 
 ## How to work
 1. help once (you are reading it), then get_plan. It gives the room size, counts by name and object ids. Use nameContains or nearXFt/nearYFt to look at part of a big plan.

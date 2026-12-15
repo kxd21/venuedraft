@@ -6688,7 +6688,9 @@ export function App() {
             nodeId: selection.nodeId,
             width: selection.widthUnits,
             height: selection.heightUnits,
-            angleDegrees: selection.angleDegrees,
+            // Properties shows degrees clockwise on screen; the canvas frame
+            // works in plan degrees (counterclockwise, plan y up).
+            angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
             canResize: canResizeSelection,
             canRotate: canTransformSelection,
           }
@@ -11561,7 +11563,8 @@ export function App() {
                             y: selection.y,
                             width: selection.widthUnits,
                             height: selection.heightUnits,
-                            angle: selection.angleDegrees ?? 0,
+                            // Plan degrees (counterclockwise); Properties is clockwise.
+                            angle: -(selection.angleDegrees ?? 0),
                           }
                         : null
                     }

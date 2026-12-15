@@ -149,6 +149,8 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
+  clockwiseToPlanRadians,
+  planRadiansToClockwise,
   nodeCentre,
   resizeNode,
   measureNode,
@@ -1229,12 +1231,15 @@ function findDocNode(doc: RVDocument, id: number): RVNode | null {
  * After a successful place inside applyEdit: block, nudge, or allow overlap.
  * Returning ok:false rolls the place back via applyEdit.
  */
-/** The "turn while placing" angle from place options, in radians (0 when unset). */
+/**
+ * The "turn while placing" angle from place options (degrees clockwise on
+ * screen), as plan radians for `rotateNode` (0 when unset).
+ */
 function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
   const degrees = options?.rotate;
   if (typeof degrees !== 'number' || !Number.isFinite(degrees)) return 0;
   const wrapped = ((degrees % 360) + 360) % 360;
-  return wrapped === 0 ? 0 : (wrapped * Math.PI) / 180;
+  return wrapped === 0 ? 0 : clockwiseToPlanRadians(wrapped);
 }
 
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
@@ -7484,7 +7489,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return rotateNode(s.loaded.document, node, (degrees * Math.PI) / 180);
+      // Degrees clockwise on screen, as place_items' rotationDeg gives them.
+      return rotateNode(s.loaded.document, node, clockwiseToPlanRadians(degrees));
     }),
   );
 
@@ -9406,7 +9412,9 @@ function seedSeatingTemplate(
               result = moveNode(s.loaded.document, node, moveDx, moveDy);
               break;
             case 'rotate': {
-              const radians = (a * Math.PI) / 180;
+              // Every caller gives degrees clockwise on screen: the Turn
+              // buttons, ] and [, Properties, the grip, 3D and the AI bridge.
+              const radians = clockwiseToPlanRadians(a);
               result = options?.pivot
                 ? rotateNodeAboutPoint(s.loaded.document, node, radians, options.pivot)
                 : rotatePivot
@@ -9415,12 +9423,13 @@ function seedSeatingTemplate(
               break;
             }
             case 'rotate-each': {
-              result = rotateNode(s.loaded.document, node, (a * Math.PI) / 180);
+              result = rotateNode(s.loaded.document, node, clockwiseToPlanRadians(a));
               break;
             }
             case 'orient': {
-              // Absolute facing in degrees — spin each piece in place to that angle.
-              const target = (a * Math.PI) / 180;
+              // Absolute facing in degrees clockwise on screen — spin each
+              // piece in place to that angle.
+              const target = clockwiseToPlanRadians(a);
               const current = shapeFacing(node) ?? 0;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
@@ -9762,10 +9771,12 @@ function seedSeatingTemplate(
     /** Degrees clockwise, normalised to [-180, 180) so nothing shows "512". */
     const normalise = (degrees: number): number =>
       Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    // Both angles are plan radians (counterclockwise on screen); Properties
+    // shows and takes degrees clockwise on screen.
     const facing = own
-      ? normalise((own.angleRadians * 180) / Math.PI)
+      ? normalise(planRadiansToClockwise(own.angleRadians))
       : shapeFacing(node) != null
-        ? normalise((shapeFacing(node)! * 180) / Math.PI)
+        ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;
     const chairsAround = isTableNode(node)
       ? (() => {

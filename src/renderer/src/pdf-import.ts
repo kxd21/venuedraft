@@ -347,7 +347,8 @@ export async function buildFoundation(
       // Chairs are drawn facing down the sheet (−y); tables lie along x.
       const turn = item.kind === 'chair' ? item.rotation + 90 : item.rotation;
       const normal = ((Math.round(turn) % 360) + 360) % 360;
-      if (id != null && normal !== 0) keep(await api.batch('rotate', [id], normal));
+      // The drawing's angles are counterclockwise; batch turns clockwise.
+      if (id != null && normal !== 0) keep(await api.batch('rotate', [id], -normal));
     }
     notes.push(`${placed} chair${placed === 1 ? '' : 's'} and tables from the drawing.`);
   }
@@ -380,7 +381,7 @@ export async function buildFoundation(
         continue;
       }
       if (!quarter && !square && reply.created?.length) {
-        for (const id of reply.created) keep(await api.batch('rotate', [id], turn));
+        for (const id of reply.created) keep(await api.batch('rotate', [id], -turn));
       }
       notes.push(`Stage ${feetText(stage.width)} × ${feetText(stage.depth)}${stage.label ? ` (${stage.label})` : ''}.`);
     }
@@ -394,7 +395,7 @@ export async function buildFoundation(
       );
       const id = reply.created?.[0];
       const turn = ((Math.round(screen.rotation) % 360) + 360) % 360;
-      if (reply.ok && id != null && turn) keep(await api.batch('rotate', [id], turn));
+      if (reply.ok && id != null && turn) keep(await api.batch('rotate', [id], -turn));
     }
     if (f.screens.length) notes.push(`${f.screens.length} screen${f.screens.length === 1 ? '' : 's'}.`);
   }
