@@ -36,7 +36,7 @@ import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d
 import { readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
-import { buildGear, drapeScreen, drapeSection, heightFromName, liftTop, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
+import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, liftTop, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
 import { WALK_START, WalkView, type WalkState } from './walk-view.js';
@@ -727,10 +727,17 @@ export function buildScene(
       // An upright that would stand in front of a screen is left out: the
       // screen's own frame carries the drape there.
       const inScreen = (x: number) => openings.some((o) => Math.abs(x - o.at) < o.width / 2 + 0.05);
-      drapeSection(kit, len, h, cuts, {
-        start: !inScreen(from),
-        end: i === run.sectionIds.length - 1 && !inScreen(from + len),
-      });
+      drapeSection(
+        kit,
+        len,
+        h,
+        cuts,
+        {
+          start: !inScreen(from),
+          end: i === run.sectionIds.length - 1 && !inScreen(from + len),
+        },
+        drapeFabric(run.sectionNames[i] ?? run.sectionNames[0] ?? ''),
+      );
       const model = kit.build();
       const origin = new THREE.Vector3(p[0] * M, runBase, worldZ(p[1]));
       const placeAt = new THREE.Matrix4().compose(origin, rot, unit);

@@ -43,6 +43,12 @@ const MIC_STAND = /\bmic(rophone)?\s*stand|\bboom\s*stand|\bboom\b|^\s*microphon
 const LOUNGE = /\bsofa\b|\bcouch\b|love\s*seat|\bsettee\b|\blounge\b|\bclub\s*chair|\barm\s*chair|\boversize\s*chair/i;
 
 /** Downstage / confidence monitors: floor wedges that face the stage. */
+/** Decks that are not rectangles: drawn from their plan outline. */
+const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
+/** Hard surrounds and fascia panels (a "White DSM Hardset Surround"). */
+const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
+/** Fills and foldback set straight on the floor or the stage lip, with no tripod. */
+const FLOOR_SPEAKER = /\b(front|lip|center|centre|in)\s*-?\s*fills?\b|\bfold\s*-?\s*back\b|\bwedges?\b|\blip\s*fill/i;
 const CONFIDENCE = /\bconfidence\b|\bdsm\b|down\s*stage\s*monitor|\bfloor\s*monitor|\bcomfort\s*monitor|\bprompter\s*monitor/i;
 
 export interface RecipeInput {
@@ -75,6 +81,9 @@ export function heightFromName(name: string): number | null {
 
 export function gearKind(name: string): GearKind {
   if (LED_WALL.test(name)) return 'led-wall';
+  // A DSM surround or stage fascia is the panel that hides the monitors, not
+  // a monitor: drawn as a plain panel in its own colour.
+  if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
   if (CONFIDENCE.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
@@ -129,10 +138,10 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       desk(k, w, d);
       return true;
     case 'riser':
-      riser(k, w, d, heightFromName(name) ?? 24 * IN);
+      riser(k, w, d, heightFromName(name) ?? 24 * IN, /\bwhite\b/i.test(name), TRIANGLE.test(name) ? input.outline : undefined);
       return true;
     case 'stairs':
-      stairs(k, w, d, heightFromName(name) ?? 24 * IN);
+      stairs(k, w, d, heightFromName(name) ?? 24 * IN, /\bwhite\b/i.test(name));
       return true;
     case 'podium':
       podium(k, w, d, name);
@@ -162,7 +171,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       if (LINE_ARRAY.test(name) && input.mounted && input.mountTop) liftedArray(k, w, d, name, input.mountTop);
       else if (LINE_ARRAY.test(name)) lineArray(k, w, d, name, input.trim ?? 16 * FT);
       else if (COLUMN_SPEAKER.test(name)) columnSpeaker(k, w, d, name);
-      else if (input.mounted) speakerCabinet(k, w, Math.max(Math.min(w, d) * 1.6, 20 * IN), d);
+      else if (input.mounted || FLOOR_SPEAKER.test(name)) speakerCabinet(k, w, Math.max(Math.min(w, d) * 1.6, 20 * IN), d);
       // Big boxes are ground-stacked on a low dolly, not put on a tripod.
       else if (GROUND_STACK.test(name) || Math.max(w, d) >= 27 * IN) {
         k.box(w * 0.95, 0.1, d * 0.95, { mat: 'matte:#222', r: 0.01 });
@@ -366,7 +375,21 @@ function desk(k: Kit, w: number, d: number): void {
   k.box(w - 0.1, 0.35, 0.015, { at: [0, 29 * IN - 0.38, -d / 2 + 0.04], mat: 'matte:black' });
 }
 
-function riser(k: Kit, w: number, d: number, h: number): void {
+function riser(k: Kit, w: number, d: number, h: number, white = false, shape?: Array<[number, number]>): void {
+  if (shape && shape.length >= 3) {
+    // A triangle (or other cut) deck: its own outline, solid, white or black.
+    k.slab(shape, h, { mat: white ? 'matte:white' : 'matte:ink' });
+    return;
+  }
+  if (white) {
+    // "White" in the name: a white hard surround (framed panels, no pleats)
+    // and a white top, as for a stage with a white surround package and
+    // white carpet, or the white base an LED wall stands on.
+    k.box(w, 0.02, d, { at: [0, h - 0.02, 0], mat: 'carpet:white', r: 0.004 });
+    k.box(w, h - 0.02, d, { mat: 'matte:white', r: 0.003 });
+    k.box(w + 0.004, 0.012, 0.012, { at: [0, h - 0.012, d / 2], mat: 'metal:aluminium', r: 0.002 });
+    return;
+  }
   // Deck, grey carpet top, black pleated skirt on all four sides.
   k.box(w, 0.02, d, { at: [0, h - 0.02, 0], mat: 'carpet:carpet', r: 0.004 });
   k.box(w - 0.02, h - 0.02, d - 0.02, { mat: 'matte:ink', r: 0.002 });
@@ -380,13 +403,14 @@ function riser(k: Kit, w: number, d: number, h: number): void {
   k.box(w + 0.004, 0.012, 0.012, { at: [0, h - 0.012, d / 2], mat: 'metal:aluminium', r: 0.002 });
 }
 
-function stairs(k: Kit, w: number, d: number, h: number): void {
+function stairs(k: Kit, w: number, d: number, h: number, white = false): void {
   const steps = Math.max(1, Math.round(h / (7.5 * IN)));
   const run = d / steps;
   for (let i = 0; i < steps; i++) {
     const top = (h * (i + 1)) / steps;
     // Step i is nearest the front (+z) at the bottom.
-    k.box(w, top, run, { at: [0, 0, d / 2 - run * (i + 0.5)], mat: i === steps - 1 ? 'carpet:carpet' : 'matte:ink', r: 0.004 });
+    const mat = white ? (i === steps - 1 ? 'carpet:white' : 'matte:white') : i === steps - 1 ? 'carpet:carpet' : 'matte:ink';
+    k.box(w, top, run, { at: [0, 0, d / 2 - run * (i + 0.5)], mat, r: 0.004 });
     k.box(w, 0.012, 0.015, { at: [0, top - 0.012, d / 2 - run * i], mat: 'metal:aluminium', r: 0.002 });
   }
   // Handrail on one side: a post at each end and a rail 34″ above the nosings.
@@ -1135,8 +1159,18 @@ function airwall(k: Kit, w: number, d: number, name: string): void {
 function generic(k: Kit, input: RecipeInput): void {
   const h = heightFromName(input.name) ?? 30 * IN;
   const outline = input.outline && input.outline.length >= 3 ? input.outline : null;
-  if (outline) k.slab(outline, h, { mat: 'matte:#c9ccd1' });
-  else k.box(input.w, h, input.d, { mat: 'matte:#c9ccd1' });
+  // A colour in the name ("White DSM Hardset Surround") is the colour it is.
+  const mat = /\bwhite\b/i.test(input.name) ? 'matte:white' : /\bblack\b/i.test(input.name) ? 'matte:black' : 'matte:#c9ccd1';
+  if (outline) k.slab(outline, h, { mat });
+  else k.box(input.w, h, input.d, { mat });
+}
+
+/** The cloth a drape section is named for: white, ivory or grey drape, else black velour. */
+export function drapeFabric(name: string): string {
+  if (/\b(white|snow)\b/i.test(name)) return 'fabric:linen';
+  if (/\b(ivory|cream|champagne)\b/i.test(name)) return 'fabric:ivory';
+  if (/\b(gr[ae]y|silver)\b/i.test(name)) return 'fabric:grey';
+  return 'fabric:velour';
 }
 
 /**
@@ -1154,6 +1188,7 @@ export function drapeSection(
   h: number,
   cuts: Array<{ x0: number; x1: number; bottom: number; top: number }>,
   ends: { start: boolean; end: boolean },
+  fabric = 'fabric:velour',
 ): void {
   const behind = -0.1; // hardware sits this far behind the cloth
   const hardware = (x: number) =>
@@ -1171,7 +1206,7 @@ export function drapeSection(
     // Valances and skirts are gathered tighter and hang just proud of the drape.
     const folds = Math.max(1, Math.round(w / (dress ? 0.12 : 0.25)));
     k.group({ at: [(x0 + x1) / 2, y0, dress ? 0.04 : 0] }, (k) =>
-      k.drape(w, y1 - y0, { mat: 'fabric:velour', depth: dress ? 0.05 : 0.07, folds }),
+      k.drape(w, y1 - y0, { mat: fabric, depth: dress ? 0.05 : 0.07, folds }),
     );
   };
   const lap = 2 * IN; // valance and skirt overlap the drape either side

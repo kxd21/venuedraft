@@ -2405,6 +2405,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           requireNumbers(args, ['id']);
           const id = Number(args.id);
           if (!session.index.byId.has(id)) throw new Error(`no object with id ${id}; use get_plan`);
+          // An id from inside an object (its outline, a part) would take the
+          // size change and then refuse the name, leaving half an edit behind.
+          if (!session.scene.primitives.some((p) => p.selectId === id)) {
+            throw new Error(`id ${id} is part of an object, not an object; use the object's id from get_plan`);
+          }
           const steps: string[] = [];
           if (finite(args.widthFt) || finite(args.depthFt)) {
             requireNumbers(args, ['widthFt', 'depthFt']);
