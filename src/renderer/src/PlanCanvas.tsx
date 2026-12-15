@@ -137,7 +137,7 @@ interface Props {
   /** Zoom by `factor` each time `n` changes (deck Zoom In / Zoom Out buttons). */
   zoomRequest?: { factor: number; n: number };
   /** Centre the view on a point, zoomed so `span` (plan units) fills about a third of it, each time `n` changes. */
-  focusRequest?: { x: number; y: number; span: number; n: number };
+  focusRequest?: { x: number; y: number; span: number; n: number; ringSpan?: number };
   /** Selected object ids. Empty means nothing is selected. */
   selection: number[];
   /**
@@ -512,6 +512,14 @@ export function PlanCanvas({
   onWallGesture,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  /**
+   * The drawing as it stands, minus whatever is selected, being dragged or
+   * hovered. Hovering, snapping guides, rubber bands and the cursor change
+   * many times a second while the drawing does not; they are painted over a
+   * copy of this picture instead of redrawing thousands of chairs each time.
+   */
+  const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const baseKeyRef = useRef<unknown[] | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<View>({ scale: 0.05, offsetX: 0, offsetY: 0 });
   const [size, setSize] = useState({ width: 800, height: 600 });
@@ -1240,8 +1248,9 @@ export function PlanCanvas({
 
   const zoomByRef = useRef(zoomBy);
   zoomByRef.current = zoomBy;
-  // "Needs a look": jump to one problem on the plan.
+  // Jump to an item or a problem: glide there, then pulse a ring round it.
   const focusSeen = useRef(focusRequest?.n ?? 0);
+  const [pulse, setPulse] = useState<{ n: number; x: number; y: number; d: number } | null>(null);
   useEffect(() => {
     if (!focusRequest || focusRequest.n === focusSeen.current) return;
     focusSeen.current = focusRequest.n;
@@ -1257,9 +1266,58 @@ export function PlanCanvas({
       offsetX: (width + gutter) / 2 - focusRequest.x * scale,
       offsetY: (height + gutter) / 2 + focusRequest.y * scale,
     };
-    viewRef.current = next;
-    setView(next);
+    const from = viewRef.current;
+    const ring = {
+      n: focusRequest.n,
+      x: (width + gutter) / 2,
+      y: (height + gutter) / 2,
+      d: Math.max(36, (focusRequest.ringSpan ?? focusRequest.span) * scale + 24),
+    };
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    if (reduce || !from.scale) {
+      viewRef.current = next;
+      setView(next);
+      setPulse(ring);
+      return;
+    }
+    // Ease scale in log space and keep the target point moving in a straight
+    // line on screen, so the item slides in rather than swinging.
+    const fx = (width + gutter) / 2;
+    const fy = (height + gutter) / 2;
+    const startX = (fx - from.offsetX) / from.scale;
+    const startY = (from.offsetY - fy) / from.scale;
+    const start = performance.now();
+    let done = false;
+    let frame = window.requestAnimationFrame(function step(now) {
+      const t = Math.min(1, (now - start) / 280);
+      const e = 1 - Math.pow(1 - t, 3);
+      const k = Math.exp(Math.log(from.scale) + (Math.log(scale) - Math.log(from.scale)) * e);
+      const cx = startX + (focusRequest.x - startX) * e;
+      const cy = startY + (focusRequest.y - startY) * e;
+      const v = t >= 1 ? next : { scale: k, offsetX: fx - cx * k, offsetY: fy + cy * k };
+      viewRef.current = v;
+      setView(v);
+      if (t < 1) frame = window.requestAnimationFrame(step);
+      else {
+        done = true;
+        setPulse(ring);
+      }
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      // Cut short (a resize): land on the item rather than stop halfway.
+      if (!done) {
+        viewRef.current = next;
+        setView(next);
+        setPulse(ring);
+      }
+    };
   }, [focusRequest, size.width, size.height]);
+  useEffect(() => {
+    if (!pulse) return;
+    const timer = window.setTimeout(() => setPulse((p) => (p === pulse ? null : p)), 1300);
+    return () => window.clearTimeout(timer);
+  }, [pulse]);
 
   const zoomSeen = useRef(zoomRequest?.n ?? 0);
   useEffect(() => {
@@ -1305,14 +1363,13 @@ export function PlanCanvas({
     // change; only what can be seen (the corners reach further) and which way
     // text faces have to know.
     const box = visibleFrameBox(size.width, size.height, pivot, rotation);
-    ctx.save();
-    let restoreText: (() => void) | null = null;
-    if (rotation) {
+    const turnFrame = (ctx: CanvasRenderingContext2D): (() => void) | null => {
+      if (!rotation) return null;
       ctx.translate(pivot.x, pivot.y);
       ctx.rotate((rotation * Math.PI) / 180);
       ctx.translate(-pivot.x, -pivot.y);
-      restoreText = keepTextReadable(ctx);
-    }
+      return keepTextReadable(ctx);
+    };
 
     const { scale, offsetX } = view;
     const tx = (x: number) => x * scale + offsetX;
@@ -1327,49 +1384,48 @@ export function PlanCanvas({
       maxY: planY(view, box.y - 36),
     };
 
-    if (background?.visible && backgroundImage) {
-      const centreX = tx(background.x + background.width / 2);
-      const centreY = ty(background.y + background.height / 2);
-      ctx.save();
-      ctx.globalAlpha = background.opacity;
-      ctx.globalCompositeOperation = background.blendMode === 'normal' ? 'source-over' : background.blendMode;
-      ctx.filter =
-        `brightness(${background.brightness}) contrast(${background.contrast}) ` +
-        `saturate(${background.saturation}) grayscale(${background.grayscale})`;
-      ctx.translate(centreX, centreY);
-      ctx.rotate((background.rotation * Math.PI) / 180);
-      ctx.scale(background.flipX ? -1 : 1, background.flipY ? -1 : 1);
-      ctx.drawImage(
-        backgroundImage,
-        (-background.width * scale) / 2,
-        (-background.height * scale) / 2,
-        background.width * scale,
-        background.height * scale,
-      );
-      ctx.restore();
-    }
+    const paintGround = (ctx: CanvasRenderingContext2D) => {
+      if (background?.visible && backgroundImage) {
+        const centreX = tx(background.x + background.width / 2);
+        const centreY = ty(background.y + background.height / 2);
+        ctx.save();
+        ctx.globalAlpha = background.opacity;
+        ctx.globalCompositeOperation = background.blendMode === 'normal' ? 'source-over' : background.blendMode;
+        ctx.filter =
+          `brightness(${background.brightness}) contrast(${background.contrast}) ` +
+          `saturate(${background.saturation}) grayscale(${background.grayscale})`;
+        ctx.translate(centreX, centreY);
+        ctx.rotate((background.rotation * Math.PI) / 180);
+        ctx.scale(background.flipX ? -1 : 1, background.flipY ? -1 : 1);
+        ctx.drawImage(
+          backgroundImage,
+          (-background.width * scale) / 2,
+          (-background.height * scale) / 2,
+          background.width * scale,
+          background.height * scale,
+        );
+        ctx.restore();
+      }
 
-    if (rotation) {
-      // The grid fills the visible part of the frame, not just the canvas
-      // rectangle, or the corners of a turned view would have no dots.
-      ctx.save();
-      ctx.translate(box.x, box.y);
-      drawGrid(
-        ctx,
-        { width: box.width, height: box.height },
-        { ...view, offsetX: view.offsetX - box.x, offsetY: view.offsetY - box.y },
-        paper,
-        showGrid,
-        units,
-        0,
-      );
-      ctx.restore();
-    } else {
-      drawGrid(ctx, size, view, paper, showGrid, units);
-    }
-
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
+      if (rotation) {
+        // The grid fills the visible part of the frame, not just the canvas
+        // rectangle, or the corners of a turned view would have no dots.
+        ctx.save();
+        ctx.translate(box.x, box.y);
+        drawGrid(
+          ctx,
+          { width: box.width, height: box.height },
+          { ...view, offsetX: view.offsetX - box.x, offsetY: view.offsetY - box.y },
+          paper,
+          showGrid,
+          units,
+          0,
+        );
+        ctx.restore();
+      } else {
+        drawGrid(ctx, size, view, paper, showGrid, units);
+      }
+    };
 
     // Neighbouring walls stretch live while a wall they meet is dragged.
     const joinedNow = nudge ? moveRef.current?.joined : undefined;
@@ -1380,178 +1436,232 @@ export function PlanCanvas({
       else stretchByPrimitive.set(end.primitiveId, [end]);
     }
 
-    for (const item of prepared) {
-      const stretch = nudge ? stretchByPrimitive.get(item.primitive.id) : undefined;
-      const p = stretch
-        ? { ...item.primitive, pts: stretchedPoints(item.primitive.pts, stretch, nudge!.dx, nudge!.dy) }
-        : item.primitive;
-      if (!visibleLayers.has(p.discipline)) continue;
-      const isSelected = selectionSet.has(p.selectId);
-      const isFollowing = !!nudge && followSet.has(p.selectId);
-      const isIsolatedOut = focusSet != null && !focusSet.has(p.selectId);
-      const ox = (isSelected || isFollowing) && nudge ? nudge.dx : 0;
-      const oy = (isSelected || isFollowing) && nudge ? nudge.dy : 0;
-      if (
-        !stretch &&
-        (item.maxX + ox < viewport.minX - viewportPad ||
-          item.minX + ox > viewport.maxX + viewportPad ||
-          item.maxY + oy < viewport.minY - viewportPad ||
-          item.minY + oy > viewport.maxY + viewportPad)
-      ) {
-        continue;
-      }
+    // 'base' draws everything that sits still into the cached picture;
+    // 'live' draws the selected, dragged, stretched and hovered items over it.
+    const drawPrimitives = (ctx: CanvasRenderingContext2D, pass: 'base' | 'live') => {
+      for (const item of prepared) {
+        const stretch = nudge ? stretchByPrimitive.get(item.primitive.id) : undefined;
+        const selectId = item.primitive.selectId;
+        const isSelected = selectionSet.has(selectId);
+        const isFollowing = !!nudge && followSet.has(selectId);
+        const live = isSelected || isFollowing || !!stretch;
+        if (pass === 'base' ? live : !live && (hover == null || selectId !== hover)) continue;
+        const p = stretch
+          ? { ...item.primitive, pts: stretchedPoints(item.primitive.pts, stretch, nudge!.dx, nudge!.dy) }
+          : item.primitive;
+        if (!visibleLayers.has(p.discipline)) continue;
+        const isIsolatedOut = focusSet != null && !focusSet.has(p.selectId);
+        const ox = (isSelected || isFollowing) && nudge ? nudge.dx : 0;
+        const oy = (isSelected || isFollowing) && nudge ? nudge.dy : 0;
+        if (
+          !stretch &&
+          (item.maxX + ox < viewport.minX - viewportPad ||
+            item.minX + ox > viewport.maxX + viewportPad ||
+            item.maxY + oy < viewport.minY - viewportPad ||
+            item.minY + oy > viewport.maxY + viewportPad)
+        ) {
+          continue;
+        }
 
-      const isHovered = !isSelected && hover != null && p.selectId === hover;
+        const isHovered = pass === 'live' && !isSelected && hover != null && p.selectId === hover;
 
-      ctx.save();
-      if (isIsolatedOut) ctx.globalAlpha = 0.22;
+        ctx.save();
+        if (isIsolatedOut) ctx.globalAlpha = 0.22;
 
-      // A door opening is drawn in the sheet's colour, which is what makes it
-      // a gap in the wall rather than a box over it.
-      const ink = p.paperInk ? sheet : paper ? item.paperColor : item.darkColor;
-      ctx.strokeStyle = isSelected ? '#4d94ff' : isHovered ? '#8bb9ff' : ink;
-      ctx.fillStyle = ctx.strokeStyle;
-      // The same pen grades the export uses. A point of paper is a different
-      // number of screen pixels at every zoom, so it is converted here rather
-      // than each renderer inventing its own widths — that divergence is why
-      // the canvas and the print never matched.
-      ctx.lineWidth = isSelected
-        ? 2.2
-        : isHovered
-          ? 1.6
-          : Math.max(
-              pointsToScreenPixels(item.style.strokePoints),
-              (item.style.strokeUnits ?? 0) * scale,
-              // Hairlines on the black sheet read as grey; give them body.
-              paper ? 0 : 1.35,
-            );
+        // A door opening is drawn in the sheet's colour, which is what makes it
+        // a gap in the wall rather than a box over it.
+        const ink = p.paperInk ? sheet : paper ? item.paperColor : item.darkColor;
+        ctx.strokeStyle = isSelected ? '#4d94ff' : isHovered ? '#8bb9ff' : ink;
+        ctx.fillStyle = ctx.strokeStyle;
+        // The same pen grades the export uses. A point of paper is a different
+        // number of screen pixels at every zoom, so it is converted here rather
+        // than each renderer inventing its own widths — that divergence is why
+        // the canvas and the print never matched.
+        ctx.lineWidth = isSelected
+          ? 2.2
+          : isHovered
+            ? 1.6
+            : Math.max(
+                pointsToScreenPixels(item.style.strokePoints),
+                (item.style.strokeUnits ?? 0) * scale,
+                // Hairlines on the black sheet read as grey; give them body.
+                paper ? 0 : 1.35,
+              );
 
-      switch (p.type) {
-        case 'text': {
-          if (!p.text || textEditor?.nodeId === p.nodeId) break;
-          const style = p.textStyle;
-          const fontPx = labelFontPx(style?.size, scale);
-          const family = (style?.family || 'Arial').replace(/["\\]/g, '');
-          const lines = p.text.replace(/\r/g, '').split('\n');
-          const lineHeight = fontPx * 1.2;
-          ctx.save();
-          ctx.translate(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
-          // In a turned view a label turns with the plan until it would read
-          // upside down, then flips half a turn, so it can always be read from
-          // the foot of the screen.
-          // With level labels on, a label cancels the view's turn and keeps
-          // the angle it has north-up.
-          {
-            const own = style?.angleDegrees ?? 0;
-            const local = rotation && levelLabels ? own - rotation : own;
-            const flip = rotation && readsUpsideDown(rotation + local) ? 180 : 0;
-            ctx.rotate(((local + flip) * Math.PI) / 180);
+        switch (p.type) {
+          case 'text': {
+            if (!p.text || textEditor?.nodeId === p.nodeId) break;
+            const style = p.textStyle;
+            const fontPx = labelFontPx(style?.size, scale);
+            const family = (style?.family || 'Arial').replace(/["\\]/g, '');
+            const lines = p.text.replace(/\r/g, '').split('\n');
+            const lineHeight = fontPx * 1.2;
+            ctx.save();
+            ctx.translate(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
+            // In a turned view a label turns with the plan until it would read
+            // upside down, then flips half a turn, so it can always be read from
+            // the foot of the screen.
+            // With level labels on, a label cancels the view's turn and keeps
+            // the angle it has north-up.
+            {
+              const own = style?.angleDegrees ?? 0;
+              const local = rotation && levelLabels ? own - rotation : own;
+              const flip = rotation && readsUpsideDown(rotation + local) ? 180 : 0;
+              ctx.rotate(((local + flip) * Math.PI) / 180);
+            }
+            ctx.font = `${style?.italic ? 'italic ' : ''}${style?.bold ? '700' : '400'} ${fontPx}px "${family}", -apple-system, "Segoe UI", sans-serif`;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            // A dimension's value sits on the middle of its own line. Room
+            // Viewer breaks the line behind the number; without that the line
+            // ran straight through it and read as struck out.
+            const knockout = p.discipline === 'measurements' && !isSelected && !isHovered;
+            lines.forEach((line, index) => {
+              const y = (index - (lines.length - 1) / 2) * lineHeight;
+              if (knockout) {
+                const width = ctx.measureText(line).width;
+                const pad = fontPx * 0.25;
+                const ink = ctx.fillStyle;
+                ctx.fillStyle = sheet;
+                ctx.fillRect(-width / 2 - pad, y - fontPx * 0.6, width + pad * 2, fontPx * 1.2);
+                ctx.fillStyle = ink;
+              }
+              ctx.fillText(line, 0, y);
+              if (style?.underline || style?.strikeOut) {
+                const half = ctx.measureText(line).width / 2;
+                ctx.beginPath();
+                ctx.lineWidth = Math.max(1, fontPx / 14);
+                if (style.underline) {
+                  ctx.moveTo(-half, y + fontPx * 0.52);
+                  ctx.lineTo(half, y + fontPx * 0.52);
+                }
+                if (style.strikeOut) {
+                  ctx.moveTo(-half, y);
+                  ctx.lineTo(half, y);
+                }
+                ctx.stroke();
+              }
+            });
+            ctx.restore();
+            break;
           }
-          ctx.font = `${style?.italic ? 'italic ' : ''}${style?.bold ? '700' : '400'} ${fontPx}px "${family}", -apple-system, "Segoe UI", sans-serif`;
-          ctx.textAlign = 'center';
-          ctx.textBaseline = 'middle';
-          // A dimension's value sits on the middle of its own line. Room
-          // Viewer breaks the line behind the number; without that the line
-          // ran straight through it and read as struck out.
-          const knockout = p.discipline === 'measurements' && !isSelected && !isHovered;
-          lines.forEach((line, index) => {
-            const y = (index - (lines.length - 1) / 2) * lineHeight;
-            if (knockout) {
-              const width = ctx.measureText(line).width;
-              const pad = fontPx * 0.25;
-              const ink = ctx.fillStyle;
+          case 'bezier': {
+            if (p.pts.length < 8) break;
+            ctx.beginPath();
+            ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
+            ctx.bezierCurveTo(
+              tx(p.pts[2] + ox),
+              ty(p.pts[3] + oy),
+              tx(p.pts[4] + ox),
+              ty(p.pts[5] + oy),
+              tx(p.pts[6] + ox),
+              ty(p.pts[7] + oy),
+            );
+            ctx.stroke();
+            break;
+          }
+          case 'dimension': {
+            ctx.save();
+            // Solid, like the export and like a drawing. The dashes here were a
+            // hardcoded consequence of the primitive's type, with no way to ask
+            // for anything else.
+            ctx.globalAlpha = 0.85;
+            ctx.beginPath();
+            ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
+            for (let i = 2; i < p.pts.length; i += 2) ctx.lineTo(tx(p.pts[i] + ox), ty(p.pts[i + 1] + oy));
+            ctx.stroke();
+            // An arrowhead at each end, pointing out to what is measured. Drawn
+            // here only: the file has no arrow of its own to change, so this
+            // costs nothing on save.
+            const n = p.pts.length;
+            if (n >= 4) {
+              const head = dimensionArrowPx(scale);
+              drawArrowhead(ctx, tx(p.pts[0] + ox), ty(p.pts[1] + oy), tx(p.pts[2] + ox), ty(p.pts[3] + oy), head);
+              drawArrowhead(
+                ctx,
+                tx(p.pts[n - 2] + ox),
+                ty(p.pts[n - 1] + oy),
+                tx(p.pts[n - 4] + ox),
+                ty(p.pts[n - 3] + oy),
+                head,
+              );
+            }
+            ctx.restore();
+            break;
+          }
+          default: {
+            ctx.beginPath();
+            ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
+            for (let i = 2; i < p.pts.length; i += 2) ctx.lineTo(tx(p.pts[i] + ox), ty(p.pts[i + 1] + oy));
+            if (p.type === 'polygon') ctx.closePath();
+            // A deck is a surface. Nothing was ever filled here: fillStyle was set
+            // for text and `fill()` was never called for geometry, so a stage read
+            // as an empty outline.
+            if (item.style.fill && !isSelected && !isHovered) {
+              ctx.fillStyle = item.style.fill;
+              ctx.fill();
+              ctx.fillStyle = ctx.strokeStyle;
+            } else if (p.paperInk && p.type === 'polygon' && !isSelected && !isHovered) {
               ctx.fillStyle = sheet;
-              ctx.fillRect(-width / 2 - pad, y - fontPx * 0.6, width + pad * 2, fontPx * 1.2);
-              ctx.fillStyle = ink;
+              ctx.fill();
             }
-            ctx.fillText(line, 0, y);
-            if (style?.underline || style?.strikeOut) {
-              const half = ctx.measureText(line).width / 2;
-              ctx.beginPath();
-              ctx.lineWidth = Math.max(1, fontPx / 14);
-              if (style.underline) {
-                ctx.moveTo(-half, y + fontPx * 0.52);
-                ctx.lineTo(half, y + fontPx * 0.52);
-              }
-              if (style.strikeOut) {
-                ctx.moveTo(-half, y);
-                ctx.lineTo(half, y);
-              }
-              ctx.stroke();
-            }
-          });
-          ctx.restore();
-          break;
-        }
-        case 'bezier': {
-          if (p.pts.length < 8) break;
-          ctx.beginPath();
-          ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
-          ctx.bezierCurveTo(
-            tx(p.pts[2] + ox),
-            ty(p.pts[3] + oy),
-            tx(p.pts[4] + ox),
-            ty(p.pts[5] + oy),
-            tx(p.pts[6] + ox),
-            ty(p.pts[7] + oy),
-          );
-          ctx.stroke();
-          break;
-        }
-        case 'dimension': {
-          ctx.save();
-          // Solid, like the export and like a drawing. The dashes here were a
-          // hardcoded consequence of the primitive's type, with no way to ask
-          // for anything else.
-          ctx.globalAlpha = 0.85;
-          ctx.beginPath();
-          ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
-          for (let i = 2; i < p.pts.length; i += 2) ctx.lineTo(tx(p.pts[i] + ox), ty(p.pts[i + 1] + oy));
-          ctx.stroke();
-          // An arrowhead at each end, pointing out to what is measured. Drawn
-          // here only: the file has no arrow of its own to change, so this
-          // costs nothing on save.
-          const n = p.pts.length;
-          if (n >= 4) {
-            const head = dimensionArrowPx(scale);
-            drawArrowhead(ctx, tx(p.pts[0] + ox), ty(p.pts[1] + oy), tx(p.pts[2] + ox), ty(p.pts[3] + oy), head);
-            drawArrowhead(
-              ctx,
-              tx(p.pts[n - 2] + ox),
-              ty(p.pts[n - 1] + oy),
-              tx(p.pts[n - 4] + ox),
-              ty(p.pts[n - 3] + oy),
-              head,
-            );
+            // Dashed and dotted pens, from the file or a cable's convention.
+            if (item.style.dash) ctx.setLineDash(item.style.dash.map(pointsToScreenPixels));
+            ctx.stroke();
+            if (item.style.dash) ctx.setLineDash([]);
+            break;
           }
-          ctx.restore();
-          break;
         }
-        default: {
-          ctx.beginPath();
-          ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
-          for (let i = 2; i < p.pts.length; i += 2) ctx.lineTo(tx(p.pts[i] + ox), ty(p.pts[i + 1] + oy));
-          if (p.type === 'polygon') ctx.closePath();
-          // A deck is a surface. Nothing was ever filled here: fillStyle was set
-          // for text and `fill()` was never called for geometry, so a stage read
-          // as an empty outline.
-          if (item.style.fill && !isSelected && !isHovered) {
-            ctx.fillStyle = item.style.fill;
-            ctx.fill();
-            ctx.fillStyle = ctx.strokeStyle;
-          } else if (p.paperInk && p.type === 'polygon' && !isSelected && !isHovered) {
-            ctx.fillStyle = sheet;
-            ctx.fill();
-          }
-          // Dashed and dotted pens, from the file or a cable's convention.
-          if (item.style.dash) ctx.setLineDash(item.style.dash.map(pointsToScreenPixels));
-          ctx.stroke();
-          if (item.style.dash) ctx.setLineDash([]);
-          break;
-        }
+        ctx.restore();
       }
+    };
+
+    // The still picture is redrawn only when something it shows changed.
+    const baseKey: unknown[] = [
+      prepared, view, size.width, size.height, dpr, visibleLayers, paper, showGrid, units, rotation, pivot,
+      levelLabels, focusSet, background, backgroundImage, textEditor?.nodeId ?? null, selectionSet,
+      nudge ? followSet : null, nudge ? [...stretchByPrimitive.keys()].join(',') : '',
+    ];
+    const base = (baseCanvasRef.current ??= document.createElement('canvas'));
+    if (base.width !== canvas.width || base.height !== canvas.height) {
+      base.width = canvas.width;
+      base.height = canvas.height;
+      baseKeyRef.current = null;
+    }
+    const bctx = base.getContext('2d');
+    const prior = baseKeyRef.current;
+    if (bctx && (!prior || prior.length !== baseKey.length || prior.some((v, i) => v !== baseKey[i]))) {
+      bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      bctx.fillStyle = sheet;
+      bctx.fillRect(0, 0, size.width, size.height);
+      bctx.save();
+      const restoreBaseText = turnFrame(bctx);
+      paintGround(bctx);
+      bctx.lineJoin = 'round';
+      bctx.lineCap = 'round';
+      drawPrimitives(bctx, 'base');
+      restoreBaseText?.();
+      bctx.restore();
+      baseKeyRef.current = baseKey;
+    }
+    if (bctx) {
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.drawImage(base, 0, 0);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    } else {
+      ctx.save();
+      const restore = turnFrame(ctx);
+      paintGround(ctx);
+      drawPrimitives(ctx, 'base');
+      restore?.();
       ctx.restore();
     }
+
+    ctx.save();
+    const restoreText = turnFrame(ctx);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    drawPrimitives(ctx, 'live');
 
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
@@ -3085,6 +3195,14 @@ export function PlanCanvas({
           else if (id && onDropItem) onDropItem(id, snapped.x, snapped.y);
         }}
       />
+      {pulse && (
+        <span
+          key={pulse.n}
+          className="plan-focus-pulse"
+          aria-hidden
+          style={{ left: pulse.x, top: pulse.y, width: pulse.d, height: pulse.d }}
+        />
+      )}
       {textEditor && editingTextPrimitive && inlineTextStyle && (
         <textarea
           className="canvas-inline-text-editor"

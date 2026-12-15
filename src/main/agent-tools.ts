@@ -12,6 +12,8 @@
  */
 
 import { loupedeckLayout } from '../shell/loupedeck-layout.js';
+import { readFile, stat } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import type { RVNode } from '../format/rv.js';
 import { measureNode, nodeCentre, shapeFacing } from '../format/edit.js';
@@ -128,6 +130,9 @@ function frameOf(session: Session | null): Frame {
     depthFt: unitsToFeet(extent.maxY - extent.minY),
   };
 }
+
+/** Files trace_image accepts. */
+const TRACE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.pdf']);
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
@@ -836,8 +841,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'select_objects': {
           const session = needPlan();
           const list = Array.isArray(args.ids) ? args.ids.map(Number).filter((id) => session.index.byId.has(id)) : [];
-          await ui('selection.set', { ids: list });
-          return { ok: true, result: { ok: true, selected: list.length } };
+          const shown = await ui('selection.set', { ids: list, zoom: args.zoom === true });
+          return {
+            ok: true,
+            result: { ok: true, selected: list.length, ...(args.zoom === true ? { framed: shown.framed === true } : {}) },
+          };
         }
 
         case 'get_report': {
@@ -948,11 +956,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         }
 
         case 'set_view': {
-          const sizeOnly = args.interfaceSize != null && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
+          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
           if (!sizeOnly) needPlan();
           const camera = ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
-          const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || camera;
-          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, mode, camera, turnDeg, zoom, walls3d, present');
+          const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || args.graphics != null || camera;
+          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present');
+          if (args.graphics != null && !['auto', 'high', 'fast'].includes(String(args.graphics))) throw new Error('graphics must be auto, high or fast');
           if (typeof args.mode === 'string' && !VIEW_MODES.has(args.mode)) throw new Error('mode must be top, front, side or 3d');
           const { camera: cam, turnDeg, zoom, walls3d, ...rest } = args;
           let view = await ui('view.set', rest);
@@ -964,6 +973,70 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             view = await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
           }
           return { ok: true, result: { ok: true, ...view } };
+        }
+
+        case 'trace_image': {
+          needPlan();
+          const frame = frameOf(ctx.session());
+          const ask: Record<string, unknown> = {};
+          if (args.remove === true) {
+            await ui('trace.set', { remove: true });
+            return { ok: true, result: { ok: true, removed: true } };
+          }
+          if (typeof args.path === 'string' && args.path) {
+            const path = args.path.replace(/^~(?=$|[\\/])/, process.env.HOME ?? process.env.USERPROFILE ?? '~');
+            if (!TRACE_EXTENSIONS.has(extname(path).toLowerCase())) {
+              throw new Error('path must be a PNG, JPEG, WebP, SVG or PDF file');
+            }
+            const info = await stat(path).catch(() => null);
+            if (!info?.isFile()) throw new Error('no file at that path');
+            if (info.size > 25 * 1024 * 1024) throw new Error('choose a file smaller than 25 MB');
+            ask.name = basename(path);
+            ask.bytes = new Uint8Array(await readFile(path));
+          }
+          if (args.widthFt !== undefined) {
+            if (!finite(args.widthFt) || args.widthFt <= 0) throw new Error('widthFt must be a positive number of feet');
+            ask.width = feetToUnits(args.widthFt);
+          }
+          if (args.xFt !== undefined || args.yFt !== undefined) {
+            requireNumbers(args, ['xFt', 'yFt']);
+            const corner = at(args.xFt, args.yFt);
+            ask.left = corner.x;
+            ask.top = corner.y;
+          }
+          if (args.scale !== undefined) {
+            const scale = (args.scale ?? {}) as Record<string, unknown>;
+            const from = (scale.from ?? {}) as Record<string, unknown>;
+            const to = (scale.to ?? {}) as Record<string, unknown>;
+            requireNumbers(from, ['xFt', 'yFt']);
+            requireNumbers(to, ['xFt', 'yFt']);
+            if (!finite(scale.lengthFt) || scale.lengthFt <= 0) throw new Error('scale.lengthFt must be a positive number of feet');
+            ask.scale = { a: at(from.xFt, from.yFt), b: at(to.xFt, to.yFt), length: feetToUnits(scale.lengthFt) };
+          }
+          for (const key of ['opacity', 'locked', 'visible', 'includeInExport'] as const) {
+            if (args[key] !== undefined) ask[key] = args[key];
+          }
+          // The window prepares the file and saves it through 'plan:background-set',
+          // exactly as the New plan dialog and Background Studio do.
+          const placed = await ui('trace.set', ask);
+          const n = (value: unknown) => (finite(value) ? value : 0);
+          const round = (feet: number) => Math.round(feet * 100) / 100;
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              name: placed.name,
+              xFt: round(unitsToFeet(n(placed.x) - frame.originX)),
+              yFt: round(unitsToFeet(frame.originY - (n(placed.y) + n(placed.height)))),
+              widthFt: round(unitsToFeet(n(placed.width))),
+              depthFt: round(unitsToFeet(n(placed.height))),
+              opacity: placed.opacity,
+              locked: placed.locked,
+              visible: placed.visible,
+              includeInExport: placed.includeInExport,
+              note: 'xFt/yFt is the image\'s top-left corner. Look with get_plan_image, then trace with set_room_outline.',
+            },
+          };
         }
 
         case 'seat_view': {

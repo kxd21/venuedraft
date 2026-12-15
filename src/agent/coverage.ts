@@ -27,6 +27,7 @@
 export const AI_FEATURES: readonly string[] = [
   'Rooms: any shape, curved walls, columns, airwalls (search "airwall"), doors including roll-up and sectional load-in doors, dimensions.',
   'Venue PDFs: read a floor plan PDF and build the room at true size over it.',
+  'Trace over a floor plan picture or PDF: put it faded under the drawing, scale it from two points (trace_image).',
   'Seating: theatre, classroom, banquet, crescent, cabaret and more, with counts and table numbers.',
   'Stages from stock decks with stairs and a build list.',
   'Gear from the library and the user\'s own inventory (search_library), with overlap checks; Genie and scissor lifts, truss, drape.',
@@ -35,6 +36,7 @@ export const AI_FEATURES: readonly string[] = [
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
   'Clashes and weight ratings: check_space finds 3D clashes and supports (lifts, decks, stands, tables, drape, truss) carrying more than they are rated for.',
   'Views: Top, Front, Side and 3D (set_view mode), aim the 3D camera, Present mode; get_plan_image view "3d" | "front" | "side" to look.',
+  'Speed: set_view graphics "fast" keeps 3D smooth on built-in graphics such as older Intel Macs; "auto" picks for the computer.',
   'AV: projection maths and placing projectors at the right throw, LED walls, cable runs.',
   'Reports and paperwork: seating, counts, load, cables, AV, show brief, stock allocation; export PDF, SVG, DXF, PNG, CSV, pull sheet, hang plot and plan report.',
   'Plan versions: save, restore, rename and delete snapshots (plan_versions).',
@@ -82,6 +84,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'mode.draw': 'run_command',
   'mode.none': 'run_command',
   'view.fit': 'set_view',
+  'view.zoom-selection': 'select_objects',
   'view.zoom-in': 'run_command',
   'view.zoom-out': 'run_command',
   'edit.rotate-15': 'rotate_objects',
@@ -285,7 +288,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'app:update-from-usb',
   ],
   'not yet for AI (open gaps: add a tool when one is asked for)': [
-    'plan:background-set',
     'plan:export-layout-recipe',
     'plan:load-layout-kit',
     'plan:import-layout-kit',

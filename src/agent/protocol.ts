@@ -652,6 +652,38 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
 
   {
+    name: 'trace_image',
+    description:
+      'Put a floor plan picture or PDF (page 1) under the drawing to trace over, the same as New plan → Trace over a floor ' +
+      'plan image. It sits faded (opacity 0.4) and locked. With no position it fits the room. Scale it with widthFt (the ' +
+      'image\'s real width) or with scale: two points on the image and the real length between them. Call again without ' +
+      'path to move, rescale, fade or hide it; remove: true takes it off. Then trace the walls with set_room_outline.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Absolute path to a .png, .jpg, .webp, .svg or .pdf on this computer (leave out to change the current image)'),
+        widthFt: num('Real width of the whole image, in feet'),
+        xFt: num('Where the image\'s top-left corner goes, feet from the room\'s top-left (give yFt too)'),
+        yFt: num('Feet down from the room\'s top-left'),
+        scale: {
+          type: 'object',
+          description: 'Two points on the image as it sits now (plan feet) and their real distance apart',
+          properties: {
+            from: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+            to: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+            lengthFt: num('The real length between the two points'),
+          },
+          required: ['from', 'to', 'lengthFt'],
+        },
+        opacity: num('0.05 to 1 (default 0.4)'),
+        locked: { type: 'boolean', description: 'Locked so clicks pass through to the drawing (default true)' },
+        visible: { type: 'boolean', description: 'Show or hide it' },
+        includeInExport: { type: 'boolean', description: 'Print and export it with the plan (default false)' },
+        remove: { type: 'boolean', description: 'Take the image off the plan' },
+      },
+    },
+  },
+  {
     name: 'get_object',
     description:
       'Everything about one or more objects: name, what it is, layer, center, size including height, height above the ' +
@@ -671,10 +703,14 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'select_objects',
     description:
       'Select objects in the window so the user sees which ones you mean (an empty list clears the selection). ' +
-      'zoom: true also frames them on screen.',
+      'zoom: true also takes the user to them, the same as clicking an item in the Layers list: the plan, Front/Side ' +
+      'or 3D view glides over and frames them, and a ring pulses round them. Use it to point things out.',
     inputSchema: {
       type: 'object',
-      properties: { ids: { ...ids, description: 'Object ids; [] clears' }, zoom: { type: 'boolean' } },
+      properties: {
+        ids: { ...ids, description: 'Object ids; [] clears' },
+        zoom: { type: 'boolean', description: 'Also take the user to them (center and frame in the current view)' },
+      },
       required: ['ids'],
     },
   },
@@ -770,7 +806,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '(walls3d: auto drops the walls between you and the room, up, low), and turn Present mode on or off (present: ' +
       'plan only, no toolbars, for showing a client). Your coordinates stay the same in every view. Use ' +
       'get_plan_image with view to look at the result. interfaceSize sets how big text and buttons are, like Settings → ' +
-      'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks.',
+      'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks. ' +
+      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs), "high" is ' +
+      'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
+      'when the user says the app or 3D is slow or laggy.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -786,6 +825,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           description: 'Interface size: "auto" or a percent (90, 100, 110, 125, 140)',
           anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'number', enum: [90, 100, 110, 125, 140] }],
         },
+        graphics: { type: 'string', enum: ['auto', 'high', 'fast'], description: 'Graphics quality, like Settings → Graphics' },
       },
     },
   },

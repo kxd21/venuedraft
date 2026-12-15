@@ -19,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FocusEvent as ReactFocusEvent,
   type FormEvent,
   type CSSProperties,
@@ -26,6 +27,8 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react';
+import { CursorReadout, createCursorStore } from './CursorReadout.js';
+import { graphicsChipName, graphicsQuality, graphicsSnapshot, isGraphicsSetting, setGraphicsSetting, subscribeGraphics } from './graphics-quality.js';
 import { createPortal } from 'react-dom';
 import {
   activatePane,
@@ -184,7 +187,8 @@ import PlanContextMenu, { type PlanMenuEntry, type PlanMenuItem } from './PlanCo
 import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItemEditor.js';
 import BackgroundLayerPanel from './BackgroundLayerPanel.js';
 import BackgroundImageDialog from './BackgroundImageDialog.js';
-import { scaleBackgroundToSegment } from './background-calibrate.js';
+import { scaleBackgroundToSegment, traceBackground } from './background-calibrate.js';
+import { prepareBackgroundFile } from './background-prepare.js';
 import PlanFolderWorkspace from './PlanFolderWorkspace.js';
 import type { SettingsPageId } from './settings-index.js';
 import WelcomeHome from './WelcomeHome.js';
@@ -821,7 +825,18 @@ export function App() {
   const [fitToken, setFitToken] = useState(0);
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
-  const [focusRequest, setFocusRequest] = useState({ x: 0, y: 0, span: 0, n: 0 });
+  /**
+   * Take the user to items: every view frames `ids` (the plan centres on
+   * x, y with `span` across) each time `n` changes. See jumpToItems.
+   */
+  const [focusRequest, setFocusRequest] = useState<{
+    x: number;
+    y: number;
+    span: number;
+    n: number;
+    ids: number[];
+    ringSpan?: number;
+  }>({ x: 0, y: 0, span: 0, n: 0, ids: [] });
   /**
    * How far this window's plan view is turned, in degrees clockwise on screen.
    * The plan itself never turns (view-rotation.ts), so this is not saved with
@@ -1124,6 +1139,15 @@ export function App() {
   const [bgCalibratePoints, setBgCalibratePoints] = useState<Array<{ x: number; y: number }> | null>(
     null,
   );
+  /** The real length typed for the two clicked points. */
+  const [bgCalibrateLength, setBgCalibrateLength] = useState('');
+  /**
+   * Set while a new plan's trace image is being scaled: when scaling ends
+   * (applied or skipped) the image locks and the room outline takes over.
+   */
+  const [traceSetup, setTraceSetup] = useState(false);
+  const traceSetupRef = useRef(false);
+  traceSetupRef.current = traceSetup;
   const [allocationSummary, setAllocationSummary] = useState<{
     short: number;
     ok: number;
@@ -1196,7 +1220,11 @@ export function App() {
     Array<{ id: number; name: string; elevation: number; kind: string }> | null
   >(null);
   const [colorDraft, setColorDraft] = useState('#242424');
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  // The pointer readout changes on every mouse move. It lives in a tiny store
+  // that only the status bar's X/Y reads, so moving the mouse does not redraw
+  // the whole window (on a big plan that was most of the cost of hovering).
+  const cursorStore = useMemo(() => createCursorStore(), []);
+  const setCursor = cursorStore.set;
   const [view, setView] = useState<Workspace>('plan');
   /** Bumped by the New asset command (menu, palette, Stream Deck) to open the inventory's new-item form. */
   const [newAssetRequest, setNewAssetRequest] = useState(0);
@@ -1500,6 +1528,8 @@ export function App() {
     const n = Number(stored);
     return stored && stored !== 'auto' && [90, 100, 110, 125, 140].includes(n) ? (n as SettingsAppPreferences['uiScale']) : 'auto';
   });
+  // Settings → Graphics (graphics-quality.ts); the 3D views read it themselves.
+  const graphicsChoice = useSyncExternalStore(subscribeGraphics, graphicsSnapshot);
   const [uiZoom, setUiZoom] = useState<{ zoom: number; auto: number }>({ zoom: 1, auto: 1 });
   useEffect(() => {
     localStorage.setItem('groundplan:ui-scale', String(uiScale));
@@ -2291,6 +2321,66 @@ export function App() {
     [notify, showStatus],
   );
 
+  /**
+   * End two-point scaling. `knownText` is the typed real length, or null to
+   * stop without scaling (Esc, Cancel, Skip). A new plan's trace image locks
+   * either way, so the outline clicks that follow cannot nudge it.
+   */
+  const endBackgroundCalibrate = useCallback(
+    (knownText: string | null) => {
+      const points = bgCalibratePoints;
+      const wasTraceSetup = traceSetup;
+      let next: PlanBackground | null = planBackground;
+      let message: string | undefined;
+      if (knownText != null) {
+        if (!planBackground || !points || points.length < 2) return;
+        const known = parseLength(knownText, unitSystem);
+        if (!(known && known > 0)) {
+          notify(unitSystem === 'metric' ? 'Enter a length, like 12 m' : "Enter a length, like 40'");
+          return;
+        }
+        const scaled = scaleBackgroundToSegment(planBackground, points[0]!, points[1]!, known);
+        if ('error' in scaled) {
+          notify(scaled.error);
+          return;
+        }
+        next = scaled;
+        message = 'Image scaled';
+      }
+      setBgCalibratePoints(null);
+      setBgCalibrateLength('');
+      setTraceSetup(false);
+      if (next && wasTraceSetup) next = { ...next, locked: true };
+      if (next && next !== planBackground) void commitPlanBackground(next, wasTraceSetup ? undefined : message);
+      // Show the whole image at its new size.
+      if (next && knownText != null) {
+        const bg = next;
+        setFocusRequest((r) => ({
+          x: bg.x + bg.width / 2,
+          y: bg.y + bg.height / 2,
+          // The canvas fits three spans across the shorter side.
+          span: Math.max(bg.width, bg.height) / 2.7,
+          n: r.n + 1,
+          ids: [],
+          ringSpan: 0, // just show the image, no jump ring
+        }));
+      }
+      if (wasTraceSetup) {
+        showStatus(
+          knownText != null
+            ? 'Image scaled and locked. Now click the room corners · Enter closes'
+            : 'Image locked. Click the room corners · Enter closes',
+          6400,
+        );
+      } else if (knownText == null) {
+        showStatus('Two-point scale canceled', 2500);
+      }
+    },
+    [bgCalibratePoints, traceSetup, planBackground, unitSystem, notify, commitPlanBackground, showStatus],
+  );
+  const endBackgroundCalibrateRef = useRef(endBackgroundCalibrate);
+  endBackgroundCalibrateRef.current = endBackgroundCalibrate;
+
   // Custom New Plan: arm the outline tool without opening Create/inspector —
   // the canvas banner is the guide until the room exists.
   useEffect(() => {
@@ -2310,6 +2400,8 @@ export function App() {
     const lock = customRoomPrefs?.angleLock ?? 'free';
     const lockHint =
       lock === 'ortho' ? ' · orthogonal walls' : lock === '45' ? ' · 45° snap' : ' · Shift for 90°';
+    // A trace image is scaled first; its banner says what to click.
+    if (traceSetupRef.current) return;
     showStatus(
       `Click each room corner in order, then Enter to finish${lockHint}`,
       6200,
@@ -4874,11 +4966,17 @@ export function App() {
     };
   }, [doc?.revision, selectedTableIds]);
 
+  /** Set by a Layers list click: keep that list in front so the next row is one click away. */
+  const keepPaneOnSelectRef = useRef(false);
   useEffect(() => {
     // Clicking an object asks to see its properties. A placement selecting
     // what it just created does not: the panel being placed from is the one
     // in use, and pulling it away mid-run took the label field out from under
-    // whatever was being typed into it.
+    // whatever was being typed into it. Nor does a row in the Layers list.
+    if (keepPaneOnSelectRef.current) {
+      keepPaneOnSelectRef.current = false;
+      return;
+    }
     if (openPropertiesOnSelect && opensProperties(selectedIds.length, tool)) {
       setInspectorTab('properties');
     }
@@ -5326,8 +5424,7 @@ export function App() {
       if (e.key === 'Escape') {
         if (bgCalibratePoints) {
           e.preventDefault();
-          setBgCalibratePoints(null);
-          showStatus('Two-point scale canceled', 2500);
+          endBackgroundCalibrateRef.current(null);
           return;
         }
         if (placeOnParentId != null && toolRef.current.tool.kind !== 'stamp') {
@@ -5983,16 +6080,57 @@ export function App() {
     [selectLayerSet],
   );
 
+  /**
+   * Frame items in whichever view is showing (plan, Front/Side, 3D) and pulse
+   * a ring round them. Returns false when none of them draws anything.
+   * Multi-floor plans: switch to the items' floor here, before framing.
+   */
+  const scenePrimitivesRef = useRef(doc?.scene.primitives);
+  scenePrimitivesRef.current = doc?.scene.primitives;
+  const jumpToItems = useCallback((ids: number[]): boolean => {
+    const want = new Set(ids);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const prim of scenePrimitivesRef.current ?? []) {
+      if (!want.has(prim.selectId)) continue;
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        const x = prim.pts[i]!;
+        const y = prim.pts[i + 1]!;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (!Number.isFinite(minX)) return false;
+    const extent = Math.max(maxX - minX, maxY - minY);
+    setFocusRequest((r) => ({
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      // Small items keep some room round them, so you can see where they are.
+      span: Math.max(extent, 8 * UNITS_PER_FOOT),
+      ringSpan: Math.hypot(maxX - minX, maxY - minY),
+      n: r.n + 1,
+      ids: [...want],
+    }));
+    return true;
+  }, []);
+
   const selectLayerItem = useCallback(
     (layer: string, item: LayerListItem) => {
       setVisible((current) => new Set(current).add(layer));
       dispatchTool({ type: 'pick', choice: SELECT });
       setSelectionScope(null);
       setSelection(null);
+      keepPaneOnSelectRef.current = true;
       setSelectedIds([item.selectId]);
+      jumpToItems([item.selectId]);
       showStatus(`Selected ${item.label}`);
     },
-    [dispatchTool, showStatus],
+    [dispatchTool, showStatus, jumpToItems],
   );
 
   const selectionScopeMeta = useMemo(() => {
@@ -7582,6 +7720,11 @@ export function App() {
         case 'view.fit':
           setFitToken((t) => t + 1);
           return;
+        case 'view.zoom-selection':
+          if (!selectedIds.length || !jumpToItems(selectedIds)) {
+            showStatus('Select something first, then Go to selection', 2600);
+          }
+          return;
         case 'view.zoom-in':
           setZoomRequest((r) => ({ factor: 1.3, n: r.n + 1 }));
           return;
@@ -7940,6 +8083,8 @@ export function App() {
       planView,
       stepFloor,
       addFloorLink,
+      selectedIds,
+      jumpToItems,
     ],
   );
 
@@ -8084,7 +8229,8 @@ export function App() {
         const ids = idsOf(args.ids);
         setSelectionScope(null);
         setSelectedIds(ids);
-        return { ids };
+        const framed = args.zoom === true && ids.length > 0 ? jumpToItems(ids) : false;
+        return { ids, framed };
       }
       case 'view.set': {
         const mode = args.mode;
@@ -8097,6 +8243,13 @@ export function App() {
         if (typeof args.rotationDeg === 'number' && Number.isFinite(args.rotationDeg)) {
           announceTurn(turnView(args.rotationDeg));
         }
+        let graphics = graphicsSnapshot();
+        if (args.graphics != null) {
+          if (!isGraphicsSetting(args.graphics)) throw new Error('graphics must be "auto", "high" or "fast"');
+          setGraphicsSetting(args.graphics);
+          graphics = args.graphics;
+        }
+        const graphicsInfo = { graphics, graphicsNow: graphicsQuality(graphics), graphicsChip: graphicsChipName() || undefined };
         if (args.interfaceSize != null) {
           const want = args.interfaceSize === 'auto' ? 'auto' : Number(args.interfaceSize);
           if (want !== 'auto' && ![90, 100, 110, 125, 140].includes(want)) {
@@ -8111,9 +8264,10 @@ export function App() {
             interfaceZoomPercent: reply ? Math.round(reply.zoom * 100) : undefined,
             mode: nextMode,
             present: nextChrome === 'present',
+            ...graphicsInfo,
           };
         }
-        return { rotationDeg: viewRotationRef.current, mode: nextMode, present: nextChrome === 'present', interfaceSize: uiScale };
+        return { rotationDeg: viewRotationRef.current, mode: nextMode, present: nextChrome === 'present', interfaceSize: uiScale, ...graphicsInfo };
       }
       case 'view.camera': {
         // Plan3DView listens for this; it is only mounted in the 3D view.
@@ -8143,7 +8297,11 @@ export function App() {
         const shown = hiddenObjectIds.size
           ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
           : scene;
-        const svg = toSvg(shown, layers, scale, planBackground, { paper, landscape });
+        // The assistant's own look (not a sheet) shows a trace image even when
+        // it is left off prints, so it can trace what the user sees.
+        const shownBackground =
+          !forSheet && planBackground?.visible ? { ...planBackground, includeInExport: true } : planBackground;
+        const svg = toSvg(shown, layers, scale, shownBackground, { paper, landscape });
         const extent = scene.roomExtent ?? scene.extent;
         return {
           svg,
@@ -8283,6 +8441,66 @@ export function App() {
         const up = typeof args.turnUpDeg === 'number' ? args.turnUpDeg : 0;
         if (right || up) walk.turnBy((right * Math.PI) / 180, (up * Math.PI) / 180);
         return report();
+      }
+      case 'trace.set': {
+        // A floor plan picture or PDF to trace over (trace_image).
+        if (!doc) throw new Error('no plan is open');
+        if (args.remove === true) {
+          await commitPlanBackground(null, 'Trace image removed');
+          return { removed: true };
+        }
+        const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+        let next = planBackground;
+        const box = doc.scene.roomExtent ?? doc.scene.extent ?? null;
+        if (args.bytes) {
+          const name = typeof args.name === 'string' ? args.name : 'floor plan';
+          const ext = name.toLowerCase().split('.').pop() ?? '';
+          const type =
+            ext === 'pdf' ? 'application/pdf'
+              : ext === 'svg' ? 'image/svg+xml'
+                : ext === 'png' ? 'image/png'
+                  : ext === 'webp' ? 'image/webp'
+                    : 'image/jpeg';
+          const file = new File([args.bytes as Uint8Array<ArrayBuffer>], name, { type });
+          const prepared = await prepareBackgroundFile(file);
+          next = traceBackground(prepared, box, {
+            widthPlan: num(args.width),
+            left: num(args.left),
+            top: num(args.top),
+            locked: false,
+          });
+        } else if (!next) {
+          throw new Error('no trace image yet: give path');
+        } else if (num(args.width) || num(args.left) != null || num(args.top) != null) {
+          const width = num(args.width) ?? next.width;
+          const height = next.width > 0 ? (width * next.height) / next.width : next.height;
+          const left = num(args.left) ?? next.x;
+          const top = num(args.top) ?? next.y + next.height;
+          next = { ...next, x: left, y: top - height, width, height };
+        }
+        const scale = args.scale as { a?: { x: number; y: number }; b?: { x: number; y: number }; length?: number } | undefined;
+        if (scale?.a && scale.b && num(scale.length)) {
+          const scaled = scaleBackgroundToSegment(next, scale.a, scale.b, scale.length!);
+          if ('error' in scaled) throw new Error(scaled.error);
+          next = scaled;
+        }
+        const opacity = num(args.opacity);
+        if (opacity != null) next = { ...next, opacity: Math.min(1, Math.max(0.05, opacity)) };
+        if (typeof args.visible === 'boolean') next = { ...next, visible: args.visible };
+        if (typeof args.includeInExport === 'boolean') next = { ...next, includeInExport: args.includeInExport };
+        next = { ...next, locked: typeof args.locked === 'boolean' ? args.locked : true };
+        await commitPlanBackground(next, args.bytes ? 'Trace image added' : 'Trace image updated');
+        return {
+          name: next.name,
+          x: next.x,
+          y: next.y,
+          width: next.width,
+          height: next.height,
+          opacity: next.opacity,
+          locked: next.locked,
+          visible: next.visible,
+          includeInExport: next.includeInExport,
+        };
       }
       case 'seat.set': {
         // Seat view in the 3D view (seat-view.ts): sit in a chair and look
@@ -8504,7 +8722,26 @@ export function App() {
             if (options.brief) void saveShowBrief(options.brief);
             setStartNewRoomOutline(options.startRoomOutline);
             setAwaitingRoomOutline(options.startRoomOutline);
-            if (options.openBackground) {
+            if (options.traceImage) {
+              // Fitted to the working area first, then scaled from two clicks.
+              const created_ = created as Doc;
+              const box = created_.scene.roomExtent ?? created_.scene.extent ?? null;
+              const guide = options.customRoom;
+              const fitBox = guide
+                ? {
+                    // The working-size guide is centred on the origin.
+                    minX: -guide.guideWidth / 2,
+                    minY: -guide.guideDepth / 2,
+                    maxX: guide.guideWidth / 2,
+                    maxY: guide.guideDepth / 2,
+                  }
+                : box;
+              void commitPlanBackground(traceBackground(options.traceImage, fitBox, { locked: false }));
+              setTraceSetup(true);
+              setBgCalibrateLength('');
+              setBgCalibratePoints([]);
+              showStatus('Click both ends of a wall you know the length of', 7200);
+            } else if (options.openBackground) {
               setBackgroundOpen(true);
               showStatus(
                 'Add your site plan or CAD PDF, set a known width, then click corners to trace the room',
@@ -8815,10 +9052,12 @@ export function App() {
             toolDockCompact,
             toolDockSide,
             uiScale,
+            graphics: graphicsChoice,
           }}
           uiZoom={uiZoom}
           onAppPreferences={(change) => {
             if (change.uiScale != null) setUiScale(change.uiScale);
+            if (change.graphics != null) setGraphicsSetting(change.graphics);
             if (change.appearance) setAppearance(change.appearance);
             if (change.density) setDensity(change.density);
             if (change.showTooltips != null) setShowTooltips(change.showTooltips);
@@ -11303,6 +11542,7 @@ export function App() {
                     onDropGear={dropGear}
                     onDropItem={dropItem}
                     followIds={followIds}
+                    focusRequest={focusRequest}
                     frame={
                       selection && selectedIds.length === 1 && selection.nodeId === selectedIds[0] && selection.widthUnits > 0 && selection.heightUnits > 0
                         ? {
@@ -11335,6 +11575,7 @@ export function App() {
               ) : planView !== 'top' && doc ? (
                 <ElevationCanvas
                   planView={planView as 'front' | 'side'}
+                  focusRequest={focusRequest}
                   paper={paper}
                   room={
                     doc.scene.roomExtent
@@ -11506,7 +11747,11 @@ export function App() {
               onDropGear={dropGear}
               snapStep={snapStep}
               units={unitSystem}
-              pointerMode={pointerMode}
+              pointerMode={
+                bgCalibratePoints
+                  ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints.length ? 'end' : 'start' }
+                  : pointerMode
+              }
               directPaths={tool.tool.kind === 'direct-select' ? selection?.pointPaths ?? [] : []}
               onMovePoint={(pathNodeId, pointIndex, x, y) => {
                 void moveSelectionPoint(pathNodeId, pointIndex, x, y);
@@ -11584,12 +11829,22 @@ export function App() {
                   );
                 })();
               }}
-              spanFrom={tool.tool.kind === 'span' ? tool.tool.from : null}
+              spanFrom={
+                bgCalibratePoints
+                  ? bgCalibratePoints.length === 1
+                    ? bgCalibratePoints[0]!
+                    : null
+                  : tool.tool.kind === 'span'
+                    ? tool.tool.from
+                    : null
+              }
               pathPoints={tool.tool.kind === 'path' ? tool.tool.points : []}
               pathGuide={
                 tool.tool.kind === 'path' &&
                 tool.tool.path.what === 'room' &&
-                customRoomPrefs?.showGuide
+                customRoomPrefs?.showGuide &&
+                // A trace image is the guide once it is there.
+                !planBackground?.visible
                   ? { width: customRoomPrefs.guideWidth, depth: customRoomPrefs.guideDepth }
                   : null
               }
@@ -11608,7 +11863,13 @@ export function App() {
                   ? customRoomPrefs?.angleLock ?? 'free'
                   : 'free'
               }
-              readout={tool.readout}
+              readout={
+                bgCalibratePoints
+                  ? bgCalibratePoints.length >= 2
+                    ? { points: bgCalibratePoints }
+                    : null
+                  : tool.readout
+              }
               onFinishMeasure={
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure'
                   ? () => dispatchTool({ type: 'finish' })
@@ -11616,35 +11877,9 @@ export function App() {
               }
               onCanvasClick={(at) => {
                 if (bgCalibratePoints) {
+                  if (bgCalibratePoints.length >= 2) return;
                   const next = [...bgCalibratePoints, at];
-                  if (next.length < 2) {
-                    setBgCalibratePoints(next);
-                    showStatus('Click the other end of that wall', 4500);
-                    return;
-                  }
-                  setBgCalibratePoints(null);
-                  if (!planBackground) {
-                    notify('No site plan to scale');
-                    return;
-                  }
-                  const knownText = window.prompt(
-                    unitSystem === 'metric'
-                      ? 'Real length of that wall (e.g. 12 m)'
-                      : "Real length of that wall (e.g. 40')",
-                    unitSystem === 'metric' ? '10 m' : "40'",
-                  );
-                  if (knownText == null) return;
-                  const known = parseLength(knownText, unitSystem);
-                  if (!(known && known > 0)) {
-                    notify('Enter a valid length');
-                    return;
-                  }
-                  const scaled = scaleBackgroundToSegment(planBackground, next[0]!, next[1]!, known);
-                  if ('error' in scaled) {
-                    notify(scaled.error);
-                    return;
-                  }
-                  void commitPlanBackground(scaled, 'Site plan scaled to measured wall');
+                  setBgCalibratePoints(next);
                   return;
                 }
                 const { effect, refusal } = dispatchTool({ type: 'click', at });
@@ -11689,7 +11924,7 @@ export function App() {
                   </div>
                 </div>
               )}
-              {(awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice) ? (
+              {!bgCalibratePoints && ((awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice)) ? (
                 <div className="room-outline-banner" role="status">
                   <IconDrawPolygon size={16} />
                   <span>
@@ -11737,19 +11972,60 @@ export function App() {
                 </div>
               ) : null}
               {bgCalibratePoints && (
-                <div className="room-outline-banner" role="status">
+                <div className="room-outline-banner calibrate-banner" role="status">
                   <IconRuler size={16} />
                   <span>
                     <strong>
                       {bgCalibratePoints.length === 0
-                        ? 'Two-point scale: click first end of a known wall'
-                        : 'Click the other end of that wall'}
+                        ? 'Scale the image: click one end of a wall you know'
+                        : bgCalibratePoints.length === 1
+                          ? 'Click the other end'
+                          : 'How long is that wall?'}
                     </strong>
-                    <small>Esc cancels · then enter the real length</small>
+                    {bgCalibratePoints.length < 2 && (
+                      <small>{traceSetup ? 'Skip if the image is already the right size' : 'Esc cancels'}</small>
+                    )}
                   </span>
                   <div className="room-outline-banner-actions">
-                    <button type="button" className="link-btn is-danger" onClick={() => setBgCalibratePoints(null)}>
-                      Cancel
+                    {bgCalibratePoints.length >= 2 && (
+                      <form
+                        className="calibrate-form"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          endBackgroundCalibrate(bgCalibrateLength);
+                        }}
+                      >
+                        <input
+                          ref={(input) => {
+                            // The canvas takes focus on the click that set the
+                            // second point, so focus once it has let go.
+                            if (input && document.activeElement !== input && !input.dataset.focused) {
+                              input.dataset.focused = '1';
+                              window.setTimeout(() => input.focus(), 0);
+                            }
+                          }}
+                          className="calibrate-length num"
+                          aria-label="Real length"
+                          placeholder={unitSystem === 'metric' ? '12 m' : "40'"}
+                          value={bgCalibrateLength}
+                          onChange={(event) => setBgCalibrateLength(event.target.value)}
+                        />
+                        <button type="submit" className="btn-solid" disabled={!bgCalibrateLength.trim()}>
+                          Apply
+                        </button>
+                      </form>
+                    )}
+                    {bgCalibratePoints.length > 0 && (
+                      <button type="button" className="btn-outline" onClick={() => setBgCalibratePoints([])}>
+                        Redo
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={traceSetup ? 'btn-outline' : 'link-btn is-danger'}
+                      onClick={() => endBackgroundCalibrate(null)}
+                    >
+                      {traceSetup ? 'Skip' : 'Cancel'}
                     </button>
                   </div>
                 </div>
@@ -12117,7 +12393,7 @@ export function App() {
               </section>
             </div>
           )}
-          {toolBannerState && !(planView === '3d' && (isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice))) && (
+          {toolBannerState && !bgCalibratePoints && !(doc && ((awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice))) && !(planView === '3d' && (isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice))) && (
             <div
               className={`arming${tool.tool.kind === 'path' ? ' is-path' : ''}${
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure' ? ' is-measure' : ''
@@ -12367,14 +12643,9 @@ export function App() {
               showStatus(`Exported recipe${reply.path ? ` · ${reply.path.split(/[\\/]/).pop()}` : ''}`, 4500);
             })();
           }}
-          onSaveAsKit={() => {
+          kitNameSuggestion={planIdentityFields.event.trim() || planIdentityFields.venue.trim() || 'My layout'}
+          onSaveAsKit={(name) => {
             void (async () => {
-              const suggested =
-                planIdentityFields.event.trim() ||
-                planIdentityFields.venue.trim() ||
-                'My layout';
-              const name = window.prompt('Name this layout', suggested);
-              if (name == null) return;
               const trimmed = name.trim();
               if (!trimmed) {
                 notify('Enter a layout name');
@@ -14931,7 +15202,7 @@ export function App() {
                                     <div className="layer-item-panel-heading">
                                       <span>
                                         <strong>{hasItemSearchMatch ? 'Matching items' : 'Every item'}</strong>
-                                        <small>Choose a row to select it on the plan</small>
+                                        <small>Choose a row to go to it</small>
                                       </span>
                                       <span className="num">{displayedItems.length.toLocaleString()}</span>
                                     </div>
@@ -15185,10 +15456,7 @@ export function App() {
 
       <footer className={`statusbar${welcomeMode ? ' is-welcome-hidden' : ''}`}>
         {view === 'plan' && doc && (
-          <span className="status-coords num" aria-label="Pointer position">
-            <span>X {cursor ? formatLength(cursor.x, unitSystem) : '—'}</span>
-            <span>Y {cursor ? formatLength(cursor.y, unitSystem) : '—'}</span>
-          </span>
+          <CursorReadout store={cursorStore} units={unitSystem} />
         )}
         {view === 'plan' && doc && (
           <span className={`status-snap num${snapStep ? ' is-on' : ''}`}>
@@ -15277,7 +15545,7 @@ export function App() {
             onJump={(issue) => {
               setSelectionScope(null);
               setSelectedIds(issue.ids);
-              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1 }));
+              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: issue.ids }));
             }}
             onFix={() => runCommand('plan.fix-show')}
           />
