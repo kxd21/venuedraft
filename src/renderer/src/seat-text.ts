@@ -1,0 +1,169 @@
+/**
+ * Plan text in the 3D view (seat view's Text tool, seat-view.ts).
+ *
+ * Text labels on the plan show as tags at their spot in 3D: on top of
+ * whatever stands there, else on the floor. Text outside the room (title
+ * blocks, legends) stays off. The Text tool opens a small box where you
+ * click; Enter adds a real plan label there, so it prints and shows in 2D.
+ */
+import * as THREE from 'three';
+import { M, planX, planY, worldZ } from './gear3d/frame.js';
+import type { Room3D } from './gear3d/placement.js';
+
+export interface PlanText {
+  x: number;
+  y: number;
+  text: string;
+}
+
+export interface TextHost {
+  layer: HTMLElement;
+  canvas: HTMLCanvasElement;
+  camera: THREE.PerspectiveCamera;
+  room: () => Room3D | null;
+  footprints: () => Map<number, THREE.Box3>;
+  texts: () => PlanText[];
+  /** Adds a plan label at a plan point (plan units). Missing: read-only plan. */
+  addText?: (text: string, x: number, y: number) => Promise<unknown> | void;
+  request: () => void;
+}
+
+/** Tags farther than this (metres) are left off: they would only clutter. */
+const FAR = 70;
+const MAX_TAGS = 200;
+
+/** Where a plan text's tag sits in 3D: on top of what is there, else the floor. */
+export function textAnchor(x: number, y: number, footprints: Map<number, THREE.Box3>): THREE.Vector3 {
+  const wx = x * M;
+  const wzz = worldZ(y);
+  let top = 0;
+  for (const box of footprints.values()) {
+    if (wx < box.min.x || wx > box.max.x || wzz < box.min.z || wzz > box.max.z) continue;
+    // Ignore tall things (truss, drape) the tag would float to the top of.
+    if (box.max.y - box.min.y > 2.5) continue;
+    top = Math.max(top, box.max.y);
+  }
+  return new THREE.Vector3(wx, top + 0.05, wzz);
+}
+
+/** Plan texts that sit inside the room, with their 3D spots. */
+export function roomTexts(texts: PlanText[], room: Room3D | null, footprints: Map<number, THREE.Box3>): Array<{ text: string; at: THREE.Vector3 }> {
+  if (!room) return [];
+  const out: Array<{ text: string; at: THREE.Vector3 }> = [];
+  for (const t of texts) {
+    const text = t.text.replace(/\s+/g, ' ').trim();
+    if (!text) continue;
+    if (t.x < room.minX || t.x > room.maxX || t.y < room.minY || t.y > room.maxY) continue;
+    out.push({ text: text.length > 40 ? `${text.slice(0, 39)}…` : text, at: textAnchor(t.x, t.y, footprints) });
+    if (out.length >= MAX_TAGS) break;
+  }
+  return out;
+}
+
+export class TextTags {
+  private host: TextHost;
+  private tags: Array<{ el: HTMLDivElement; at: THREE.Vector3 }> = [];
+  private box: { el: HTMLFormElement; input: HTMLInputElement; at: THREE.Vector3 } | null = null;
+  private key = '';
+
+  constructor(host: TextHost) {
+    this.host = host;
+  }
+
+  get editing(): boolean {
+    return this.box != null;
+  }
+
+  /** Rebuilds the tags when the plan's text changed. */
+  refresh(force = false): void {
+    const texts = this.host.texts();
+    const room = this.host.room();
+    const key = room ? `${room.minX},${room.minY},${room.maxX},${room.maxY}|${texts.map((t) => `${t.x},${t.y},${t.text}`).join('|')}` : '';
+    if (!force && key === this.key) return;
+    this.key = key;
+    for (const t of this.tags) t.el.remove();
+    this.tags = [];
+    for (const t of roomTexts(texts, room, this.host.footprints())) {
+      const el = document.createElement('div');
+      el.className = 'seat-text-tag';
+      el.textContent = t.text;
+      this.host.layer.appendChild(el);
+      this.tags.push({ el, at: t.at });
+    }
+    this.host.request();
+  }
+
+  /** Puts the tags on their spots. Call after each render. */
+  place(): void {
+    const { camera, canvas } = this.host;
+    const w = canvas.clientWidth;
+    const h = canvas.clientHeight;
+    const v = new THREE.Vector3();
+    const put = (el: HTMLElement, at: THREE.Vector3) => {
+      v.copy(at).project(camera);
+      const off = v.z > 1 || v.z < -1 || camera.position.distanceTo(at) > FAR;
+      el.style.display = off ? 'none' : '';
+      if (!off) el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
+    };
+    for (const t of this.tags) put(t.el, t.at);
+    if (this.box) {
+      v.copy(this.box.at).project(camera);
+      this.box.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
+    }
+  }
+
+  /** Opens the typing box at a 3D spot. Returns false on a read-only plan. */
+  open(at: THREE.Vector3, done: () => void): boolean {
+    if (!this.host.addText) return false;
+    this.close();
+    const el = document.createElement('form');
+    el.className = 'seat-text-box';
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = 'Type, then Enter';
+    input.setAttribute('aria-label', 'Text to add here');
+    el.appendChild(input);
+    const finish = (keep: boolean) => {
+      if (this.box?.el !== el) return;
+      const text = input.value.trim();
+      this.close();
+      if (keep && text) void this.host.addText?.(text, planX(at.x), planY(at.z));
+      done();
+    };
+    el.addEventListener('submit', (e) => {
+      e.preventDefault();
+      finish(true);
+    });
+    input.addEventListener('keydown', (e) => {
+      // The box's own keys: nothing reaches seat view or the app's shortcuts.
+      e.stopPropagation();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        finish(false);
+      }
+    });
+    input.addEventListener('blur', () => window.setTimeout(() => finish(true), 0));
+    // Presses in the box stay in the box (no look-around, no selection).
+    for (const type of ['pointerdown', 'pointerup', 'pointermove', 'dblclick', 'wheel'] as const) {
+      el.addEventListener(type, (e) => e.stopPropagation());
+    }
+    this.host.layer.appendChild(el);
+    this.box = { el, input, at: at.clone() };
+    this.place();
+    input.focus({ preventScroll: true });
+    return true;
+  }
+
+  close(): void {
+    const b = this.box;
+    if (!b) return;
+    this.box = null;
+    b.el.remove();
+  }
+
+  dispose(): void {
+    this.close();
+    for (const t of this.tags) t.el.remove();
+    this.tags = [];
+  }
+}

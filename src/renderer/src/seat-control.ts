@@ -17,9 +17,16 @@ export interface ViewsControl {
   list: () => SavedView[];
 }
 
+/** The 3D view's Edit (Move from a seat): null when the plan can't be edited. */
+export interface EditControl {
+  get: () => boolean;
+  set: (on: boolean) => void;
+}
+
 /** The seat view of the 3D view on screen; null while the 3D view is closed. */
-export const seatControl: { current: SeatView | null; views: ViewsControl | null; walk: WalkView | null } = {
+export const seatControl: { current: SeatView | null; views: ViewsControl | null; walk: WalkView | null; edit: EditControl | null } = {
   current: null,
   views: null,
   walk: null,
+  edit: null,
 };
