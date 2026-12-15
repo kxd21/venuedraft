@@ -79,7 +79,7 @@ export function seatMapSvg(plan: Room3D, planSeats: ReportSeat[], colors: readon
         `<circle cx="${n(it.x)}" cy="${n(it.y)}" r="${n(Math.max(it.w, it.d) / 2)}" fill="#fff" stroke="#999" stroke-width="${n(stroke)}"/>`,
       );
     else if (it.kind === 'table-rect') parts.push(rect(it, '#fff', '#999'));
-    else if (it.kind === 'screen' || it.kind === 'flat-panel') parts.push(rect(it, '#222', '#222'));
+    else if (it.kind === 'screen' || it.kind === 'flat-panel' || it.kind === 'led-wall') parts.push(rect(it, '#222', '#222'));
   }
   for (const run of room.drapes) {
     const pts = run.joints.map((p) => `${n(p[0])},${n(p[1])}`).join(' ');

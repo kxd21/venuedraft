@@ -11603,6 +11603,7 @@ export function App() {
                   }))}
                   items={(() => {
                     const byOwner = new Map<number, ElevationItem>();
+                    const bounds = new Map<number, [number, number, number, number]>();
                     for (const prim of doc.scene.primitives) {
                       if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
                         continue;
@@ -11627,25 +11628,30 @@ export function App() {
                         if (y > maxY) maxY = y;
                       }
                       if (!Number.isFinite(minX)) continue;
+                      // One object can be drawn as several pieces (a straight
+                      // LED wall is a strip of column rectangles): it stands
+                      // up as the union of all of them, not its biggest piece.
                       const existing = byOwner.get(id);
+                      const seen = bounds.get(id);
+                      if (seen) {
+                        minX = Math.min(minX, seen[0]);
+                        minY = Math.min(minY, seen[1]);
+                        maxX = Math.max(maxX, seen[2]);
+                        maxY = Math.max(maxY, seen[3]);
+                      }
+                      bounds.set(id, [minX, minY, maxX, maxY]);
                       const width = Math.max(120, maxX - minX);
                       const height = Math.max(120, maxY - minY);
-                      const next: ElevationItem = {
+                      byOwner.set(id, {
                         id,
-                        name: prim.owner || prim.cls || `Object ${id}`,
+                        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
                         x: (minX + maxX) / 2,
                         y: (minY + maxY) / 2,
                         width,
                         height,
                         elevation: elevations3d.get(id) ?? 0,
                         floorBase: floorBase.get(id) ?? 0,
-                      };
-                      if (
-                        !existing ||
-                        next.width * next.height > existing.width * existing.height
-                      ) {
-                        byOwner.set(id, next);
-                      }
+                      });
                     }
                     return [...byOwner.values()];
                   })()}

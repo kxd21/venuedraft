@@ -12,12 +12,13 @@
 
 import { UNITS_PER_INCH } from '../../../format/units.js';
 import type { Category } from '../../../inventory/classify.js';
+import { LED_WALL } from '../../../format/led.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
 import { FT, IN, Kit } from './kit.js';
 
 const DEG = Math.PI / 180;
 
-export type GearKind = Category | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
+export type GearKind = Category | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
 
 
 /** Building columns and posts in old Room Viewer plans (not column speakers). */
@@ -71,6 +72,7 @@ export function heightFromName(name: string): number | null {
 }
 
 export function gearKind(name: string): GearKind {
+  if (LED_WALL.test(name)) return 'led-wall';
   if (CONFIDENCE.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
@@ -133,6 +135,9 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       return true;
     case 'flat-panel':
       flatPanel(k, w, d);
+      return true;
+    case 'led-wall':
+      ledWall(k, w, d, name);
       return true;
     case 'confidence-monitor':
       confidenceMonitor(k, w, d);
@@ -447,6 +452,30 @@ function screen(k: Kit, w: number, _d: number, name: string): void {
     // Feet and a brace back to the frame.
     k.box(0.05, 0.03, 1.2, { at: [sw / 2 - 0.02, 0, -0.04], mat: 'metal:aluminium' });
     k.rod([sw / 2 - 0.02, 0.02, -0.6], [sw / 2 - 0.02, bottom + sh * 0.5, -0.06], 0.012, { mat: 'metal:aluminium' });
+  });
+}
+
+/**
+ * An LED video wall (or one column of a curved one): black cabinets standing
+ * from the item's base to the height its name gives, the picture on the front
+ * (+z), seams every 500mm, and a ground-support frame behind.
+ */
+function ledWall(k: Kit, w: number, d: number, name: string): void {
+  const h = heightFromName(name) ?? 9 * FT;
+  const cab = Math.min(Math.max(d * 0.5, 0.06), 0.12);
+  const front = d / 2;
+  k.box(w, h, cab, { at: [0, 0, front - cab / 2], mat: 'satin:black', r: 0.004 });
+  k.box(w - 0.004, h - 0.004, 0.004, { at: [0, 0.002, front + 0.002], mat: 'screen:#1c3260', r: 0 });
+  // Seams between 500mm cabinets.
+  const tile = 0.5;
+  for (let y = tile; y < h - 0.05; y += tile) k.box(w, 0.006, 0.003, { at: [0, y - 0.003, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
+  for (let x = -w / 2 + tile; x < w / 2 - 0.05; x += tile) k.box(0.006, h, 0.003, { at: [x, 0, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
+  // Ground support behind: an upright at each edge with a raked brace and a foot.
+  k.mirrorX((k) => {
+    const x = Math.max(w / 2 - 0.08, 0);
+    k.box(0.05, h, 0.05, { at: [x, 0, front - cab - 0.03], mat: 'metal:black' });
+    k.box(0.06, 0.03, 0.9, { at: [x, 0, front - cab - 0.45], mat: 'metal:black' });
+    k.rod([x, 0.03, front - cab - 0.85], [x, h * 0.6, front - cab - 0.05], 0.015, { mat: 'metal:black' });
   });
 }
 

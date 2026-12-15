@@ -46,7 +46,7 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { solveWall, wallBuildList } from '../format/led.js';
+import { LED_DEPTH, LED_WALL, PANEL_TYPES, solveWall, wallBuildList } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -2703,74 +2703,116 @@ export function addLedWall(
   session: Session,
   x: number,
   y: number,
-  request: { panel: string; columns: number; rows: number; name?: string },
+  request: { panel: string; columns: number; rows: number; name?: string; rotationDeg?: number; curveDeg?: number },
 ): ModelEdit & {
   wall?: ReturnType<typeof solveWall>;
   buildList?: Array<{ item: string; quantity: number; detail?: string }>;
   warnings?: string[];
 } {
   const wall = solveWall(request);
-  if (!wall) return { ok: false, reason: 'choose an LED panel type' };
+  if (!wall) return { ok: false, reason: `choose an LED panel type: ${PANEL_TYPES.map((p) => p.id).join(', ')}` };
 
   const doc = session.loaded.document;
-  const label = request.name?.trim() || `LED wall ${wall.columns}×${wall.rows}`;
+  // The name carries the wall's height so the 3D view and the Front/Side views
+  // stand it up at its real size ("Center LED Wall 19.7' W x 13.1' H").
+  const sizeTag = `${(wall.widthMm / 304.8).toFixed(1)}' W x ${(wall.heightMm / 304.8).toFixed(1)}' H`;
+  const base = request.name?.trim() || `LED wall ${wall.columns}×${wall.rows}`;
+  const label = LED_WALL.test(base) ? `${base} ${sizeTag}` : `${base} LED Wall ${sizeTag}`;
 
-  // One closed outline per cabinet, in the shape's own local space.
-  const outline: Array<Array<{ x: number; y: number }>> = [];
+  // An LED wall stands up, so from above it is a thin strip: the panels'
+  // width by the cabinet depth, with a division at every column. (It used to
+  // be drawn face-on, a 13 ft deep grid lying on the floor.)
   const cw = wall.width / wall.columns;
-  const ch = wall.height / wall.rows;
-  const left = -wall.width / 2;
-  const top = -wall.height / 2;
-  for (let row = 0; row < wall.rows; row++) {
+  const depth = LED_DEPTH;
+  const turn = (-(Number(request.rotationDeg) || 0) * Math.PI) / 180; // clockwise on screen = negative in plan
+  const curve = ((Number(request.curveDeg) || 0) * Math.PI) / 180;
+  const rotate = (px: number, py: number, a: number) => ({
+    x: px * Math.cos(a) - py * Math.sin(a),
+    y: px * Math.sin(a) + py * Math.cos(a),
+  });
+  const columnRect = (cx: number, cy: number, a: number) => {
+    const corners = [
+      [-cw / 2, -depth / 2],
+      [cw / 2, -depth / 2],
+      [cw / 2, depth / 2],
+      [-cw / 2, depth / 2],
+      [-cw / 2, -depth / 2],
+    ].map(([px, py]) => rotate(px, py, a));
+    return corners.map((pt) => ({ x: cx + pt.x, y: cy + pt.y }));
+  };
+
+  const shapes: Array<{ x: number; y: number; outline: Array<Array<{ x: number; y: number }>> }> = [];
+  if (Math.abs(curve) < 1e-6) {
+    // Straight: one strip, the columns side by side.
+    const outline: Array<Array<{ x: number; y: number }>> = [];
     for (let col = 0; col < wall.columns; col++) {
-      const px = left + col * cw;
-      const py = top + row * ch;
-      outline.push([
-        { x: px, y: py },
-        { x: px + cw, y: py },
-        { x: px + cw, y: py + ch },
-        { x: px, y: py + ch },
-        { x: px, y: py },
-      ]);
+      const local = rotate(-wall.width / 2 + (col + 0.5) * cw, 0, turn);
+      outline.push(columnRect(local.x, local.y, turn));
+    }
+    shapes.push({ x, y, outline });
+  } else {
+    // Curved: the columns follow an arc, each turned along it. Each column is
+    // its own piece (grouped by the caller) so 3D and the elevations draw the
+    // bend. A positive curve bows the middle back, away from the audience,
+    // so the ends wrap toward it.
+    const radius = wall.width / Math.abs(curve);
+    const step = curve / wall.columns;
+    for (let col = 0; col < wall.columns; col++) {
+      const phi = (col - (wall.columns - 1) / 2) * step;
+      const sag = radius * (1 - Math.cos(Math.abs(step) * ((wall.columns - 1) / 2))) - radius * (1 - Math.cos(phi));
+      // Plan y points up and the audience is up the page at rotation 0: the
+      // middle sits lowest (furthest back) for a positive curve.
+      const local = { x: radius * Math.sin(Math.abs(phi)) * Math.sign(phi), y: Math.sign(curve) * -sag };
+      const centre = rotate(local.x, local.y, turn);
+      const angle = turn + Math.sign(curve) * phi;
+      const at = { x: x + centre.x, y: y + centre.y };
+      shapes.push({ x: at.x, y: at.y, outline: [columnRect(0, 0, angle)] });
     }
   }
 
-  const shape = createShape(doc, { name: label, x, y, outline });
-  if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
   const host = planBody(doc);
-  const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);
-  if (!added.ok) return { ok: false, reason: added.reason };
+  const created: number[] = [];
+  for (const piece of shapes) {
+    const shape = createShape(doc, { name: label, x: piece.x, y: piece.y, outline: piece.outline });
+    if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
+    const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);
+    if (!added.ok) return { ok: false, reason: added.reason };
+    created.push(shape.node.id);
+  }
 
   // The wall's real numbers go on the definition, so the weight and power
-  // rollups pick it up without anybody retyping them.
+  // rollups pick it up without anybody retyping them. A curved wall is one
+  // piece per column, so its definition is one column.
   if (!state.companion) state.companion = createCompanion(doc, 'imperial');
   const existing = state.companion.library.findIndex(
     (item) => item.name.toLowerCase() === label.toLowerCase(),
   );
+  const pieces = shapes.length;
   const spec = {
     id: `led:${label.toLowerCase().replace(/\s+/g, '-')}`,
     name: label,
     category: 'video',
-    width: wall.width,
-    depth: 6 * UNITS_PER_INCH,
+    width: wall.width / pieces,
+    depth: LED_DEPTH,
     height: wall.height,
     elevation: 0,
-    weightLb: wall.weightLb,
-    powerW: wall.powerW,
+    weightLb: wall.weightLb / pieces,
+    powerW: wall.powerW / pieces,
     notes:
       `${wall.panels} × ${wall.panel.label} · ${wall.pixelsWide}×${wall.pixelsHigh} px · ` +
-      `${wall.aspectLabel} · ${(wall.widthMm / 304.8).toFixed(1)}×${(wall.heightMm / 304.8).toFixed(1)} ft`,
+      `${wall.aspectLabel} · ${(wall.widthMm / 304.8).toFixed(1)}×${(wall.heightMm / 304.8).toFixed(1)} ft` +
+      (pieces > 1 ? ` · curved through ${Math.round(Math.abs(Number(request.curveDeg)))}°, one piece per column` : ''),
   };
   if (existing >= 0) state.companion.library[existing] = spec;
   else state.companion.library.push(spec);
 
   return {
     ok: true,
-    created: [shape.node.id],
+    created,
     wall,
     buildList: wallBuildList(wall),
     warnings: wall.warnings,
-    note: `${label} · ${wall.panels} panels · ${wall.pixelsWide}×${wall.pixelsHigh} px · ${wall.aspectLabel}`,
+    note: `${label} · ${wall.panels} panels · ${wall.pixelsWide}×${wall.pixelsHigh} px · ${wall.aspectLabel}${pieces > 1 ? ` · curved, ${pieces} columns` : ''}`,
   };
 }
 
