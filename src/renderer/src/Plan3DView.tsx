@@ -217,8 +217,8 @@ const FIXTURE = new Set<string>(['moving-light', 'par-light', 'ellipsoidal']);
 /** Gear a material lift can carry on its forks, drawn without its own stand. */
 const LIFTABLE = new Set<string>(['speaker', 'moving-light', 'par-light', 'ellipsoidal', 'light-batten', 'generic']);
 
-function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number): BuiltModel | null {
-  const kit = new Kit();
+function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false): BuiltModel | null {
+  const kit = new Kit({ lite });
   const phi = facingAngle(it);
   const c = Math.cos(phi);
   const s = Math.sin(phi);
@@ -281,7 +281,17 @@ function rectsTouch(a: Item3D, b: Item3D, pad: number): boolean {
   return true;
 }
 
-export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, hidden?: ReadonlySet<number>, floors?: Floors3D): Built {
+/** Gear repeated at least this often is drawn in lite detail when graphics is Fast. */
+export const LITE_REPEAT = 12;
+
+export function buildScene(
+  room: Room3D,
+  ceilingUnits: number,
+  paper: boolean,
+  hidden?: ReadonlySet<number>,
+  floors?: Floors3D,
+  quality: GraphicsQuality = 'high',
+): Built {
   const scene = new THREE.Scene();
   const disposables: Array<{ dispose: () => void }> = [];
   const pick: THREE.Object3D[] = [];
@@ -640,7 +650,10 @@ export function buildScene(room: Room3D, ceilingUnits: number, paper: boolean, h
   const one = new THREE.Vector3(1, 1, 1);
   for (const list of groups.values()) {
     const first = list[0]!;
-    const model = buildModel(first, trim, ceiling, mountOf(first), flown.get(first.id));
+    // A ballroom of chairs is millions of triangles; on built-in graphics
+    // (Fast) the many copies get the lite build of the same shape.
+    const lite = quality === 'fast' && list.length >= LITE_REPEAT;
+    const model = buildModel(first, trim, ceiling, mountOf(first), flown.get(first.id), lite);
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);
@@ -1731,7 +1744,7 @@ export function Plan3DView(props: Props) {
         if (a && Math.hypot(a.x - it.x, a.y - it.y) > 1) it.facing = Math.atan2(a.y - it.y, a.x - it.x);
       }
     }
-    const built = buildScene(room, ceiling, paper, hiddenIds, stacked);
+    const built = buildScene(room, ceiling, paper, hiddenIds, stacked, graphicsQuality(graphicsSetting3d));
     built.scene.environment = st.env;
     built.scene.environmentIntensity = 0.35;
     built.scene.background = new THREE.Color(paper ? '#f4f4f2' : '#0b0b0c');

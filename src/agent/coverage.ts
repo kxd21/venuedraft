@@ -36,7 +36,7 @@ export const AI_FEATURES: readonly string[] = [
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
   'Clashes and weight ratings: check_space finds 3D clashes and supports (lifts, decks, stands, tables, drape, truss) carrying more than they are rated for.',
   'Views: Top, Front, Side and 3D (set_view mode), aim the 3D camera, Present mode; get_plan_image view "3d" | "front" | "side" to look.',
-  'Speed: set_view graphics "fast" keeps 3D smooth on built-in graphics such as older Intel Macs; "auto" picks for the computer.',
+  'Speed: set_view graphics "fast" keeps 3D smooth on built-in graphics such as older Intel Macs (lighter models for repeated gear); "auto" picks for the computer.',
   'AV: projection maths and placing projectors at the right throw, LED walls, cable runs.',
   'Reports and paperwork: seating, counts, load, cables, AV, show brief, stock allocation; export PDF, SVG, DXF, PNG, CSV, pull sheet, hang plot and plan report.',
   'Plan versions: save, restore, rename and delete snapshots (plan_versions).',

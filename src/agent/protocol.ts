@@ -807,7 +807,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'plan only, no toolbars, for showing a client). Your coordinates stay the same in every view. Use ' +
       'get_plan_image with view to look at the result. interfaceSize sets how big text and buttons are, like Settings → ' +
       'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks. ' +
-      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs), "high" is ' +
+      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs) with lighter ' +
+      'models for gear repeated many times, such as a room of chairs; "high" is ' +
       'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
       'when the user says the app or 3D is slow or laggy.',
     inputSchema: {
