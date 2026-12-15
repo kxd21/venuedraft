@@ -30,10 +30,11 @@ export const CHANGELOG: ReleaseEntry[] = [
   {
     version: '1.4.7',
     date: '2026-12-15',
-    title: 'Faster on Intel Macs, no 3D flicker',
+    title: 'Faster on Intel Macs, no 3D flicker, edit from a seat',
     changes: [
       { kind: 'fixed', text: 'Moving objects in 3D no longer makes the view flicker on Intel Macs.' },
       { kind: 'improved', text: 'Graphics Fast draws chairs and tables repeated across a room with about a fifth of the triangles. A 2,234-chair ballroom went from 3.5 million to 0.8 million.' },
+      { kind: 'new', text: 'Seat view: turn on Move to drag items while sitting in a chair, and add text labels from the seat. Plan labels show as tags in 3D.' },
       { kind: 'improved', text: 'VenueDraft starts faster: the 3D engine loads only when you open 3D.' },
     ],
   },
