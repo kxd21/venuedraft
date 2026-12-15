@@ -31,7 +31,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, drapeHeight } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
 import { readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
@@ -709,8 +709,8 @@ export function buildScene(
     const tallestScreen = openings.reduce((t, o) => Math.max(t, o.top), 0);
     // With screens cut in, the drape line stands 12″ over the tallest one so
     // a 12″ valance dresses its top; otherwise the name's height, or 8′.
-    // Drape stands 16′ at most (Prince, Dec 9).
-    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, 16 * FT, ceiling - 1 * FT);
+    // Drape stands DRAPE_MAX (30′) at most, and 1′ under the ceiling.
+    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, DRAPE_MAX, ceiling - 1 * FT);
     // Turn the run's local +x onto its direction; +z (drape face) to the audience.
     const turn = yawAlong(Math.atan2(uy, ux));
     const rot = new THREE.Quaternion().setFromAxisAngle(up, turn);
