@@ -209,14 +209,14 @@ interface Props {
     nodeId: number;
     width: number;
     height: number;
-    /** Absolute angle when the file stores one; null = rotate-by only. */
+    /** Absolute angle in plan degrees (counterclockwise on screen) when the file stores one; null = rotate-by only. */
     angleDegrees: number | null;
     canResize: boolean;
     canRotate: boolean;
   } | null;
   /** Commit an absolute size from a handle drag, in logical units. */
   onResizeTo?: (nodeId: number, width: number, height: number) => void;
-  /** Commit a relative rotation from the rotate grip, in degrees. */
+  /** Commits a grip turn, in degrees clockwise on screen. */
   onRotateBy?: (nodeId: number, degrees: number, pivot?: { x: number; y: number }) => void;
   editable: boolean;
   /** Reports the pointer position in logical units, or null when outside. */
@@ -2977,7 +2977,9 @@ export function PlanCanvas({
       setTransformPreview(null);
       if (drag.handle === 'rotate') {
         // Below a twentieth of a degree this was a click on the grip.
-        if (Math.abs(drag.rotateBy) >= 0.05) onRotateBy?.(drag.nodeId, drag.rotateBy, drag.pivot);
+        // rotateBy is in plan degrees (counterclockwise on screen); turns
+        // leave the canvas clockwise, like every other turn in the app.
+        if (Math.abs(drag.rotateBy) >= 0.05) onRotateBy?.(drag.nodeId, -drag.rotateBy, drag.pivot);
       } else if (
         Math.abs(drag.width - drag.frame.width) >= 1 ||
         Math.abs(drag.height - drag.frame.height) >= 1
@@ -4223,7 +4225,8 @@ function drawTransformFrame(
   if (preview) {
     const label =
       preview.handle === 'rotate'
-        ? `${(((live.angle % 360) + 360) % 360).toFixed(1)}°`
+        ? // Plan degrees run counterclockwise; read it out clockwise, as Properties does.
+          `${(((((-live.angle + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
         : `${formatLength(live.width, units)} × ${formatLength(live.height, units)}`;
     ctx.font = '600 11px -apple-system, "Segoe UI", system-ui, sans-serif';
     const textWidth = ctx.measureText(label).width;
