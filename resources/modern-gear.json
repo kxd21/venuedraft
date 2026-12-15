@@ -4933,5 +4933,96 @@
       "estimated"
     ],
     "department": "Drape"
+  },
+  {
+    "id": "gp:speaker:l-acoustics-kiva-ii-flown-array-x4",
+    "manufacturer": "L-Acoustics",
+    "model": "Kiva II flown array (4 boxes on Kibu-SB)",
+    "name": "L-Acoustics Kiva II Flown Array x4",
+    "category": "speaker",
+    "dimensions": {
+      "width": 204.7,
+      "depth": 157.5,
+      "height": 290.0
+    },
+    "weightLb": 139,
+    "specifications": {
+      "Type": "Four Kiva II line-array cabinets hung from a Kibu-SB bumper",
+      "Source": "L-Acoustics Kiva II spec sheet - 520 x 168 x 400 mm, 14 kg each; bumper weight estimated",
+      "Mounting": "Flown from a chain hoist or the house rigging"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:video:led-processing-rack-8u",
+    "manufacturer": "Generic",
+    "model": "4K all-in-one LED processing rack (Brompton SX40 + Tessera XD)",
+    "name": "LED Processing Rack 8U",
+    "category": "rack",
+    "dimensions": {
+      "width": 240.0,
+      "depth": 300.0,
+      "height": 220.0
+    },
+    "weightLb": 120,
+    "specifications": {
+      "Type": "Shock-mount rack: LED processor, fiber distribution, switch",
+      "Source": "Estimated: typical 8U shock rack, 24 x 30 x 22 in"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:case:l-acoustics-kiva-ii-case",
+    "manufacturer": "Generic",
+    "model": "Kiva II road case (4 cabinets)",
+    "name": "L-Acoustics Kiva II Case",
+    "category": "case",
+    "dimensions": {
+      "width": 300.0,
+      "depth": 240.0,
+      "height": 400.0
+    },
+    "weightLb": 175,
+    "specifications": {
+      "Type": "ATA road case on casters, holds four Kiva II",
+      "Source": "Estimated: 30 x 24 x 40 in, 4 x 30.9 lb cabinets plus case"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:case:l-acoustics-sb15m-case",
+    "manufacturer": "Generic",
+    "model": "SB15m road case",
+    "name": "L-Acoustics SB15m Case",
+    "category": "case",
+    "dimensions": {
+      "width": 280.0,
+      "depth": 250.0,
+      "height": 260.0
+    },
+    "weightLb": 120,
+    "specifications": {
+      "Type": "ATA road case on casters for one SB15m",
+      "Source": "Estimated: 28 x 25 x 26 in around a 580 x 429 x 520 mm cabinet"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:rack:amp-rack-14ru",
+    "manufacturer": "Generic",
+    "model": "14RU amp rack (2 x L-Acoustics LA4X)",
+    "name": "Amp Rack 14RU (LA4X)",
+    "category": "rack",
+    "dimensions": {
+      "width": 240.0,
+      "depth": 300.0,
+      "height": 330.0
+    },
+    "weightLb": 180,
+    "specifications": {
+      "Type": "Gray ATA shock rack, 14RU, two LA4X amplified controllers",
+      "Source": "Estimated: 24 x 30 x 33 in; LA4X is 12 kg each"
+    },
+    "department": "Audio"
   }
 ]

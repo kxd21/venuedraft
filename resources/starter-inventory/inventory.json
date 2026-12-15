@@ -30126,6 +30126,43 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_pxcdhw",
+      "name": "Amp Rack 14RU (LA4X)",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 240,
+      "height": 300,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 14RU amp rack (2 x L-Acoustics LA4X). Type: Gray ATA shock rack, 14RU, two LA4X amplified controllers Source: Estimated: 24 x 30 x 33 in; LA4X is 12 kg each Weight: 180 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -120,
+              -150,
+              120,
+              -150,
+              120,
+              150,
+              -120,
+              150
+            ],
+            "closed": true
+          }
+        ],
+        "width": 240,
+        "height": 300
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_hosp_1wgho7u",
       "name": "Armchair",
       "department": "Furniture",
@@ -57255,6 +57292,425 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_ylcn1n",
+      "name": "L-Acoustics Kiva II Case",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 300,
+      "height": 240,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Kiva II road case (4 cabinets). Type: ATA road case on casters, holds four Kiva II Source: Estimated: 30 x 24 x 40 in, 4 x 30.9 lb cabinets plus case Weight: 175 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              140.4,
+              -120,
+              144.1,
+              -119.3,
+              147.2,
+              -117.2,
+              149.3,
+              -114.1,
+              150,
+              -110.4,
+              150,
+              110.4,
+              149.3,
+              114.1,
+              147.2,
+              117.2,
+              144.1,
+              119.3,
+              140.4,
+              120,
+              -140.4,
+              120,
+              -144.1,
+              119.3,
+              -147.2,
+              117.2,
+              -149.3,
+              114.1,
+              -150,
+              110.4,
+              -150,
+              -110.4,
+              -149.3,
+              -114.1,
+              -147.2,
+              -117.2,
+              -144.1,
+              -119.3,
+              -140.4,
+              -120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -140.4,
+              -110.4,
+              140.4,
+              -110.4,
+              140.4,
+              110.4,
+              -140.4,
+              110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -54,
+              110.4,
+              -36,
+              110.4,
+              -36,
+              120,
+              -54,
+              120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -54,
+              -120,
+              -36,
+              -120,
+              -36,
+              -110.4,
+              -54,
+              -110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              36,
+              110.4,
+              54,
+              110.4,
+              54,
+              120,
+              36,
+              120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              36,
+              -120,
+              54,
+              -120,
+              54,
+              -110.4,
+              36,
+              -110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -150,
+              -18,
+              -140.4,
+              -18,
+              -140.4,
+              18,
+              -150,
+              18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              140.4,
+              -18,
+              150,
+              -18,
+              150,
+              18,
+              140.4,
+              18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123.1,
+              -100.8,
+              -124.6,
+              -96.3,
+              -128.4,
+              -93.5,
+              -133.2,
+              -93.5,
+              -137,
+              -96.3,
+              -138.5,
+              -100.8,
+              -137,
+              -105.3,
+              -133.2,
+              -108.1,
+              -128.4,
+              -108.1,
+              -124.6,
+              -105.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              138.5,
+              -100.8,
+              137,
+              -96.3,
+              133.2,
+              -93.5,
+              128.4,
+              -93.5,
+              124.6,
+              -96.3,
+              123.1,
+              -100.8,
+              124.6,
+              -105.3,
+              128.4,
+              -108.1,
+              133.2,
+              -108.1,
+              137,
+              -105.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123.1,
+              100.8,
+              -124.6,
+              105.3,
+              -128.4,
+              108.1,
+              -133.2,
+              108.1,
+              -137,
+              105.3,
+              -138.5,
+              100.8,
+              -137,
+              96.3,
+              -133.2,
+              93.5,
+              -128.4,
+              93.5,
+              -124.6,
+              96.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              138.5,
+              100.8,
+              137,
+              105.3,
+              133.2,
+              108.1,
+              128.4,
+              108.1,
+              124.6,
+              105.3,
+              123.1,
+              100.8,
+              124.6,
+              96.3,
+              128.4,
+              93.5,
+              133.2,
+              93.5,
+              137,
+              96.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 300,
+        "height": 240
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_6mobb5",
+      "name": "L-Acoustics Kiva II Flown Array x4",
+      "department": "Audio",
+      "category": "speaker",
+      "view": "plan",
+      "width": 204.7,
+      "height": 157.5,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "L-Acoustics Kiva II flown array (4 boxes on Kibu-SB). Type: Four Kiva II line-array cabinets hung from a Kibu-SB bumper Source: L-Acoustics Kiva II spec sheet - 520 x 168 x 400 mm, 14 kg each; bumper weight estimated Mounting: Flown from a chain hoist or the house rigging Weight: 139 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -79.8,
+              -78.7,
+              79.8,
+              -78.7,
+              102.4,
+              78.8,
+              -102.3,
+              78.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -97.2,
+              67.7,
+              97.2,
+              67.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -78.2,
+              -78.7,
+              -71.8,
+              -78.7,
+              -94.2,
+              63,
+              -101.3,
+              63
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -28.7,
+              35.4,
+              -30.4,
+              44.1,
+              -35.3,
+              51.4,
+              -42.6,
+              56.2,
+              -51.2,
+              58,
+              -59.8,
+              56.2,
+              -67.1,
+              51.4,
+              -72,
+              44.1,
+              -73.7,
+              35.4,
+              -72,
+              26.8,
+              -67.1,
+              19.5,
+              -59.8,
+              14.6,
+              -51.2,
+              12.9,
+              -42.6,
+              14.6,
+              -35.3,
+              19.5,
+              -30.4,
+              26.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              78.2,
+              -78.7,
+              71.8,
+              -78.7,
+              94.2,
+              63,
+              101.3,
+              63
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              73.7,
+              35.4,
+              72,
+              44.1,
+              67.1,
+              51.4,
+              59.8,
+              56.2,
+              51.2,
+              58,
+              42.6,
+              56.2,
+              35.3,
+              51.4,
+              30.4,
+              44.1,
+              28.7,
+              35.4,
+              30.4,
+              26.8,
+              35.3,
+              19.5,
+              42.6,
+              14.6,
+              51.2,
+              12.9,
+              59.8,
+              14.6,
+              67.1,
+              19.5,
+              72,
+              26.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -8.2,
+              -15.7,
+              8.2,
+              -15.7,
+              8.2,
+              67.7,
+              -8.2,
+              67.7
+            ],
+            "closed": true
+          }
+        ],
+        "width": 204.7,
+        "height": 157.5
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_12yvgme",
       "name": "L-Acoustics Kiva II Ground Stack",
       "department": "Audio",
@@ -57553,6 +58009,266 @@
         ],
         "width": 228,
         "height": 205
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_zhkbzj",
+      "name": "L-Acoustics SB15m Case",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 280,
+      "height": 250,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic SB15m road case. Type: ATA road case on casters for one SB15m Source: Estimated: 28 x 25 x 26 in around a 580 x 429 x 520 mm cabinet Weight: 120 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              130,
+              -125,
+              133.8,
+              -124.2,
+              137.1,
+              -122.1,
+              139.2,
+              -118.8,
+              140,
+              -115,
+              140,
+              115,
+              139.2,
+              118.8,
+              137.1,
+              122.1,
+              133.8,
+              124.2,
+              130,
+              125,
+              -130,
+              125,
+              -133.8,
+              124.2,
+              -137.1,
+              122.1,
+              -139.2,
+              118.8,
+              -140,
+              115,
+              -140,
+              -115,
+              -139.2,
+              -118.8,
+              -137.1,
+              -122.1,
+              -133.8,
+              -124.2,
+              -130,
+              -125
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -130,
+              -115,
+              130,
+              -115,
+              130,
+              115,
+              -130,
+              115
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -50.4,
+              115,
+              -33.6,
+              115,
+              -33.6,
+              125,
+              -50.4,
+              125
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -50.4,
+              -125,
+              -33.6,
+              -125,
+              -33.6,
+              -115,
+              -50.4,
+              -115
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.6,
+              115,
+              50.4,
+              115,
+              50.4,
+              125,
+              33.6,
+              125
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.6,
+              -125,
+              50.4,
+              -125,
+              50.4,
+              -115,
+              33.6,
+              -115
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -140,
+              -18.7,
+              -130,
+              -18.7,
+              -130,
+              18.8,
+              -140,
+              18.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              130,
+              -18.7,
+              140,
+              -18.7,
+              140,
+              18.8,
+              130,
+              18.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -112,
+              -105,
+              -113.5,
+              -100.3,
+              -117.5,
+              -97.4,
+              -122.5,
+              -97.4,
+              -126.5,
+              -100.3,
+              -128,
+              -105,
+              -126.5,
+              -109.7,
+              -122.5,
+              -112.6,
+              -117.5,
+              -112.6,
+              -113.5,
+              -109.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              128,
+              -105,
+              126.5,
+              -100.3,
+              122.5,
+              -97.4,
+              117.5,
+              -97.4,
+              113.5,
+              -100.3,
+              112,
+              -105,
+              113.5,
+              -109.7,
+              117.5,
+              -112.6,
+              122.5,
+              -112.6,
+              126.5,
+              -109.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -112,
+              105,
+              -113.5,
+              109.7,
+              -117.5,
+              112.6,
+              -122.5,
+              112.6,
+              -126.5,
+              109.7,
+              -128,
+              105,
+              -126.5,
+              100.3,
+              -122.5,
+              97.4,
+              -117.5,
+              97.4,
+              -113.5,
+              100.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              128,
+              105,
+              126.5,
+              109.7,
+              122.5,
+              112.6,
+              117.5,
+              112.6,
+              113.5,
+              109.7,
+              112,
+              105,
+              113.5,
+              100.3,
+              117.5,
+              97.4,
+              122.5,
+              97.4,
+              126.5,
+              100.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 280,
+        "height": 250
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -58612,6 +59328,43 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1pnm9sw",
+      "name": "LED Processing Rack 8U",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 240,
+      "height": 300,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 4K all-in-one LED processing rack (Brompton SX40 + Tessera XD). Type: Shock-mount rack: LED processor, fiber distribution, switch Source: Estimated: typical 8U shock rack, 24 x 30 x 22 in Weight: 120 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -120,
+              -150,
+              120,
+              -150,
+              120,
+              150,
+              -120,
+              150
+            ],
+            "closed": true
+          }
+        ],
+        "width": 240,
+        "height": 300
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
