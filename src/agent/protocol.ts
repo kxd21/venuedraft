@@ -770,7 +770,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '(walls3d: auto drops the walls between you and the room, up, low), and turn Present mode on or off (present: ' +
       'plan only, no toolbars, for showing a client). Your coordinates stay the same in every view. Use ' +
       'get_plan_image with view to look at the result. interfaceSize sets how big text and buttons are, like Settings → ' +
-      'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks.',
+      'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks. ' +
+      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs), "high" is ' +
+      'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
+      'when the user says the app or 3D is slow or laggy.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -786,6 +789,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           description: 'Interface size: "auto" or a percent (90, 100, 110, 125, 140)',
           anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'number', enum: [90, 100, 110, 125, 140] }],
         },
+        graphics: { type: 'string', enum: ['auto', 'high', 'fast'], description: 'Graphics quality, like Settings → Graphics' },
       },
     },
   },

@@ -28,6 +28,16 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.6',
+    date: '2026-12-15',
+    title: 'Smoother on older Intel Macs',
+    changes: [
+      { kind: 'new', text: 'Settings → Graphics: Auto, High or Fast. Auto picks Fast on built-in Intel graphics, so 3D stays smooth.' },
+      { kind: 'improved', text: 'Moving the mouse over a big plan is about 4x lighter: the drawing is no longer redrawn on every move.' },
+      { kind: 'improved', text: '3D drops to a lighter picture while it moves when the graphics chip falls behind, then sharpens when it stops.' },
+    ],
+  },
+  {
     version: '1.4.5',
     date: '2026-12-10',
     title: 'Real lighting trees, Loupedeck key icons, seat view always reachable',

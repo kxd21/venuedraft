@@ -19,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FocusEvent as ReactFocusEvent,
   type FormEvent,
   type CSSProperties,
@@ -26,6 +27,8 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react';
+import { CursorReadout, createCursorStore } from './CursorReadout.js';
+import { graphicsChipName, graphicsQuality, graphicsSnapshot, isGraphicsSetting, setGraphicsSetting, subscribeGraphics } from './graphics-quality.js';
 import { createPortal } from 'react-dom';
 import {
   activatePane,
@@ -1196,7 +1199,11 @@ export function App() {
     Array<{ id: number; name: string; elevation: number; kind: string }> | null
   >(null);
   const [colorDraft, setColorDraft] = useState('#242424');
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  // The pointer readout changes on every mouse move. It lives in a tiny store
+  // that only the status bar's X/Y reads, so moving the mouse does not redraw
+  // the whole window (on a big plan that was most of the cost of hovering).
+  const cursorStore = useMemo(() => createCursorStore(), []);
+  const setCursor = cursorStore.set;
   const [view, setView] = useState<Workspace>('plan');
   /** Bumped by the New asset command (menu, palette, Stream Deck) to open the inventory's new-item form. */
   const [newAssetRequest, setNewAssetRequest] = useState(0);
@@ -1500,6 +1507,8 @@ export function App() {
     const n = Number(stored);
     return stored && stored !== 'auto' && [90, 100, 110, 125, 140].includes(n) ? (n as SettingsAppPreferences['uiScale']) : 'auto';
   });
+  // Settings → Graphics (graphics-quality.ts); the 3D views read it themselves.
+  const graphicsChoice = useSyncExternalStore(subscribeGraphics, graphicsSnapshot);
   const [uiZoom, setUiZoom] = useState<{ zoom: number; auto: number }>({ zoom: 1, auto: 1 });
   useEffect(() => {
     localStorage.setItem('groundplan:ui-scale', String(uiScale));
@@ -8097,6 +8106,13 @@ export function App() {
         if (typeof args.rotationDeg === 'number' && Number.isFinite(args.rotationDeg)) {
           announceTurn(turnView(args.rotationDeg));
         }
+        let graphics = graphicsSnapshot();
+        if (args.graphics != null) {
+          if (!isGraphicsSetting(args.graphics)) throw new Error('graphics must be "auto", "high" or "fast"');
+          setGraphicsSetting(args.graphics);
+          graphics = args.graphics;
+        }
+        const graphicsInfo = { graphics, graphicsNow: graphicsQuality(graphics), graphicsChip: graphicsChipName() || undefined };
         if (args.interfaceSize != null) {
           const want = args.interfaceSize === 'auto' ? 'auto' : Number(args.interfaceSize);
           if (want !== 'auto' && ![90, 100, 110, 125, 140].includes(want)) {
@@ -8111,9 +8127,10 @@ export function App() {
             interfaceZoomPercent: reply ? Math.round(reply.zoom * 100) : undefined,
             mode: nextMode,
             present: nextChrome === 'present',
+            ...graphicsInfo,
           };
         }
-        return { rotationDeg: viewRotationRef.current, mode: nextMode, present: nextChrome === 'present', interfaceSize: uiScale };
+        return { rotationDeg: viewRotationRef.current, mode: nextMode, present: nextChrome === 'present', interfaceSize: uiScale, ...graphicsInfo };
       }
       case 'view.camera': {
         // Plan3DView listens for this; it is only mounted in the 3D view.
@@ -8815,10 +8832,12 @@ export function App() {
             toolDockCompact,
             toolDockSide,
             uiScale,
+            graphics: graphicsChoice,
           }}
           uiZoom={uiZoom}
           onAppPreferences={(change) => {
             if (change.uiScale != null) setUiScale(change.uiScale);
+            if (change.graphics != null) setGraphicsSetting(change.graphics);
             if (change.appearance) setAppearance(change.appearance);
             if (change.density) setDensity(change.density);
             if (change.showTooltips != null) setShowTooltips(change.showTooltips);
@@ -15185,10 +15204,7 @@ export function App() {
 
       <footer className={`statusbar${welcomeMode ? ' is-welcome-hidden' : ''}`}>
         {view === 'plan' && doc && (
-          <span className="status-coords num" aria-label="Pointer position">
-            <span>X {cursor ? formatLength(cursor.x, unitSystem) : '—'}</span>
-            <span>Y {cursor ? formatLength(cursor.y, unitSystem) : '—'}</span>
-          </span>
+          <CursorReadout store={cursorStore} units={unitSystem} />
         )}
         {view === 'plan' && doc && (
           <span className={`status-snap num${snapStep ? ' is-on' : ''}`}>

@@ -816,6 +816,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
     keywords: [
       'preferences', 'options', 'theme', 'appearance', 'dark mode', 'light mode', 'units', 'metric',
       'imperial', 'grid size', 'scroll', 'zoom direction', 'density', 'updates', 'ai assistant', 'stream deck',
+      'graphics', 'performance', 'slow', 'lag', 'smooth', 'fast',
     ],
   },
   {

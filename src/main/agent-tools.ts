@@ -948,11 +948,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         }
 
         case 'set_view': {
-          const sizeOnly = args.interfaceSize != null && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
+          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
           if (!sizeOnly) needPlan();
           const camera = ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
-          const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || camera;
-          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, mode, camera, turnDeg, zoom, walls3d, present');
+          const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || args.graphics != null || camera;
+          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present');
+          if (args.graphics != null && !['auto', 'high', 'fast'].includes(String(args.graphics))) throw new Error('graphics must be auto, high or fast');
           if (typeof args.mode === 'string' && !VIEW_MODES.has(args.mode)) throw new Error('mode must be top, front, side or 3d');
           const { camera: cam, turnDeg, zoom, walls3d, ...rest } = args;
           let view = await ui('view.set', rest);

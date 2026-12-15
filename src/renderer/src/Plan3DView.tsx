@@ -20,9 +20,10 @@
  * arrow. Every change is the same undoable edit the 2D plan makes.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as THREE from 'three';
 import { releaseContext, softwareRenderer } from './gear3d/software-gl.js';
+import { graphicsQuality, graphicsSnapshot, shadowMapSize, subscribeGraphics, viewPixelRatios, type GraphicsQuality } from './graphics-quality.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { attachNav, orbitBy, presetDirection, zoomAt, type ViewPreset } from './plan3d-nav.js';
 import { PLAN_3D_CAMERA_EVENT } from './plan-view.js';
@@ -1101,7 +1102,7 @@ function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number
   };
 }
 
-function addLights(scene: THREE.Scene, bounds: THREE.Box3): void {
+function addLights(scene: THREE.Scene, bounds: THREE.Box3, quality: GraphicsQuality = 'high'): void {
   const c = bounds.getCenter(new THREE.Vector3());
   const size = bounds.getSize(new THREE.Vector3());
   const r = Math.max(4, Math.hypot(size.x, size.z) / 2);
@@ -1111,7 +1112,8 @@ function addLights(scene: THREE.Scene, bounds: THREE.Box3): void {
   const dir = new THREE.Vector3(-0.55, 1, 0.42).normalize();
   sun.position.copy(c).addScaledVector(dir, r * 2.2 + 8);
   sun.target.position.copy(c);
-  sun.shadow.mapSize.set(2048, 2048);
+  const map = shadowMapSize(quality);
+  sun.shadow.mapSize.set(map, map);
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   sun.shadow.radius = 3;
@@ -1241,6 +1243,11 @@ export function Plan3DView(props: Props) {
   const [failed, setFailed] = useState<string | null>(null);
   const [glLost, setGlLost] = useState(false);
   const [glEpoch, setGlEpoch] = useState(0);
+  // Settings → Graphics: Fast draws at 1x while the view moves and uses
+  // smaller shadows (built-in Intel graphics); Auto picks for this computer.
+  const graphicsSetting3d = useSyncExternalStore(subscribeGraphics, graphicsSnapshot);
+  const qualityRef = useRef<GraphicsQuality>(graphicsQuality(graphicsSetting3d));
+  qualityRef.current = graphicsQuality(graphicsSetting3d);
   const [seatState, setSeatState] = useState<SeatState>(SEAT_START);
   const [walkState, setWalkState] = useState<WalkState>(WALK_START);
   // Saved views live with the plan (its sidecar), so undo and reopen keep them.
@@ -1269,7 +1276,8 @@ export function Plan3DView(props: Props) {
     // sharp-screen resolution there, or one frame can take so long that the
     // browser gives up on graphics and the view goes blank.
     const software = softwareRenderer(renderer);
-    renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    const ratios = () => viewPixelRatios(qualityRef.current, window.devicePixelRatio, software);
+    renderer.setPixelRatio(ratios().rest);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.0;
@@ -1278,7 +1286,6 @@ export function Plan3DView(props: Props) {
     // The room does not move while you look around it: draw the shadows once
     // per change instead of every frame, which keeps panning smooth.
     renderer.shadowMap.autoUpdate = false;
-    const fullRatio = software ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     const makeEnv = () => {
       const pmrem = new THREE.PMREMGenerator(renderer);
       const texture = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -1332,9 +1339,13 @@ export function Plan3DView(props: Props) {
     let settle = 0;
     let drawing = false;
     // While the view moves, a slow frame drops to 1x resolution; the sharp
-    // frame comes back when it rests.
+    // frame comes back when it rests. Slow means the processor took long to
+    // send the frame, or the graphics chip had not finished the last one by
+    // the next screen refresh (the usual case on built-in graphics).
     let gesture = false;
     let slow = false;
+    let gpuWaits = 0;
+    let gpuBehind = 0;
     // Keep at most one frame in flight. Without this, a fast hand on slow
     // graphics queues frames faster than they are drawn, until one wait runs
     // so long that the browser resets graphics (a blank view).
@@ -1346,11 +1357,14 @@ export function Plan3DView(props: Props) {
       if (!st || !st.built || lost) return;
       if (inFlight) {
         if (gl.getSyncParameter(inFlight, gl.SYNC_STATUS) !== gl.SIGNALED) {
+          gpuWaits++;
           frame = requestAnimationFrame(draw);
           return;
         }
         gl.deleteSync(inFlight);
         inFlight = null;
+        gpuBehind = gpuWaits;
+        gpuWaits = 0;
       }
       drawing = true;
       // Seated, the eye belongs to seat view and the orbit controls rest.
@@ -1369,15 +1383,17 @@ export function Plan3DView(props: Props) {
         st.retired = null;
       }
       st.seat.afterRender();
-      if ((gesture || moving) && took > 14 && !slow && fullRatio > 1) {
-        slow = true;
-        renderer.setPixelRatio(1);
-      }
-      if (moving || gesture || settle-- > 0) frame = requestAnimationFrame(draw);
-      else if (slow) {
+      const motion = gesture || moving;
+      if (motion && !slow && (took > 14 || gpuBehind > 0)) slow = true;
+      const r = ratios();
+      const want = motion ? (slow ? 1 : r.moving) : r.rest;
+      const changed = renderer.getPixelRatio() !== want;
+      if (changed) renderer.setPixelRatio(want);
+      if (motion || settle-- > 0) frame = requestAnimationFrame(draw);
+      else {
         slow = false;
-        renderer.setPixelRatio(fullRatio);
-        frame = requestAnimationFrame(draw);
+        // The still, sharp picture after the view comes to rest.
+        if (changed) frame = requestAnimationFrame(draw);
       }
     };
     const request = () => {
@@ -1642,7 +1658,7 @@ export function Plan3DView(props: Props) {
     built.scene.environment = st.env;
     built.scene.environmentIntensity = 0.35;
     built.scene.background = new THREE.Color(paper ? '#f4f4f2' : '#0b0b0c');
-    addLights(built.scene, built.bounds);
+    addLights(built.scene, built.bounds, graphicsQuality(graphicsSetting3d));
     addBeams(built, aims);
     addCables(built, planScene, live.current.props.cableRises, hiddenIds);
     // Nothing in the room moves on its own: skip the per-frame matrix work.
@@ -1665,7 +1681,7 @@ export function Plan3DView(props: Props) {
       st.fit();
     }
     st.request();
-  }, [planScene, ceiling, paper, hiddenIds, props.aims, props.cableRises, glEpoch, stacked]);
+  }, [planScene, ceiling, paper, hiddenIds, props.aims, props.cableRises, glEpoch, stacked, graphicsSetting3d]);
 
   const frameKey = props.frame ? JSON.stringify(props.frame) : '';
   // Selection: a thin accent box around each selected item.
