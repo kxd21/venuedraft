@@ -325,7 +325,7 @@ export function elevationCategory(name: string): Category {
   return category;
 }
 
-export const SUB_MODEL = /\bsb\s?-?\d{3,4}|\bbh\s?-?\d{3}|\b[5-7][05]0-?(r2|hp|p)\b|\b1100-?lfc\b|\bsub\s?-?\d{2,3}\b|\bsubwoofer\b/i;
+export const SUB_MODEL = /\bsb\s?-?\d{3,4}|\bsb\s?(10|15|18|28)\s?[mip]?\b|\bks\s?28\b|\bbh\s?-?\d{3}|\b[5-7][05]0-?(r2|hp|p)\b|\b1100-?lfc\b|\bsub\s?-?\d{2,3}\b|\bsubwoofer\b/i;
 
 /**
  * Large-format boxes (EAW KF850, Meyer MSL-4, big footprints) are stacked on
