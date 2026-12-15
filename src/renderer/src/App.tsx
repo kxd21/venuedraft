@@ -3584,6 +3584,20 @@ export function App() {
     ]);
   }, [doc, visible, lockedLayers, lockedObjectIds, hiddenObjectIds]);
 
+  // What the 3D view leaves out: items on hidden layers and items hidden one
+  // by one in Layers, the same as the plan. Without this the 3D view drew every
+  // layer, and a hidden layer's labels still floated over the room as tags.
+  const hidden3dIds = useMemo(() => {
+    if (!doc) return undefined;
+    const ids = new Set<number>();
+    for (const p of doc.scene.primitives) {
+      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId)) continue;
+      ids.add(p.selectId);
+      ids.add(p.nodeId);
+    }
+    return ids.size ? ids : undefined;
+  }, [doc, visible, hiddenObjectIds]);
+
   const printPdf = useCallback(async () => {
     if (!doc || printBusy || visible.size === 0) return;
     setPrintBusy(true);
@@ -11513,6 +11527,7 @@ export function App() {
                     onSelect={setSelectedIds}
                     units={unitSystem}
                     warningIds={spaceWarningIds}
+                    hiddenIds={hidden3dIds}
                     editable={doc.editable}
                     snapStep={snapStep}
                     objectSnap={objectSnap}
