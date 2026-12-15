@@ -28,6 +28,14 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.7',
+    date: '2026-12-15',
+    title: 'No more flicker when moving things in 3D',
+    changes: [
+      { kind: 'fixed', text: 'Moving objects in 3D no longer makes the view flicker on Intel Macs.' },
+    ],
+  },
+  {
     version: '1.4.6',
     date: '2026-12-15',
     title: 'Floors, smoother on Intel Macs, 3D the right way round',

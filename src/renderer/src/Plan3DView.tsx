@@ -1356,6 +1356,10 @@ export function Plan3DView(props: Props) {
     let slow = false;
     let gpuWaits = 0;
     let gpuBehind = 0;
+    // Frames in a row the camera has actually moved. A click or a held
+    // button alone must not change the resolution: each change resizes the
+    // canvas, and on built-in graphics that showed as a flash.
+    let movingFrames = 0;
     // Keep at most one frame in flight. Without this, a fast hand on slow
     // graphics queues frames faster than they are drawn, until one wait runs
     // so long that the browser resets graphics (a blank view).
@@ -1381,6 +1385,18 @@ export function Plan3DView(props: Props) {
       const moving = st.walk.takesControl() ? st.walk.tick() : st.seat.takesControl() ? st.seat.tick() : controls.update();
       drawing = false;
       if (updateWalls(st.built, camera, st.seat.seated || st.walk.active ? 'up' : wallModeRef.current)) renderer.shadowMap.needsUpdate = true;
+      const motion = gesture || moving;
+      movingFrames = moving ? movingFrames + 1 : 0;
+      // Pick the resolution before drawing, never after: resizing the canvas
+      // clears it, and a cleared canvas left on screen is a blank flash.
+      const r = ratios();
+      const want =
+        movingFrames >= 3 && (slow || r.moving < r.rest)
+          ? slow ? 1 : r.moving
+          : motion
+            ? renderer.getPixelRatio() // paused mid-gesture: hold what we have
+            : r.rest;
+      if (renderer.getPixelRatio() !== want) renderer.setPixelRatio(want);
       const t0 = performance.now();
       renderer.render(st.built.scene, camera);
       const took = performance.now() - t0;
@@ -1393,17 +1409,12 @@ export function Plan3DView(props: Props) {
         st.retired = null;
       }
       st.seat.afterRender();
-      const motion = gesture || moving;
-      if (motion && !slow && (took > 14 || gpuBehind > 0)) slow = true;
-      const r = ratios();
-      const want = motion ? (slow ? 1 : r.moving) : r.rest;
-      const changed = renderer.getPixelRatio() !== want;
-      if (changed) renderer.setPixelRatio(want);
+      if (movingFrames >= 3 && !slow && (took > 14 || gpuBehind > 0)) slow = true;
       if (motion || settle-- > 0) frame = requestAnimationFrame(draw);
       else {
         slow = false;
-        // The still, sharp picture after the view comes to rest.
-        if (changed) frame = requestAnimationFrame(draw);
+        // Come back to the still, sharp picture if this frame was a light one.
+        if (renderer.getPixelRatio() !== r.rest) frame = requestAnimationFrame(draw);
       }
     };
     const request = () => {
