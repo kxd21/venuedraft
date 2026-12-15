@@ -28,6 +28,22 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.8',
+    date: '2026-12-15',
+    title: 'Real LED walls and show gear in 3D, turns go clockwise',
+    changes: [
+      { kind: 'new', text: 'LED walls stand up at their real size in 3D and Front/Side, and can curve.' },
+      { kind: 'new', text: 'Named show gear draws as the real fixture in 3D and Front/Side: Aura PXL, ERA 800, Maverick MK3, SolaFrame, SB15m, QL5, Road Hog 4, URSA and PTZ cameras.' },
+      { kind: 'new', text: '28 pieces of show gear the library was missing.' },
+      { kind: 'improved', text: 'White stages, risers, surrounds and drape draw white in 3D. Front fills and foldback sit on the deck.' },
+      { kind: 'improved', text: 'Drape can stand up to 30 ft.' },
+      { kind: 'improved', text: 'AI assistants rebuild shows from CAD PDFs faster.' },
+      { kind: 'fixed', text: 'Turn buttons, ] and [, and the Properties angle turned counterclockwise when they said clockwise.' },
+      { kind: 'fixed', text: 'Hidden layers no longer show in 3D.' },
+      { kind: 'fixed', text: 'Gear under a truss and LED pieces that touch no longer show as false clashes.' },
+    ],
+  },
+  {
     version: '1.4.7',
     date: '2026-12-15',
     title: 'Faster on Intel Macs, no 3D flicker, edit from a seat',
