@@ -268,7 +268,11 @@ export function classify(description: string): Classification {
   const at = (category: Category, reason: string, extra: Partial<Classification> = {}) =>
     ({ category, reason, view, baseName, ...extra }) as Classification;
 
+  // "Box Truss 5 ft White Wrap 2' Skirt" is truss dressed in cloth, not the cloth.
+  // A bare "Truss Cover" or "Truss Sock" on a pull sheet is still soft goods.
+  const dressedTruss = /\btruss\b/i.test(text) && !/\btruss\s+(covers?|socks?|sleeves?|skirts?|scrims?|wraps?)\b|^\s*(covers?|socks?|sleeves?|skirts?|scrims?)\b/i.test(text);
   for (const [pattern, reason] of NOT_DRAWN) {
+    if (dressedTruss && reason === 'soft goods or trim') continue;
     if (pattern.test(text)) return at('not-drawn', reason);
   }
   for (const [pattern, category, reason] of MODELS) {

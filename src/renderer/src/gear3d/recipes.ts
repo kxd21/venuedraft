@@ -81,6 +81,8 @@ export function heightFromName(name: string): number | null {
 
 export function gearKind(name: string): GearKind {
   if (LED_WALL.test(name)) return 'led-wall';
+  // "White Wrap 2' Skirt" reads as a table skirt to the classifier; a truss is still a truss.
+  if (TRUSS_WRAP.test(name) && /\btruss\b/i.test(name) && !/\btower|\bbase\b|\bupright|\btree\b|\bgoal\s*post/i.test(name)) return 'truss';
   // A DSM surround or stage fascia is the panel that hides the monitors, not
   // a monitor: drawn as a plain panel in its own colour.
   if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
@@ -902,29 +904,44 @@ export function trussSize(name: string, w: number, d: number): number {
   return /20\.5/.test(name) ? 20.5 * IN : /16/.test(name) ? 16 * IN : Math.min(across, 20.5 * IN);
 }
 
+/** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
+export const TRUSS_WRAP = /\bwrap(ped)?\b|\bscrim\b|\bcover(ed)?\b|\bskirt(ed)?\b|\bspandex\b|\bsleeve\b/i;
+
 function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
   const along = Math.max(w, d);
   const size = trussSize(name, w, d);
   const turn = d > w ? 90 : 0;
   const half = size / 2 - 0.025;
+  const chord = /\bblack\b/i.test(name) ? 'metal:black' : /\bwhite\b/i.test(name) && !TRUSS_WRAP.test(name) ? 'satin:#f2f1ee' : 'metal:aluminium';
   k.group({ at: [0, trim - size, 0], ry: turn }, (k) => {
+    if (TRUSS_WRAP.test(name)) {
+      // Cloth laid over the top chords and hanging down both faces, a soft
+      // skirt below the bottom chords (as a white-dressed truss reads from the floor).
+      const cloth = /\bblack\s+(wrap|scrim|cover|skirt|spandex|sleeve)/i.test(name) ? 'fabric:velour' : /\b(ivory|cream|champagne|gr[ae]y|silver)\b/i.test(name) ? drapeFabric(name) : 'fabric:linen';
+      const skirt = Math.min(Math.max(nameSkirt(name) ?? 1.5 * FT, 0), 6 * FT);
+      const fall = size + skirt;
+      k.box(along + 0.02, 0.01, size + 0.05, { at: [0, size + 0.005, 0], mat: cloth });
+      for (const z of [size / 2 + 0.03, -size / 2 - 0.03]) {
+        k.box(along + 0.02, fall, 0.008, { at: [0, size - fall, z], mat: cloth });
+      }
+    }
     const chords: Array<[number, number]> = [
       [half, half],
       [-half, half],
       [half, -half],
       [-half, -half],
     ];
-    for (const [y, z] of chords) k.rod([-along / 2, size / 2 + y, z], [along / 2, size / 2 + y, z], 0.024, { mat: 'metal:aluminium' });
+    for (const [y, z] of chords) k.rod([-along / 2, size / 2 + y, z], [along / 2, size / 2 + y, z], 0.024, { mat: chord });
     const bays = Math.max(1, Math.round(along / (size * 1.0)));
     const step = along / bays;
     for (let i = 0; i < bays; i++) {
       const x0 = -along / 2 + i * step;
       const x1 = x0 + step;
       // Webs on all four faces.
-      k.rod([x0, size / 2 - half, half], [x1, size / 2 + half, half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 - half, -half], [x1, size / 2 + half, -half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: 'metal:aluminium' });
+      k.rod([x0, size / 2 - half, half], [x1, size / 2 + half, half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 - half, -half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: chord });
     }
     // Chain hoists at the ends, up towards the ceiling (none when lifts carry it).
     if (!mounted) for (const x of [-along / 2 + size, along / 2 - size]) {
@@ -932,6 +949,14 @@ function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted
       k.box(0.18, 0.28, 0.2, { at: [x, size + 1.2, 0], mat: 'matte:black', r: 0.02 });
     }
   });
+}
+
+/** Skirt drop under a wrapped truss from the name ("2' skirt", "18in skirt"), in metres. */
+function nameSkirt(name: string): number | undefined {
+  const m = /(\d+(?:\.\d+)?)\s*(ft|'|’|in|"|″)\s*(?:white\s*|black\s*)?skirt/i.exec(name);
+  if (!m) return undefined;
+  const v = Number(m[1]);
+  return /in|"|″/.test(m[2]!) ? v * IN : v * FT;
 }
 
 function trussTower(k: Kit, w: number, d: number, trim: number): void {
