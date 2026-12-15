@@ -289,6 +289,13 @@ assert.equal(throwRatio('Projector'), 1.5);
   const dsm = new Kit();
   buildGear(dsm, { name: 'Confidence Monitor', w: m(48), d: m(30) });
   assert.ok(dsm.build().box.max.y < m(24), 'confidence monitor stays low');
+  // "Barstool" (one word) is a stool, not a banquet chair; executive ones get a high back.
+  const bar = new Kit();
+  buildGear(bar, { name: 'White Executive Highback Barstool', w: m(21), d: m(22) });
+  assert.ok(Math.abs(bar.build().box.max.y - m(44)) < m(1.5), `highback barstool ${(bar.build().box.max.y / 0.0254).toFixed(1)} in`);
+  const plain = new Kit();
+  buildGear(plain, { name: 'Black Bar Stool', w: m(18), d: m(18) });
+  assert.ok(plain.build().box.max.y > m(36), 'bar stool seat at bar height');
 }
 
 // Old Room Viewer rooms drawn as plain lines: a closed outline is walls, a line

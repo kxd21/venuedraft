@@ -259,6 +259,7 @@ const INFERENCE: Array<{
   { test: /\bpodium\b|\blectern\b/i, category: 'furniture', height: 46 * IN, obstruction: 'full' },
   // Seating before tables: "Banquet Chair" and "Schoolroom Chair" name both,
   // and the chair is the thing being described.
+  { test: /\b(?:bar|counter)\s*stools?\b|\bbarstools?\b/i, category: 'chair', height: 44 * IN, obstruction: 'partial', seats: 1 },
   { test: /\bchair\b|\bstool\b|\bbench\b/i, category: 'chair', height: 34 * IN, obstruction: 'partial', seats: 1 },
   { test: /\bcocktail\b|\bhigh ?top\b|\bbar table\b/i, category: 'table', height: 42 * IN, obstruction: 'partial', seats: 4 },
   { test: /\bround\b/i, category: 'table', height: 30 * IN, obstruction: 'partial' },

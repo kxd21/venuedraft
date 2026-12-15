@@ -302,7 +302,7 @@ export function elevationCategory(name: string): Category {
   if (/\btimer\b|\bclock\b/i.test(name)) return 'flat-panel';
   const { category } = classify(name);
   if (category !== 'not-drawn') return category;
-  if (/\bstandard\s+18|\bchairs?\b|\bstool\b|\bbanquet chair|\bchiavari/i.test(name)) return 'chair';
+  if (/\bstandard\s+18|\bchairs?\b|\b(?:bar)?stools?\b|\bbanquet chair|\bchiavari/i.test(name)) return 'chair';
   // "P&D 12'" (pipe and drape), as Scott's plans name it; RV text can carry "&amp;".
   if (/\bp\s*(&|&amp;|and|n)\s*d\b|\bpipe\s*(&|&amp;|and|n)\s*drape/i.test(name)) return 'drape';
   if (/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'riser';
@@ -531,7 +531,7 @@ export function elevationProfile(input: ProfileInput): Profile {
       ops.push(line(2 * IN, 0, 2 * IN, feet), line(span - 2 * IN, 0, span - 2 * IN, feet));
     }
     cat = 'chair';
-  } else if (/\b(bar|counter)\s*stools?\b|\bhigh[- ]?(top )?chairs?\b|\bstools?\b/i.test(name)) {
+  } else if (/\b(bar|counter)\s*stools?\b|\bbarstools?\b|\bhigh[- ]?(top )?chairs?\b|\bstools?\b/i.test(name)) {
     // Bar stool: seat at 30in, low back, footrest ring, slender legs.
     const seat = 30 * IN;
     const s0 = Math.max(0, mid - 8 * IN);

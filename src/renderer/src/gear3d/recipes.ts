@@ -226,7 +226,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
 
 function chair(k: Kit, w: number, d: number, name: string): void {
   if (LOUNGE.test(name)) return lounge(k, w, d, name);
-  if (/\bstool\b|\bbar\s*chair|\bhigh\s*chair|\bcounter\s*chair/i.test(name)) return stool(k, w, d, name);
+  if (/stools?\b|\bbar\s*chair|\bhigh\s*chair|\bcounter\s*chair/i.test(name)) return stool(k, w, d, name);
   const chiavari = /chiavari/i.test(name);
   const frame = chiavari ? 'metal:gold' : 'metal:chrome';
   const pad = /white/i.test(name) ? 'fabric:ivory' : chiavari ? 'fabric:ivory' : 'fabric:charcoal';
@@ -284,8 +284,13 @@ function lounge(k: Kit, w: number, d: number, name: string): void {
   k.array(n, [cw, 0, 0], (k) => k.cushion(cw - 0.01, 0.13, d - 7 * IN - 0.02, { at: [0, seat - 0.1, 3.5 * IN], mat: pad, puff: 4 }));
 }
 
-/** Bar stool for stage panels: 30″ seat on a chrome frame with a foot ring. */
+/**
+ * Bar stool for stage panels: 30″ seat on a chrome frame with a foot ring.
+ * "Executive", "Highback" or "wood" names get the upholstered high-back stool
+ * on four dark wood legs with footrest rails, as rented for panel stages.
+ */
 function stool(k: Kit, w: number, d: number, name: string): void {
+  if (/\bexecutive\b|high\s*-?\s*back|\bwood(en)?\b|\bwalnut\b|\bespresso\b/i.test(name)) return highbackStool(k, w, d, name);
   const frame = 'metal:chrome';
   const pad = /white/i.test(name) ? 'satin:#efece6' : 'satin:#1d1d1d';
   const seat = 30 * IN;
@@ -297,6 +302,27 @@ function stool(k: Kit, w: number, d: number, name: string): void {
   k.box(r * 1.5, 0.012, 0.012, { at: [0, 0.3, -r * 0.75], mat: frame });
   k.cushion(r * 1.6, 0.07, r * 1.6, { at: [0, seat - 0.05, 0], mat: pad, puff: 5 });
   k.group({ at: [0, seat + 0.05, -r * 0.7], rot: [-10, 0, 0] }, (k) => k.cushion(r * 1.5, 0.28, 0.05, { mat: pad, puff: 5 }));
+}
+
+function highbackStool(k: Kit, w: number, d: number, name: string): void {
+  const pad = /\bblack\b|\bbrown\b/i.test(name) && !/white|ivory|cream/i.test(name) ? 'satin:#2a2523' : 'satin:#efece6';
+  const wood = 'wood:walnut';
+  const seat = 30 * IN;
+  const top = 44 * IN;
+  const leg = 1.75 * IN;
+  const hx = w / 2 - leg / 2 - 0.01;
+  const hz = d / 2 - leg / 2 - 0.01;
+  // Four straight square legs, rails all round at footrest height.
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+    k.box(leg, seat - 0.08, leg, { at: [sx * hx, 0, sz * hz], mat: wood });
+  }
+  k.box(w - 0.04, 0.03, 0.03, { at: [0, 0.3, hz], mat: wood });
+  k.box(w - 0.04, 0.03, 0.03, { at: [0, 0.3, -hz], mat: wood });
+  k.mirrorX((k) => k.box(0.03, 0.03, d - 0.04, { at: [hx, 0.3, 0], mat: wood }));
+  // Seat box and tall upholstered back.
+  k.box(w, 0.06, d, { at: [0, seat - 0.12, 0], mat: wood });
+  k.cushion(w, 0.08, d - 0.02, { at: [0, seat - 0.07, 0.01], mat: pad, puff: 5 });
+  k.cushion(w - 0.02, top - seat - 0.02, 0.07, { at: [0, seat, -d / 2 + 0.04], mat: pad, puff: 4 });
 }
 
 /** Linen to the floor, as most event rounds are dressed. Cocktail rounds stand at 42″. */
