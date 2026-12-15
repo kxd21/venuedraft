@@ -8019,7 +8019,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle(
     'plan:led-wall',
-    (_event, x: number, y: number, request: { panel: string; columns: number; rows: number; name?: string }) => {
+    (
+      _event,
+      x: number,
+      y: number,
+      request: { panel: string; columns: number; rows: number; name?: string; rotationDeg?: number; curveDeg?: number },
+    ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {
         const result = addLedWall(s, x, y, request);

@@ -429,7 +429,7 @@ function circleCentres(item: RawItem): P[] {
   return out;
 }
 
-const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'speaker', 'subwoofer', 'podium']);
+const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium']);
 // Lights light the stage, so they aim at it like cameras and projectors do.
 const FACES_STAGE = new Set<GearKind>(['confidence-monitor', 'camera', 'projector', 'mixer', 'lighting-console', 'moving-light', 'par-light', 'ellipsoidal', 'light-tree']);
 
@@ -522,7 +522,7 @@ export function readRoom(scene: Scene): Room3D {
     let sides = [rect.angle + Math.PI / 2, rect.angle - Math.PI / 2, rect.angle, rect.angle + Math.PI];
     // A screen or panel drawn as a thin bar shows its picture on a long side,
     // even when the audience sits off to one end of it.
-    if ((s.kind === 'screen' || s.kind === 'flat-panel') && Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid)) {
+    if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid)) {
       sides = rect.len >= rect.wid ? sides.slice(0, 2) : sides.slice(2);
     }
     let facing = sides[0]!;

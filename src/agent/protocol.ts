@@ -1194,17 +1194,24 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'add_led_wall',
     description:
-      'Build an LED wall from panels, columns × rows, centered at xFt/yFt, with its build list and power. ' +
-      'panel is a panel name from search_library (e.g. "ROE CB5").',
+      'Build an LED video wall from panels, columns × rows, centered at xFt/yFt, with its build list, pixels and power. ' +
+      'It stands up: the plan shows a thin strip with a mark at each column, and 3D and Front/Side show its real height. ' +
+      'rotationDeg turns it (clockwise; 0 runs left to right, facing the top of the plan). curveDeg bends it end to end ' +
+      '(positive bows the middle back so the ends wrap toward the audience; a curved wall is one piece per column, grouped). ' +
+      'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
+      'p3.9-500, p3.9-500x1000, p4.8-500x1000 or p6-500x1000 (or just the pitch, e.g. "2.6mm").',
     inputSchema: {
       type: 'object',
       properties: {
-        xFt: { type: 'number' },
-        yFt: { type: 'number' },
+        xFt: num('Center of the wall (the middle of the line between its two ends)'),
+        yFt: num('Center of the wall'),
         panel: { type: 'string' },
         columns: { type: 'number' },
         rows: { type: 'number' },
-        name: str('Label for the wall'),
+        name: str('Label for the wall, e.g. "Center LED Wall"'),
+        rotationDeg: num('Clockwise turn (optional)'),
+        curveDeg: num('Bend end to end in degrees (optional)'),
+        elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
       required: ['xFt', 'yFt', 'panel', 'columns', 'rows'],
     },

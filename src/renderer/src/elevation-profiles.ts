@@ -14,6 +14,7 @@
  * name does not give a height.
  */
 
+import { LED_WALL } from '../../format/led.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
@@ -317,7 +318,7 @@ export function elevationCategory(name: string): Category {
   if (/\btripod\s+\d/i.test(name)) return 'screen'; // tripod screen "Tripod 8'x8'"
   if (/\boval\b/i.test(name)) return 'table-round';
   if (/\bscreen\b|fast.?fold/i.test(name)) return 'screen';
-  if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name)) return 'flat-panel';
+  if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name) || LED_WALL.test(name)) return 'flat-panel';
   if (/\bsub(woofer)?\b/i.test(name)) return 'subwoofer';
   if (/\bspeaker\b|\bpa\b|\bevox\b|\brcf\b|\bjbl\b|\bqsc\b|\bk1[02]\b|line array|\bwedge\b/i.test(name)) return 'speaker';
   if (/\bcamera\b|camcorder|\bptz\b/i.test(name)) return 'camera';
@@ -394,6 +395,23 @@ export function elevationProfile(input: ProfileInput): Profile {
   const mid = span / 2;
   let cat: Profile['category'] = category;
 
+  if (LED_WALL.test(name)) {
+    // LED video wall: cabinets from the base to the named height, seams every
+    // 500mm face-on; edge-on, the cabinet depth with its ground-support brace.
+    const h = given ?? 9 * FT;
+    const tile = (500 / 25.4) * IN;
+    if (facing === 'front') {
+      ops.push(rect(0, 0, span, h, 'sheet'));
+      for (let y = tile; y < h - 1 * IN; y += tile) ops.push(thin(0, y, span, y));
+      for (let x = tile; x < span - 1 * IN; x += tile) ops.push(thin(x, 0, x, h));
+    } else {
+      const cab = Math.min(across, 5 * IN);
+      ops.push(rect(mid - cab / 2, 0, mid + cab / 2, h, 'sheet'));
+      ops.push(line(mid - cab / 2, h * 0.6, mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0));
+      ops.push(rect(mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0, mid + cab / 2, 1.5 * IN, 'sheet'));
+    }
+    return boundsOf('flat-panel', ops, span);
+  }
   if (/\bevox\b|column (array|speaker|system)|\bmaui\b|\bl1 pro\b/i.test(name)) {
     // Column PA: sub on the floor, spacer pole, slim column of small
     // drivers on top (RCF EVOX style).
@@ -1051,6 +1069,10 @@ export function elevationProfile(input: ProfileInput): Profile {
     }
   }
 
+  return boundsOf(cat, ops, span);
+}
+
+function boundsOf(cat: Profile['category'], ops: ProfileOp[], span: number): Profile {
   let minX = 0;
   let maxX = span;
   let height = 0;

@@ -17,6 +17,16 @@ import { UNITS_PER_FOOT } from './rv.js';
 /** Tenths of an inch in one millimetre — the file's unit is 1/10in. */
 const UNITS_PER_MM = 10 / 25.4;
 
+/**
+ * Names that mean an LED video wall (not an LED light): "Center LED Wall",
+ * "SL LED Wing", "LED video wall", "LED tile". The 3D view and the Front/Side
+ * views stand these up at the height their name gives.
+ */
+export const LED_WALL = /\bled\s*(video\s*)?(walls?|wings?|tiles?|screens?|columns?|panels?)\b|\bvideo\s*wall\b/i;
+
+/** Plan depth of an LED wall: the cabinets plus their frame, 6in, in file units. */
+export const LED_DEPTH = 6 * 10;
+
 export interface PanelSpec {
   id: string;
   label: string;
@@ -42,6 +52,19 @@ export interface PanelSpec {
  * can be added without the maths having to allow for it.
  */
 export const PANEL_TYPES: PanelSpec[] = [
+  {
+    // INFiLED DB 2.3-class: the 500mm indoor tile rental shops stock for
+    // general sessions (Prince's Bentley Cesium wall, Dec 2026).
+    id: 'p2.3-500',
+    label: '2.3mm · 500×500',
+    widthMm: 500,
+    heightMm: 500,
+    pitchMm: 2.3,
+    pixelsWide: 216,
+    pixelsHigh: 216,
+    weightLb: 18,
+    powerW: 130,
+  },
   {
     id: 'p2.6-500',
     label: '2.6mm · 500×500',
@@ -111,7 +134,12 @@ export const PANEL_TYPES: PanelSpec[] = [
 ];
 
 export function panelSpec(id: string): PanelSpec | undefined {
-  return PANEL_TYPES.find((panel) => panel.id === id);
+  const want = id.trim().toLowerCase();
+  // An id ("p2.6-500"), its label ("2.6mm · 500×500"), or a pitch alone ("2.6mm", "2.6").
+  return (
+    PANEL_TYPES.find((panel) => panel.id === want || panel.label.toLowerCase() === want) ??
+    PANEL_TYPES.find((panel) => `${panel.pitchMm}` === want.replace(/\s*mm$/, '') || `${panel.pitchMm}mm` === want)
+  );
 }
 
 export interface WallRequest {

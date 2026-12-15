@@ -18,6 +18,7 @@
  * when a sightline study depends on it.
  */
 
+import { catalogSpec } from './catalog-specs.js';
 import { measureNode } from './edit.js';
 import { walk, UNITS_PER_FOOT, UNITS_PER_INCH, type RVDocument, type RVNode } from './rv.js';
 
@@ -342,6 +343,14 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     break;
   }
 
+  // A stage or deck says its height in inches: "Stage 14' x 11' x 12\"",
+  // "IntelliStage 4' x 4' Deck 24\"". The 24in default only fills in.
+  if (spec.category === 'stage') {
+    const inches = [...name.matchAll(/(\d+(?:\.\d+)?)\s*(?:"|”|in\b)/gi)].map((m) => Number(m[1]));
+    const deck = inches.reverse().find((n) => n >= 4 && n <= 72);
+    if (deck != null) spec.height = deck * IN;
+  }
+
   const seats = inferSeats(name);
   if (seats != null) spec.seats = seats;
   return spec;
@@ -365,7 +374,15 @@ export class SpecLibrary {
 
   /** The definition for a name, inferring one when the library has none. */
   resolve(name: string): ItemSpec {
-    return this.byName.get(normaliseName(name)) ?? inferSpec(name);
+    const known = this.byName.get(normaliseName(name));
+    if (known) return known;
+    // VenueDraft's own modern gear knows its real height and weight.
+    const spec = inferSpec(name);
+    const real = catalogSpec(name);
+    if (real?.height) spec.height = real.height;
+    if (real?.weightLb) spec.weightLb = real.weightLb;
+    if (real?.height && real.weightLb) spec.inferred = false;
+    return spec;
   }
 
   /** Only the definitions someone actually entered. */

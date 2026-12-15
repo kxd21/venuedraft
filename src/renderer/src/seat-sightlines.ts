@@ -67,7 +67,7 @@ export function seatEye(it: { x: number; y: number; facing: number }, floor: num
 export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): ScreenInfo[] {
   const out: ScreenInfo[] = [];
   for (const it of room.items) {
-    if (it.kind !== 'screen' && it.kind !== 'flat-panel') continue;
+    if (it.kind !== 'screen' && it.kind !== 'flat-panel' && it.kind !== 'led-wall') continue;
     const box = fp.get(it.id);
     if (!box) continue;
     // Picture height from its width (16:9), hanging from the top of the frame.

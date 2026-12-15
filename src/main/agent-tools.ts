@@ -16,7 +16,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import type { RVNode } from '../format/rv.js';
-import { measureNode, nodeCentre, shapeFacing } from '../format/edit.js';
+import { measureNode, nodeCentre, orientedExtent, shapeFacing } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
@@ -536,6 +536,26 @@ const ALIGN_MODES: Record<string, string> = {
 };
 
 /** Every placed item as a box in space, for clash and load checks. */
+/** The turned rectangle of an item set at an angle off the axes; none when it is square to them. */
+function turnedCorners(node: RVNode, box: { minX: number; minY: number; maxX: number; maxY: number }): Array<{ x: number; y: number }> | undefined {
+  const own = orientedExtent(node);
+  if (!own || Math.abs(Math.sin(2 * own.angleRadians)) < 0.05) return undefined;
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  const c = Math.cos(own.angleRadians);
+  const s = Math.sin(own.angleRadians);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([u, v]) => {
+    const x = (u! * own.width) / 2;
+    const y = (v! * own.height) / 2;
+    return { x: cx + x * c - y * s, y: cy + x * s + y * c };
+  });
+}
+
 export function spatialItems(session: Session): SpatialItem[] {
   const out: SpatialItem[] = [];
   // Items on an upper floor stand that much higher, so they never clash with the floor below.
@@ -556,6 +576,7 @@ export function spatialItems(session: Session): SpatialItem[] {
       bottom: item.elevation + (base?.get(item.nodeId) ?? 0),
       top: Math.max(item.top, item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
+      corners: node ? turnedCorners(node, box) : undefined,
     });
   }
   return out;
@@ -1716,8 +1737,15 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             columns: Math.max(1, Math.floor(Number(args.columns))),
             rows: Math.max(1, Math.floor(Number(args.rows))),
             name: typeof args.name === 'string' ? args.name : undefined,
+            rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
+            curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
           })) as EditReply & { wall?: unknown };
-          return finish(reply, { wall: reply.wall, buildList: reply.buildList });
+          if (!reply.ok) return finish(reply);
+          const made = Array.isArray(reply.created) ? (reply.created as number[]) : [];
+          // A curved wall is one piece per column: keep them together.
+          if (made.length > 1) await call('edit:group', made);
+          if (finite(args.elevationFt) && args.elevationFt > 0 && made.length) await setHeights(made, args.elevationFt);
+          return finish(reply, { wall: reply.wall, buildList: reply.buildList, pieces: made.length });
         }
 
         case 'export_plan': {
