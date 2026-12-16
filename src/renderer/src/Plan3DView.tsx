@@ -701,6 +701,8 @@ export function buildScene(
   // Pipe and drape: each joined run is one straight line; screens are cut in.
   const unit = new THREE.Vector3(1, 1, 1);
   for (const planRun of room.drapes) {
+    // A hidden layer (or hidden sections) takes its drape out of 3D like any other item.
+    if (hidden && planRun.sectionIds.length && planRun.sectionIds.every((id) => hidden.has(id))) continue;
     // The plan runs each leg with the drape's face on its left (towards the
     // audience). In the 3D world's handedness a run's +z face is on its
     // right, so build the run from its far end.
