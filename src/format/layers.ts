@@ -44,14 +44,14 @@ export interface LayerDefinition {
 export const DEFAULT_LAYERS: Array<Omit<LayerDefinition, 'id'> & { id: string; match?: RegExp }> = [
   { id: 'architecture', name: 'Architecture', visible: true, locked: true, order: 0, printed: true },
   { id: 'staging', name: 'Staging', visible: true, locked: false, order: 10, printed: true, match: /\b(stage|riser|deck|platform|stair)\b/i },
-  { id: 'seating', name: 'Seating', visible: true, locked: false, order: 20, printed: true, match: /\b(chair|table|round|banquet|stool|bench)\b/i },
+  { id: 'seating', name: 'Seating', visible: true, locked: false, order: 20, printed: true, match: /\b(chair|table|round|banquet|(?:bar)?stools?|bench)\b/i },
   { id: 'video', name: 'Video', visible: true, locked: false, order: 30, printed: true, match: /\b(screen|projector|led|monitor|tv|display|camera|ptz|dsm|confidence|switcher|video)\b/i },
   { id: 'lighting', name: 'Lighting', visible: true, locked: false, order: 40, printed: true, match: /\b(light|leko|par|fixture|wash|moving)\b/i },
   // Rigging is its own discipline and its own conversation: what flies, from
   // where, and how much it weighs. Truss and motors used to land on Lighting,
   // which is who hangs the fixtures but never who signs off the points.
   { id: 'rigging', name: 'Rigging', visible: true, locked: false, order: 45, printed: true, match: /\b(truss|motor|hoist|rigging|rig point|pick point|chain|span ?set|shackle)\b/i },
-  { id: 'audio', name: 'Audio', visible: true, locked: false, order: 50, printed: true, match: /\b(speaker|subwoofer|sub|mic|console|line array|monitor wedge|foh|amp rack)\b/i },
+  { id: 'audio', name: 'Audio', visible: true, locked: false, order: 50, printed: true, match: /\b(speaker|subwoofer|sub|mic|console|line array|monitor wedge|foldback|front fill|foh|amp rack)\b/i },
   { id: 'power', name: 'Power & data', visible: true, locked: false, order: 55, printed: true, match: /\b(cable|feeder|distro|power|signal|dmx|soca|data|network|switch|ethernet)\b/i },
   { id: 'drape', name: 'Drape and scenic', visible: true, locked: false, order: 60, printed: true, match: /\b(drape|pipe|masking|scenic|backdrop)\b/i },
   { id: 'catering', name: 'Catering', visible: true, locked: false, order: 70, printed: true, match: /\b(buffet|bar|catering|service|beverage)\b/i },
@@ -106,6 +106,30 @@ const MATCH_PRECEDENCE: readonly string[] = [
   'seating',
 ];
 
+/** The layer for gear the classifier recognises by model when no crew word matched. */
+const CATEGORY_LAYER: Partial<Record<ReturnType<typeof classify>['category'], string>> = {
+  projector: 'video',
+  screen: 'video',
+  'flat-panel': 'video',
+  camera: 'video',
+  'moving-light': 'lighting',
+  'par-light': 'lighting',
+  ellipsoidal: 'lighting',
+  'light-batten': 'lighting',
+  'light-tree': 'lighting',
+  'lighting-console': 'lighting',
+  speaker: 'audio',
+  subwoofer: 'audio',
+  mixer: 'audio',
+  riser: 'staging',
+  stairs: 'staging',
+  truss: 'rigging',
+  'truss-base': 'rigging',
+  lift: 'rigging',
+  drape: 'drape',
+  'drape-upright': 'drape',
+};
+
 export function suggestLayer(name: string): string {
   const byId = new Map(DEFAULT_LAYERS.map((layer) => [layer.id, layer]));
   for (const id of MATCH_PRECEDENCE) {
@@ -118,6 +142,11 @@ export function suggestLayer(name: string): string {
   if (category === 'door') return 'architecture';
   // Likewise a lectern stands on the stage plot, not in the seat count.
   if (category === 'podium') return 'staging';
+  // Model names ("Martin MAC Aura PXL", "L-Acoustics SB15m", "Yamaha QL5") say
+  // nothing a crew word would match, but the gear classifier knows them. They
+  // used to land on Seating, so hiding the chairs hid the lights and speakers.
+  const byCategory = CATEGORY_LAYER[category];
+  if (byCategory) return byCategory;
   // Anything still unmatched in an event plan is furniture more often than it
   // is anything else. A guess, and labelled as one: the layer is editable.
   return 'seating';

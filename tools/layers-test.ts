@@ -100,6 +100,19 @@ console.log('\nthe gear a live event actually carries files itself correctly');
     // to Seating, so a plan's doors counted as seats.
     ['Door - Double (In)', 'architecture'],
     ['Lectern', 'staging'],
+
+    // Model names with no crew word fell back to Seating, so hiding the chairs
+    // hid the lights and speakers (Bentley Cesium show).
+    ['Martin MAC Aura PXL', 'lighting'],
+    ['Chroma-Q Color Force II 72', 'lighting'],
+    ['High End Systems Road Hog 4', 'lighting'],
+    ['L-Acoustics SB15m', 'audio'],
+    ['L-Acoustics Kiva II Flown Array x4', 'audio'],
+    ['QSC K8.2 Foldback', 'audio'],
+    ['Yamaha QL5', 'audio'],
+    ['White Steps w/ Acrylic Handrail 24"', 'staging'],
+    ['Triple Upright 10\'-25\' on 24" Base', 'drape'],
+    ['6\' x 30"', 'seating'],
   ];
 
   for (const [name, want] of expected) {

@@ -28,10 +28,14 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
-    version: '1.4.8',
-    date: '2026-12-15',
-    title: 'Real LED walls and show gear in 3D, turns go clockwise',
+    version: '1.4.9',
+    date: '2026-12-16',
+    title: 'Real LED walls and show gear in 3D, white truss, turns go clockwise',
     changes: [
+      { kind: 'new', text: 'Truss wrapped in white or colored cloth draws that way in 3D, with its skirt.' },
+      { kind: 'improved', text: 'Barstools draw as stools, and executive ones get a high back on wood legs.' },
+      { kind: 'improved', text: 'Gear named by its model files on its own layer, not Seating.' },
+      { kind: 'fixed', text: 'Drape stays hidden in 3D when its layer is hidden.' },
       { kind: 'new', text: 'LED walls stand up at their real size in 3D and Front/Side, and can curve.' },
       { kind: 'new', text: 'Named show gear draws as the real fixture in 3D and Front/Side: Aura PXL, ERA 800, Maverick MK3, SolaFrame, SB15m, QL5, Road Hog 4, URSA and PTZ cameras.' },
       { kind: 'new', text: '28 pieces of show gear the library was missing.' },

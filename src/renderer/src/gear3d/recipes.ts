@@ -81,6 +81,8 @@ export function heightFromName(name: string): number | null {
 
 export function gearKind(name: string): GearKind {
   if (LED_WALL.test(name)) return 'led-wall';
+  // "White Wrap 2' Skirt" reads as a table skirt to the classifier; a truss is still a truss.
+  if (TRUSS_WRAP.test(name) && /\btruss\b/i.test(name) && !/\btower|\bbase\b|\bupright|\btree\b|\bgoal\s*post/i.test(name)) return 'truss';
   // A DSM surround or stage fascia is the panel that hides the monitors, not
   // a monitor: drawn as a plain panel in its own colour.
   if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
@@ -247,7 +249,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
 
 function chair(k: Kit, w: number, d: number, name: string): void {
   if (LOUNGE.test(name)) return lounge(k, w, d, name);
-  if (/\bstool\b|\bbar\s*chair|\bhigh\s*chair|\bcounter\s*chair/i.test(name)) return stool(k, w, d, name);
+  if (/stools?\b|\bbar\s*chair|\bhigh\s*chair|\bcounter\s*chair/i.test(name)) return stool(k, w, d, name);
   const chiavari = /chiavari/i.test(name);
   const frame = chiavari ? 'metal:gold' : 'metal:chrome';
   const pad = /white/i.test(name) ? 'fabric:ivory' : chiavari ? 'fabric:ivory' : 'fabric:charcoal';
@@ -305,8 +307,13 @@ function lounge(k: Kit, w: number, d: number, name: string): void {
   k.array(n, [cw, 0, 0], (k) => k.cushion(cw - 0.01, 0.13, d - 7 * IN - 0.02, { at: [0, seat - 0.1, 3.5 * IN], mat: pad, puff: 4 }));
 }
 
-/** Bar stool for stage panels: 30″ seat on a chrome frame with a foot ring. */
+/**
+ * Bar stool for stage panels: 30″ seat on a chrome frame with a foot ring.
+ * "Executive", "Highback" or "wood" names get the upholstered high-back stool
+ * on four dark wood legs with footrest rails, as rented for panel stages.
+ */
 function stool(k: Kit, w: number, d: number, name: string): void {
+  if (/\bexecutive\b|high\s*-?\s*back|\bwood(en)?\b|\bwalnut\b|\bespresso\b/i.test(name)) return highbackStool(k, w, d, name);
   const frame = 'metal:chrome';
   const pad = /white/i.test(name) ? 'satin:#efece6' : 'satin:#1d1d1d';
   const seat = 30 * IN;
@@ -318,6 +325,27 @@ function stool(k: Kit, w: number, d: number, name: string): void {
   k.box(r * 1.5, 0.012, 0.012, { at: [0, 0.3, -r * 0.75], mat: frame });
   k.cushion(r * 1.6, 0.07, r * 1.6, { at: [0, seat - 0.05, 0], mat: pad, puff: 5 });
   k.group({ at: [0, seat + 0.05, -r * 0.7], rot: [-10, 0, 0] }, (k) => k.cushion(r * 1.5, 0.28, 0.05, { mat: pad, puff: 5 }));
+}
+
+function highbackStool(k: Kit, w: number, d: number, name: string): void {
+  const pad = /\bblack\b|\bbrown\b/i.test(name) && !/white|ivory|cream/i.test(name) ? 'satin:#2a2523' : 'satin:#efece6';
+  const wood = 'wood:walnut';
+  const seat = 30 * IN;
+  const top = 44 * IN;
+  const leg = 1.75 * IN;
+  const hx = w / 2 - leg / 2 - 0.01;
+  const hz = d / 2 - leg / 2 - 0.01;
+  // Four straight square legs, rails all round at footrest height.
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+    k.box(leg, seat - 0.08, leg, { at: [sx * hx, 0, sz * hz], mat: wood });
+  }
+  k.box(w - 0.04, 0.03, 0.03, { at: [0, 0.3, hz], mat: wood });
+  k.box(w - 0.04, 0.03, 0.03, { at: [0, 0.3, -hz], mat: wood });
+  k.mirrorX((k) => k.box(0.03, 0.03, d - 0.04, { at: [hx, 0.3, 0], mat: wood }));
+  // Seat box and tall upholstered back.
+  k.box(w, 0.06, d, { at: [0, seat - 0.12, 0], mat: wood });
+  k.cushion(w, 0.08, d - 0.02, { at: [0, seat - 0.07, 0.01], mat: pad, puff: 5 });
+  k.cushion(w - 0.02, top - seat - 0.02, 0.07, { at: [0, seat, -d / 2 + 0.04], mat: pad, puff: 4 });
 }
 
 /** Linen to the floor, as most event rounds are dressed. Cocktail rounds stand at 42″. */
@@ -902,29 +930,44 @@ export function trussSize(name: string, w: number, d: number): number {
   return /20\.5/.test(name) ? 20.5 * IN : /16/.test(name) ? 16 * IN : Math.min(across, 20.5 * IN);
 }
 
+/** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
+export const TRUSS_WRAP = /\bwrap(ped)?\b|\bscrim\b|\bcover(ed)?\b|\bskirt(ed)?\b|\bspandex\b|\bsleeve\b/i;
+
 function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
   const along = Math.max(w, d);
   const size = trussSize(name, w, d);
   const turn = d > w ? 90 : 0;
   const half = size / 2 - 0.025;
+  const chord = /\bblack\b/i.test(name) ? 'metal:black' : /\bwhite\b/i.test(name) && !TRUSS_WRAP.test(name) ? 'satin:#f2f1ee' : 'metal:aluminium';
   k.group({ at: [0, trim - size, 0], ry: turn }, (k) => {
+    if (TRUSS_WRAP.test(name)) {
+      // Cloth laid over the top chords and hanging down both faces, a soft
+      // skirt below the bottom chords (as a white-dressed truss reads from the floor).
+      const cloth = /\bblack\s+(wrap|scrim|cover|skirt|spandex|sleeve)/i.test(name) ? 'fabric:velour' : /\b(ivory|cream|champagne|gr[ae]y|silver)\b/i.test(name) ? drapeFabric(name) : 'fabric:linen';
+      const skirt = Math.min(Math.max(nameSkirt(name) ?? 1.5 * FT, 0), 6 * FT);
+      const fall = size + skirt;
+      k.box(along + 0.02, 0.01, size + 0.05, { at: [0, size + 0.005, 0], mat: cloth });
+      for (const z of [size / 2 + 0.03, -size / 2 - 0.03]) {
+        k.box(along + 0.02, fall, 0.008, { at: [0, size - fall, z], mat: cloth });
+      }
+    }
     const chords: Array<[number, number]> = [
       [half, half],
       [-half, half],
       [half, -half],
       [-half, -half],
     ];
-    for (const [y, z] of chords) k.rod([-along / 2, size / 2 + y, z], [along / 2, size / 2 + y, z], 0.024, { mat: 'metal:aluminium' });
+    for (const [y, z] of chords) k.rod([-along / 2, size / 2 + y, z], [along / 2, size / 2 + y, z], 0.024, { mat: chord });
     const bays = Math.max(1, Math.round(along / (size * 1.0)));
     const step = along / bays;
     for (let i = 0; i < bays; i++) {
       const x0 = -along / 2 + i * step;
       const x1 = x0 + step;
       // Webs on all four faces.
-      k.rod([x0, size / 2 - half, half], [x1, size / 2 + half, half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 - half, -half], [x1, size / 2 + half, -half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: 'metal:aluminium' });
+      k.rod([x0, size / 2 - half, half], [x1, size / 2 + half, half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 - half, -half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: chord });
     }
     // Chain hoists at the ends, up towards the ceiling (none when lifts carry it).
     if (!mounted) for (const x of [-along / 2 + size, along / 2 - size]) {
@@ -932,6 +975,14 @@ function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted
       k.box(0.18, 0.28, 0.2, { at: [x, size + 1.2, 0], mat: 'matte:black', r: 0.02 });
     }
   });
+}
+
+/** Skirt drop under a wrapped truss from the name ("2' skirt", "18in skirt"), in metres. */
+function nameSkirt(name: string): number | undefined {
+  const m = /(\d+(?:\.\d+)?)\s*(ft|'|’|in|"|″)\s*(?:white\s*|black\s*)?skirt/i.exec(name);
+  if (!m) return undefined;
+  const v = Number(m[1]);
+  return /in|"|″/.test(m[2]!) ? v * IN : v * FT;
 }
 
 function trussTower(k: Kit, w: number, d: number, trim: number): void {
