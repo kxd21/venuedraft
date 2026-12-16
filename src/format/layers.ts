@@ -44,7 +44,7 @@ export interface LayerDefinition {
 export const DEFAULT_LAYERS: Array<Omit<LayerDefinition, 'id'> & { id: string; match?: RegExp }> = [
   { id: 'architecture', name: 'Architecture', visible: true, locked: true, order: 0, printed: true },
   { id: 'staging', name: 'Staging', visible: true, locked: false, order: 10, printed: true, match: /\b(stage|riser|deck|platform|stair)\b/i },
-  { id: 'seating', name: 'Seating', visible: true, locked: false, order: 20, printed: true, match: /\b(chair|table|round|banquet|stool|bench)\b/i },
+  { id: 'seating', name: 'Seating', visible: true, locked: false, order: 20, printed: true, match: /\b(chair|table|round|banquet|(?:bar)?stools?|bench)\b/i },
   { id: 'video', name: 'Video', visible: true, locked: false, order: 30, printed: true, match: /\b(screen|projector|led|monitor|tv|display|camera|ptz|dsm|confidence|switcher|video)\b/i },
   { id: 'lighting', name: 'Lighting', visible: true, locked: false, order: 40, printed: true, match: /\b(light|leko|par|fixture|wash|moving)\b/i },
   // Rigging is its own discipline and its own conversation: what flies, from
