@@ -4,6 +4,7 @@
  * cut into it.
  */
 
+import { classify } from '../src/inventory/classify.js';
 import assert from 'node:assert/strict';
 
 import type { Scene, ScenePrimitive } from '../src/format/scene.js';
@@ -319,6 +320,16 @@ assert.equal(throwRatio('Projector'), 1.5);
   const plain = new Kit();
   buildGear(plain, { name: 'Black Bar Stool', w: m(18), d: m(18) });
   assert.ok(plain.build().box.max.y > m(36), 'bar stool seat at bar height');
+  // A white-wrapped truss carries cloth over the top and a skirt below the bottom chords.
+  const bare = new Kit();
+  buildGear(bare, { name: '12" Box Truss 5 ft', w: m(60), d: m(12), trim: m(240) });
+  const wrapped = new Kit();
+  buildGear(wrapped, { name: '12" Box Truss 5 ft White Wrap 2\' Skirt', w: m(60), d: m(12), trim: m(240) });
+  const wb = wrapped.build();
+  assert.ok(wb.box.min.y < bare.build().box.min.y - m(20), 'wrap skirt hangs under the truss');
+  assert.ok(wb.pieces.some((p) => p.material === 'fabric:linen'), 'wrap is white cloth');
+  assert.equal(classify('12" Box Truss 5 ft White Wrap 2\' Skirt').category, 'truss');
+  assert.equal(classify('Truss Cover 10\'').category, 'not-drawn');
 }
 
 // Old Room Viewer rooms drawn as plain lines: a closed outline is walls, a line

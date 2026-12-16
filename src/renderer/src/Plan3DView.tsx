@@ -624,7 +624,21 @@ export function buildScene(
   const exits = visible
     .filter((it) => it.kind === 'door' && onActiveLevel(it))
     .map((it) => ({ id: it.id, x: it.x, y: it.y, facing: it.facing, w: it.w + clear, d: it.d + clear }));
-  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) ? 'm' : '');
+  // A run of joined truss sections hangs from hoists at its ends, not two per
+  // 5 ft section: a section joined at both ends draws without its hoists.
+  const trussEnds = trusses.map((t) => {
+    const long = t.w >= t.d;
+    const a = long ? t.facing + Math.PI / 2 : t.facing;
+    const half = (long ? t.w : t.d) / 2;
+    return { id: t.id, ends: [[t.x + Math.cos(a) * half, t.y + Math.sin(a) * half], [t.x - Math.cos(a) * half, t.y - Math.sin(a) * half]] as const };
+  });
+  const joinTol = 4 * UNITS_PER_INCH;
+  const midRun = new Set(
+    trussEnds
+      .filter((t) => t.ends.every(([ex, ey]) => trussEnds.some((o) => o.id !== t.id && sameFloor(o.id, t.id) && o.ends.some(([ox, oy]) => Math.hypot(ox - ex, oy - ey) <= joinTol))))
+      .map((t) => t.id),
+  );
+  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) ? 'm' : '');
   const deckUnder = (it: Item3D): number => {
     const hangs = hung.get(it.id);
     if (hangs != null) return hangs;
