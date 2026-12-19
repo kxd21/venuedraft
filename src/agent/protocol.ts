@@ -901,7 +901,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs) with lighter ' +
       'models for gear repeated many times, such as a room of chairs; "high" is ' +
       'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
-      'when the user says the app or 3D is slow or laggy.',
+      'when the user says the app or 3D is slow or laggy. To match a site photo, place the camera where the ' +
+      'photographer stood: xFt/yFt (feet from the top-left of the room), heightFt (eye height: standing 5.5, a lift ' +
+      '20-30), what they aimed at (lookAtXFt/lookAtYFt/lookAtHeightFt, or turnDeg clockwise from the top of the plan ' +
+      'and tiltDeg up; neither: the stage) and the lens (lensMm, 35 mm-equivalent: iPhone main 26, the default; or ' +
+      'fovDeg). The reply\'s photoCamera reads the spot back.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -909,9 +913,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rotationDeg: num('Top view turn, clockwise: 0, 90, 180 or 270'),
         mode: { type: 'string', enum: ['top', 'front', 'side', '3d'], description: 'Which view the window shows' },
         camera: { type: 'string', enum: ['fit', 'front', 'top', 'left', 'right'], description: '3D only: where the camera looks from' },
-        turnDeg: num('3D only: orbit the camera this many degrees (positive turns left)'),
+        turnDeg: num('3D only: orbit the camera this many degrees (positive turns left). With xFt/yFt: the way the camera faces, clockwise (0 = top of the plan, 90 = right)'),
         zoom: num('3D only: move closer (2 = twice as close) or further away (0.5)'),
         walls3d: { type: 'string', enum: ['auto', 'up', 'low'], description: '3D only: how walls are drawn' },
+        xFt: num('Photo camera: where it stands, feet from the left of the room'),
+        yFt: num('Photo camera: where it stands, feet from the top of the room'),
+        heightFt: num('Photo camera: eye height in feet (default 5.5; lift 20-30)'),
+        lookAtXFt: num('Photo camera: point it looks at, feet from the left'),
+        lookAtYFt: num('Photo camera: point it looks at, feet from the top'),
+        lookAtHeightFt: num('Photo camera: height of that point in feet (default 4)'),
+        tiltDeg: num('Photo camera: tilt up from level, degrees (negative looks down), with turnDeg'),
+        lensMm: num('Photo camera: lens, 35 mm-equivalent focal length (default 26, iPhone main)'),
+        fovDeg: num('Photo camera: vertical field of view in degrees, instead of lensMm'),
         present: { type: 'boolean', description: 'true for Present mode (no toolbars), false to leave it' },
         interfaceSize: {
           description: 'Interface size: "auto" or a percent (90, 100, 110, 125, 140)',
