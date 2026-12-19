@@ -20,7 +20,7 @@ import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from 
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
-import { mountingOf } from '../inventory/mounting.js';
+import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, mountingOf, withLineArrayBoxes } from '../inventory/mounting.js';
 import { AGENT_GUIDE } from '../agent/guide.js';
 import { JOINT_FAMILIES, collectJointItems, connectedRun, nextSectionOffset, joinedJoints } from '../renderer/src/item-joints.js';
 import {
@@ -262,6 +262,8 @@ function describeObject(node: RVNode, frame: Frame, layer?: string): Record<stri
     depthFt: unitsToFeet(size.height),
     // Clockwise on screen, the same sense place_items and set_object take.
     rotationDeg: facingDegrees(node),
+    // One line-array hang: the boxes its name gives (set_object boxes sets them).
+    boxes: name ? (lineArrayBoxes(name) ?? undefined) : undefined,
   };
 }
 
@@ -678,6 +680,20 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return (state?.items ?? [])
       .filter((item) => typeof item.quantityOwned === 'number')
       .map((item) => ({ name: item.name, quantity: item.quantityOwned as number }));
+  };
+
+  /** Sets a placed line array's box count through its name ("Kiva array x4" → "x8"). The caller shows `doc`. */
+  const setBoxes = async (id: number, boxes: unknown): Promise<{ ok: boolean; reason?: string; name?: string; doc?: unknown }> => {
+    if (!finite(boxes) || !Number.isInteger(boxes) || boxes < 1 || boxes > MAX_LINE_ARRAY_BOXES) {
+      return { ok: false, reason: `boxes must be a whole number from 1 to ${MAX_LINE_ARRAY_BOXES}` };
+    }
+    const node = ctx.session()?.index.byId.get(id);
+    const name = node ? nameOf(node) : undefined;
+    if (!name || !LINE_ARRAY.test(name)) return { ok: false, reason: `${name ?? `object ${id}`} is not a line array` };
+    const next = withLineArrayBoxes(name, boxes);
+    if (next === name) return { ok: true, name };
+    const renamed = await call('edit:relabel', id, next);
+    return renamed.ok ? { ok: true, name: next, doc: renamed.doc } : { ok: false, reason: renamed.reason ?? 'refused', doc: renamed.doc };
   };
 
   /** Puts placed items at a height above the floor (null: back to their usual height). */
@@ -2174,11 +2190,20 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               continue;
             }
             const id = placed.created?.[0];
+            // A line array's box count is in its name: set it before anything keys off the name.
+            const extra: Record<string, unknown> = {};
+            if (id != null && item.boxes != null) {
+              if (lastDoc) ctx.showDoc(lastDoc, false);
+              const set = await setBoxes(id, item.boxes);
+              if (set.doc) lastDoc = set.doc;
+              if (set.ok) Object.assign(extra, { name: set.name, boxes: item.boxes });
+              else extra.boxesNote = set.reason;
+            }
             if (id != null && (finite(item.widthFt) || finite(item.depthFt))) {
               // A size of its own (a 30 ft drape panel, a custom riser): resize,
               // then put its centre back on the spot asked for.
               if (!finite(item.widthFt) || !finite(item.depthFt) || item.widthFt <= 0 || item.depthFt <= 0) {
-                results.push({ name, ok: true, id, how: placed.method, sizeNote: 'give both widthFt and depthFt to size it' });
+                results.push({ name, ok: true, id, how: placed.method, sizeNote: 'give both widthFt and depthFt to size it', ...extra });
                 continue;
               }
               if (lastDoc) ctx.showDoc(lastDoc, false);
@@ -2202,11 +2227,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (id != null && height != null && height > 0) {
               if (lastDoc) ctx.showDoc(lastDoc, false);
               const raised = await setHeights([id], height);
-              if (!raised.ok) results.push({ name, ok: true, id, how: placed.method, heightNote: raised.reason });
-              else results.push({ name, ok: true, id, how: placed.method, elevationFt: height });
+              if (!raised.ok) results.push({ name, ok: true, id, how: placed.method, heightNote: raised.reason, ...extra });
+              else results.push({ name, ok: true, id, how: placed.method, elevationFt: height, ...extra });
               continue;
             }
-            results.push({ name, ok: true, id, how: placed.method });
+            results.push({ name, ok: true, id, how: placed.method, ...extra });
           }
           if (lastDoc) ctx.showDoc(lastDoc, false);
           const placedCount = results.filter((r) => r.ok).length;
@@ -2444,7 +2469,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (!renamed.ok) return { ok: false, reason: `name: ${renamed.reason ?? 'refused'}` };
             steps.push('name');
           }
-          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt or name');
+          if (args.boxes != null) {
+            const set = await setBoxes(id, args.boxes);
+            if (set.doc) ctx.showDoc(set.doc, false);
+            if (!set.ok) return { ok: false, reason: `boxes: ${set.reason}` };
+            steps.push('boxes');
+          }
+          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt, name or boxes');
           const now = ctx.session()?.index.byId.get(id);
           describing = ctx.session();
           return {

@@ -19,6 +19,7 @@
 
 import { LED_WALL } from './led.js';
 import type { Category } from '../inventory/classify.js';
+import { lineArrayBoxes } from '../inventory/mounting.js';
 
 const FOOT = 120;
 const INCH = 10;
@@ -214,15 +215,18 @@ export function typicalWeightLb(item: Pick<SpatialItem, 'name' | 'category' | 'm
       return 20;
     case 'light-batten':
       return 30;
-    case 'speaker':
-      // Published box weights for common line arrays; other speakers about 60 lb.
-      if (/\bkiva\b/.test(n)) return 31;
-      if (/\bk1\b/.test(n)) return 234;
-      if (/\bk2\b/.test(n)) return 123;
-      if (/\bk3\b/.test(n)) return 95;
-      if (/\bleopard\b/.test(n)) return 79;
+    case 'speaker': {
+      // Published box weights for common line arrays, times the boxes a
+      // named hang holds ("Kiva x8"); other speakers about 60 lb.
+      const boxes = lineArrayBoxes(item.name) ?? 1;
+      if (/\bkiva\b/.test(n)) return 31 * boxes;
+      if (/\bk1\b/.test(n)) return 234 * boxes;
+      if (/\bk2\b/.test(n)) return 123 * boxes;
+      if (/\bk3\b/.test(n)) return 95 * boxes;
+      if (/\bleopard\b/.test(n)) return 79 * boxes;
       if (/\blyon\b/.test(n)) return 150;
       return 60;
+    }
     case 'subwoofer':
       return 130;
     case 'mixer':
