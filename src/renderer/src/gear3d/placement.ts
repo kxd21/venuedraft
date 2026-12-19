@@ -17,6 +17,7 @@
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
 import { gearKind, type GearKind } from './recipes.js';
 import { TECH_DRAPE } from '../elevation-profiles.js';
+import { chairFrontFromTurn, convexHull, minAreaRect, type Rect } from '../../../format/footprint.js';
 
 export interface Item3D {
   id: number;
@@ -30,6 +31,8 @@ export interface Item3D {
   d: number;
   /** Plan direction of the front, radians: atan2(dy, dx). */
   facing: number;
+  /** The front came from the item's saved turn, not a guess. */
+  turnFromPlan?: boolean;
   /** Outline points, relative to the centre, unrotated plan frame. */
   outline: Array<[number, number]>;
 }
@@ -95,77 +98,7 @@ const DEFAULT_WALL = 40; // 4 in
 
 type P = [number, number];
 
-export function convexHull(points: P[]): P[] {
-  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (pts.length < 3) return pts;
-  const cross = (o: P, a: P, b: P) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower: P[] = [];
-  for (const p of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
-    lower.push(p);
-  }
-  const upper: P[] = [];
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i]!;
-    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
-    upper.push(p);
-  }
-  upper.pop();
-  lower.pop();
-  return lower.concat(upper);
-}
-
-export interface Rect {
-  cx: number;
-  cy: number;
-  angle: number;
-  len: number;
-  wid: number;
-}
-
-/** Smallest-area rectangle around the points: centre, size along `angle` and across it. */
-export function minAreaRect(points: P[]): Rect {
-  const hull = convexHull(points);
-  if (hull.length < 3) {
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    const x0 = Math.min(...xs);
-    const x1 = Math.max(...xs);
-    const y0 = Math.min(...ys);
-    const y1 = Math.max(...ys);
-    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, angle: 0, len: x1 - x0, wid: y1 - y0 };
-  }
-  let best = { area: Infinity, cx: 0, cy: 0, angle: 0, len: 0, wid: 0 };
-  for (let i = 0; i < hull.length; i++) {
-    const a = hull[i]!;
-    const b = hull[(i + 1) % hull.length]!;
-    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    let u0 = Infinity;
-    let u1 = -Infinity;
-    let v0 = Infinity;
-    let v1 = -Infinity;
-    for (const p of hull) {
-      const u = p[0] * c + p[1] * s;
-      const v = -p[0] * s + p[1] * c;
-      if (u < u0) u0 = u;
-      if (u > u1) u1 = u;
-      if (v < v0) v0 = v;
-      if (v > v1) v1 = v;
-    }
-    const area = (u1 - u0) * (v1 - v0);
-    // Prefer square-to-the-plan rectangles when areas tie (most gear is).
-    const tie = Math.abs(area - best.area) < best.area * 1e-6;
-    const squarer = Math.abs(Math.sin(angle * 2)) < Math.abs(Math.sin(best.angle * 2));
-    if (best.area === Infinity || area < best.area - best.area * 1e-6 || (tie && squarer)) {
-      const um = (u0 + u1) / 2;
-      const vm = (v0 + v1) / 2;
-      best = { area, cx: um * c - vm * s, cy: um * s + vm * c, angle, len: u1 - u0, wid: v1 - v0 };
-    }
-  }
-  return { cx: best.cx, cy: best.cy, angle: best.angle, len: best.len, wid: best.wid };
-}
+export { convexHull, minAreaRect, type Rect };
 
 function pointsOf(prim: ScenePrimitive): P[] {
   const out: P[] = [];
@@ -560,7 +493,13 @@ export function readRoom(scene: Scene): Room3D {
       if (across.length) sides = across;
     }
     let facing = sides[0]!;
-    if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
+    // A chair's saved turn says where its front is, the same as the 2D plan
+    // draws it. Guess only when there is none, or when it doesn't line up with
+    // the outline (some early AI-built plans saved the turn mirrored).
+    const planFront = s.kind === 'chair' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
+    if (planFront != null) {
+      facing = planFront;
+    } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
       const want = Math.atan2(target[1] - rect.cy, target[0] - rect.cx);
       let bestDiff = Infinity;
       for (const a of sides) {
@@ -596,6 +535,7 @@ export function readRoom(scene: Scene): Room3D {
       w,
       d,
       facing,
+      ...(planFront != null ? { turnFromPlan: true } : {}),
       outline: convexHull(s.pts).map(([x, y]) => [x - rect.cx, y - rect.cy] as P),
     };
   });

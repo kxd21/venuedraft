@@ -740,14 +740,13 @@ export class SeatView {
     if (!room) return;
     const risers = room.items.filter((it) => it.kind === 'riser');
     if (risers.some((it) => insidePolygon([seat.x, seat.z], itemPolygon(it)))) return;
-    // The middle of the show: the stage decks, else the screens, else the
-    // stage the room reader found.
+    // The middle of the show: the stage (the biggest deck; averaging every
+    // riser let camera decks behind the house pull the eye sideways), else
+    // the screens.
     const screens = this.screens(room, this.host.footprints());
     let focus: P | null = null;
-    if (risers.length) {
-      const area = (it: Item3D) => Math.max(1, it.w * it.d);
-      const total = risers.reduce((a, it) => a + area(it), 0);
-      focus = [risers.reduce((a, it) => a + it.x * area(it), 0) * (M / total), wz(risers.reduce((a, it) => a + it.y * area(it), 0) / total)];
+    if (room.stage && risers.length) {
+      focus = [room.stage[0] * M, wz(room.stage[1])];
     } else if (screens.length) {
       focus = [screens.reduce((a, c) => a + c.x, 0) / screens.length, screens.reduce((a, c) => a + c.z, 0) / screens.length];
     } else if (room.stage) focus = [room.stage[0] * M, wz(room.stage[1])];

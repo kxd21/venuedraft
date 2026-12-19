@@ -103,6 +103,12 @@ export interface Scene {
    * as a dashed box of its recorded size so it can still be seen and selected.
    */
   unresolved?: Array<{ name: string; count: number }>;
+  /**
+   * Each placed item's saved turn, by its select id, in plan radians
+   * (counterclockwise on screen, the same sense as `shapeFacing`). The 3D and
+   * Front/Side views read a chair's front from it instead of guessing.
+   */
+  turns?: Record<number, number>;
   title?: string;
 }
 
@@ -206,6 +212,7 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
   const counts: Record<string, number> = {};
   const inventory = new Map<string, number>();
   const inventoryRole = new Map<string, 'table' | 'chair'>();
+  const turns: Record<number, number> = {};
   const setRole = tableSetRoles(doc);
   let extent: Extent | null = null;
   let roomExtent: Extent | null = null;
@@ -242,6 +249,9 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
 
     if (node.cls === 'RVShape') {
       childSelectId = node.id;
+      // Room Viewer's angle counts clockwise on screen; plan radians count the
+      // other way (see shapeFacing in edit.ts, which this file can't import).
+      if (node.angle != null && Number.isFinite(node.angle)) turns[node.id] = -node.angle;
       // Children are stored around the origin; move them to the insertion point.
       const at = node.points[0];
       childDx = at ? at.x : (node.bounds.left + node.bounds.right) / 2;
@@ -460,6 +470,7 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
     unresolved: [...unresolved.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    turns,
     title,
   };
 }
