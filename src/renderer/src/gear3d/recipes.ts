@@ -967,8 +967,9 @@ function pipeBatten(k: Kit, w: number, d: number, trim: number, name: string, mo
     const drop = nameValance(name);
     if (drop) {
       const cloth = /\bblack\s+val[ae]nce\b/i.test(name) ? 'fabric:velour' : 'fabric:linen';
-      // Tied on over the pipe, hanging on the audience side.
-      k.box(along, drop, 0.01, { at: [0, 2 * r - drop, r + 0.01], mat: cloth });
+      // Tied on to the pipe and gathered, hanging just behind the lights (wall
+      // side), so the lights read dark against a lit white band as in photos.
+      k.drape(along, drop, { at: [0, 2 * r - drop, -0.16], mat: cloth, folds: Math.max(2, Math.round(along / 0.3)), depth: 0.05 });
     }
     // Cable picks up to the ceiling every 10 ft (none on a lift).
     if (!mounted) {
