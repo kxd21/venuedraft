@@ -401,6 +401,45 @@ assert.equal(throwRatio('Projector'), 1.5);
   for (const c of room.items.filter((it) => it.name.startsWith('Standard'))) assert.ok(Math.sin(c.facing) < -0.9, 'audience chairs face the stage');
 }
 
+// A wide front row close to the stage: every chair faces the stage, the
+// aisle ends too, even with camera decks behind the house and small LED base
+// risers (Bentley Cesium: half the chairs turned sideways when the aim point
+// was the average of every riser).
+{
+  let id = 1;
+  const prims: ScenePrimitive[] = [];
+  const rect = (owner: string, cx: number, cy: number, w: number, d: number) =>
+    prims.push({
+      id: id,
+      nodeId: id,
+      selectId: id++,
+      type: 'polygon',
+      pts: [cx - w / 2, cy - d / 2, cx + w / 2, cy - d / 2, cx + w / 2, cy + d / 2, cx - w / 2, cy + d / 2],
+      color: 0,
+      cls: 'RVShape',
+      layer: 'furniture',
+      discipline: 'Staging',
+      owner,
+    } as ScenePrimitive);
+  rect('Stage 32\' x 12\' x 24"', 60 * FT, 10 * FT, 32 * FT, 12 * FT);
+  rect('IntelliStage 4\' x 4\' Deck 24"', 52 * FT, 75 * FT, 4 * FT, 4 * FT);
+  rect('IntelliStage 4\' x 4\' Deck 24"', 68 * FT, 75 * FT, 4 * FT, 4 * FT);
+  for (let i = 0; i < 6; i++) rect('White Riser 1.75\' x 1.5\' x 12" (LED Base)', (20 + 3 * i) * FT, 14 * FT, 1.75 * FT, 1.5 * FT);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 40; i++) rect('Banquet Chair 18" x 20"', (20 + 1.5 * i) * FT, (20 + 3 * row) * FT, 18 * IN, 20 * IN);
+  const scene: Scene = {
+    primitives: prims,
+    extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
+    roomExtent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
+    counts: {},
+    inventory: [],
+  };
+  const room = readRoom(scene);
+  const chairs = room.items.filter((it) => it.name.startsWith('Banquet'));
+  assert.equal(chairs.length, 120);
+  const sideways = chairs.filter((c) => Math.sin(c.facing) > -0.9);
+  assert.equal(sideways.length, 0, `every chair in the rows faces the stage (${sideways.length} turned)`);
+}
+
 // 3D navigation: trackpad scrolls are told apart from wheel notches, and
 // zooming keeps the spot under the pointer where it was.
 {

@@ -461,7 +461,12 @@ export function readRoom(scene: Scene): Room3D {
     (s) => (s.kind === 'table-round' || s.kind === 'table-rect') && !/\bcart\b|\bhigh\s*boy|\bcocktail\b/i.test(s.name) && Math.max(s.rect.len, s.rect.wid) >= 40 * IN,
   );
   const stageLike = shaped.filter((s) => s.kind === 'riser' || s.kind === 'screen' || s.kind === 'podium');
-  const stage = centroid(stageLike.filter((s) => s.kind === 'riser').length ? stageLike.filter((s) => s.kind === 'riser') : stageLike);
+  // The stage is the biggest deck: averaging every riser let camera decks at
+  // the back of the house and small LED bases drag the aim point into the
+  // front rows.
+  const deckList = stageLike.filter((s) => s.kind === 'riser');
+  const biggest = deckList.reduce<(typeof deckList)[number] | null>((a, r) => (!a || r.rect.len * r.rect.wid > a.rect.len * a.rect.wid ? r : a), null);
+  const stage: P | null = biggest ? [biggest.rect.cx, biggest.rect.cy] : centroid(stageLike);
   // Chairs on a riser are panel seats: they face the audience, and they are
   // not part of it.
   const decks = shaped.filter((s) => s.kind === 'riser');
@@ -496,9 +501,30 @@ export function readRoom(scene: Scene): Room3D {
   }
   const roomMid: P = Number.isFinite(minX) ? [(minX + maxX) / 2, (minY + maxY) / 2] : [0, 0];
 
+  // Theatre rows: a chair's nearest neighbour sits beside it, so the row runs
+  // that way and the chair faces across it, toward the stage. Aiming straight
+  // at the stage turned aisle and side-section chairs sideways (Bentley
+  // Cesium: 240 of 460 chairs).
+  const chairs = shaped.filter((c) => c.kind === 'chair' && !panel.has(c.id));
+  const rowDir = new Map<number, number>();
+  for (const c of chairs) {
+    let best: (typeof chairs)[number] | null = null;
+    let bestD = 30 * IN; // within 30 inches
+    for (const o of chairs) {
+      if (o === c) continue;
+      const dd = Math.hypot(o.rect.cx - c.rect.cx, o.rect.cy - c.rect.cy);
+      if (dd < bestD) {
+        bestD = dd;
+        best = o;
+      }
+    }
+    if (best) rowDir.set(c.id, Math.atan2(best.rect.cy - c.rect.cy, best.rect.cx - c.rect.cx));
+  }
+
   const items: Item3D[] = shaped.map((s) => {
     const { rect } = s;
     let target: P | null = null;
+    let inRow = false;
     if (s.kind === 'chair' && panel.has(s.id)) {
       target = audience ?? roomMid;
     } else if (s.kind === 'chair') {
@@ -511,7 +537,10 @@ export function readRoom(scene: Scene): Room3D {
           target = [t.rect.cx, t.rect.cy];
         }
       }
-      if (!target) target = stage;
+      if (!target) {
+        target = stage;
+        inRow = rowDir.has(s.id);
+      }
     } else if (FACES_AUDIENCE.has(s.kind)) {
       target = audience ?? roomMid;
     } else if (FACES_STAGE.has(s.kind)) {
@@ -524,6 +553,11 @@ export function readRoom(scene: Scene): Room3D {
     // even when the audience sits off to one end of it.
     if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid)) {
       sides = rect.len >= rect.wid ? sides.slice(0, 2) : sides.slice(2);
+    }
+    if (inRow) {
+      const row = rowDir.get(s.id)!;
+      const across = sides.filter((a) => Math.abs(Math.cos(a - row)) < 0.5);
+      if (across.length) sides = across;
     }
     let facing = sides[0]!;
     if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
