@@ -7286,6 +7286,23 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     });
   });
 
+  /**
+   * Compares a pull sheet PDF with the open plan without opening it in the
+   * Gear tab: the PDF is read in memory and the open gear list is untouched.
+   */
+  handle(
+    'gear:reconcile-path',
+    async (_event, source: string, listIndex: number): Promise<ReconcileReport | null> => {
+      if (!session) return null;
+      source = requireGrantedPath(source, ['.pdf']);
+      await enforceFileSize(source, MAX_IMPORT_BYTES);
+      const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
+      const list = lists[Number.isSafeInteger(listIndex) && listIndex >= 0 ? listIndex : 0];
+      if (!list) return null;
+      return reconcile(list, session.scene, { planRevision: session.revision, planPath: session.path });
+    },
+  );
+
   handle('gear:export-csv', async (_event, listIndex: number) => {
     const list = gear?.lists[listIndex];
     if (!list) return null;

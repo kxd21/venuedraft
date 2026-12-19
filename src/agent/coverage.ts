@@ -48,7 +48,7 @@ export const AI_FEATURES: readonly string[] = [
   'Floors: several levels in one plan, linked by stairs and elevators; walk between them in 3D (floors, walk_3d).',
   'Layout kits: apply a saved room setup or save this one (layout_kits).',
   'Fix old Room Viewer shows: remove items drawn twice on one spot (fix_show).',
-  'Gear list document: departments, packages, prep ticks, compare with the plan, CSV (gear_list).',
+  'Gear list document: departments, packages, prep ticks, compare with the plan (or a pull sheet PDF in one call), CSV (gear_list).',
   'Stacks and stairs that move together (stacks); schedule row fields (schedule_field).',
   'Rescale a plan from one known dimension (scale_plan); saved seating presets (seating_presets).',
   'Plan folders on the Plans page (plan_folders).',
