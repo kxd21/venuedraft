@@ -8,6 +8,7 @@
  */
 
 import { isBrokenPipe } from './ignore-epipe.js';
+import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import {
   deleteVersion,
@@ -7532,7 +7533,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
     // Exact name miss — still try a classified symbol so gear lines like
     // "Panasonic PT-RZ21KU" can place as the shop's LCD projector silhouette.
-    const choice = chooseSymbol(inventory, desc);
+    // A flown lighting pipe draws as the thin strip its name sizes, never a truss symbol.
+    const choice = isFlownPipe(desc) ? null : chooseSymbol(inventory, desc);
     if (choice?.symbolPath && existsSync(choice.symbolPath)) {
       try {
         let source = symbolCache.get(choice.symbolPath);

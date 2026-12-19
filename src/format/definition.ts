@@ -19,6 +19,7 @@
  */
 
 import { catalogSpec } from './catalog-specs.js';
+import { isFlownPipe, pipeUndersideFt } from '../inventory/flown-pipe.js';
 import { measureNode } from './edit.js';
 import { walk, UNITS_PER_FOOT, UNITS_PER_INCH, type RVDocument, type RVNode } from './rv.js';
 
@@ -331,6 +332,18 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
   if (/\b(column|pillar|planter)\b/i.test(name)) {
     spec.obstacle = true;
     spec.obstruction = 'full';
+  }
+
+  // A flown lighting pipe hangs at the usual truss trim (16 ft to the pipe);
+  // its height is the valance hanging under it, and a set height is where
+  // that underside goes, as for everything else.
+  if (isFlownPipe(name)) {
+    const drop = pipeUndersideFt(name) * FT;
+    spec.category = 'rigging';
+    spec.height = drop;
+    spec.elevation = 16 * FT - drop;
+    spec.obstruction = 'none';
+    return spec;
   }
 
   for (const rule of INFERENCE) {
