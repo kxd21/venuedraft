@@ -9,6 +9,7 @@
 
 import { isBrokenPipe } from './ignore-epipe.js';
 import type { CableKind } from '../format/cable.js';
+import type { LedWallRequest } from '../format/led.js';
 import {
   deleteVersion,
   listVersions,
@@ -8108,7 +8109,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       _event,
       x: number,
       y: number,
-      request: { panel: string; columns: number; rows: number; name?: string; rotationDeg?: number; curveDeg?: number },
+      request: LedWallRequest,
     ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {

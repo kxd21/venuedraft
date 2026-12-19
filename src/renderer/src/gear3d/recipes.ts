@@ -12,7 +12,7 @@
 
 import { UNITS_PER_INCH } from '../../../format/units.js';
 import type { Category } from '../../../inventory/classify.js';
-import { LED_WALL } from '../../../format/led.js';
+import { LED_WALL, arcCentreLine, ledCurveFromName } from '../../../format/led.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
 import { FT, IN, Kit } from './kit.js';
 import { modelKind } from '../gear-models.js';
@@ -528,6 +528,11 @@ function screen(k: Kit, w: number, _d: number, name: string): void {
  */
 function ledWall(k: Kit, w: number, d: number, name: string, tower?: boolean): void {
   const h = heightFromName(name) ?? 9 * FT;
+  const curve = ledCurveFromName(name);
+  if (curve != null) {
+    curvedLedWall(k, w, d, name, h, (curve * Math.PI) / 180);
+    return;
+  }
   const cab = Math.min(Math.max(d * 0.5, 0.06), 0.12);
   const front = d / 2;
   const column = w < 1.2;
@@ -549,6 +554,79 @@ function ledWall(k: Kit, w: number, d: number, name: string, tower?: boolean): v
     for (let i = 0; i < n; i++) xs.push(-span / 2 + (span * i) / (n - 1));
   } else if (tower) xs.push(0);
   for (const x of xs) k.group({ at: [x, 0, z] }, (k) => trussTower(k, size, size, h));
+}
+
+/** Panel width a name gives ("19.7' W"), in metres, or null. */
+function nameWidth(name: string): number | null {
+  const m = /(\d+(?:\.\d+)?)\s*(['’]|ft|feet|["”]|in|mm|m)\s*w\b/i.exec(name);
+  if (!m) return null;
+  const v = Number(m[1]);
+  if (!(v > 0)) return null;
+  const unit = m[2]!.toLowerCase();
+  return unit === 'mm' ? v / 1000 : unit === 'm' ? v : /in|"|”/.test(unit) ? v * IN : v * FT;
+}
+
+/**
+ * A curved LED wall drawn from one plan item ("SL LED Wing 19.7' W x 13.1' H
+ * Curved 40°"): real 500mm cabinet columns laid along the arc, each turned to
+ * it, so the face reads as one continuous bend, with truss towers behind
+ * turned with it about every 8 ft. The plan item's w is the chord and d the
+ * depth of the bent band (sag plus the cabinets), so the arc is fitted in
+ * that box: for a positive curve the ends touch the front, the middle the
+ * back; a negative curve the other way round. The named width is measured
+ * along the face.
+ */
+function curvedLedWall(k: Kit, w: number, d: number, name: string, h: number, curve: number): void {
+  const half = Math.abs(curve) / 2;
+  // Chord over arc length for this bend.
+  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
+  const named = nameWidth(name);
+  // Trust the name unless it disagrees with the drawn chord (an edited item).
+  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const tile = 0.5;
+  const count = Math.max(1, Math.round(length / tile));
+  const pts = arcCentreLine(length, curve, count);
+  const cab = 0.08;
+  // The face line's frontmost point sits just inside the front of the box
+  // (the face plate and seams stand proud of it).
+  const frontY = Math.max(...pts.map((p) => p.y));
+  const shift = d / 2 - 0.008 - frontY;
+  for (let i = 0; i < count; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const turn = Math.atan2(b.y - a.y, b.x - a.x);
+    // Neighbours meet at an angle: a small overlap closes the V-gaps.
+    const cw = seg + 0.012;
+    // Plan +y (the audience) is the recipe's +z; turning by -turn about y
+    // lays the column's x along the arc.
+    k.group({ at: [(a.x + b.x) / 2, 0, (a.y + b.y) / 2 + shift], ry: (-turn * 180) / Math.PI }, (k) => {
+      k.box(cw, h, cab, { at: [0, 0, -cab / 2], mat: 'satin:black', r: 0.004 });
+      k.box(cw - 0.004, h - 0.004, 0.004, { at: [0, 0.002, 0.002], mat: 'led:white', r: 0 });
+      for (let y = tile; y < h - 0.05; y += tile) k.box(cw, 0.006, 0.003, { at: [0, y - 0.003, 0.005], mat: 'matte:#0b0b0b', r: 0 });
+      if (i > 0) k.box(0.006, h, 0.003, { at: [-seg / 2, 0, 0.005], mat: 'matte:#0b0b0b', r: 0 });
+    });
+  }
+  // Ground support: 12" box-truss towers behind the cabinets, turned with the
+  // arc, about every 8 ft along it, both ends included.
+  const size = 12 * IN;
+  const back = cab + size / 2 + 0.03;
+  const inset = Math.min(0.45, length / 4);
+  const run = Math.max(length - 2 * inset, 0);
+  const n = Math.max(2, Math.round(run / (8 * FT)) + 1);
+  const radius = half > 1e-6 ? length / Math.abs(curve) : 0;
+  const sign = Math.sign(curve);
+  for (let i = 0; i < n; i++) {
+    const t = inset + (run * i) / (n - 1);
+    const phi = -half + (2 * half * t) / length;
+    const x = radius * Math.sin(phi);
+    const y = -sign * (radius * Math.cos(phi) - radius * Math.cos(half));
+    const turn = sign * phi;
+    // Straight back from the face: the face's audience side is (-sin, cos).
+    const tx = x + Math.sin(turn) * back;
+    const ty = y - Math.cos(turn) * back;
+    k.group({ at: [tx, 0, ty + shift], ry: (-turn * 180) / Math.PI }, (k) => trussTower(k, size, size, h));
+  }
 }
 
 function flatPanel(k: Kit, w: number, d: number): void {

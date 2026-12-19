@@ -15,6 +15,7 @@
  */
 
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
+import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, type GearKind } from './recipes.js';
 import { TECH_DRAPE } from '../elevation-profiles.js';
 
@@ -521,8 +522,11 @@ export function readRoom(scene: Scene): Room3D {
     // points closest at the target. Without one, the front is the long side.
     let sides = [rect.angle + Math.PI / 2, rect.angle - Math.PI / 2, rect.angle, rect.angle + Math.PI];
     // A screen or panel drawn as a thin bar shows its picture on a long side,
-    // even when the audience sits off to one end of it.
-    if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid)) {
+    // even when the audience sits off to one end of it. A deeply curved LED
+    // wall (one item, its plan a band bent round) can be nearly as deep as it
+    // is wide, but its picture still faces off a long side.
+    const curvedLed = s.kind === 'led-wall' && ledCurveFromName(s.name) != null;
+    if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && (curvedLed || Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid))) {
       sides = rect.len >= rect.wid ? sides.slice(0, 2) : sides.slice(2);
     }
     let facing = sides[0]!;
@@ -992,7 +996,8 @@ export function ledTowerColumns(items: Item3D[]): Set<number> {
   const out = new Set<number>();
   const walls = new Map<string, Item3D[]>();
   for (const it of items) {
-    if (it.kind !== 'led-wall' || it.w >= 47 * IN) continue;
+    // A one-piece curved wall (its name carries the curve) draws its own towers.
+    if (it.kind !== 'led-wall' || it.w >= 47 * IN || ledCurveFromName(it.name) != null) continue;
     walls.set(it.name, [...(walls.get(it.name) ?? []), it]);
   }
   for (const list of walls.values()) {

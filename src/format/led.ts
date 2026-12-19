@@ -350,3 +350,97 @@ export function wallBuildList(
 export function unitsToFeet(units: number): number {
   return units / UNITS_PER_FOOT;
 }
+
+/**
+ * A curved wall's bend, as its name records it: "SL LED Wing 19.7' W x 13.1' H
+ * Curved 40°". Positive wraps the ends toward the audience (the face is
+ * concave), negative bows the middle toward them. The name carries it so the
+ * crew reads it on the plan, Room Viewer keeps it, and the 3D and Front/Side
+ * views draw one continuous curve from a single item.
+ */
+export const LED_CURVE = /\bcurved?\s*(-?\d+(?:\.\d+)?)\s*(?:°|deg\b|degrees?\b)/i;
+
+export function ledCurveFromName(name: string): number | null {
+  const m = LED_CURVE.exec(name);
+  if (!m) return null;
+  const deg = Number(m[1]);
+  return Number.isFinite(deg) && Math.abs(deg) >= 0.5 ? Math.max(-180, Math.min(180, deg)) : null;
+}
+
+export interface ArcPoint {
+  x: number;
+  y: number;
+  /** Turn of the wall's face here, radians, plan frame (0 = runs along +x). */
+  angle: number;
+}
+
+/**
+ * Points along a curved wall's centre line, in the wall's own frame before it
+ * is turned: x runs end to end, the audience is +y. `length` is the panel
+ * width measured along the curve; `curveRad` is the bend end to end. The
+ * ends sit on y = 0, centred on x = 0. For a positive curve the middle lies
+ * furthest back (−y), so the ends wrap toward the audience.
+ *
+ * `count + 1` evenly spaced points, from the left end (seen from the
+ * audience) to the right.
+ */
+export function arcCentreLine(length: number, curveRad: number, count: number): ArcPoint[] {
+  const n = Math.max(1, Math.round(count));
+  if (Math.abs(curveRad) < 1e-6) {
+    return Array.from({ length: n + 1 }, (_, i) => ({ x: -length / 2 + (length * i) / n, y: 0, angle: 0 }));
+  }
+  const radius = length / Math.abs(curveRad);
+  const half = Math.abs(curveRad) / 2;
+  const sign = Math.sign(curveRad);
+  const out: ArcPoint[] = [];
+  for (let i = 0; i <= n; i++) {
+    const phi = -half + (2 * half * i) / n;
+    // Ends at y = 0, the middle lies back by the sagitta (positive curve).
+    out.push({ x: radius * Math.sin(phi), y: -sign * (radius * Math.cos(phi) - radius * Math.cos(half)), angle: sign * phi });
+  }
+  return out;
+}
+
+/** Straight-line distance between a curved wall's two ends. */
+export function arcChord(length: number, curveRad: number): number {
+  if (Math.abs(curveRad) < 1e-6) return length;
+  const radius = length / Math.abs(curveRad);
+  return 2 * radius * Math.sin(Math.abs(curveRad) / 2);
+}
+
+/** How far a curved wall's middle sits behind (or before) the line between its ends. */
+export function arcSag(length: number, curveRad: number): number {
+  if (Math.abs(curveRad) < 1e-6) return 0;
+  const radius = length / Math.abs(curveRad);
+  return radius * (1 - Math.cos(Math.abs(curveRad) / 2));
+}
+
+/** Wings built either side of a centre wall. */
+export interface LedWingRequest {
+  /** Panels across each wing. */
+  columns: number;
+  /** Panels down (default: the centre wall's rows). */
+  rows?: number;
+  /** Bend of each wing end to end, degrees (default 0, flat). Wraps toward the audience when positive. */
+  curveDeg?: number;
+  /** How far each wing's inner end runs past the centre wall's edge, in front of it, feet (default 1). */
+  overlapFt?: number;
+  /** Walk-on gap between the centre wall's face and the back of each wing, feet (default 3). */
+  walkGapFt?: number;
+  /** Each wing toes in toward the audience by this many degrees (default 0). */
+  angleDeg?: number;
+}
+
+/** What the LED wall tool (dialog and AI) asks for. */
+export interface LedWallRequest {
+  panel: string;
+  columns: number;
+  rows: number;
+  name?: string;
+  /** Clockwise on screen, degrees; 0 runs left to right with the face toward the top of the plan. */
+  rotationDeg?: number;
+  /** Bend end to end, degrees: one continuous curved piece. */
+  curveDeg?: number;
+  /** Stage-left and stage-right wings that overlap this wall's edges in front, with a walk-on gap behind. */
+  wings?: LedWingRequest;
+}

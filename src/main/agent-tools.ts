@@ -16,6 +16,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import type { RVNode } from '../format/rv.js';
+import type { LedWingRequest } from '../format/led.js';
 import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
@@ -140,6 +141,26 @@ const finite = (value: unknown): value is number => typeof value === 'number' &&
 function requireNumbers(args: Record<string, unknown>, keys: string[]): void {
   const missing = keys.filter((key) => !finite(args[key]));
   if (missing.length) throw new Error(`${missing.join(', ')} must be numbers (feet)`);
+}
+
+/** add_led_wall's wings, checked: columns is the one thing they need. */
+function wingsOf(raw: unknown): LedWingRequest | undefined {
+  if (raw == null || raw === false) return undefined;
+  if (typeof raw !== 'object') throw new Error('wings must be an object, e.g. {"columns": 12, "curveDeg": 20}');
+  const w = raw as Record<string, unknown>;
+  const known = ['columns', 'rows', 'curveDeg', 'overlapFt', 'walkGapFt', 'angleDeg'];
+  const extra = Object.keys(w).filter((key) => !known.includes(key));
+  if (extra.length) throw new Error(`wings does not take ${extra.join(', ')} (it takes ${known.join(', ')})`);
+  if (!finite(w.columns) || w.columns < 1) throw new Error('wings.columns must be a number of panels across each wing');
+  for (const key of known) if (w[key] != null && !finite(w[key])) throw new Error(`wings.${key} must be a number`);
+  return {
+    columns: Math.floor(w.columns),
+    rows: finite(w.rows) ? Math.max(1, Math.floor(w.rows)) : undefined,
+    curveDeg: finite(w.curveDeg) ? Math.max(-180, Math.min(180, w.curveDeg)) : undefined,
+    overlapFt: finite(w.overlapFt) ? w.overlapFt : undefined,
+    walkGapFt: finite(w.walkGapFt) ? Math.max(0, w.walkGapFt) : undefined,
+    angleDeg: finite(w.angleDeg) ? Math.max(-90, Math.min(90, w.angleDeg)) : undefined,
+  };
 }
 
 function idList(raw: unknown): number[] {
@@ -1832,13 +1853,18 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             name: typeof args.name === 'string' ? args.name : undefined,
             rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
             curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
+            wings: wingsOf(args.wings),
           })) as EditReply & { wall?: unknown };
           if (!reply.ok) return finish(reply);
+          // One piece per wall, curved or not; wings are their own walls.
           const made = Array.isArray(reply.created) ? (reply.created as number[]) : [];
-          // A curved wall is one piece per column: keep them together.
-          if (made.length > 1) await call('edit:group', made);
           if (finite(args.elevationFt) && args.elevationFt > 0 && made.length) await setHeights(made, args.elevationFt);
-          return finish(reply, { wall: reply.wall, buildList: reply.buildList, pieces: made.length });
+          return finish(reply, {
+            wall: reply.wall,
+            buildList: reply.buildList,
+            ids: made,
+            ...(made.length > 1 ? { wingIds: { stageLeft: made[1], stageRight: made[2] } } : {}),
+          });
         }
 
         case 'export_plan': {

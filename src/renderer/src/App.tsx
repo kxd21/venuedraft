@@ -172,6 +172,7 @@ import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
 import EditorToolRail from './EditorToolRail.js';
 import ShapeEditorWizard from './ShapeEditorWizard.js';
 import BuildStageDialog from './BuildStageDialog.js';
+import BuildLedWallDialog from './BuildLedWallDialog.js';
 import PointEditor, { type EditablePointPath } from './PointEditor.js';
 import SpaceCalculator from './SpaceCalculator.js';
 import type { ProjectionPlacement } from './calculators/LensCalculator.js';
@@ -1096,6 +1097,7 @@ export function App() {
     null,
   );
   const [buildStageOpen, setBuildStageOpen] = useState(false);
+  const [buildLedWallOpen, setBuildLedWallOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   /** Last structured action ID — shown in the status bar for agents and power users. */
@@ -3104,6 +3106,13 @@ export function App() {
     if (!extent) return { x: 0, y: 0 };
     return { x: (extent.minX + extent.maxX) / 2, y: extent.minY };
   }, [doc?.scene.roomExtent, stageRebuildOrigin]);
+
+  // LED wall: centered on the back wall, two feet in, facing the room.
+  const ledWallOrigin = useMemo(() => {
+    const extent = doc?.scene.roomExtent;
+    if (!extent) return { x: 0, y: 0 };
+    return { x: (extent.minX + extent.maxX) / 2, y: extent.minY + 2 * UNITS_PER_FOOT };
+  }, [doc?.scene.roomExtent]);
 
   const armInsertLeaf = useCallback(
     (leafId: string) => {
@@ -5266,6 +5275,11 @@ export function App() {
           setBuildStageOpen(false);
           return;
         }
+        if (buildLedWallOpen) {
+          e.preventDefault();
+          setBuildLedWallOpen(false);
+          return;
+        }
         // Modals handled above. Tool / gesture / workspace / selection unwind
         // continues below after the INPUT check — one layer per press.
       }
@@ -5675,6 +5689,7 @@ export function App() {
     shortcutsOpen,
     shapeWizardOpen,
     buildStageOpen,
+    buildLedWallOpen,
     seatingOpen,
     calculatorOpen,
     refineRoomOpen,
@@ -7880,6 +7895,9 @@ export function App() {
         case 'stage.build':
           setBuildStageOpen(true);
           return;
+        case 'led.build':
+          setBuildLedWallOpen(true);
+          return;
         case 'insert.open':
           setShellMode('place');
           setEquipmentSource('inventory');
@@ -8852,6 +8870,25 @@ export function App() {
           onStatus={showStatus}
         />
       )}
+
+      <BuildLedWallDialog
+        open={buildLedWallOpen}
+        origin={ledWallOrigin}
+        disabled={!doc?.editable}
+        onClose={() => setBuildLedWallOpen(false)}
+        onBuilt={(next, created) => {
+          if (next) setDoc(next as Doc);
+          enterMode('inspect');
+          setInspectorTab('properties');
+          if (created?.length) {
+            setSelectedIds(created);
+            setSelection(null);
+          }
+          setFitToken((t) => t + 1);
+        }}
+        onError={notify}
+        onStatus={showStatus}
+      />
 
       <BuildStageDialog
         open={buildStageOpen}
