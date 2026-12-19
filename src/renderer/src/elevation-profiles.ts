@@ -17,7 +17,7 @@
 import { LED_WALL } from '../../format/led.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
-import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
+import { LINE_ARRAY, lineArrayBoxes, mountingOf } from '../../inventory/mounting.js';
 
 import { pushModelProfile } from './elevation-models.js';
 import { modelKind } from './gear-models.js';
@@ -326,6 +326,7 @@ export function elevationCategory(name: string): Category {
   if (/\bscreen\b|fast.?fold/i.test(name)) return 'screen';
   if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name) || LED_WALL.test(name)) return 'flat-panel';
   if (/\bsub(woofer)?\b/i.test(name)) return 'subwoofer';
+  if (LINE_ARRAY.test(name)) return 'speaker'; // "Kiva array x8", as in 3D
   if (/\bspeaker\b|\bpa\b|\bevox\b|\brcf\b|\bjbl\b|\bqsc\b|\bk1[02]\b|line array|\bwedge\b/i.test(name)) return 'speaker';
   if (/\bcamera\b|camcorder|\bptz\b/i.test(name)) return 'camera';
   if (/\btable\b|\bbuffet\b|\bbar\b/i.test(name)) return 'table-rect';
@@ -379,8 +380,7 @@ export { LINE_ARRAY } from '../../inventory/mounting.js';
  * little more than the one above, so the hang curves into a J.
  */
 export function lineArrayHang(span: number, across: number, name: string, trim: number): { boxes: number; boxH: number; boxD: number; top: number; splay: number[]; stacked: boolean } {
-  const m = /(?:\bx\s*|\(|\b)(\d{1,2})\s*(?:\)|\s*(?:box|boxes|cab|cabs|elements?|deep)\b)/i.exec(name) ?? /\bx\s*(\d{1,2})\b/i.exec(name);
-  const boxes = m ? Math.min(Math.max(Number(m[1]), 1), 24) : 6;
+  const boxes = lineArrayBoxes(name) ?? 6;
   const boxD = Math.min(span, across);
   const boxH = Math.max(Math.max(span, across) * 0.42, 8 * IN);
   // Same rule the inventory uses to file it under Ground supported or Flown.
@@ -445,10 +445,14 @@ export function elevationProfile(input: ProfileInput): Profile {
       ops.push(thin(mid - cw / 2 + 0.6 * IN, poleTop + 1 * IN, mid - cw / 2 + 0.6 * IN, poleTop + colH - 1 * IN));
     }
     cat = 'speaker';
-  } else if (/\bkiva\b|\bkara\b|\bk[123]\b|line ?array|\bla-?\d|\bleopard\b|\bvera\b/i.test(name)) {
+  } else if (
+    /\bkiva\b|\bkara\b|\bk[123]\b|line ?array|\bla-?\d|\bleopard\b|\bvera\b/i.test(name) &&
+    !(LINE_ARRAY.test(name) && mountingOf({ name, category: 'speaker' }) === 'flown')
+  ) {
     // Ground-stacked line array: bumper on the floor, a column of cabinets
-    // splayed progressively (L-Acoustics Kiva style).
-    const count = Number(name.match(/\bx\s*(\d{1,2})\b|\((\d{1,2})\)/i)?.slice(1).find(Boolean) ?? 6);
+    // splayed progressively (L-Acoustics Kiva style). A flown one hangs at
+    // trim (the speaker case below), as in 3D.
+    const count = lineArrayBoxes(name) ?? Number(name.match(/\bx\s*(\d{1,2})\b|\((\d{1,2})\)/i)?.slice(1).find(Boolean) ?? 6);
     const boxH = /\bk[12]\b/i.test(name) ? 14 * IN : 6.6 * IN;
     const bumper = 3 * IN;
     if (facing === 'front') {
