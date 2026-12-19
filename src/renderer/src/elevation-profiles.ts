@@ -14,7 +14,7 @@
  * name does not give a height.
  */
 
-import { LED_WALL } from '../../format/led.js';
+import { LED_WALL, ledCurveFromName } from '../../format/led.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
@@ -403,7 +403,10 @@ export function elevationProfile(input: ProfileInput): Profile {
 
   if (LED_WALL.test(name)) {
     // LED video wall: cabinets from the base to the named height, seams every
-    // 500mm face-on; edge-on, the cabinet depth with its ground-support brace.
+    // 500mm face-on (a curved wall shows its chord, seams as if flat);
+    // edge-on, the cabinets with the 12" box-truss tower that holds them up
+    // behind, on its base plate, as the 3D view draws it. A curved wall
+    // edge-on fills its whole plan depth, the ends forward of the middle.
     const h = given ?? 9 * FT;
     const tile = (500 / 25.4) * IN;
     if (facing === 'front') {
@@ -411,10 +414,19 @@ export function elevationProfile(input: ProfileInput): Profile {
       for (let y = tile; y < h - 1 * IN; y += tile) ops.push(thin(0, y, span, y));
       for (let x = tile; x < span - 1 * IN; x += tile) ops.push(thin(x, 0, x, h));
     } else {
-      const cab = Math.min(across, 5 * IN);
-      ops.push(rect(mid - cab / 2, 0, mid + cab / 2, h, 'sheet'));
-      ops.push(line(mid - cab / 2, h * 0.6, mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0));
-      ops.push(rect(mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0, mid + cab / 2, 1.5 * IN, 'sheet'));
+      const curved = ledCurveFromName(name) != null;
+      const cab = Math.min(span, 5 * IN);
+      const x0 = curved ? 0 : mid - cab / 2;
+      const x1 = curved ? span : mid + cab / 2;
+      const tower = 12 * IN;
+      const t1 = x0 - 1 * IN;
+      const t0 = t1 - tower;
+      const plate = 24 * IN;
+      ops.push(rect(t0 + tower / 2 - plate / 2, 0, t0 + tower / 2 + plate / 2, 1 * IN, 'sheet'));
+      ops.push(...trussRun(t0, 1 * IN, tower, h - 1 * IN, true));
+      ops.push(rect(x0, 0, x1, h, 'sheet'));
+      // Row seams on the cabinets' sides.
+      for (let y = tile; y < h - 1 * IN; y += tile) ops.push(thin(x0, y, x1, y));
     }
     return boundsOf('flat-panel', ops, span);
   }

@@ -132,6 +132,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'room.outline': 'set_room_outline',
   'seating.planner': 'fill_seating',
   'stage.build': 'add_stage',
+  'led.build': 'add_led_wall',
   'insert.open': 'place_items',
   'shape.wizard': 'run_command',
   'calc.open': 'calculate_projection',

@@ -33,7 +33,7 @@ import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, liftTop, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
@@ -220,7 +220,7 @@ const FIXTURE = new Set<string>(['moving-light', 'par-light', 'ellipsoidal']);
 /** Gear a material lift can carry on its forks, drawn without its own stand. */
 const LIFTABLE = new Set<string>(['speaker', 'moving-light', 'par-light', 'ellipsoidal', 'light-batten', 'generic']);
 
-function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false): BuiltModel | null {
+function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false, ledTower = false): BuiltModel | null {
   const kit = new Kit({ lite });
   const phi = facingAngle(it);
   const c = Math.cos(phi);
@@ -236,6 +236,7 @@ function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = ''
     // A tree's lights throw across the room, so they tip down less than truss lights.
     tilt: mount === 't' ? 20 : 45,
     mountTop,
+    ledTower,
     // Outline in the item's own frame (undo the facing turn).
     outline: it.outline.map(([x, y]) => {
       const wx = x * M;
@@ -652,9 +653,13 @@ export function buildScene(
     return top;
   };
 
+  // A curved LED wall is one piece per column; every third column carries a
+  // truss tower behind it (a wide wall spaces its own).
+  const ledTowers = ledTowerColumns(visible);
+
   const groups = new Map<string, Item3D[]>();
   for (const it of visible) {
-    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '');
+    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (ledTowers.has(it.id) ? '#tower' : '');
     const list = groups.get(key) ?? [];
     list.push(it);
     groups.set(key, list);
@@ -670,7 +675,7 @@ export function buildScene(
     // A ballroom of chairs is millions of triangles; on built-in graphics
     // (Fast) the many copies get the lite build of the same shape.
     const lite = quality === 'fast' && list.length >= LITE_REPEAT;
-    const model = buildModel(first, trim, ceiling, mountOf(first), flown.get(first.id), lite);
+    const model = buildModel(first, trim, ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);

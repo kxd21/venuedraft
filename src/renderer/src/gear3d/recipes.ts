@@ -12,7 +12,7 @@
 
 import { UNITS_PER_INCH } from '../../../format/units.js';
 import type { Category } from '../../../inventory/classify.js';
-import { LED_WALL } from '../../../format/led.js';
+import { LED_WALL, arcCentreLine, ledCurveFromName } from '../../../format/led.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
 import { FT, IN, Kit } from './kit.js';
 import { modelKind } from '../gear-models.js';
@@ -71,6 +71,8 @@ export interface RecipeInput {
   tilt?: number;
   /** For a line array flown from a lift: the height (m) of the lift's arm. */
   mountTop?: number;
+  /** A curved LED wall's column that carries one of the wall's truss towers. */
+  ledTower?: boolean;
 }
 
 /** Height the name gives, in metres, or null. */
@@ -155,7 +157,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       flatPanel(k, w, d);
       return true;
     case 'led-wall':
-      ledWall(k, w, d, name);
+      ledWall(k, w, d, name, input.ledTower);
       return true;
     case 'confidence-monitor':
       confidenceMonitor(k, w, d);
@@ -516,26 +518,115 @@ function screen(k: Kit, w: number, _d: number, name: string): void {
 
 /**
  * An LED video wall (or one column of a curved one): black cabinets standing
- * from the item's base to the height its name gives, the picture on the front
- * (+z), seams every 500mm, and a ground-support frame behind.
+ * from the item's base to the height its name gives, lit content on the front
+ * (+z), seams every 500mm, and ground support behind: silver 12" box-truss
+ * towers on base plates, as LED walls stand at shows (Prince's photos of the
+ * Bentley Cesium walls). A wide wall draws its own towers about every 8 ft; a
+ * narrow column of a curved wall draws one only when `tower` is set (the 3D
+ * view picks every third column), and is drawn a little wider so the faceted
+ * curve reads as one face with no gaps.
  */
-function ledWall(k: Kit, w: number, d: number, name: string): void {
+function ledWall(k: Kit, w: number, d: number, name: string, tower?: boolean): void {
   const h = heightFromName(name) ?? 9 * FT;
+  const curve = ledCurveFromName(name);
+  if (curve != null) {
+    curvedLedWall(k, w, d, name, h, (curve * Math.PI) / 180);
+    return;
+  }
   const cab = Math.min(Math.max(d * 0.5, 0.06), 0.12);
   const front = d / 2;
-  k.box(w, h, cab, { at: [0, 0, front - cab / 2], mat: 'satin:black', r: 0.004 });
-  k.box(w - 0.004, h - 0.004, 0.004, { at: [0, 0.002, front + 0.002], mat: 'screen:#1c3260', r: 0 });
+  const column = w < 1.2;
+  // Curve columns meet at an angle: a small overlap closes the V-gaps.
+  const fw = column ? w + 0.06 : w;
+  k.box(fw, h, cab, { at: [0, 0, front - cab / 2], mat: 'satin:black', r: 0.004 });
+  k.box(fw - 0.004, h - 0.004, 0.004, { at: [0, 0.002, front + 0.002], mat: 'led:white', r: 0 });
   // Seams between 500mm cabinets.
   const tile = 0.5;
-  for (let y = tile; y < h - 0.05; y += tile) k.box(w, 0.006, 0.003, { at: [0, y - 0.003, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
+  for (let y = tile; y < h - 0.05; y += tile) k.box(fw, 0.006, 0.003, { at: [0, y - 0.003, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
   for (let x = -w / 2 + tile; x < w / 2 - 0.05; x += tile) k.box(0.006, h, 0.003, { at: [x, 0, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
-  // Ground support behind: an upright at each edge with a raked brace and a foot.
-  k.mirrorX((k) => {
-    const x = Math.max(w / 2 - 0.08, 0);
-    k.box(0.05, h, 0.05, { at: [x, 0, front - cab - 0.03], mat: 'metal:black' });
-    k.box(0.06, 0.03, 0.9, { at: [x, 0, front - cab - 0.45], mat: 'metal:black' });
-    k.rod([x, 0.03, front - cab - 0.85], [x, h * 0.6, front - cab - 0.05], 0.015, { mat: 'metal:black' });
-  });
+  // Ground support: 12" box-truss towers behind the cabinets.
+  const size = 12 * IN;
+  const z = front - cab - size / 2 - 0.03;
+  const xs: number[] = [];
+  if (!column) {
+    const span = Math.max(w - 2 * 0.45, 0);
+    const n = Math.max(2, Math.round(span / (8 * FT)) + 1);
+    for (let i = 0; i < n; i++) xs.push(-span / 2 + (span * i) / (n - 1));
+  } else if (tower) xs.push(0);
+  for (const x of xs) k.group({ at: [x, 0, z] }, (k) => trussTower(k, size, size, h));
+}
+
+/** Panel width a name gives ("19.7' W"), in metres, or null. */
+function nameWidth(name: string): number | null {
+  const m = /(\d+(?:\.\d+)?)\s*(['’]|ft|feet|["”]|in|mm|m)\s*w\b/i.exec(name);
+  if (!m) return null;
+  const v = Number(m[1]);
+  if (!(v > 0)) return null;
+  const unit = m[2]!.toLowerCase();
+  return unit === 'mm' ? v / 1000 : unit === 'm' ? v : /in|"|”/.test(unit) ? v * IN : v * FT;
+}
+
+/**
+ * A curved LED wall drawn from one plan item ("SL LED Wing 19.7' W x 13.1' H
+ * Curved 40°"): real 500mm cabinet columns laid along the arc, each turned to
+ * it, so the face reads as one continuous bend, with truss towers behind
+ * turned with it about every 8 ft. The plan item's w is the chord and d the
+ * depth of the bent band (sag plus the cabinets), so the arc is fitted in
+ * that box: for a positive curve the ends touch the front, the middle the
+ * back; a negative curve the other way round. The named width is measured
+ * along the face.
+ */
+function curvedLedWall(k: Kit, w: number, d: number, name: string, h: number, curve: number): void {
+  const half = Math.abs(curve) / 2;
+  // Chord over arc length for this bend.
+  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
+  const named = nameWidth(name);
+  // Trust the name unless it disagrees with the drawn chord (an edited item).
+  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const tile = 0.5;
+  const count = Math.max(1, Math.round(length / tile));
+  const pts = arcCentreLine(length, curve, count);
+  const cab = 0.08;
+  // The face line's frontmost point sits just inside the front of the box
+  // (the face plate and seams stand proud of it).
+  const frontY = Math.max(...pts.map((p) => p.y));
+  const shift = d / 2 - 0.008 - frontY;
+  for (let i = 0; i < count; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const turn = Math.atan2(b.y - a.y, b.x - a.x);
+    // Neighbours meet at an angle: a small overlap closes the V-gaps.
+    const cw = seg + 0.012;
+    // Plan +y (the audience) is the recipe's +z; turning by -turn about y
+    // lays the column's x along the arc.
+    k.group({ at: [(a.x + b.x) / 2, 0, (a.y + b.y) / 2 + shift], ry: (-turn * 180) / Math.PI }, (k) => {
+      k.box(cw, h, cab, { at: [0, 0, -cab / 2], mat: 'satin:black', r: 0.004 });
+      k.box(cw - 0.004, h - 0.004, 0.004, { at: [0, 0.002, 0.002], mat: 'led:white', r: 0 });
+      for (let y = tile; y < h - 0.05; y += tile) k.box(cw, 0.006, 0.003, { at: [0, y - 0.003, 0.005], mat: 'matte:#0b0b0b', r: 0 });
+      if (i > 0) k.box(0.006, h, 0.003, { at: [-seg / 2, 0, 0.005], mat: 'matte:#0b0b0b', r: 0 });
+    });
+  }
+  // Ground support: 12" box-truss towers behind the cabinets, turned with the
+  // arc, about every 8 ft along it, both ends included.
+  const size = 12 * IN;
+  const back = cab + size / 2 + 0.03;
+  const inset = Math.min(0.45, length / 4);
+  const run = Math.max(length - 2 * inset, 0);
+  const n = Math.max(2, Math.round(run / (8 * FT)) + 1);
+  const radius = half > 1e-6 ? length / Math.abs(curve) : 0;
+  const sign = Math.sign(curve);
+  for (let i = 0; i < n; i++) {
+    const t = inset + (run * i) / (n - 1);
+    const phi = -half + (2 * half * t) / length;
+    const x = radius * Math.sin(phi);
+    const y = -sign * (radius * Math.cos(phi) - radius * Math.cos(half));
+    const turn = sign * phi;
+    // Straight back from the face: the face's audience side is (-sin, cos).
+    const tx = x + Math.sin(turn) * back;
+    const ty = y - Math.cos(turn) * back;
+    k.group({ at: [tx, 0, ty + shift], ry: (-turn * 180) / Math.PI }, (k) => trussTower(k, size, size, h));
+  }
 }
 
 function flatPanel(k: Kit, w: number, d: number): void {

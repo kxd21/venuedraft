@@ -6,6 +6,7 @@
  * the bridge token and waiting for it to answer.
  *
  *   node tools/agent-cloud.mjs start [plan.vd]   start (or restart) the app; waits until the bridge answers
+ *     (AGENT_CLOUD_3D=1 in front: software WebGL, so the 3D view can be pictured)
  *   node tools/agent-cloud.mjs call <tool> ['{"json":"args"}' | -]   one tool call; - reads args from stdin
  *   node tools/agent-cloud.mjs stop
  *
@@ -100,7 +101,12 @@ async function start(plan) {
   stop();
   ensureDisplay();
   allowAssistants();
-  const args = ['electron-vite', 'dev', '--', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=9222'];
+  // AGENT_CLOUD_3D=1 draws the 3D view in software (SwiftShader) so
+  // get_plan_image {view:"3d"} works; slow (seconds a frame), so it is opt-in.
+  const gpu = process.env.AGENT_CLOUD_3D
+    ? ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist']
+    : ['--disable-gpu'];
+  const args = ['electron-vite', 'dev', '--', '--no-sandbox', ...gpu, '--remote-debugging-port=9222'];
   if (plan) args.push(path.resolve(plan));
   const out = openSync(LOG, 'w');
   const child = spawn('npx', args, {

@@ -55,4 +55,22 @@ for (const [name, span, across, lo, hi] of cases) {
 // Flown truss follows the trim height it is given.
 assert.equal(elevationProfile({ name: 'Truss - 10\'', span: 10 * FT, across: 12 * IN, facing: 'front', trimHeight: 11 * FT }).height, 12 * FT);
 
+// An LED wall edge-on stands on a 12" truss tower behind its cabinets, as in
+// 3D; face-on the tower is hidden. A curved wall edge-on fills its depth.
+{
+  const xsOf = (p: ReturnType<typeof elevationProfile>) => p.ops.flatMap((op) => (op.k === 'circle' ? [op.cx] : op.pts.filter((_, i) => i % 2 === 0)));
+  const straight = elevationProfile({ name: "Center LED Wall 19.7' W x 13.1' H", span: 6 * IN, across: 19.7 * FT, facing: 'side' });
+  assert.ok(Math.abs(straight.height - 13.1 * FT) < 1, 'edge-on LED wall is as tall as named');
+  assert.ok(straight.minX <= -12 * IN, 'edge-on LED wall has its truss tower behind');
+  const lacing = straight.ops.find((op) => op.k === 'line' && op.thin && op.pts.length >= 20);
+  assert.ok(lacing, 'the tower is laced zig-zag up its height');
+  const face = elevationProfile({ name: "Center LED Wall 19.7' W x 13.1' H", span: 19.7 * FT, across: 6 * IN, facing: 'front' });
+  assert.ok(face.minX >= 0 && face.maxX <= 19.7 * FT, 'face-on: the tower is hidden behind');
+  const deep = 4 * FT;
+  const curved = elevationProfile({ name: "SL LED Wing 19.7' W x 13.1' H Curved 90°", span: deep, across: 17.7 * FT, facing: 'side' });
+  const cab = curved.ops.find((op) => op.k === 'shape' && op.fill === 'sheet' && Math.min(...xsOf({ ...curved, ops: [op] })) === 0);
+  assert.ok(cab && Math.max(...xsOf({ ...curved, ops: [cab] })) === deep, 'curved wall edge-on: cabinets span back to front');
+  assert.ok(Math.min(...xsOf(curved)) <= -12 * IN, 'curved wall edge-on: tower behind');
+}
+
 console.log('elevation profiles: ok');

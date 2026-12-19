@@ -15,6 +15,7 @@
  */
 
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
+import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, type GearKind } from './recipes.js';
 import { TECH_DRAPE } from '../elevation-profiles.js';
 
@@ -521,8 +522,11 @@ export function readRoom(scene: Scene): Room3D {
     // points closest at the target. Without one, the front is the long side.
     let sides = [rect.angle + Math.PI / 2, rect.angle - Math.PI / 2, rect.angle, rect.angle + Math.PI];
     // A screen or panel drawn as a thin bar shows its picture on a long side,
-    // even when the audience sits off to one end of it.
-    if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid)) {
+    // even when the audience sits off to one end of it. A deeply curved LED
+    // wall (one item, its plan a band bent round) can be nearly as deep as it
+    // is wide, but its picture still faces off a long side.
+    const curvedLed = s.kind === 'led-wall' && ledCurveFromName(s.name) != null;
+    if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && (curvedLed || Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid))) {
       sides = rect.len >= rect.wid ? sides.slice(0, 2) : sides.slice(2);
     }
     let facing = sides[0]!;
@@ -981,4 +985,54 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
     }
   }
   return runs;
+}
+
+/**
+ * The columns of curved LED walls that carry a truss tower: same-named narrow
+ * LED pieces are one wall; walked end to end, every third column gets one
+ * (about every 5 ft on 500mm cabinets), the first and last included.
+ */
+export function ledTowerColumns(items: Item3D[]): Set<number> {
+  const out = new Set<number>();
+  const walls = new Map<string, Item3D[]>();
+  for (const it of items) {
+    // A one-piece curved wall (its name carries the curve) draws its own towers.
+    if (it.kind !== 'led-wall' || it.w >= 47 * IN || ledCurveFromName(it.name) != null) continue;
+    walls.set(it.name, [...(walls.get(it.name) ?? []), it]);
+  }
+  for (const list of walls.values()) {
+    // Two walls can share a name (SL and SR wings): split into chains of
+    // pieces that touch.
+    const left = new Set(list);
+    while (left.size) {
+      const chain: Item3D[] = [left.values().next().value!];
+      left.delete(chain[0]!);
+      for (let i = 0; i < chain.length; i++) {
+        for (const o of [...left]) {
+          if (Math.hypot(o.x - chain[i]!.x, o.y - chain[i]!.y) <= Math.max(o.w, chain[i]!.w) * 1.6) {
+            chain.push(o);
+            left.delete(o);
+          }
+        }
+      }
+      // Order along the chain from one end: the piece furthest from the middle.
+      const cx = chain.reduce((a, it) => a + it.x, 0) / chain.length;
+      const cy = chain.reduce((a, it) => a + it.y, 0) / chain.length;
+      let end = chain[0]!;
+      for (const it of chain) if (Math.hypot(it.x - cx, it.y - cy) > Math.hypot(end.x - cx, end.y - cy)) end = it;
+      const ordered = [end];
+      const rest = new Set(chain.filter((it) => it !== end));
+      while (rest.size) {
+        const last = ordered[ordered.length - 1]!;
+        let next: Item3D | null = null;
+        for (const it of rest) if (!next || Math.hypot(it.x - last.x, it.y - last.y) < Math.hypot(next.x - last.x, next.y - last.y)) next = it;
+        ordered.push(next!);
+        rest.delete(next!);
+      }
+      ordered.forEach((it, i) => {
+        if (i % 3 === 0 || i === ordered.length - 1) out.add(it.id);
+      });
+    }
+  }
+  return out;
 }
