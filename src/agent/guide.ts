@@ -30,6 +30,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - Plans: new_plan, open_plan (list_recent_plans gives paths), save_plan. plan_versions save before a big change so the user can go back; restore brings a snapshot back as one Undo step; rename and delete tidy them.
 - Old Room Viewer shows: fix_show lists items drawn twice on one spot; apply true removes them, then save_plan to a new path keeps a fixed copy.
 - Gear list (Gear tab): gear_list import {path} reads a pull sheet PDF; status, add rows by department, tick prep, match rows to library gear, compare against the plan, link, export-csv.
+- Checking a show against its pull sheet: gear_list compare {path} reads the pull sheet PDF and compares it with the open plan in one call, without touching the Gear tab. Count speakers and hangs from the pull sheet, not photos: hangs × boxes must equal the pull sheet total (name a hang "Kiva II array x8"). Run gear_list compare before calling a show built, and fix or explain every missing or extra row.
 - Wrong scale: scale_plan {dimensionId, lengthFt} rescales the whole plan to one known dimension.
 - Stacks and stairs: stacks attach / attach-stairs so things move together; detach to free them.
 - Saved seating looks: seating_presets list, or delete one by name.

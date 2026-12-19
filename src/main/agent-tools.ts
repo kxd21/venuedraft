@@ -41,6 +41,8 @@ import { findDuplicateItems } from '../format/fix-show.js';
 import { SCHEDULE_FIELDS } from '../format/schedule.js';
 import { buildStableSchedule } from './schedule-metadata.js';
 import { toCsv, type GearItem, type GearList } from '../gear/model.js';
+import { GENERIC_ROW_WORDS, isModelToken, KIND_WORDS, matchScore, searchTokens } from '../gear/match.js';
+import { compactReconcile, type ReconcileReport } from '../gear/reconcile.js';
 import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
 import { floorMembership, placedItems } from './plan-model.js';
@@ -489,46 +491,6 @@ function frameSvg(
     out = out.replace(/<\/svg>\s*$/, `<g id="agent-id-tags">${tags.join('')}</g></svg>`);
   }
   return out;
-}
-
-/**
- * Words of a library search, with sizes spelled one way: 60in, 60 inch, 60″
- * and 60" are all `60"`; 6ft, 6 foot and 6′ are all `6'`.
- */
-function searchTokens(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[″”“]/g, '"')
-    .replace(/[′’‘]/g, "'")
-    .replace(/(\d+(?:\.\d+)?)\s*(?:inches|inch|in)\b/g, '$1"')
-    .replace(/(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b/g, "$1'")
-    .replace(/(\d)\s*[x×]\s*(\d)/g, '$1 $2')
-    .replace(/[^a-z0-9'".]+/g, ' ')
-    .split(' ')
-    .map((t) => t.replace(/^\.+|\.+$/g, ''))
-    .filter((t) => t && !['a', 'an', 'the', 'of', 'with', 'and', 'for'].includes(t))
-    .map((t) => (t.length > 3 && t.endsWith('s') && !/\d/.test(t) ? t.slice(0, -1) : t));
-}
-
-/** Pull sheet rows that say nothing on their own ("Package", "Case"). */
-const GENERIC_ROW_WORDS = new Set(['package', 'case', 'bag', 'kit', 'box', 'each', 'contain', 'item', 'misc']);
-/** Words that make two otherwise alike items different gear. */
-const KIND_WORDS = new Set(['wash', 'spot', 'beam', 'profile', 'case', 'cart', 'cable', 'adapter', 'amplifier', 'sub', 'subwoofer', 'barrel', 'clamp', 'bracket', 'cover']);
-
-/** How many query words a name holds; a bare number matches that size in inches or feet. */
-function matchScore(query: string[], name: string[]): number {
-  let score = 0;
-  for (const q of query) {
-    const bare = /^\d+(\.\d+)?$/.test(q);
-    if (
-      name.some(
-        (n) => n === q || (bare && (n === `${q}"` || n === `${q}'`)) || (!/\d/.test(q) && q.length >= 3 && n.startsWith(q)),
-      )
-    ) {
-      score++;
-    }
-  }
-  return score;
 }
 
 /**
@@ -1314,9 +1276,29 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               const reply = (await ctx.invoke('show:link-current', listIndex)) as { ok?: boolean; reason?: string } | null;
               return reply?.ok === false ? { ok: false, reason: reply.reason ?? 'refused' } : { ok: true, result: { ok: true, linked: true } };
             }
-            case 'compare':
+            case 'compare': {
+              // With a path, the pull sheet is read in memory and checked
+              // against the open plan; the Gear tab's own list is untouched.
               needPlan();
-              return { ok: true, result: { report: (await ctx.invoke('gear:reconcile', listIndex)) ?? null } };
+              const fromPdf = typeof args.path === 'string' && args.path.trim() !== '';
+              let report: ReconcileReport | null;
+              if (fromPdf) {
+                if (!ctx.allowFile) throw new Error('reading a pull sheet needs the VenueDraft app');
+                const path = ctx.allowFile(String(args.path), ['.pdf']);
+                report = ((await ctx.invoke('gear:reconcile-path', path, listIndex)) as ReconcileReport | null) ?? null;
+              } else {
+                report = ((await ctx.invoke('gear:reconcile', listIndex)) as ReconcileReport | null) ?? null;
+              }
+              if (!report) {
+                return {
+                  ok: false,
+                  reason: fromPdf
+                    ? 'that pull sheet has no list at that listIndex'
+                    : 'no gear list is open: pass path (a pull sheet PDF) or import one first',
+                };
+              }
+              return { ok: true, result: compactReconcile(report) };
+            }
             case 'match': {
               // Each pull sheet row against the library, so an assistant knows
               // at once which gear it can place by name and which is missing,
@@ -1340,8 +1322,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               for (const d of list.departments) walk(d.name, d.items);
               // A model number ("SB15m", "ULXD2", "PXL") says more than "speaker".
               // Not "4k", "1080p", "60hz", "12ru" or "nl4": those are specs any number of products share.
-              const isModel = (t: string) =>
-                t.length >= 3 && /\d/.test(t) && /[a-z]/.test(t) && !/^\d+(k|p|hz|w|v|a|u|ru|ch|mm|cm|m)$/.test(t) && !/^(nl|xlr|cat|dmx|sdi|hdmi)\d+$/.test(t);
+              const isModel = isModelToken;
               const weight = (t: string) => (isModel(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
               const matched: unknown[] = [];
               const unsure: unknown[] = [];

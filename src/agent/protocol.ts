@@ -1394,7 +1394,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'list (.json); "import" {path} reads a pull sheet PDF into a list; "restore" brings back the last removed ' +
       'row; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
       '{department, description, quantity, parentId for a package piece}; "update" {itemId, quantity, description, ' +
-      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan; "match" sorts every row into ' +
+      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan (problems first, each with ' +
+      'its reason: extra on plan, count differs, missing on plan; hangs × boxes count, so "Kiva II array x8" is 8 ' +
+      'boxes); "compare" {path} checks a pull sheet PDF against the open plan in one call without opening it in the ' +
+      'Gear tab; "match" sorts every row into ' +
       'gear the library has (with the name to place), close guesses, and gear it is missing; "save" saves it; ' +
       '"export-csv" {path} writes a CSV without a dialog.',
     inputSchema: {
@@ -1413,7 +1416,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         itemId: str('Row id from status'),
         checked: { type: 'boolean', description: 'update: ticked off in prep' },
         remove: { type: 'boolean', description: 'update: delete the row (ask the user first)' },
-        path: str('open: a gear list .json; import: a pull sheet .pdf; export-csv: the CSV to write'),
+        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv: the CSV to write'),
       },
       required: ['action'],
     },
