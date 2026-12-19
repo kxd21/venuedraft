@@ -1308,6 +1308,35 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
   {
+    name: 'add_perimeter_pipe',
+    description:
+      'Fly a perimeter (side-wall) lighting pipe: schedule 40 pipe along a wall near the ceiling, dressed with a tie-on ' +
+      'valance, with lights hung evenly under it. Give wall (it runs along that wall, offsetFt in from it, centered, ' +
+      'the wall\'s length less a little clearance unless lengthFt/startFt say) or the ends x1Ft, y1Ft, x2Ft, y2Ft. ' +
+      'heightFt is the pipe\'s trim (default 1.5 ft under the ceiling, 16 ft when the ceiling is unknown). The run is one ' +
+      'item; the reply gives its id, the 10 ft valance pieces it needs, the cable picks, the weight and a planning rating.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wall: { type: 'string', enum: ['left', 'right', 'top', 'bottom'], description: 'Run along this wall of the room' },
+        x1Ft: num('Instead of wall: one end of the pipe'),
+        y1Ft: num('Instead of wall: one end of the pipe'),
+        x2Ft: num('Instead of wall: the other end'),
+        y2Ft: num('Instead of wall: the other end'),
+        offsetFt: num('How far in from the wall (default 1.5)'),
+        lengthFt: num('Length of the run (default: the wall\'s length less clearance at each end)'),
+        startFt: num('Where the run starts along the wall: from the top for left/right, from the left for top/bottom (default: centered)'),
+        heightFt: num('Trim: height of the pipe above the floor'),
+        valanceFt: num('Valance drop in feet, usually 3 or 1 (default 3; 0 for none)'),
+        valanceColor: { type: 'string', enum: ['white', 'black'], description: 'Default white' },
+        fixture: str('Light to hang under it: a library name from search_library (optional)'),
+        fixtureCount: num('How many lights, spread evenly'),
+        fixtureSpacingFt: num('Or center to center spacing (default 10)'),
+        name: str('Name for the pipe (default "Perimeter Pipe 40\' White Valance 3\'")'),
+      },
+    },
+  },
+  {
     name: 'export_plan',
     description:
       'Write the plan to a file without any dialog: pdf (the printed sheet with title block), svg, dxf (for CAD), ' +

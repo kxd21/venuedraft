@@ -43,7 +43,8 @@ import { buildStableSchedule } from './schedule-metadata.js';
 import { toCsv, type GearItem, type GearList } from '../gear/model.js';
 import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
-import { floorMembership, placedItems } from './plan-model.js';
+import { floorMembership, placedItems, planCeiling } from './plan-model.js';
+import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
 import { kindOf, ratingFor, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
@@ -1839,6 +1840,170 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           if (made.length > 1) await call('edit:group', made);
           if (finite(args.elevationFt) && args.elevationFt > 0 && made.length) await setHeights(made, args.elevationFt);
           return finish(reply, { wall: reply.wall, buildList: reply.buildList, pieces: made.length });
+        }
+
+        case 'add_perimeter_pipe': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const round = (v: number, step = 100) => Math.round(v * step) / step;
+          const ends = ['x1Ft', 'y1Ft', 'x2Ft', 'y2Ft'] as const;
+          const given = ends.filter((k) => args[k] !== undefined);
+          let x1: number;
+          let y1: number;
+          let x2: number;
+          let y2: number;
+          if (given.length) {
+            if (args.wall !== undefined) throw new Error('give wall or the ends x1Ft, y1Ft, x2Ft, y2Ft, not both');
+            requireNumbers(args, [...ends]);
+            [x1, y1, x2, y2] = ends.map((k) => Number(args[k])) as [number, number, number, number];
+          } else {
+            const wall = args.wall;
+            if (wall !== 'left' && wall !== 'right' && wall !== 'top' && wall !== 'bottom') {
+              throw new Error('give wall ("left", "right", "top" or "bottom") or the ends x1Ft, y1Ft, x2Ft, y2Ft');
+            }
+            if (frame.widthFt == null || frame.depthFt == null) throw new Error('the plan has no room walls yet; give the ends x1Ft, y1Ft, x2Ft, y2Ft');
+            const offset = finite(args.offsetFt) ? Math.max(0, args.offsetFt) : 1.5;
+            const across = wall === 'left' || wall === 'right';
+            const wallLength = across ? frame.depthFt : frame.widthFt;
+            // Clear of the walls at each end by as much as it stands off its own.
+            const clear = Math.max(1, offset);
+            const length = finite(args.lengthFt) ? args.lengthFt : wallLength - 2 * clear;
+            if (!(length > 0)) throw new Error(`the ${wall} wall is too short for a pipe; give lengthFt`);
+            const start = finite(args.startFt) ? args.startFt : (wallLength - length) / 2;
+            const line = wall === 'left' ? offset : wall === 'right' ? frame.widthFt - offset : wall === 'top' ? offset : frame.depthFt - offset;
+            if (across) [x1, y1, x2, y2] = [line, start, line, start + length];
+            else [x1, y1, x2, y2] = [start, line, start + length, line];
+          }
+          const lengthFt = Math.hypot(x2 - x1, y2 - y1);
+          if (lengthFt < 1) throw new Error('the pipe must be at least 1 ft long');
+          if (lengthFt > 200) throw new Error('a pipe over 200 ft is more than one run; split it into several calls');
+          const valanceFt = finite(args.valanceFt) ? Math.max(0, Math.min(8, args.valanceFt)) : 3;
+          const color = args.valanceColor === 'black' ? 'black' : 'white';
+          if (args.valanceColor !== undefined && args.valanceColor !== 'white' && args.valanceColor !== 'black') {
+            throw new Error('valanceColor is "white" or "black"');
+          }
+          let name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : pipeName(round(lengthFt, 10), valanceFt, color);
+          // A name the app would not read as a flown pipe would be drawn as something else.
+          if (!isFlownPipe(name)) name = `${name} Perimeter Pipe`;
+          const ceilingFt = unitsToFeet(planCeiling(session)) || null;
+          const trimFt = finite(args.heightFt) ? args.heightFt : pipeTrimFt(ceilingFt);
+          if (!(trimFt > 0)) throw new Error('heightFt must be above the floor');
+          // Turned so its front (where the valance hangs and the lights point)
+          // faces into the room.
+          const cx = (x1 + x2) / 2;
+          const cy = (y1 + y2) / 2;
+          let nx = -(y2 - y1) / lengthFt;
+          let ny = (x2 - x1) / lengthFt;
+          const midX = frame.widthFt != null ? frame.widthFt / 2 : cx + nx;
+          const midY = frame.depthFt != null ? frame.depthFt / 2 : cy + ny;
+          if (nx * (midX - cx) + ny * (midY - cy) < 0) [nx, ny] = [-nx, -ny];
+          const turn = round(((Math.atan2(nx, -ny) * 180) / Math.PI + 360) % 360);
+          // A set height is an item's underside: for a pipe, the valance hem.
+          const undersideFt = round(trimFt - pipeUndersideFt(name), 1000);
+          const pipeReply = await run('place_items', {
+            items: [{ name, xFt: round(cx, 1000), yFt: round(cy, 1000), widthFt: lengthFt, depthFt: 2 / 12, rotationDeg: turn, elevationFt: Math.max(0, undersideFt) }],
+            allowOverlap: true,
+          });
+          const pipeRow = ((pipeReply.result as { results?: Array<Record<string, unknown>> } | undefined)?.results ?? [])[0];
+          const pipeId = pipeRow && finite(pipeRow.id) ? pipeRow.id : undefined;
+          if (!pipeReply.ok || pipeId == null) return { ok: false, reason: pipeReply.reason ?? `the pipe could not be placed: ${JSON.stringify(pipeRow ?? {})}` };
+
+          // Fixtures, evenly under the pipe at trim.
+          const fixture = typeof args.fixture === 'string' ? args.fixture.trim() : '';
+          let fixtureIds: number[] = [];
+          let fixtureNote: string | undefined;
+          let fixtureElevationFt: number | undefined;
+          let spacingFt: number | undefined;
+          let fixturesLb = 0;
+          let fixturesEstimated = false;
+          if (!fixture && (args.fixtureCount !== undefined || args.fixtureSpacingFt !== undefined)) {
+            throw new Error('fixtureCount and fixtureSpacingFt need fixture (a library name from search_library)');
+          }
+          if (fixture) {
+            let ts: number[];
+            if (finite(args.fixtureCount) && args.fixtureCount >= 1) {
+              const n = Math.min(100, Math.floor(args.fixtureCount));
+              ts = Array.from({ length: n }, (_, i) => (i + 0.5) / n);
+              spacingFt = round(lengthFt / n);
+            } else {
+              const spacing = finite(args.fixtureSpacingFt) && args.fixtureSpacingFt > 0 ? args.fixtureSpacingFt : 10;
+              const n = Math.max(1, Math.min(100, Math.floor(lengthFt / spacing + 1e-6)));
+              const lead = (lengthFt - (n - 1) * spacing) / 2;
+              ts = Array.from({ length: n }, (_, i) => Math.min(1, Math.max(0, (lead + i * spacing) / lengthFt)));
+              spacingFt = n > 1 ? spacing : undefined;
+            }
+            const placed = await run('place_items', {
+              items: ts.map((t) => ({ name: fixture, xFt: round(x1 + (x2 - x1) * t, 1000), yFt: round(y1 + (y2 - y1) * t, 1000), rotationDeg: turn })),
+              allowOverlap: true,
+            });
+            const rows = ((placed.result as { results?: Array<Record<string, unknown>> } | undefined)?.results ?? []);
+            fixtureIds = rows.map((r) => r.id).filter((id): id is number => finite(id));
+            if (!fixtureIds.length) fixtureNote = placed.reason ?? 'no fixtures were placed';
+            else {
+              // Each hangs with its top at the pipe's underside (2 in under trim).
+              const items = spatialItems(ctx.session() ?? session);
+              const byHeight = new Map<number, number[]>();
+              for (const id of fixtureIds) {
+                const it = items.find((c) => c.id === id);
+                const tall = it ? unitsToFeet(it.top - it.bottom) : 1.5;
+                const at = round(Math.max(0, trimFt - 2 / 12 - (tall > 0 ? tall : 1.5)), 1000);
+                byHeight.set(at, [...(byHeight.get(at) ?? []), id]);
+                if (it) {
+                  const w = weightOf(it);
+                  fixturesLb += w.weightLb ?? 0;
+                  fixturesEstimated ||= w.estimated || w.weightLb == null;
+                }
+              }
+              for (const [at, ids] of byHeight) {
+                const raised = await setHeights(ids, at);
+                if (!raised.ok) fixtureNote = raised.reason;
+                fixtureElevationFt = at;
+              }
+              if (fixtureIds.length < ts.length) fixtureNote = `${ts.length - fixtureIds.length} of ${ts.length} fixtures could not be placed`;
+            }
+          }
+
+          const weight = pipeWeight(lengthFt, valanceFt);
+          const rating = pipeRating(lengthFt);
+          const totalLb = round(weight.totalLb + fixturesLb, 10);
+          const pieces = valancePieces(lengthFt, valanceFt);
+          const created = [pipeId, ...fixtureIds];
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              created,
+              pipe: {
+                id: pipeId,
+                name,
+                lengthFt: round(lengthFt),
+                from: { xFt: round(x1), yFt: round(y1) },
+                to: { xFt: round(x2), yFt: round(y2) },
+                trimFt: round(trimFt),
+                elevationFt: undersideFt,
+                note: 'elevationFt is its underside (the valance hem); the pipe itself is at trimFt. One item for the whole run.',
+              },
+              valance: valanceFt > 0
+                ? { dropFt: valanceFt, color, pieces, pieceSize: `${valanceFt}'H x 10'W`, note: `${pieces} tie-on valance pieces, 10 ft wide each` }
+                : { pieces: 0 },
+              fixtures: fixture
+                ? { name: fixture, count: fixtureIds.length, ids: fixtureIds, spacingFt, elevationFt: fixtureElevationFt, note: fixtureNote }
+                : undefined,
+              picks: rating.picks,
+              weight: {
+                pipeLb: weight.pipeLb,
+                valanceLb: weight.valanceLb,
+                fixturesLb: round(fixturesLb, 10),
+                totalLb,
+                estimated: weight.estimated || fixturesEstimated || undefined,
+              },
+              rating: {
+                ratedLb: rating.ratedLb,
+                status: fixturesLb > rating.ratedLb ? 'over' : 'ok',
+                basis: rating.basis,
+              },
+            },
+          };
         }
 
         case 'export_plan': {

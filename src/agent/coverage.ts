@@ -34,6 +34,7 @@ export const AI_FEATURES: readonly string[] = [
   'Stages from stock decks with stairs and a build list.',
   'Gear from the library and the user\'s own inventory (search_library), with overlap checks; Genie and scissor lifts, truss, drape.',
   'Drape and truss runs that join at their uprights; tech drape (3-5 ft) for FOH masking; drape height comes from its name, 8 ft by default, never over 16 ft; screens cut into a drape run get a valance and skirt in 3D.',
+  'Perimeter lighting pipes: a pipe along a wall near the ceiling with a white or black valance and lights hung under it, with valance piece count, weight and a planning rating (add_perimeter_pipe).',
   'Heights: set_elevation hangs projectors, speakers and truss; Front/Side elevations and the 3D view show them.',
   'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA and PTZ cameras draw as themselves in Front/Side and 3D (get_object model3d).',
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
