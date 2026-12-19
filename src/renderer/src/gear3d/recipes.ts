@@ -81,6 +81,8 @@ export function heightFromName(name: string): number | null {
 
 export function gearKind(name: string): GearKind {
   if (LED_WALL.test(name)) return 'led-wall';
+  // A flown lighting pipe (perimeter pipe, batten), often dressed with a valance.
+  if (PIPE_BATTEN.test(name)) return 'truss';
   // "White Wrap 2' Skirt" reads as a table skirt to the classifier; a truss is still a truss.
   if (TRUSS_WRAP.test(name) && /\btruss\b/i.test(name) && !/\btower|\bbase\b|\bupright|\btree\b|\bgoal\s*post/i.test(name)) return 'truss';
   // A DSM surround or stage fascia is the panel that hides the monitors, not
@@ -210,7 +212,8 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       lightTree(k, name, w, d, !input.mounted);
       return true;
     case 'truss':
-      truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      if (PIPE_BATTEN.test(name)) pipeBatten(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
       return true;
     case 'truss-base':
       trussTower(k, w, d, input.trim ?? 16 * FT);
@@ -926,8 +929,48 @@ function lightTree(k: Kit, name: string, w: number, d: number, heads = true): vo
 /** Box truss: four chords with zig-zag webbing, flown along its long side. */
 /** Box truss section size (m): 12, 16 or 20.5 in. */
 export function trussSize(name: string, w: number, d: number): number {
+  if (PIPE_BATTEN.test(name)) return 2 * IN;
   const across = Math.max(Math.min(w, d), 12 * IN);
   return /20\.5/.test(name) ? 20.5 * IN : /16/.test(name) ? 16 * IN : Math.min(across, 20.5 * IN);
+}
+
+/**
+ * A flown pipe for lights: "Perimeter Pipe 10' White Valance 3'", "Lighting
+ * Pipe", "Pipe Batten", "Hanging Pipe". Drawn as schedule 40 pipe at trim on
+ * cable picks, with a valance hanging off it when the name has one; lights
+ * drawn over it hang under it like truss.
+ */
+export const PIPE_BATTEN = /\b(perimeter|lighting|hanging|flown|valance)\s+pipe\b|\bpipe\s+batten\b|\bbatten\b(?!.*\b(light|led|par|strip|wash)\b)/i;
+
+/** Valance drop from the name ("Valance 3'", "3' Valance"), in metres; 3 ft by default. */
+function nameValance(name: string): number | undefined {
+  if (!/\bvalance\b/i.test(name)) return undefined;
+  const m = /valance\s*(\d+(?:\.\d+)?)\s*(?:ft|'|’)/i.exec(name) ?? /(\d+(?:\.\d+)?)\s*(?:ft|'|’)\s*(?:h\s*)?(?:white\s*|black\s*)?valance/i.exec(name);
+  const v = m ? Number(m[1]) : 3;
+  return Math.min(Math.max(v, 0.5), 8) * FT;
+}
+
+function pipeBatten(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
+  const along = Math.max(w, d);
+  const turn = d > w ? 90 : 0;
+  const r = 0.024; // 1.9" schedule 40
+  k.group({ at: [0, trim - 2 * r, 0], ry: turn }, (k) => {
+    k.rod([-along / 2, r, 0], [along / 2, r, 0], r, { mat: /\bblack\b/i.test(name) && !/\bvalance\b/i.test(name) ? 'metal:black' : 'metal:silver' });
+    const drop = nameValance(name);
+    if (drop) {
+      const cloth = /\bblack\s+valance\b/i.test(name) ? 'fabric:velour' : 'fabric:linen';
+      // Tied on over the pipe, hanging on the audience side.
+      k.box(along, drop, 0.01, { at: [0, 2 * r - drop, r + 0.01], mat: cloth });
+    }
+    // Cable picks up to the ceiling every 10 ft (none on a lift).
+    if (!mounted) {
+      const n = Math.max(2, Math.round(along / (10 * FT)) + 1);
+      for (let i = 0; i < n; i++) {
+        const x = -along / 2 + 0.15 + ((along - 0.3) * i) / (n - 1);
+        k.rod([x, 2 * r, 0], [x, 2 * r + 1.5, 0], 0.003, { mat: 'metal:silver' });
+      }
+    }
+  });
 }
 
 /** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
