@@ -5,7 +5,7 @@
  * Xvfb, turning on AI assistants in settings, launching the dev app, finding
  * the bridge token and waiting for it to answer.
  *
- *   node tools/agent-cloud.mjs start [plan.vd]   start (or restart) the app; waits until the bridge answers
+ *   node tools/agent-cloud.mjs start [plan.vd]   start (or restart) the app; waits until the bridge answers (WEBGL=1 for 3D pictures)
  *   node tools/agent-cloud.mjs call <tool> ['{"json":"args"}' | -]   one tool call; - reads args from stdin
  *   node tools/agent-cloud.mjs stop
  *
@@ -100,7 +100,9 @@ async function start(plan) {
   stop();
   ensureDisplay();
   allowAssistants();
-  const args = ['electron-vite', 'dev', '--', '--no-sandbox', '--disable-gpu', '--remote-debugging-port=9222'];
+  // WEBGL=1 draws the 3D view with SwiftShader (slow, about 6 s a frame) so 3D screenshots work.
+  const gpu = process.env.WEBGL ? ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] : ['--disable-gpu'];
+  const args = ['electron-vite', 'dev', '--', '--no-sandbox', ...gpu, '--remote-debugging-port=9222'];
   if (plan) args.push(path.resolve(plan));
   const out = openSync(LOG, 'w');
   const child = spawn('npx', args, {
