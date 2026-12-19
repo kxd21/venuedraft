@@ -34,6 +34,7 @@ export type MaterialKind =
   | 'rubber'
   | 'glass'
   | 'screen' // projection surfaces, a touch self-lit
+  | 'led' // LED video wall face: lit show content in world space, so joined panels read as one picture
   | 'glow'; // lamps and LEDs
 
 /** "kind:colour", for example "fabric:#f4f1ea" or "metal:silver". */
@@ -467,6 +468,45 @@ function withDetail(m: THREE.MeshStandardMaterial, kind: MaterialKind): THREE.Me
   return m;
 }
 
+/**
+ * An LED wall showing generic show content: a bright sky over a warm horizon
+ * and a city band, with a faint pixel pitch. Self-lit (it is the brightest
+ * thing in the room, as LED is) and drawn in world space, so curved and
+ * joined panels carry one continuous picture with no seam in the content.
+ */
+function ledMaterial(): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGearPos;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvGearPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef USE_INSTANCING\nvGearPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#endif',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float hgt = clamp((vGearPos.y - 1.0) / 4.4, 0.0, 1.0);
+        float along = vGearPos.x + vGearPos.z;
+        vec3 sky = mix(vec3(0.33, 0.52, 0.86), vec3(0.55, 0.72, 0.95), hgt);
+        float clouds = gearNoise(vec3(along * 0.35, vGearPos.y * 1.4, 0.0)) * gearNoise(vec3(along * 0.9, vGearPos.y * 3.0, 1.0));
+        vec3 warm = vec3(0.98, 0.74, 0.55);
+        vec3 col = mix(sky, warm, smoothstep(0.3, 0.7, clouds) * smoothstep(0.25, 0.55, hgt) * (1.0 - smoothstep(0.75, 0.95, hgt)));
+        float city = gearNoise(vec3(floor(along * 2.2), 0.0, 2.0));
+        float skyline = 0.18 + 0.22 * city;
+        vec3 town = mix(vec3(0.2, 0.27, 0.4), vec3(0.62, 0.56, 0.5), gearNoise(vGearPos * 6.0));
+        col = mix(col, town, step(hgt, skyline));
+        vec2 px = abs(fract(vec2(along, vGearPos.y) * 160.0) - 0.5);
+        col *= 0.9 + 0.1 * step(max(px.x, px.y), 0.32);
+        diffuseColor.rgb = col;`,
+      );
+  };
+  m.customProgramCacheKey = () => 'gear-led';
+  return m;
+}
+
 const cache = new Map<MaterialName, THREE.Material>();
 
 /** The shared material for "kind:colour". */
@@ -509,6 +549,9 @@ export function materialFor(name: MaterialName): THREE.Material {
       break;
     case 'screen':
       m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, emissive: color, emissiveIntensity: 0.12 });
+      break;
+    case 'led':
+      m = ledMaterial();
       break;
     case 'glow':
       m = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.3), toneMapped: false });

@@ -12,7 +12,7 @@ import * as THREE from 'three';
 
 import { Kit } from '../src/renderer/src/gear3d/kit.js';
 import { isMouseWheel, orbitBy, panBy, panGrab, zoomAt } from '../src/renderer/src/plan3d-nav.js';
-import { chainDrape, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
+import { chainDrape, ledTowerColumns, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
 import { drapeHeight, elevationProfile, lightTreeStyle, materialLiftTop } from '../src/renderer/src/elevation-profiles.js';
 import { gearSize } from '../src/format/place.js';
@@ -399,6 +399,19 @@ assert.equal(throwRatio('Projector'), 1.5);
   const dsm = room.items.find((it) => it.kind === 'confidence-monitor')!;
   assert.ok(Math.sin(dsm.facing) < -0.99, 'confidence monitor faces the stage (up the plan)');
   for (const c of room.items.filter((it) => it.name.startsWith('Standard'))) assert.ok(Math.sin(c.facing) < -0.9, 'audience chairs face the stage');
+}
+
+// A curved LED wall (one 500mm column per piece) carries a truss tower on
+// every third column and both ends; a straight wall is not split up.
+{
+  const col = (id: number, x: number, name = "SL LED Wing 13.1' W x 14.8' H") =>
+    ({ id, name, kind: 'led-wall', x, y: 0, w: 19.7 * IN, d: 6 * IN, facing: 0, outline: [] }) as unknown as import('../src/renderer/src/gear3d/placement.js').Item3D;
+  const wing = Array.from({ length: 8 }, (_, i) => col(i + 1, i * 19.7 * IN));
+  const other = Array.from({ length: 8 }, (_, i) => col(i + 11, 400 * FT + i * 19.7 * IN));
+  const towers = ledTowerColumns([...wing, ...other]);
+  assert.deepEqual([...towers].filter((id) => id < 10).sort((a, b) => a - b).length, 4, 'one wing: columns 1, 4, 7 and the last');
+  assert.equal([...towers].filter((id) => id > 10).length, 4, 'a same-named wing elsewhere gets its own towers');
+  assert.equal(ledTowerColumns([col(30, 0, 'Center LED Wall')].map((c) => ({ ...c, w: 21 * FT }))).size, 0, 'a wide wall spaces its own towers');
 }
 
 // 3D navigation: trackpad scrolls are told apart from wheel notches, and
