@@ -27,6 +27,7 @@ import { graphicsQuality, graphicsSnapshot, shadowMapSize, subscribeGraphics, vi
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { attachNav, orbitBy, presetDirection, zoomAt, type ViewPreset } from './plan3d-nav.js';
 import { PLAN_3D_CAMERA_EVENT } from './plan-view.js';
+import type { PhotoPose } from './photo-camera.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 import type { Scene } from '../../format/scene.js';
@@ -124,6 +125,10 @@ interface Props {
 }
 
 const EDIT_KEY = 'venuedraft.3d.edit';
+/** Orbiting stops just short of level, so the camera never dips under the floor. */
+const MAX_POLAR = Math.PI * 0.495;
+const isTriple = (v: unknown): v is [number, number, number] =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
 /**
  * What is being dragged from a library list. Browsers hide drag data until
@@ -1379,7 +1384,7 @@ export function Plan3DView(props: Props) {
     // Right-drag pans, as do Space- and Shift-drag; left-drag turns.
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     controls.keys = { LEFT: '', UP: '', RIGHT: '', BOTTOM: '' };
-    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.maxPolarAngle = MAX_POLAR;
     controls.minDistance = 0.6;
 
     // Draw only when something changed, and keep drawing just long enough
@@ -1477,6 +1482,9 @@ export function Plan3DView(props: Props) {
       const c = b.getCenter(new THREE.Vector3());
       const size = b.getSize(new THREE.Vector3());
       const r = Math.max(3, Math.hypot(size.x, size.z) / 2);
+      // Back to the overview lens and orbit limits after a photo-match camera.
+      camera.fov = 40;
+      controls.maxPolarAngle = MAX_POLAR;
       const dist = (r / Math.tan((camera.fov * Math.PI) / 360)) * (camera.aspect < 1 ? 1.1 / camera.aspect : 0.82);
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
@@ -1548,6 +1556,7 @@ export function Plan3DView(props: Props) {
       const st = stateRef.current;
       if (!st?.built) return;
       const dist = camera.position.distanceTo(controls.target);
+      controls.maxPolarAngle = MAX_POLAR;
       const dir = presetDirection(preset, st.built.viewFrom);
       camera.position.copy(controls.target).addScaledVector(dir, dist);
       camera.lookAt(controls.target);
@@ -1756,6 +1765,16 @@ export function Plan3DView(props: Props) {
       if (detail.walls3d === 'auto' || detail.walls3d === 'up' || detail.walls3d === 'low') setWallMode(detail.walls3d);
       const st = stateRef.current;
       if (!st) return;
+      // Photo-match camera: stand where the photographer stood (set_view xFt/yFt).
+      const pose = detail.pose as Partial<PhotoPose> | undefined;
+      if (pose && isTriple(pose.position) && isTriple(pose.target) && Number.isFinite(pose.fov)) {
+        const offset = new THREE.Vector3(...pose.position).sub(new THREE.Vector3(...pose.target));
+        // Orbiting stops at level; a camera looking up at a screen needs more.
+        const polar = Math.acos(THREE.MathUtils.clamp(offset.y / Math.max(1e-6, offset.length()), -1, 1));
+        st.controls.maxPolarAngle = Math.min(Math.PI * 0.97, Math.max(MAX_POLAR, polar + 0.01));
+        st.seat.goToView({ id: '', name: '', position: pose.position, target: pose.target, fov: pose.fov });
+        return;
+      }
       if (detail.camera === 'fit') st.fit();
       else if (detail.camera === 'front' || detail.camera === 'top' || detail.camera === 'left' || detail.camera === 'right') {
         st.view(detail.camera);
