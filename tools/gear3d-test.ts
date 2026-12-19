@@ -13,8 +13,10 @@ import * as THREE from 'three';
 import { Kit } from '../src/renderer/src/gear3d/kit.js';
 import { isMouseWheel, orbitBy, panBy, panGrab, zoomAt } from '../src/renderer/src/plan3d-nav.js';
 import { chainDrape, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
+import { chairFrontFromTurn } from '../src/format/footprint.js';
+import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
-import { drapeHeight, elevationProfile, lightTreeStyle, materialLiftTop } from '../src/renderer/src/elevation-profiles.js';
+import { chairElevation, drapeHeight, elevationProfile, lightTreeStyle, materialLiftTop, mirrorProfile } from '../src/renderer/src/elevation-profiles.js';
 import { gearSize } from '../src/format/place.js';
 import { findDuplicateItems, fixedCopyName } from '../src/format/fix-show.js';
 
@@ -399,6 +401,134 @@ assert.equal(throwRatio('Projector'), 1.5);
   const dsm = room.items.find((it) => it.kind === 'confidence-monitor')!;
   assert.ok(Math.sin(dsm.facing) < -0.99, 'confidence monitor faces the stage (up the plan)');
   for (const c of room.items.filter((it) => it.name.startsWith('Standard'))) assert.ok(Math.sin(c.facing) < -0.9, 'audience chairs face the stage');
+}
+
+// A wide front row close to the stage: every chair faces the stage, the
+// aisle ends too, even with camera decks behind the house and small LED base
+// risers (Bentley Cesium: half the chairs turned sideways when the aim point
+// was the average of every riser).
+{
+  let id = 1;
+  const prims: ScenePrimitive[] = [];
+  const rect = (owner: string, cx: number, cy: number, w: number, d: number) =>
+    prims.push({
+      id: id,
+      nodeId: id,
+      selectId: id++,
+      type: 'polygon',
+      pts: [cx - w / 2, cy - d / 2, cx + w / 2, cy - d / 2, cx + w / 2, cy + d / 2, cx - w / 2, cy + d / 2],
+      color: 0,
+      cls: 'RVShape',
+      layer: 'furniture',
+      discipline: 'Staging',
+      owner,
+    } as ScenePrimitive);
+  rect('Stage 32\' x 12\' x 24"', 60 * FT, 10 * FT, 32 * FT, 12 * FT);
+  rect('IntelliStage 4\' x 4\' Deck 24"', 52 * FT, 75 * FT, 4 * FT, 4 * FT);
+  rect('IntelliStage 4\' x 4\' Deck 24"', 68 * FT, 75 * FT, 4 * FT, 4 * FT);
+  for (let i = 0; i < 6; i++) rect('White Riser 1.75\' x 1.5\' x 12" (LED Base)', (20 + 3 * i) * FT, 14 * FT, 1.75 * FT, 1.5 * FT);
+  for (let row = 0; row < 3; row++) for (let i = 0; i < 40; i++) rect('Banquet Chair 18" x 20"', (20 + 1.5 * i) * FT, (20 + 3 * row) * FT, 18 * IN, 20 * IN);
+  const scene: Scene = {
+    primitives: prims,
+    extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
+    roomExtent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
+    counts: {},
+    inventory: [],
+  };
+  const room = readRoom(scene);
+  const chairs = room.items.filter((it) => it.name.startsWith('Banquet'));
+  assert.equal(chairs.length, 120);
+  const sideways = chairs.filter((c) => Math.sin(c.facing) > -0.9);
+  assert.equal(sideways.length, 0, `every chair in the rows faces the stage (${sideways.length} turned)`);
+}
+
+// Chairs face the way the plan turns them (Bentley Cesium, Dec 19): the
+// saved turn wins over any guess. Side sections angled 15 degrees in face
+// along their turn, a chair the plan turned to face the back shows backward
+// (and show health flags it), and a turn that disagrees with the outline (an
+// early AI plan saved it mirrored) falls back to the guess.
+{
+  let id = 1;
+  const prims: ScenePrimitive[] = [];
+  const turns: Record<number, number> = {};
+  // A chair outline turned like the plan turns it: unturned, its front is +y.
+  const chair = (cx: number, cy: number, turn: number, saved = turn) => {
+    const c = Math.cos(turn);
+    const s = Math.sin(turn);
+    const corner = (u: number, v: number) => [cx + u * c - v * s, cy + u * s + v * c];
+    const w = 18 * IN;
+    const d = 20 * IN;
+    turns[id] = saved;
+    prims.push({
+      id,
+      nodeId: id,
+      selectId: id++,
+      type: 'polygon',
+      pts: [...corner(-w / 2, -d / 2), ...corner(w / 2, -d / 2), ...corner(w / 2, d / 2), ...corner(-w / 2, d / 2)],
+      color: 0,
+      cls: 'RVShape',
+      layer: 'furniture',
+      discipline: 'Staging',
+      owner: 'Banquet Chair 18" x 20"',
+    } as ScenePrimitive);
+    return id - 1;
+  };
+  const deck = (owner: string, cx: number, cy: number, w: number, d: number) =>
+    prims.push({
+      id,
+      nodeId: id,
+      selectId: id++,
+      type: 'polygon',
+      pts: [cx - w / 2, cy - d / 2, cx + w / 2, cy - d / 2, cx + w / 2, cy + d / 2, cx - w / 2, cy + d / 2],
+      color: 0,
+      cls: 'RVShape',
+      layer: 'furniture',
+      discipline: 'Staging',
+      owner,
+    } as ScenePrimitive);
+  // Stage at the bottom of the plan; the audience sits above it facing down.
+  deck('Stage 32\' x 12\' x 24"', 60 * FT, 10 * FT, 32 * FT, 12 * FT);
+  deck('IntelliStage 4\' x 4\' Deck 24"', 30 * FT, 75 * FT, 4 * FT, 4 * FT);
+  for (let i = 0; i < 6; i++) deck('White Riser 1.75\' x 1.5\' x 12" (LED Base)', (20 + 3 * i) * FT, 14 * FT, 1.75 * FT, 1.5 * FT);
+  const centre: number[] = [];
+  const left: number[] = [];
+  for (let i = 0; i < 10; i++) centre.push(chair((52 + 1.6 * i) * FT, 22 * FT, Math.PI)); // turned 180: front -y
+  const angled = Math.PI + (15 * Math.PI) / 180; // turned 195: angled in toward centre
+  for (let i = 0; i < 10; i++) left.push(chair((14 + 1.6 * i) * FT, 24 * FT, angled));
+  const backward = chair(60 * FT, 30 * FT, 0); // turned 0: front +y, back to the stage
+  // An early AI plan: the outline is turned 162 but the saved turn says 198.
+  const mirrored = chair(40 * FT, 40 * FT, (162 * Math.PI) / 180, (198 * Math.PI) / 180);
+  const scene: Scene = {
+    primitives: prims,
+    extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
+    roomExtent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
+    counts: {},
+    inventory: [],
+    turns,
+  };
+  const room = readRoom(scene);
+  const byId = new Map(room.items.map((it) => [it.id, it]));
+  const near = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-6;
+  for (const c of centre) assert.ok(near(byId.get(c)!.facing, -Math.PI / 2) && byId.get(c)!.turnFromPlan, 'centre chairs face the stage, from their turn');
+  for (const c of left) assert.ok(near(byId.get(c)!.facing, angled + Math.PI / 2), 'side-section chairs keep their 15 degree angle');
+  assert.ok(near(byId.get(backward)!.facing, Math.PI / 2), 'a chair the plan turns backward shows backward');
+  assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');
+  assert.equal(chairFrontFromTurn(undefined, 0), null);
+  assert.equal(chairFrontFromTurn(0.3, 0), null, '17 degrees off every side of the outline');
+  const health = showHealth(room);
+  const flagged = health.issues.filter((i) => i.check === 'chairs');
+  assert.deepEqual(flagged.map((i) => i.ids[0]), [backward], 'show health flags only the backward chair');
+  assert.equal(flagged[0]!.note, 'Chair faces away from the stage');
+  // Front/Side: a chair facing the stage is edge-on in Side (seat front on
+  // the left, toward the stage) and face-on in Front; one facing right in a
+  // Front view is edge-on and mirrored.
+  assert.deepEqual(chairElevation(-Math.PI / 2, 'side'), { view: 'side', mirror: false });
+  assert.deepEqual(chairElevation(Math.PI / 2, 'side'), { view: 'side', mirror: true });
+  assert.deepEqual(chairElevation(-Math.PI / 2, 'front'), { view: 'front', mirror: false });
+  assert.deepEqual(chairElevation(0, 'front'), { view: 'side', mirror: true });
+  const prof = elevationProfile({ name: 'Banquet Chair', span: 20 * IN, across: 18 * IN, facing: 'side', trimHeight: 0 });
+  const flipped = mirrorProfile(prof, 20 * IN);
+  assert.ok(Math.abs(flipped.minX - (20 * IN - prof.maxX)) < 1e-9 && Math.abs(flipped.maxX - (20 * IN - prof.minX)) < 1e-9, 'mirrored profile keeps its span');
 }
 
 // 3D navigation: trackpad scrolls are told apart from wheel notches, and

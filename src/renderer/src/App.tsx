@@ -66,6 +66,7 @@ import { InventoryView, type InventoryState } from './InventoryView.js';
 import { departmentGroup, sortByGearGroup } from '../../inventory/groups.js';
 import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
+import { chairFrontFromOutline } from '../../format/footprint.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
@@ -11622,6 +11623,9 @@ export function App() {
                   items={(() => {
                     const byOwner = new Map<number, ElevationItem>();
                     const bounds = new Map<number, [number, number, number, number]>();
+                    // Outlines of turned items, to read a chair's front from its turn.
+                    const turns = doc.scene.turns ?? {};
+                    const outlines = new Map<number, number[]>();
                     for (const prim of doc.scene.primitives) {
                       if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
                         continue;
@@ -11633,6 +11637,11 @@ export function App() {
                       if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
                       const pts = prim.pts;
                       if (!pts || pts.length < 4) continue;
+                      if (turns[id] != null) {
+                        const o = outlines.get(id);
+                        if (o) o.push(...pts);
+                        else outlines.set(id, [...pts]);
+                      }
                       let minX = Infinity;
                       let minY = Infinity;
                       let maxX = -Infinity;
@@ -11670,6 +11679,10 @@ export function App() {
                         elevation: elevations3d.get(id) ?? 0,
                         floorBase: floorBase.get(id) ?? 0,
                       });
+                    }
+                    for (const [id, item] of byOwner) {
+                      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
+                      if (front != null) item.facing = front;
                     }
                     return [...byOwner.values()];
                   })()}
