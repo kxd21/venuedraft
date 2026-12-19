@@ -16,7 +16,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 
 ## How to work
 1. help once (you are reading it), then get_plan. It gives the room size, counts by name and object ids. Use nameContains or nearXFt/nearYFt to look at part of a big plan; it lists 150 at a time and says when to page on with offset.
-2. search_library to find exact names ("60in round", "double door", "6ft x 30 table", "truss", "projector"). Use the name it returns; a made-up name is drawn as a labelled box.
+2. search_library to find exact names ("60in round", "double door", "6ft x 30 table", "truss", "projector"). Use the name it returns. A model the library lacks ("Behringer B205D Speaker") is drawn by its kind, else as a labeled box at the size you give.
 3. Build with the specific tools, and batch with run_steps (up to 100 calls in one round trip, each still its own Undo).
 4. Look at your work: get_plan_image returns a picture of the drawing. Give region to zoom in and labelIds: true to print ids on every object so you can fix the right one. Do this after every major step; it catches what numbers do not.
 5. Check the numbers: get_report kind "seating" (chairs, tables, target), "counts", "load", "cables", "av", "brief", "allocation" (needs against owned stock).

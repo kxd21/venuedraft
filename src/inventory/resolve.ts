@@ -103,6 +103,14 @@ export function resolveInventoryQuery(
     return { status: 'unique', item: top.item, reason: 'unique strongest includes match' };
   }
 
+  // Only "the query contains a short catalog name" hits (Bar inside "Black
+  // Barrel Lounge Chair", Speaker inside "Behringer B205D Speaker"): the
+  // person named a model the library doesn't have. That is a miss, not a
+  // choice, so the caller can draw it by kind or as a labeled box.
+  if (top.score <= 100) {
+    return { status: 'none', reason: `no inventory item is named “${query.trim()}”` };
+  }
+
   return {
     status: 'ambiguous',
     candidates: (tied.length > 1 ? tied : scored).map((row) => row.item).slice(0, 12),
