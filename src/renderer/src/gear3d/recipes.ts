@@ -71,6 +71,8 @@ export interface RecipeInput {
   tilt?: number;
   /** For a line array flown from a lift: the height (m) of the lift's arm. */
   mountTop?: number;
+  /** A curved LED wall's column that carries one of the wall's truss towers. */
+  ledTower?: boolean;
 }
 
 /** Height the name gives, in metres, or null. */
@@ -155,7 +157,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       flatPanel(k, w, d);
       return true;
     case 'led-wall':
-      ledWall(k, w, d, name);
+      ledWall(k, w, d, name, input.ledTower);
       return true;
     case 'confidence-monitor':
       confidenceMonitor(k, w, d);
@@ -516,26 +518,37 @@ function screen(k: Kit, w: number, _d: number, name: string): void {
 
 /**
  * An LED video wall (or one column of a curved one): black cabinets standing
- * from the item's base to the height its name gives, the picture on the front
- * (+z), seams every 500mm, and a ground-support frame behind.
+ * from the item's base to the height its name gives, lit content on the front
+ * (+z), seams every 500mm, and ground support behind: silver 12" box-truss
+ * towers on base plates, as LED walls stand at shows (Prince's photos of the
+ * Bentley Cesium walls). A wide wall draws its own towers about every 8 ft; a
+ * narrow column of a curved wall draws one only when `tower` is set (the 3D
+ * view picks every third column), and is drawn a little wider so the faceted
+ * curve reads as one face with no gaps.
  */
-function ledWall(k: Kit, w: number, d: number, name: string): void {
+function ledWall(k: Kit, w: number, d: number, name: string, tower?: boolean): void {
   const h = heightFromName(name) ?? 9 * FT;
   const cab = Math.min(Math.max(d * 0.5, 0.06), 0.12);
   const front = d / 2;
-  k.box(w, h, cab, { at: [0, 0, front - cab / 2], mat: 'satin:black', r: 0.004 });
-  k.box(w - 0.004, h - 0.004, 0.004, { at: [0, 0.002, front + 0.002], mat: 'screen:#1c3260', r: 0 });
+  const column = w < 1.2;
+  // Curve columns meet at an angle: a small overlap closes the V-gaps.
+  const fw = column ? w + 0.06 : w;
+  k.box(fw, h, cab, { at: [0, 0, front - cab / 2], mat: 'satin:black', r: 0.004 });
+  k.box(fw - 0.004, h - 0.004, 0.004, { at: [0, 0.002, front + 0.002], mat: 'led:white', r: 0 });
   // Seams between 500mm cabinets.
   const tile = 0.5;
-  for (let y = tile; y < h - 0.05; y += tile) k.box(w, 0.006, 0.003, { at: [0, y - 0.003, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
+  for (let y = tile; y < h - 0.05; y += tile) k.box(fw, 0.006, 0.003, { at: [0, y - 0.003, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
   for (let x = -w / 2 + tile; x < w / 2 - 0.05; x += tile) k.box(0.006, h, 0.003, { at: [x, 0, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
-  // Ground support behind: an upright at each edge with a raked brace and a foot.
-  k.mirrorX((k) => {
-    const x = Math.max(w / 2 - 0.08, 0);
-    k.box(0.05, h, 0.05, { at: [x, 0, front - cab - 0.03], mat: 'metal:black' });
-    k.box(0.06, 0.03, 0.9, { at: [x, 0, front - cab - 0.45], mat: 'metal:black' });
-    k.rod([x, 0.03, front - cab - 0.85], [x, h * 0.6, front - cab - 0.05], 0.015, { mat: 'metal:black' });
-  });
+  // Ground support: 12" box-truss towers behind the cabinets.
+  const size = 12 * IN;
+  const z = front - cab - size / 2 - 0.03;
+  const xs: number[] = [];
+  if (!column) {
+    const span = Math.max(w - 2 * 0.45, 0);
+    const n = Math.max(2, Math.round(span / (8 * FT)) + 1);
+    for (let i = 0; i < n; i++) xs.push(-span / 2 + (span * i) / (n - 1));
+  } else if (tower) xs.push(0);
+  for (const x of xs) k.group({ at: [x, 0, z] }, (k) => trussTower(k, size, size, h));
 }
 
 function flatPanel(k: Kit, w: number, d: number): void {
