@@ -64,6 +64,7 @@ import { GearView, GearSummary } from './GearView.js';
 import { GearPalette } from './GearPalette.js';
 import { InventoryView, type InventoryState } from './InventoryView.js';
 import { departmentGroup, sortByGearGroup } from '../../inventory/groups.js';
+import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, withLineArrayBoxes } from '../../inventory/mounting.js';
 import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
 import { chairFrontFromOutline } from '../../format/footprint.js';
@@ -14373,6 +14374,38 @@ export function App() {
                             ? `Press ${api.platform === 'darwin' ? '⌘' : 'Ctrl'}+Enter to apply.`
                             : 'Shown on the plan and in the pull sheet.'}
                         </span>
+                      </div>
+                    )}
+
+                    {selection.canRelabel && selection.cls !== 'RVLabel' && selection.name && LINE_ARRAY.test(selection.name) && (
+                      <div className="field">
+                        <label htmlFor="line-array-boxes">Boxes</label>
+                        <input
+                          // A new name (from here or the Name field) resets the box.
+                          key={selection.name}
+                          id="line-array-boxes"
+                          type="number"
+                          min={1}
+                          max={MAX_LINE_ARRAY_BOXES}
+                          step={1}
+                          defaultValue={lineArrayBoxes(selection.name) ?? 6}
+                          onBlur={async (e) => {
+                            const n = Number(e.target.value);
+                            const name = selection.name;
+                            if (!name || !Number.isInteger(n) || n < 1 || n > MAX_LINE_ARRAY_BOXES || n === (lineArrayBoxes(name) ?? 6)) return;
+                            const next = withLineArrayBoxes(name, n);
+                            setLabelDraft(next);
+                            applied((await api.relabel(selection.nodeId, next)) as { ok: boolean; reason?: string; doc?: Doc });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                          disabled={!doc.editable}
+                        />
+                        <span className="field-help">Boxes in this hang.</span>
                       </div>
                     )}
 

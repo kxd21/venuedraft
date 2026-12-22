@@ -316,6 +316,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               widthFt: num('Its own size across, feet, with depthFt (e.g. a 30 ft drape panel); optional'),
               depthFt: num('Its own size front to back, feet, with widthFt; optional'),
               allowOverlap: { type: 'boolean', description: 'Place even where it overlaps something (e.g. a podium on a stage)' },
+              boxes: num('Line array: boxes in this hang (1-24); optional'),
             },
             required: ['name', 'xFt', 'yFt'],
           },
@@ -467,7 +468,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'set_object',
     description:
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
-      '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt) or its name. Give only what should change.',
+      '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
+      'Give only what should change.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -478,6 +480,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         widthFt: num('New width in feet (give depthFt too)'),
         depthFt: num('New depth in feet (give widthFt too)'),
         name: str('New name for a shape'),
+        boxes: num('Line array: boxes in this hang (1-24); the 3D, Front/Side views and weight follow'),
       },
       required: ['id'],
     },

@@ -307,6 +307,17 @@ assert.equal(throwRatio('Projector'), 1.5);
   buildGear(kiva, { name: 'Kiva II x6', w: m(21), d: m(13), trim: m(16 * 12) });
   const kb = kiva.build().box;
   assert.ok(kb.min.y > m(8 * 12), 'Kiva hangs above head height');
+  // One item, any box count: 2 hangs of 8 Kiva, not fixed 4-box hangs.
+  const hang = (name: string) => {
+    const k = new Kit();
+    buildGear(k, { name, w: m(21), d: m(13), trim: m(20 * 12) });
+    return k.build().box;
+  };
+  const four = hang('Kiva array x4');
+  const eight = hang('Kiva array x8');
+  assert.ok(Math.abs(four.max.y - eight.max.y) < m(1), 'both hangs top out at trim');
+  assert.ok(four.min.y - eight.min.y > m(4 * 6), '8 boxes reach 4 boxes lower than 4');
+  assert.ok(hang('Kiva 8 box').min.y - eight.min.y < m(1), '"8 box" reads as 8 boxes');
   // A building column runs to the ceiling.
   const col = new Kit();
   buildGear(col, { name: 'Column', w: m(24), d: m(24), ceiling: m(14 * 12) });
