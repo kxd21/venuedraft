@@ -126,6 +126,22 @@ export const PATCH_TYPES: PatchTypeSpec[] = [
     stockMatch: /\bdmx\b/i,
   },
   {
+    id: 'NL4',
+    label: 'Speaker (NL4)',
+    color: '#9a6b2f',
+    match: /nl[248]\b|speakon|speaker cable/i,
+    stock: [10, 25, 50, 100],
+    stockMatch: /\bnl4\b/i,
+  },
+  {
+    id: 'DisplayPort',
+    label: 'DisplayPort',
+    color: '#4b4fb8',
+    match: /displayport|^dp$/i,
+    stock: [6, 10, 15, 25, 50],
+    stockMatch: /\bdisplay ?port\b/i,
+  },
+  {
     id: 'USB',
     label: 'USB',
     color: '#6e7781',
@@ -137,7 +153,7 @@ export const PATCH_TYPES: PatchTypeSpec[] = [
     id: 'Power',
     label: 'Power',
     color: '#b3453a',
-    match: /power|edison|iec|powercon|true1|ac\b/i,
+    match: /power|edison|iec|powercon|true1|magsafe|ac\b/i,
     stock: [6, 10, 25, 50, 100],
     stockMatch: /\b(edison|stinger|iec|powercon|true ?1)\b/i,
   },
@@ -480,6 +496,8 @@ export interface PlanGear {
   name: string;
   xFt: number;
   yFt: number;
+  /** Height off the floor (flown speakers, truss lights); the cable climbs it. */
+  elevFt?: number;
 }
 
 /** A drawn cable run on the plan. */
@@ -518,8 +536,11 @@ export const SLACK = 1.1;
  * down), with slack, plus a dress at each end. Two things on one table get a
  * short jumper.
  */
-export function estimateFt(a: { xFt: number; yFt: number }, b: { xFt: number; yFt: number }): number {
-  const square = Math.abs(a.xFt - b.xFt) + Math.abs(a.yFt - b.yFt);
+export function estimateFt(
+  a: { xFt: number; yFt: number; elevFt?: number },
+  b: { xFt: number; yFt: number; elevFt?: number },
+): number {
+  const square = Math.abs(a.xFt - b.xFt) + Math.abs(a.yFt - b.yFt) + Math.abs((a.elevFt ?? 0) - (b.elevFt ?? 0));
   if (square < 4) return round1(square + 2);
   return round1(square * SLACK + 2 * DRESS_FT);
 }
@@ -537,6 +558,15 @@ interface StockLength {
 
 /** Words that say an inventory row is not a single cable. */
 const NOT_A_CABLE = /snake|package|case\b|loom|reel|converter|barrel|coupler|adapter|amplifier|\bda\b|breakout|cleaner|cloth|ramp|switch|router|splitter|recorder|monitor|camera(?! cable)|extender|transmitter|receiver|channel|\(x\d+\)/i;
+
+/** "USB-C to HDMI Cable": one kind of plug to another is an adapter lead, not stock cable. */
+function isAdapterCable(name: string): boolean {
+  const m = /([\w/"-]+)\s+to\s+([\w/"-]+)/i.exec(name);
+  if (!m) return false;
+  const a = patchType(m[1]!);
+  const b = patchType(m[2]!);
+  return !!a && !!b && a.id !== b.id;
+}
 
 /** "SDI HD- 50'" → 50; "HDMI HD - 5' - 15'" → 15; "SDI HD- 150'+" → 150; "Jumper" → 3. */
 function stockLengthOf(name: string): number | null {
@@ -557,7 +587,7 @@ export function stockCables(type: string, inventory: StockItem[]): StockLength[]
   if (!spec) return [];
   const out: StockLength[] = [];
   for (const item of inventory) {
-    if (!spec.stockMatch.test(item.name) || NOT_A_CABLE.test(item.name)) continue;
+    if (!spec.stockMatch.test(item.name) || NOT_A_CABLE.test(item.name) || isAdapterCable(item.name)) continue;
     // SMPTE camera fiber is a cable even though it says "Camera".
     const len = stockLengthOf(item.name);
     if (len == null) continue;

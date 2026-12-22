@@ -22,6 +22,7 @@ import {
   resolvePatches,
   splitCsvLine,
   stockCables,
+  stockFor,
   type PlanGear,
 } from '../src/format/patch.js';
 import { suggestPorts } from '../src/format/patch-ports.js';
@@ -103,6 +104,7 @@ check('SMPTE camera fiber counts, its case does not', fiber.length === 1 && fibe
 console.log('Matching to the plan');
 check('estimate: same table is a jumper', estimateFt({ xFt: 0, yFt: 0 }, { xFt: 2, yFt: 0 }) === 4);
 check('estimate: across the room squares up', estimateFt({ xFt: 0, yFt: 0 }, { xFt: 30, yFt: 40 }) === 83);
+check('estimate: flown gear adds the climb', estimateFt({ xFt: 0, yFt: 0 }, { xFt: 30, yFt: 0, elevFt: 18 }) === 58.8);
 const gear: PlanGear[] = [
   { key: 'pc@1', nodeId: 1, name: 'PC', xFt: 10, yFt: 10 },
   { key: 'pc@2', nodeId: 2, name: 'PC', xFt: 60, yFt: 10 },
@@ -176,6 +178,13 @@ check('V-160HD suggestions', suggestPorts('V-160HD').outputs.includes('HDMI 3 ME
 check('Decimator 12G suggestions', suggestPorts('Decimator 12G-CROSS').outputs.includes('Out SDI 3'));
 check('DGS-108 suggestions', suggestPorts('DGS-108/B 8 Port Gigabit Switch').inputs.includes('LAN 8'));
 check('unknown device: no suggestion', suggestPorts('Fog machine').inputs.length === 0);
+
+console.log('Speaker and DisplayPort cables');
+check('NL4 is its own type', canonicalType('nl4') === 'NL4' && canonicalType('Speakon') === 'NL4');
+check('NL4 reads shop names', stockFor('NL4', 40, stockCables('NL4', [{ name: "NL4 - 25'" }, { name: "NL4 -50'" }, { name: '(4 Ch) NL4 Custom Loom' }])).name === "NL4 -50'");
+check('adapter leads are not stock', stockFor('HDMI', 3, stockCables('HDMI', [{ name: "USB-C to HDMI Cable - 6' (4K30)" }, { name: "HDMI 4K (60 Frame/Sec) - 15'" }])).name === "HDMI 4K (60 Frame/Sec) - 15'");
+check('same-kind leads still count', stockCables('USB', [{ name: "USB-A to USB-B Cable - 6'" }]).length === 1);
+check('DisplayPort is its own type', canonicalType('DisplayPort') === 'DisplayPort' && canonicalType('DP') === 'DisplayPort');
 
 console.log('Stored form');
 const stored = parsePatchList(JSON.parse(JSON.stringify({ cables: parsed.cables, devices: list.devices })));

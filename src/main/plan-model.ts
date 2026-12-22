@@ -3098,13 +3098,18 @@ export interface PatchReport {
 function patchPlanInputs(session: Session): { gear: PlanGear[]; runs: PlanRun[] } {
   const gear: PlanGear[] = [];
   const runs: PlanRun[] = [];
+  // Heights set by hand (flown arrays, lifted gear) win over the shape's own.
+  const lifted = new Map<string, number>();
+  for (const o of state.companion?.overrides ?? []) if (o.elevation != null && o.elevation >= 0) lifted.set(o.key, o.elevation);
   for (const item of placedItems(session.loaded.document)) {
     const match = /~([\d.]+) ft as drawn/.exec(item.spec.notes ?? '');
     if (match) {
       runs.push({ key: item.key, nodeId: item.nodeId, name: item.name, lengthFt: Number(match[1]) });
       continue;
     }
-    gear.push({ key: item.key, nodeId: item.nodeId, name: item.name, xFt: item.x / UNITS_PER_FOOT, yFt: item.y / UNITS_PER_FOOT });
+    const elevation = lifted.get(item.key) ?? item.elevation;
+    const elevFt = elevation > 0 ? elevation / UNITS_PER_FOOT : 0;
+    gear.push({ key: item.key, nodeId: item.nodeId, name: item.name, xFt: item.x / UNITS_PER_FOOT, yFt: item.y / UNITS_PER_FOOT, elevFt });
   }
   return { gear, runs };
 }

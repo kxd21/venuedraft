@@ -255,11 +255,15 @@
 }
 
 .cable-pull > strong {
+  flex: none;
   font-weight: 600;
   min-width: 30px;
+  white-space: nowrap;
 }
 
 .cable-pull > span {
+  min-width: 0;
+  white-space: nowrap;
   color: var(--ds-muted-fg, var(--ink-2));
   overflow: hidden;
   text-overflow: ellipsis;

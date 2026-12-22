@@ -1641,7 +1641,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           items: {
             type: 'object',
             properties: {
-              type: str('HDMI, SDI, Ethernet, Fiber, XLR, DMX, USB, Power or your own'),
+              type: str('HDMI, SDI, Ethernet, Fiber, XLR, DMX, NL4, DisplayPort, USB, Power or your own'),
               label: str('Cable label, e.g. "V1"'),
               lengthFt: num('Typed length in feet; leave out to take it from the plan'),
               fromItem: str('Source device name, e.g. "ATEM 2 M/E Constellation HD"'),
