@@ -21,7 +21,7 @@ import { buildModel } from './models3d.js';
 
 const DEG = Math.PI / 180;
 
-export type GearKind = Category | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
+export type GearKind = Category | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
 
 
 /** Building columns and posts in old Room Viewer plans (not column speakers). */
@@ -46,6 +46,8 @@ const LOUNGE = /\bsofa\b|\bcouch\b|love\s*seat|\bsettee\b|\blounge\b|\bclub\s*ch
 /** Downstage / confidence monitors: floor wedges that face the stage. */
 /** Decks that are not rectangles: drawn from their plan outline. */
 const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
+/** Floor coverings: they lie flat on the floor or deck, they are not boxes. */
+const FLOOR_COVER = /\b(carpet|rug|runner|marley|turf)\b(?!\s*(kicker|tape|cleaner|covers?)\b)/i;
 /** Hard surrounds and fascia panels (a "White DSM Hardset Surround"). */
 const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
 /** Fills and foldback set straight on the floor or the stage lip, with no tripod. */
@@ -83,6 +85,8 @@ export function heightFromName(name: string): number | null {
 }
 
 export function gearKind(name: string): GearKind {
+  // "White Carpet (12' X 32')" is a floor covering, even when it names the stage it covers.
+  if (FLOOR_COVER.test(name) && !/\bshoe\b/i.test(name)) return 'floor-cover';
   if (LED_WALL.test(name)) return 'led-wall';
   // A flown lighting pipe (perimeter pipe, batten), often dressed with a valance.
   if (isFlownPipe(name)) return 'truss';
@@ -132,6 +136,9 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
   switch (kind) {
     case 'door':
       return false;
+    case 'floor-cover':
+      k.box(w, 0.012, d, { at: [0, 0, 0], mat: /\bwhite|ivory|cream\b/i.test(name) ? 'carpet:white' : 'carpet:carpet' });
+      return true;
     case 'chair':
       chair(k, w, d, name);
       return true;
