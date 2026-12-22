@@ -90,8 +90,13 @@ export const CHAIR_FRONT_UNTURNED = Math.PI / 2;
  * side within 8 degrees of that front.
  */
 export function chairFrontFromTurn(turn: number | undefined, rectAngle: number): number | null {
+  return frontFromTurn(turn, rectAngle, CHAIR_FRONT_UNTURNED);
+}
+
+/** The same for any item, given where its drawing faces unturned (drawn-front.ts). */
+export function frontFromTurn(turn: number | undefined, rectAngle: number, unturned: number): number | null {
   if (turn == null || !Number.isFinite(turn)) return null;
-  const front = turn + CHAIR_FRONT_UNTURNED;
+  const front = turn + unturned;
   // Sides repeat every quarter turn; how far is the front from the nearest one?
   const q = Math.PI / 2;
   const off = (((front - rectAngle) % q) + q) % q;

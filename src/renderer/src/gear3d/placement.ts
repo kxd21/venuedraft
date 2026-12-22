@@ -18,7 +18,8 @@ import type { Scene, ScenePrimitive } from '../../../format/scene.js';
 import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, type GearKind } from './recipes.js';
 import { TECH_DRAPE } from '../elevation-profiles.js';
-import { chairFrontFromTurn, convexHull, minAreaRect, type Rect } from '../../../format/footprint.js';
+import { unturnedFront } from '../../../format/drawn-front.js';
+import { chairFrontFromTurn, convexHull, frontFromTurn, minAreaRect, type Rect } from '../../../format/footprint.js';
 
 export interface Item3D {
   id: number;
@@ -34,6 +35,12 @@ export interface Item3D {
   facing: number;
   /** The front came from the item's saved turn, not a guess. */
   turnFromPlan?: boolean;
+  /**
+   * Never turned, and shown facing the opposite way to its drawing because
+   * that is where the stage or audience is. A turn made in 3D takes this into
+   * the plan first, so the item goes on from what is on screen.
+   */
+  guessedBack?: boolean;
   /** Outline points, relative to the centre, unrotated plan frame. */
   outline: Array<[number, number]>;
 }
@@ -369,6 +376,10 @@ const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-pan
 const FOLDBACK = /\bfold\s*-?\s*back\b|\bwedges?\b|\bstage\s*monitor\b/i;
 const FACES_STAGE = new Set<GearKind>(['confidence-monitor', 'camera', 'projector', 'mixer', 'lighting-console', 'moving-light', 'par-light', 'ellipsoidal', 'light-tree']);
 
+/** Gear with a front of its own (decks have none; steps and chairs are read separately). */
+const hasDrawnFront = (kind: GearKind): boolean => kind !== 'riser' && kind !== 'stairs' && kind !== 'chair';
+const angleBetween = (a: number, b: number): number => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+
 export function readRoom(scene: Scene): Room3D {
   const raw = readItems(scene);
   const { walls, partitions, floorLines } = readArchitecture(
@@ -508,22 +519,43 @@ export function readRoom(scene: Scene): Room3D {
     // early AI-built plans saved the turn mirrored). Steps set at 45 degrees in
     // a stage corner otherwise climbed from the side nearest the audience.
     const planFront = s.kind === 'chair' || s.kind === 'stairs' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
-    // Gear that faces the audience or the stage picks its front as if it were
-    // unturned, then keeps the turn it was given. Picking the side nearest the
-    // target after the turn undid any turn of 45 degrees or more: a speaker
-    // turned 90 degrees in 3D snapped straight back.
+    // Other gear follows its drawing the same way. Turned gear faces where its
+    // turn points it, so a camera turned 180 degrees to the stage looks at the
+    // stage and a speaker turned in 3D stays turned (1.4.10 added the turn to
+    // a guess and spun both round). Gear nobody turned still guesses, but only
+    // between the drawing's front and back, never its sides.
     const turn = scene.turns?.[s.id];
-    const shift = s.kind !== 'chair' && s.kind !== 'stairs' && turn != null && Number.isFinite(turn) ? turn : 0;
+    const natural = target && planFront == null && hasDrawnFront(s.kind) && turn != null ? unturnedFront(s.name) : null;
+    let guessedBack = false;
+    let fromDrawing = false;
+    let gearFront: number | null = null;
+    if (natural != null) {
+      // A round or square outline (a par can) has no long side to line up
+      // with, so its turn is taken as it is.
+      const square = Math.min(rect.len, rect.wid) > 0.8 * Math.max(rect.len, rect.wid);
+      const front = square && Number.isFinite(turn) ? turn! + natural : frontFromTurn(turn, rect.angle, natural);
+      const allowed = (a: number) => square || sides.some((o) => angleBetween(o, a) < (10 * Math.PI) / 180);
+      if (front != null && allowed(front)) {
+        if (Math.abs(Math.sin(turn! / 2)) > 1e-3) gearFront = front;
+        else {
+          sides = [front, front + Math.PI];
+          fromDrawing = true;
+        }
+      }
+    }
     if (planFront != null) {
       facing = planFront;
+    } else if (gearFront != null) {
+      facing = gearFront;
     } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
       const want = Math.atan2(target[1] - rect.cy, target[0] - rect.cx);
       let bestDiff = Infinity;
       for (const a of sides) {
-        const diff = Math.abs(Math.atan2(Math.sin(a - shift - want), Math.cos(a - shift - want)));
+        const diff = angleBetween(a, want);
         if (diff < bestDiff) {
           bestDiff = diff;
           facing = a;
+          guessedBack = fromDrawing && a === sides[1];
         }
       }
     } else if (rect.wid > rect.len) {
@@ -553,6 +585,7 @@ export function readRoom(scene: Scene): Room3D {
       d,
       facing,
       ...(planFront != null ? { turnFromPlan: true } : {}),
+      ...(guessedBack ? { guessedBack: true } : {}),
       outline: convexHull(s.pts).map(([x, y]) => [x - rect.cx, y - rect.cy] as P),
     };
   });

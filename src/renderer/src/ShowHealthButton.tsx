@@ -12,19 +12,19 @@ import type { HealthIssue, ShowHealth } from './gear3d/show-health.js';
 import './show-health.css';
 
 export async function readShowHealth(scene: Scene): Promise<ShowHealth> {
-  const [{ readRoom }, { showHealth }, { findDuplicateItems }] = await Promise.all([
+  const [{ readRoom }, { showHealth }, { findBackwardDrawings, findDuplicateItems }] = await Promise.all([
     import('./gear3d/placement.js'),
     import('./gear3d/show-health.js'),
     import('../../format/fix-show.js'),
   ]);
-  return showHealth(readRoom(scene), findDuplicateItems(scene));
+  return showHealth(readRoom(scene), findDuplicateItems(scene), findBackwardDrawings(scene));
 }
 
 interface Props {
   scene: Scene | null | undefined;
   /** Select the issue's objects and centre the view on it. */
   onJump: (issue: HealthIssue) => void;
-  /** Runs Fix this show (removes items drawn twice, saves a copy). */
+  /** Runs Fix this show (removes items drawn twice, turns backward drawings round, saves a copy). */
   onFix: () => void;
 }
 
@@ -68,7 +68,7 @@ export function ShowHealthButton({ scene, onJump, onFix }: Props) {
 
   if (!health) return null;
   const good = health.issues.length === 0;
-  const stacked = health.issues.some((i) => i.check === 'stacked');
+  const fixable = health.issues.some((i) => i.check === 'stacked' || i.check === 'drawings');
 
   return (
     <div className="show-health" ref={boxRef}>
@@ -113,7 +113,7 @@ export function ShowHealthButton({ scene, onJump, onFix }: Props) {
                   </li>
                 ))}
               </ul>
-              {stacked && (
+              {fixable && (
                 <div className="show-health-foot">
                   <button
                     type="button"

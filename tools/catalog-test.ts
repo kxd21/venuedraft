@@ -34,6 +34,7 @@ import {
 } from '../src/catalog/manifest.js';
 import { applyDelta, computeDelta } from '../src/catalog/delta.js';
 import { canGenerate, generateSymbol } from '../src/catalog/symbols.js';
+import { isDrawnBackwards } from '../src/format/drawn-front.js';
 import { traceImage } from '../src/catalog/trace.js';
 import {
   containsNoText,
@@ -290,6 +291,15 @@ check('truss is drawn with bracing, not a bare rectangle', truss.paths.length > 
 
 const drape = generateSymbol(sized('drape', 240, 2));
 check('a drape run is drawn as an open wave', drape.paths.length === 1 && !drape.paths[0].closed);
+
+// At 0 degrees everything faces up the page: a chair's back, a console's
+// faders and a lectern's lip are at the bottom.
+for (const [category, name] of [['mixer', 'Yamaha QL5'], ['lighting-console', 'Road Hog 4'], ['chair', "Director's Chair"], ['podium', 'Modern Acrylic Podium']] as const) {
+  const drawn = generateSymbol({ ...sized(category, 30, 24), name });
+  const paths = drawn.paths.map((path) => path.points);
+  check(`${name} is drawn facing up the page`, !isDrawnBackwards(name, paths));
+  check(`${name} drawn upside down is caught`, isDrawnBackwards(name, paths.map((points) => points.map((n) => -n))));
+}
 
 // Every symbol must be centred, because the origin is the insertion point.
 for (const category of ['projector', 'speaker', 'chair', 'riser', 'truss', 'camera', 'person']) {

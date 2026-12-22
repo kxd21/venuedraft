@@ -28,6 +28,16 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.11',
+    date: '2026-12-22',
+    title: 'Seats and consoles face the right way',
+    changes: [
+      { kind: 'fixed', text: 'Cameras, consoles, projectors and other turned gear face the way you turned them in 3D.' },
+      { kind: 'fixed', text: "Consoles, director's chairs, executive chairs and barstools, and the acrylic podium are no longer drawn backwards." },
+      { kind: 'improved', text: 'Fix this show turns those drawings round in plans that already use them.' },
+    ],
+  },
+  {
     version: '1.4.10',
     date: '2026-12-22',
     title: 'Curved LED walls with wings, truer 3D stages, and VenueDraft opens with the AI connector running',
