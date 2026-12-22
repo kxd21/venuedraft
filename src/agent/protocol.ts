@@ -254,6 +254,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           description:
             'Only gear that stands on the floor (stacks, stands, tripods, fast-folds, trees, Genie lifts, towers) or only gear that is flown (hung from truss, bumpers, motors, clamps)',
         },
+        needsALook: {
+          type: 'boolean',
+          description:
+            'true lists only the items under the app\'s "Needs a look" filter, each with why: No size, No shape, or Symbol file missing',
+        },
         limit: num('Most items to list when a group or department is given. Default 100'),
       },
     },

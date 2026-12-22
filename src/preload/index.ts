@@ -1100,6 +1100,7 @@ const api = {
     insertTotal: number;
     insertMissing: string[];
     issues: string[];
+    needsLook: Array<{ id: string; reasons: string[] }>;
     ok: boolean;
   }> => ipcRenderer.invoke('inventory:health'),
   inventoryMergeStarter: (): Promise<{

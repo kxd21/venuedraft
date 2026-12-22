@@ -2580,6 +2580,24 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const department = typeof args.department === 'string' ? args.department : '';
             const mounting = args.mounting === 'ground' || args.mounting === 'flown' ? args.mounting : '';
             const limit = finite(args.limit) && args.limit > 0 ? Math.min(500, Math.floor(args.limit)) : 100;
+            if (args.needsALook === true) {
+              // The Inventory view's "Needs a look" filter: no size, no shape, or a lost symbol file.
+              const health = ((await ctx.invoke('inventory:health')) ?? {}) as {
+                needsLook?: Array<{ id: string; reasons: string[] }>;
+              };
+              const why = new Map((health.needsLook ?? []).map((row) => [row.id, row.reasons] as const));
+              const flagged = rows.filter((item) => why.has(item.id));
+              return {
+                ok: true,
+                result: {
+                  found: flagged.length,
+                  items: flagged.slice(0, limit).map((item) => ({ ...brief(item), needs: why.get(item.id) })),
+                  note: flagged.length
+                    ? 'update_inventory_item sets a size; a shape comes from the starter library or the item editor in the app.'
+                    : 'nothing in the inventory needs a look',
+                },
+              };
+            }
             if (group || department || mounting) {
               const picked = rows
                 .filter((item) => !mounting || mountingOf(item) === mounting)

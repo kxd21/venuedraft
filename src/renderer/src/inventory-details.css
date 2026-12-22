@@ -270,3 +270,84 @@ canvas.item-view-3d:active { cursor: grabbing; }
   border: 1.5px solid var(--ink-2);
 }
 .inv-mount-head .num { color: var(--ink-3); font-weight: 500; }
+
+/* ── Inventory tidy (usability audit, package E) ──────────────────────── */
+
+/* Section heads read as sentences, not shouted labels. */
+.inv-dept-head {
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+/* A gray drawn stand-in where there is no outline to show. */
+.inv-thumb-standin {
+  width: 24px;
+  height: 24px;
+}
+
+.inv-thumb-standin rect {
+  fill: color-mix(in srgb, var(--ink-3) 10%, transparent);
+  stroke: var(--ink-3);
+  stroke-width: 1.2;
+  vector-effect: non-scaling-stroke;
+}
+
+.inv-thumb-standin.is-missing rect {
+  fill: none;
+  stroke-dasharray: 3 2.5;
+}
+
+/* Drawn outlines are gray too: blue is for selection only. */
+.inv-thumb-outline {
+  fill: color-mix(in srgb, var(--ink-3) 10%, transparent);
+}
+
+/* Why an item is under Needs a look. */
+.inv-item-meta .inv-needs-look {
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--warn, #a64b00) 45%, transparent);
+  border-radius: 999px;
+  color: var(--warn, #a64b00);
+  font-size: 11px;
+  text-transform: none;
+}
+
+.app[data-theme='dark'] .inv-item-meta .inv-needs-look {
+  border-color: rgba(255, 214, 10, 0.4);
+  color: #ffd60a;
+}
+
+/* Row actions appear on hover or keyboard focus; Remove lives in the ⋯ menu. */
+.inv-row .gear-actions {
+  opacity: 0;
+}
+
+.inv-row:hover .gear-actions,
+.inv-row:focus-within .gear-actions,
+.inv-row .gear-actions:has([aria-expanded='true']) {
+  opacity: 1;
+}
+
+@media (hover: none) {
+  .inv-row .gear-actions {
+    opacity: 1;
+  }
+}
+
+.inv-row-menu {
+  position: relative;
+  display: inline-flex;
+}
+
+.inv-row-menu-list {
+  top: calc(100% + 4px);
+  right: 0;
+  min-width: 210px;
+}
+
+.inventory-more-menu button.is-danger,
+.inventory-more-menu button.is-danger:hover:not(:disabled) {
+  color: var(--ds-destructive, #b42318);
+}

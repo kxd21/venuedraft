@@ -259,7 +259,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:linked-set', // get_object linked
     'inventory:place', // place_items
     'inventory:get-photo', // search_library
-    'inventory:health', // search_library
+    'inventory:health', // list_inventory needsALook, search_library
     'versions:compare', // plan_versions list
     'recovery:list', // list_recent_plans
     'pdf:agent-reply', // read_pdf_plan's own reply path
