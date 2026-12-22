@@ -8775,7 +8775,7 @@ function seedSeatingTemplate(
         includeSeating?: boolean;
         includeGear?: boolean;
         includeAnnotations?: boolean;
-        /** Add the template's cable package to the plan's patch list (default on). */
+        /** Add the template's cable package to the patch list (default: on when the gear goes in). */
         includeCables?: boolean;
       },
     ) => {
@@ -8812,7 +8812,8 @@ function seedSeatingTemplate(
           clearManagedSeating();
         }
         let cablesAdded = 0;
-        if (options?.includeCables !== false && layout.cables?.cables.length) {
+        const withCables = options?.includeCables ?? options?.includeGear !== false;
+        if (withCables && layout.cables?.cables.length) {
           const merged = mergeCablePackage(planPatchList(), layout.cables);
           cablesAdded = merged.added;
           if (merged.added || merged.devicesChanged) setPatchList(s, merged.list, unitSystem());

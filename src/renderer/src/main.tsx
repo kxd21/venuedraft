@@ -14,6 +14,7 @@ import './loupedeck-preview.css';
 import './ui/picker.css';
 import './ui/file-row.css';
 import './cable-mode.css';
+import './templates-packet.css';
 // The app-wide design language (tokens, buttons, inputs, dialogs).
 import './ui/design.css';
 // Brand gradient (PR 102). Must load after design.css.

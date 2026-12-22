@@ -2086,6 +2086,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               },
             };
           }
+          if (args.action === 'delete') {
+            if (typeof args.id !== 'string' || !args.id) throw new Error('id is required: call layout_kits list first');
+            const reply = (await ctx.invoke('plan:delete-layout-kit', args.id)) as { ok: boolean; reason?: string };
+            if (!reply?.ok) throw new Error(reply?.reason ?? 'could not delete the template');
+            return { ok: true, result: { ok: true, deleted: args.id } };
+          }
           needPlan();
           if (args.action === 'save') {
             const name = typeof args.name === 'string' ? args.name.trim() : '';
@@ -2106,10 +2112,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 includeSeating: has('seating'),
                 includeGear: has('gear'),
                 includeAnnotations: has('notes'),
+                includeCables: has('cables'),
               }),
             );
           }
-          throw new Error('action must be list, apply or save');
+          throw new Error('action must be list, apply, save or delete');
         }
 
         case 'edit_gear': {

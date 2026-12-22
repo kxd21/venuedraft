@@ -736,8 +736,35 @@ const api = {
       gear: number;
       event?: string;
       venue?: string;
+      capacityGuests?: number;
+      seatingKinds?: Array<'theatre' | 'schoolroom' | 'round'>;
+      hasStage?: boolean;
+      extentFt?: { width: number; depth: number };
+      variantOf?: string;
+      setup?: string;
+      description?: string;
+      cables?: number;
     }>
   > => ipcRenderer.invoke('plan:list-layout-kits'),
+  deleteLayoutKit: (kitId: string): Promise<{ ok: boolean; reason?: string }> =>
+    ipcRenderer.invoke('plan:delete-layout-kit', kitId),
+  crewPacket: (request: {
+    sections?: string[];
+    planSvg?: string;
+    elevations?: Array<{ label: string; dataUrl: string }>;
+    company?: string;
+    drawnBy?: string;
+    revision?: string;
+  }): Promise<{
+    ok: boolean;
+    reason?: string;
+    cancelled?: boolean;
+    path?: string;
+    sections?: string[];
+    skipped?: Array<{ section: string; reason: string }>;
+  }> => ipcRenderer.invoke('plan:crew-packet', request),
+  pullSheetPdf: (options?: { company?: string }): Promise<{ ok: boolean; reason?: string; cancelled?: boolean; path?: string; lines?: number }> =>
+    ipcRenderer.invoke('plan:pull-sheet-pdf', options),
   loadLayoutKit: (
     kitId: string,
   ): Promise<{ ok: boolean; reason?: string; recipe?: unknown }> =>
@@ -753,6 +780,7 @@ const api = {
       includeSeating?: boolean;
       includeGear?: boolean;
       includeAnnotations?: boolean;
+      includeCables?: boolean;
     },
   ): Promise<EditReply & { placed?: number }> =>
     ipcRenderer.invoke('plan:apply-layout-recipe', recipeOrKitId, options),

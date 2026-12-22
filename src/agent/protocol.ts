@@ -1796,21 +1796,22 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'layout_kits',
     description:
-      'Saved layouts (kits): a whole room setup of stage, seating, gear and notes that can be dropped into any plan. ' +
-      'action "list" shows the kits and, when a plan is open, the suggested one for its brief and room, "apply" builds one into the open plan (fitted to the room; set replaceSeating / ' +
-      'replaceGear to clear what is there first), "save" saves the open plan as a kit named name.',
+      'Templates (layout kits): a whole room setup of stage, seating, gear, notes and an optional cable package (patch list) that can be dropped into any plan. ' +
+      'action "list" shows them with their setup (Theater, Classroom, Banquet, General Session), counts and cables, and, when a plan is open, the suggested one for its brief and room; ' +
+      '"apply" builds one into the open plan (fitted to the room; set replaceSeating / replaceGear to clear what is there first; its cables join the patch list unless include leaves out "cables"); ' +
+      '"save" saves the open plan, with its patch list, as a template named name; "delete" moves one of the user\'s own templates (id) to the Trash (ask the user first).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'apply', 'save'] },
-        id: str('Kit id from list, to apply'),
+        action: { type: 'string', enum: ['list', 'apply', 'save', 'delete'] },
+        id: str('Template id from list, to apply or delete'),
         name: str('Name for the kit when saving'),
         replaceSeating: { type: 'boolean', description: 'apply: remove the plan\'s seating first' },
         replaceGear: { type: 'boolean', description: 'apply: remove the plan\'s gear first' },
         include: {
           type: 'array',
-          items: { type: 'string', enum: ['stage', 'seating', 'gear', 'notes'] },
-          description: 'apply: only these parts of the kit (default all)',
+          items: { type: 'string', enum: ['stage', 'seating', 'gear', 'notes', 'cables'] },
+          description: 'apply: only these parts of the template (default all; cables = its cable package)',
         },
       },
       required: ['action'],
