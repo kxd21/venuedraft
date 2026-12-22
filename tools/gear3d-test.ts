@@ -959,4 +959,17 @@ for (const deg of [40, 90, 180]) {
   assert.ok(tree.build().box.min.y > truss.build().box.min.y, 'tree lights hang shallower');
 }
 
+// Uplights sit on the floor; only a PAR named as on a stand gets the tripod.
+{
+  const top = (name: string) => {
+    const k = new Kit();
+    buildGear(k, { name, w: 0.3, d: 0.3 });
+    const { min, max } = k.build().box;
+    assert.ok(min.y > -0.01, `${name} does not go through the floor (${min.y.toFixed(3)})`);
+    return max.y / 0.3048;
+  };
+  assert.ok(top('Chauvet Freedom Flex H4 IP') < 1.5, `an uplight is on the floor (${top('Chauvet Freedom Flex H4 IP').toFixed(1)} ft)`);
+  assert.ok(top('LED Par on Stand') > 5, 'a PAR on a stand is up on it');
+}
+
 console.log('gear3d tests passed');
