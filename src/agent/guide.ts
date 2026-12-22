@@ -30,6 +30,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - Plans: new_plan, open_plan (list_recent_plans gives paths), save_plan. plan_versions save before a big change so the user can go back; restore brings a snapshot back as one Undo step; rename and delete tidy them.
 - Old Room Viewer shows: fix_show lists items drawn twice on one spot; apply true removes them, then save_plan to a new path keeps a fixed copy.
 - Gear list (Gear tab): gear_list import {path} reads a pull sheet PDF; status, add rows by department, tick prep, match rows to library gear, compare against the plan, link, export-csv.
+- Checking a show against its pull sheet: gear_list compare {path} reads the pull sheet PDF and compares it with the open plan in one call, without touching the Gear tab. Count speakers and hangs from the pull sheet, not photos: hangs × boxes must equal the pull sheet total (name a hang "Kiva II array x8"). Run gear_list compare before calling a show built, and fix or explain every missing or extra row.
 - Wrong scale: scale_plan {dimensionId, lengthFt} rescales the whole plan to one known dimension.
 - Stacks and stairs: stacks attach / attach-stairs so things move together; detach to free them.
 - Saved seating looks: seating_presets list, or delete one by name.
@@ -49,6 +50,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - Drape and truss runs: place one section, then add_section on it (count for a straight run, turnDeg to turn a corner about the joint). get_object shows a section's joints and run. Where a family has no joints yet, array_grid with gapXFt 0 lays sections end to end.
 - Drape rules the app applies for you: a drape's height comes from its name (8 ft when the name gives none) and nothing stands over 30 ft ("White Drape 30'H x 10'W") or within 1 ft of the ceiling; a placed section is 10 ft unless the name gives a length. Tech drape ("10' x 4' Tech Drape", 3-5 ft) masks a FOH or tech table: it never takes screens and does not join regular runs. A screen placed in a drape run is cut into it, and in 3D the drape line stands 12 in over the tallest screen with a valance above and a skirt below each screen.
 - Line arrays: one placed line array is one hang. boxes (place_items or set_object) sets its box count ("Kiva array x4" becomes "x8"); 3D, Front/Side and weight follow. Count speakers from the pull sheet: hangs × boxes must equal the pull-sheet total; don't count from photos.
+- Perimeter lighting pipes: add_perimeter_pipe {wall: "left", fixture} flies a pipe along a wall near the ceiling with a valance (3 ft, or valanceFt 1) and lights under it; the reply says how many 10 ft valance pieces to pull.
 - Lifts: search_library "lift" (Genie personnel lifts; scissor lifts where the library has them) and place them like any gear; Front/Side and 3D show their height.
 - Named gear draws as the real fixture in Front/Side and 3D at its spec-sheet height: L-Acoustics SB15m, MAC Aura PXL, MAC ERA 800, Maverick MK3 Wash, SolaFrame 1500, Color Force II 72, Yamaha QL5, Road Hog 4, URSA Broadcast, PTZ cameras (on a pipe stand when the name says so). Other spots, profiles and washes get the matching head. get_object shows model3d for these.
 - Anywhere in space: place_items takes x, y, elevationFt (or onTopOf an id) and rotationDeg for every item, so gear can stand on a stage, ride a lift, sit on a table or hang in the air. get_object says what an item is, its width, depth and height, its height above the floor, its weight (estimated when the library has none), what it is rated to carry and what it rests on or clashes with.
@@ -76,6 +78,8 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - Prefer one fill_seating or array_grid to hundreds of single placements.
 - Ids can change after undo, reopening or a seating re-run. If an id is refused, call get_plan again.
 - When a tool refuses, its reason says what to do next. Read it rather than retrying the same call.
+- White valance on a pull sheet means a dressed pipe or truss line somewhere: find it in the photos (usually perimeter pipes on the side walls).
+- Small dark shapes near the ceiling in photos are usually lights on a pipe, not speakers; check the pull sheet first.
 
 ## Example: a 300-seat banquet with a stage
 1. new_plan {name: "Gala", widthFt: 80, depthFt: 120}
