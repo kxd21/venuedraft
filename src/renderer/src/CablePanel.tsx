@@ -8,7 +8,7 @@
  * sheet. Typing a length always wins over the plan's estimate.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import {
   PATCH_TYPES,
@@ -95,6 +95,26 @@ export function CablePanel(props: Props) {
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
   const tableRef = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(() => {
+    const saved = Number(localStorage.getItem('venuedraft.cable-dock-height'));
+    return Number.isFinite(saved) && saved >= 160 ? saved : 320;
+  });
+  useEffect(() => {
+    localStorage.setItem('venuedraft.cable-dock-height', String(Math.round(height)));
+  }, [height]);
+  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const startY = event.clientY;
+    const start = height;
+    const grip = event.currentTarget;
+    grip.setPointerCapture(event.pointerId);
+    const move = (e: PointerEvent) => setHeight(Math.max(160, Math.min(window.innerHeight * 0.75, start + startY - e.clientY)));
+    const up = () => {
+      grip.removeEventListener('pointermove', move);
+      grip.removeEventListener('pointerup', up);
+    };
+    grip.addEventListener('pointermove', move);
+    grip.addEventListener('pointerup', up);
+  };
 
   const cables = report?.cables ?? [];
   const rows = useMemo(() => new Map((report?.rows ?? []).map((r) => [r.id, r] as const)), [report]);
@@ -230,7 +250,15 @@ export function CablePanel(props: Props) {
   const pullTotal = (report?.pull ?? []).reduce((n, l) => n + l.count, 0);
 
   return (
-    <section className="cable-dock" aria-label="Cable mode">
+    <section className="cable-dock" aria-label="Cable mode" style={{ height }}>
+      <div
+        className="cable-dock-grip"
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize cable panel"
+        onPointerDown={startResize}
+        onDoubleClick={() => setHeight(320)}
+      />
       <header className="cable-dock-head">
         <div className="cable-dock-title">
           <h2>Cables</h2>
@@ -264,17 +292,19 @@ export function CablePanel(props: Props) {
             </button>
           ))}
         </div>
+        <div className="cable-dock-filter">
+            {tab === 'patch' && cables.length > 8 && (
+              <input
+                className="cable-dock-search"
+                type="search"
+                value={query}
+                placeholder="Filter"
+                aria-label="Filter cables"
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            )}
+        </div>
         <div className="cable-dock-actions">
-          {tab === 'patch' && cables.length > 8 && (
-            <input
-              className="cable-dock-search"
-              type="search"
-              value={query}
-              placeholder="Filter"
-              aria-label="Filter cables"
-              onChange={(e) => setQuery(e.target.value)}
-            />
-          )}
           <button type="button" className="btn-outline" disabled={!editable || busy} onClick={() => void importCsv()}>
             Import CSV
           </button>
@@ -350,14 +380,16 @@ export function CablePanel(props: Props) {
                       onClick={() => !active && props.onActive(cable.id, row)}
                     >
                       <td className="c-type">
-                        <i className="cable-swatch" style={{ background: patchColor(cable.type) }} aria-hidden />
-                        <Cell
-                          value={cable.type}
-                          list="cable-types"
-                          label="Cable type"
-                          disabled={!editable}
-                          onCommit={(v) => update(cable.id, (c) => ({ ...c, type: canonicalType(v) || 'Other' }))}
-                        />
+                        <div className="cable-type-cell">
+                          <i className="cable-swatch" style={{ background: patchColor(cable.type) }} aria-hidden />
+                          <Cell
+                            value={cable.type}
+                            list="cable-types"
+                            label="Cable type"
+                            disabled={!editable}
+                            onCommit={(v) => update(cable.id, (c) => ({ ...c, type: canonicalType(v) || 'Other' }))}
+                          />
+                        </div>
                       </td>
                       <td className="c-label">
                         <Cell
@@ -394,7 +426,7 @@ export function CablePanel(props: Props) {
                           onCommit={(v) => update(cable.id, (c) => ({ ...c, from: { item: v.trim(), port: c.from.port } }))}
                         />
                       </td>
-                      <td>
+                      <td className="c-port">
                         <Cell
                           value={cable.from.port}
                           list={fromPorts}
@@ -416,7 +448,7 @@ export function CablePanel(props: Props) {
                           onCommit={(v) => update(cable.id, (c) => ({ ...c, to: { item: v.trim(), port: c.to.port } }))}
                         />
                       </td>
-                      <td>
+                      <td className="c-port">
                         <Cell
                           value={cable.to.port}
                           list={toPorts}
@@ -476,11 +508,16 @@ export function CablePanel(props: Props) {
                   <tr key={line.name}>
                     <td>{line.name}</td>
                     <td className="c-type">
-                      <i className="cable-swatch" style={{ background: patchColor(line.type) }} aria-hidden />
-                      {line.type}
+                      <div className="cable-type-cell">
+                        <i className="cable-swatch" style={{ background: patchColor(line.type) }} aria-hidden />
+                        {line.type}
+                      </div>
                     </td>
                     <td className="num">{line.count}</td>
                     <td className="cable-muted">
+                      {line.type === 'HDMI' && (line.stockFt ?? 0) > 50 && (
+                        <span className="cable-dock-warn">Long for HDMI; SDI or fiber is safer. </span>
+                      )}
                       {line.stockFt == null
                         ? 'Place both ends on the plan, or type a length'
                         : line.estimated === line.count

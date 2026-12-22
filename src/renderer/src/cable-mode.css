@@ -9,9 +9,11 @@
 }
 
 .cable-dock {
+  position: relative;
   flex: 0 0 auto;
-  height: min(42vh, 380px);
-  min-height: 180px;
+  height: 320px;
+  min-height: 160px;
+  max-height: 75vh;
   display: flex;
   flex-direction: column;
   border-top: 1px solid var(--ds-border, var(--line));
@@ -21,17 +23,21 @@
 }
 
 .cable-dock-head {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    'title actions'
+    'tabs filter';
   align-items: center;
-  gap: 16px;
+  column-gap: 16px;
   padding: 10px 14px 0;
   border-bottom: 1px solid var(--ds-border, var(--line));
 }
 
 .cable-dock-title {
+  grid-area: title;
   min-width: 0;
-  flex: 1 1 auto;
-  padding-bottom: 8px;
+  padding-bottom: 6px;
 }
 
 .cable-dock-title h2 {
@@ -45,10 +51,11 @@
   color: var(--ds-muted-fg, var(--ink-2));
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 10px;
+  gap: 10px;
   align-items: center;
   white-space: nowrap;
   overflow: hidden;
+  flex-wrap: nowrap;
 }
 
 .cable-type-count {
@@ -71,16 +78,17 @@
 }
 
 .cable-dock-tabs {
-  align-self: flex-end;
-  flex: none;
+  grid-area: tabs;
+  justify-self: start;
+  margin-bottom: -1px;
 }
 
 .cable-dock-actions {
+  grid-area: actions;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 8px;
-  flex: none;
+  padding-bottom: 6px;
 }
 
 .cable-dock-actions > button {
@@ -163,7 +171,7 @@
   width: 1%;
 }
 
-.cable-table td.c-type {
+.cable-type-cell {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -186,7 +194,7 @@
 
 .cable-cell {
   width: 100%;
-  min-width: 70px;
+  min-width: 120px;
   height: 26px;
   padding: 0 6px;
   border: 1px solid transparent;
@@ -204,6 +212,15 @@
 .c-len .cable-cell {
   width: 64px;
   min-width: 0;
+}
+
+.c-label .cable-cell {
+  width: 80px;
+  min-width: 0;
+}
+
+.c-port .cable-cell {
+  min-width: 110px;
 }
 
 .cable-cell:hover:not(:disabled) {
@@ -297,4 +314,22 @@ tr:hover .cable-del,
 .cable-empty strong {
   color: var(--ds-fg, var(--ink));
   font-weight: 600;
+}
+
+.cable-dock-filter {
+  grid-area: filter;
+  justify-self: end;
+  padding-bottom: 6px;
+}
+
+.cable-dock-grip {
+  position: absolute;
+  inset: -3px 0 auto;
+  height: 6px;
+  cursor: ns-resize;
+  z-index: 2;
+}
+
+.cable-dock-grip:hover {
+  background: color-mix(in srgb, var(--ds-selection, #0b6ecb) 35%, transparent);
 }
