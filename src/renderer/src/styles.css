@@ -4138,10 +4138,19 @@ button.text-action.is-danger:hover:not(:disabled) {
 
 .recon-rows li {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 10px;
+  gap: 2px 10px;
   padding-left: 8px;
   border-left: 2px solid var(--line-strong);
+}
+
+/* How the numbers were reached: quiet, under the row it explains. */
+.recon-rows .recon-reason {
+  flex-basis: 100%;
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ink-3);
 }
 
 /* The expensive failure — on the plan but not on the truck — reads loudest. */

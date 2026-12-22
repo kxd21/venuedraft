@@ -16,12 +16,15 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, type Profile } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, type Profile } from './elevation-profiles.js';
+import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { elevationAxis } from './plan-view.js';
 import { floorHeight, type Floor, type FloorItem, type FloorsInfo } from '../../format/floors.js';
 
 const IN = UNITS_PER_INCH;
 const FT = 12 * IN;
+/** Fixtures that hang under a flown pipe they are drawn over. */
+const HANGS_UNDER_PIPE = new Set<string>(['moving-light', 'par-light', 'ellipsoidal']);
 const WALL = 8 * IN;
 const SLAB = 8 * IN;
 const PAD = 24;
@@ -169,7 +172,7 @@ export function standingHeight(name: string): number | null {
   return nameHeight(name);
 }
 
-function placeItems(
+export function placeItems(
   items: ElevationItem[],
   planView: 'front' | 'side',
   selected: ReadonlySet<number>,
@@ -247,6 +250,25 @@ function placeItems(
       selected: selected.has(item.id),
     };
   });
+  // Lights drawn over a flown pipe with no height of their own hang under it,
+  // as in 3D: their top at the pipe's underside.
+  const pipes = items
+    .map((item, i) => ({ item, p: placed[i]! }))
+    .filter(({ item, p }) => isFlownPipe(item.name) && p.profile.category === 'truss');
+  if (pipes.length) {
+    const reach = 12 * IN;
+    items.forEach((item, i) => {
+      const p = placed[i]!;
+      if (!HANGS_UNDER_PIPE.has(p.profile.category) || (item.elevation != null && item.elevation > 0)) return;
+      const pipe = pipes.find(({ item: t }) =>
+        t.id !== item.id &&
+        (t.floorBase ?? 0) === (item.floorBase ?? 0) &&
+        Math.abs(item.x - t.x) <= t.width / 2 + reach &&
+        Math.abs(item.y - t.y) <= t.height / 2 + reach,
+      );
+      if (pipe) p.bottom = pipe.p.bottom + trimHeight - PIPE_OD - p.profile.height;
+    });
+  }
   // Farthest first, so nearer gear paints over it.
   placed.sort((a, b) => a.depth - b.depth);
   return placed;
