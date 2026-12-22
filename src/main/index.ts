@@ -228,6 +228,7 @@ import {
   vdFileName,
 } from './brand.js';
 import { printHtmlToPdf, printPlanToPdf, SCALES, type PrintRequest } from './print.js';
+import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
@@ -295,6 +296,7 @@ import {
   listLayoutKits,
   loadBankPresets,
   loadLayoutKit,
+  deleteLayoutKit,
   saveBankPreset,
   saveLayoutKit,
 } from '../inventory/layout-kits.js';
@@ -2355,6 +2357,7 @@ function isSafeIpcValue(value: unknown, depth = 0): boolean {
 
 /** Channels whose public contract is a discriminated `{ok, reason}` result. */
 const RESULT_CHANNELS = new Set([
+  'plan:delete-layout-kit',
   'plan:crew-packet',
   'plan:pull-sheet-pdf',
   'control-surface:install-stream-deck',
@@ -8772,6 +8775,8 @@ function seedSeatingTemplate(
         includeSeating?: boolean;
         includeGear?: boolean;
         includeAnnotations?: boolean;
+        /** Add the template's cable package to the plan's patch list (default on). */
+        includeCables?: boolean;
       },
     ) => {
       let recipe = recipeOrKitId;
@@ -8806,9 +8811,15 @@ function seedSeatingTemplate(
         if (options?.includeSeating !== false) {
           clearManagedSeating();
         }
+        let cablesAdded = 0;
+        if (options?.includeCables !== false && layout.cables?.cables.length) {
+          const merged = mergeCablePackage(planPatchList(), layout.cables);
+          cablesAdded = merged.added;
+          if (merged.added || merged.devicesChanged) setPatchList(s, merged.list, unitSystem());
+        }
         return {
           ok: true,
-          text: result.status,
+          text: cablesAdded ? `${result.status} · ${cablesAdded} cable${cablesAdded === 1 ? '' : 's'} added to the patch list` : result.status,
           created: result.created,
           placed: result.chairsPlaced,
         };
@@ -8819,11 +8830,18 @@ function seedSeatingTemplate(
   handle('plan:save-open-as-kit', (_event, fileName?: string) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     const recipe = exportLayoutRecipe(session.loaded.document);
+    // The plan's patch list rides along as the template's cable package.
+    const patches = planPatchList();
+    if (patches.cables.length) recipe.cables = patches;
     if (fileName?.trim()) {
       recipe.identity = { ...recipe.identity, event: fileName.trim() };
     }
     return saveLayoutKit(app.getPath('userData'), recipe, fileName?.trim());
   });
+
+  handle('plan:delete-layout-kit', (_event, kitId: string) =>
+    deleteLayoutKit(app.getPath('userData'), String(kitId ?? ''), (path) => shell.trashItem(path)),
+  );
 
   handle('plan:clear-furniture', (_event, kind: 'seating' | 'gear' | 'all' = 'seating') =>
     applyEdit((s) => {

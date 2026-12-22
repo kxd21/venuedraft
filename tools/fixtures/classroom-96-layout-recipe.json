@@ -1,0 +1,246 @@
+{
+  "format": "groundplan-layout-recipe",
+  "version": 1,
+  "setup": "Classroom",
+  "description": "Breakout classroom for 96: low stage, one screen, podium and a small sound system.",
+  "identity": {
+    "event": "Classroom 96",
+    "venue": "Breakout room",
+    "roomLabel": "60' × 56'",
+    "capacityGuests": 96
+  },
+  "room": {
+    "widthFt": 60,
+    "depthFt": 56
+  },
+  "stage": [
+    {
+      "xFt": -8,
+      "yFt": -28,
+      "widthFt": 16,
+      "depthFt": 8,
+      "heightIn": 16,
+      "stairs": [
+        "left"
+      ]
+    }
+  ],
+  "seating": [
+    {
+      "kind": "schoolroom",
+      "xFt": -8.5,
+      "yFt": 3,
+      "angleDeg": 0,
+      "chair": "Chair 20.5W X 23.23D",
+      "table": "Classroom 6′ × 18″",
+      "seatSpacingFt": 2,
+      "rowSpacingFt": 5,
+      "rows": 8,
+      "perRow": 6,
+      "expectCount": 48
+    },
+    {
+      "kind": "schoolroom",
+      "xFt": 8.5,
+      "yFt": 3,
+      "angleDeg": 0,
+      "chair": "Chair 20.5W X 23.23D",
+      "table": "Classroom 6′ × 18″",
+      "seatSpacingFt": 2,
+      "rowSpacingFt": 5,
+      "rows": 8,
+      "perRow": 6,
+      "expectCount": 48
+    }
+  ],
+  "gear": [
+    {
+      "name": "Podium/Lectern",
+      "xFt": 5,
+      "yFt": -23
+    },
+    {
+      "name": "Speaker",
+      "xFt": -12,
+      "yFt": -21
+    },
+    {
+      "name": "Speaker",
+      "xFt": 12,
+      "yFt": -21
+    },
+    {
+      "name": "Mixer",
+      "xFt": 0,
+      "yFt": 25
+    }
+  ],
+  "labels": [
+    {
+      "text": "SCREEN",
+      "xFt": -20,
+      "yFt": -25
+    },
+    {
+      "text": "STAGE",
+      "xFt": 0,
+      "yFt": -25
+    },
+    {
+      "text": "FOH",
+      "xFt": 0,
+      "yFt": 26.5
+    }
+  ],
+  "dimensions": [],
+  "cables": {
+    "cables": [
+      {
+        "id": "pmxza4yj037ec",
+        "type": "HDMI",
+        "from": {
+          "item": "Presenter Laptop",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Roland V-1HD",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "pmxza4yj038x1",
+        "type": "HDMI",
+        "from": {
+          "item": "Playback Laptop",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Roland V-1HD",
+          "port": "HDMI 2"
+        }
+      },
+      {
+        "id": "pmxza4yj039dp",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1HD",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "Projector",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "pmxza4yj03a3s",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1HD",
+          "port": "Preview"
+        },
+        "to": {
+          "item": "Confidence Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "pmxza4yj03b8h",
+        "type": "XLR",
+        "from": {
+          "item": "Wireless Receiver",
+          "port": "Out 1"
+        },
+        "to": {
+          "item": "Audio Console",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "pmxza4yj03czt",
+        "type": "XLR",
+        "from": {
+          "item": "Podium Mic",
+          "port": "XLR"
+        },
+        "to": {
+          "item": "Audio Console",
+          "port": "In 2"
+        }
+      },
+      {
+        "id": "pmxza4yj03d86",
+        "type": "XLR",
+        "from": {
+          "item": "Audio Console",
+          "port": "Mix L"
+        },
+        "to": {
+          "item": "Speaker L",
+          "port": "In"
+        }
+      },
+      {
+        "id": "pmxza4yj03e1f",
+        "type": "XLR",
+        "from": {
+          "item": "Audio Console",
+          "port": "Mix R"
+        },
+        "to": {
+          "item": "Speaker R",
+          "port": "In"
+        }
+      }
+    ],
+    "devices": [
+      {
+        "name": "Presenter Laptop",
+        "zone": "Stage"
+      },
+      {
+        "name": "Confidence Monitor",
+        "zone": "Stage"
+      },
+      {
+        "name": "Podium Mic",
+        "zone": "Stage"
+      },
+      {
+        "name": "Speaker L",
+        "zone": "Stage"
+      },
+      {
+        "name": "Speaker R",
+        "zone": "Stage"
+      },
+      {
+        "name": "Playback Laptop",
+        "zone": "FOH"
+      },
+      {
+        "name": "Roland V-1HD",
+        "zone": "FOH"
+      },
+      {
+        "name": "Audio Console",
+        "zone": "FOH"
+      },
+      {
+        "name": "Wireless Receiver",
+        "zone": "FOH"
+      },
+      {
+        "name": "Projector",
+        "zone": "Projection"
+      }
+    ]
+  },
+  "expectations": {
+    "chairs": 96,
+    "requireGearNames": [
+      "Podium/Lectern",
+      "Chair 20.5W X 23.23D",
+      "Classroom 6′ × 18″"
+    ]
+  }
+}
