@@ -367,6 +367,13 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     if (deck != null) spec.height = deck * IN;
   }
 
+  // An LED wall or screen named with its size says how tall it is:
+  // "Center LED Wall 26.2' W x 14.8' H". The 9 ft default only fills in.
+  if (spec.category === 'screen') {
+    const tall = /(\d+(?:\.\d+)?)\s*(?:'|’|ft)\s*H\b/i.exec(name);
+    if (tall && Number(tall[1]) > 0) spec.height = Number(tall[1]) * FT;
+  }
+
   const seats = inferSeats(name);
   if (seats != null) spec.seats = seats;
   return spec;
