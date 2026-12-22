@@ -54,6 +54,7 @@ import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
 import { gearModel } from '../renderer/src/gear-models.js';
+import { PHONE_LENS_MM, STANDING_EYE_FT, describePose, lensFovDeg, photoCameraPose, type PhotoLook } from '../renderer/src/photo-camera.js';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const VIEW_MODES = new Set(['top', 'front', 'side', '3d']);
@@ -137,6 +138,9 @@ function frameOf(session: Session | null): Frame {
 
 /** Files trace_image accepts. */
 const TRACE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.pdf']);
+
+/** set_view arguments that place the photo-match camera. */
+const PHOTO_KEYS = ['xFt', 'yFt', 'heightFt', 'lookAtXFt', 'lookAtYFt', 'lookAtHeightFt', 'tiltDeg', 'lensMm', 'fovDeg'];
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
@@ -618,6 +622,62 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return { x: frame.originX + feetToUnits(xFt), y: frame.originY - feetToUnits(yFt) };
   };
 
+  /**
+   * set_view's photo-match camera: the eye where the photographer stood (plan
+   * feet, eye height), what they aimed at (a point, or clockwise turn and
+   * tilt; by default the stage) and their lens.
+   */
+  const photoCamera = (args: Record<string, unknown>) => {
+    if (!finite(args.xFt) || !finite(args.yFt)) {
+      throw new Error('give xFt and yFt (where the photographer stood, feet from the top-left of the room)');
+    }
+    if (args.camera !== undefined || args.zoom !== undefined) throw new Error('camera and zoom do not mix with xFt/yFt; use lensMm or fovDeg');
+    const range = (key: string, min: number, max: number, fallback: number): number => {
+      const v = args[key];
+      if (v === undefined) return fallback;
+      if (!finite(v) || v < min || v > max) throw new Error(`${key} must be a number from ${min} to ${max}`);
+      return v;
+    };
+    const heightFt = range('heightFt', 0.5, 300, STANDING_EYE_FT);
+    if (args.lensMm !== undefined && args.fovDeg !== undefined) throw new Error('give lensMm or fovDeg, not both');
+    const lensMm = range('lensMm', 8, 600, PHONE_LENS_MM);
+    const fovDeg = args.fovDeg !== undefined ? range('fovDeg', 3, 120, 0) : lensFovDeg(lensMm);
+    const eye = at(args.xFt, args.yFt);
+    let look: PhotoLook;
+    if (args.lookAtXFt !== undefined || args.lookAtYFt !== undefined) {
+      if (!finite(args.lookAtXFt) || !finite(args.lookAtYFt)) throw new Error('give both lookAtXFt and lookAtYFt');
+      if (args.turnDeg !== undefined || args.tiltDeg !== undefined) throw new Error('give lookAtXFt/lookAtYFt or turnDeg/tiltDeg, not both');
+      const p = at(args.lookAtXFt, args.lookAtYFt);
+      look = { x: p.x, y: p.y, heightFt: range('lookAtHeightFt', -50, 300, 4) };
+    } else if (args.turnDeg !== undefined || args.tiltDeg !== undefined) {
+      if (args.turnDeg !== undefined && !finite(args.turnDeg)) throw new Error('turnDeg must be a number');
+      look = { turnDeg: finite(args.turnDeg) ? args.turnDeg : 0, tiltDeg: range('tiltDeg', -89, 89, 0) };
+    } else {
+      // Nothing to aim at: the stage (or the middle of the room), 4 ft up.
+      const session = ctx.session();
+      const room = session ? readRoom(session.scene) : null;
+      const [x, y] = room?.stage ?? (room ? [(room.minX + room.maxX) / 2, (room.minY + room.maxY) / 2] : [eye.x, eye.y + 1]);
+      look = { x, y, heightFt: range('lookAtHeightFt', -50, 300, 4) };
+    }
+    if ('x' in look && Math.hypot(look.x - eye.x, look.y - eye.y) < 1 && Math.abs(look.heightFt - heightFt) < 0.1) {
+      throw new Error('the camera and the point it looks at are the same spot');
+    }
+    const pose = photoCameraPose({ x: eye.x, y: eye.y, heightFt, look, fovDeg });
+    const seen = describePose(pose);
+    return {
+      pose,
+      report: {
+        xFt: args.xFt,
+        yFt: args.yFt,
+        heightFt: seen.heightFt,
+        turnDeg: seen.turnDeg,
+        tiltDeg: seen.tiltDeg,
+        fovDeg: seen.fovDeg,
+        ...(args.fovDeg === undefined ? { lensMm } : {}),
+      },
+    };
+  };
+
   const finish = (reply: EditReply, extra?: Record<string, unknown>): BridgeCallReply => {
     if (reply.doc) ctx.showDoc(reply.doc, false);
     if (!reply.ok) return { ok: false, reason: reply.reason ?? (reply.cancelled ? 'the user cancelled' : 'refused') };
@@ -977,23 +1037,27 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         }
 
         case 'set_view': {
-          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
+          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined && !PHOTO_KEYS.some((key) => args[key] !== undefined);
           if (!sizeOnly) needPlan();
-          const camera = ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
+          const photo = PHOTO_KEYS.some((key) => args[key] !== undefined) ? photoCamera(args) : null;
+          const camera = photo != null || ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
           const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || args.graphics != null || camera;
-          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present');
+          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present, xFt/yFt');
           if (args.graphics != null && !['auto', 'high', 'fast'].includes(String(args.graphics))) throw new Error('graphics must be auto, high or fast');
           if (typeof args.mode === 'string' && !VIEW_MODES.has(args.mode)) throw new Error('mode must be top, front, side or 3d');
           const { camera: cam, turnDeg, zoom, walls3d, ...rest } = args;
+          for (const key of PHOTO_KEYS) delete rest[key];
           let view = await ui('view.set', rest);
           if (camera) {
             if (view.mode !== '3d') {
               view = await ui('view.set', { mode: '3d' });
               await pause(1200);
             }
-            view = await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
+            view = photo
+              ? await ui('view.camera', { pose: photo.pose, walls3d })
+              : await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
           }
-          return { ok: true, result: { ok: true, ...view } };
+          return { ok: true, result: { ok: true, ...view, ...(photo ? { photoCamera: photo.report } : {}) } };
         }
 
         case 'trace_image': {
