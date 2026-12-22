@@ -508,19 +508,24 @@ export function readRoom(scene: Scene): Room3D {
     // early AI-built plans saved the turn mirrored). Steps set at 45 degrees in
     // a stage corner otherwise climbed from the side nearest the audience.
     const planFront = s.kind === 'chair' || s.kind === 'stairs' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
-    // Gear that faces the audience or the stage picks its front as if it were
-    // unturned, then keeps the turn it was given. Picking the side nearest the
-    // target after the turn undid any turn of 45 degrees or more: a speaker
-    // turned 90 degrees in 3D snapped straight back.
+    // Gear someone turned keeps that turn as its front, the same way chairs
+    // do: unturned it faces up the page, so a camera or console turned 180
+    // degrees faces down it, and a speaker turned 90 degrees in 3D stays
+    // turned. Gear that was never turned (most Room Viewer plans) still
+    // faces the side of its outline nearest the audience or the stage.
     const turn = scene.turns?.[s.id];
-    const shift = s.kind !== 'chair' && s.kind !== 'stairs' && turn != null && Number.isFinite(turn) ? turn : 0;
+    const turned = turn != null && Number.isFinite(turn) && Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) > 1e-3;
+    const gearFront = planFront == null && turned && s.kind !== 'chair' && s.kind !== 'stairs' ? chairFrontFromTurn(turn, rect.angle) : null;
+    const gearFrontOk = gearFront != null && sides.some((a) => Math.abs(Math.atan2(Math.sin(a - gearFront), Math.cos(a - gearFront))) < (10 * Math.PI) / 180);
     if (planFront != null) {
       facing = planFront;
+    } else if (gearFrontOk) {
+      facing = gearFront!;
     } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
       const want = Math.atan2(target[1] - rect.cy, target[0] - rect.cx);
       let bestDiff = Infinity;
       for (const a of sides) {
-        const diff = Math.abs(Math.atan2(Math.sin(a - shift - want), Math.cos(a - shift - want)));
+        const diff = Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)));
         if (diff < bestDiff) {
           bestDiff = diff;
           facing = a;

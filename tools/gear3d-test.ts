@@ -627,10 +627,18 @@ for (const deg of [40, 90, 180]) {
   // A speaker turned 90 degrees (as a turn in 3D does) keeps that turn: it
   // faces sideways, not back at the audience.
   const turnedSpeaker = id;
-  deck('QSC K12.2 Speaker', 90 * FT, 40 * FT, 1.5 * FT, 2 * FT);
+  deck('QSC K12.2 Speaker', 20 * FT, 40 * FT, 1.5 * FT, 2 * FT);
   turns[turnedSpeaker] = Math.PI / 2;
   const plainSpeaker = id;
-  deck('QSC K12.2 Speaker', 95 * FT, 40 * FT, 2 * FT, 1.5 * FT);
+  deck('QSC K12.2 Speaker', 25 * FT, 40 * FT, 2 * FT, 1.5 * FT);
+  // A camera and a console in the audience turned 180 degrees, as the
+  // Bentley plan sets them, look at the stage (1.4.10 turned them round).
+  const turnedCamera = id;
+  deck('Blackmagic URSA Broadcast G2 Camera on Tripod', 70 * FT, 60 * FT, 3 * FT, 2.7 * FT);
+  turns[turnedCamera] = Math.PI;
+  const turnedConsole = id;
+  deck('Yamaha QL5', 80 * FT, 60 * FT, 2.7 * FT, 1.85 * FT);
+  turns[turnedConsole] = Math.PI;
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -652,7 +660,8 @@ for (const deg of [40, 90, 180]) {
   for (const c of left) assert.ok(near(byId.get(c)!.facing, angled + Math.PI / 2), 'side-section chairs keep their 15 degree angle');
   assert.ok(near(byId.get(backward)!.facing, Math.PI / 2), 'a chair the plan turns backward shows backward');
   const audienceWay = byId.get(plainSpeaker)!.facing;
-  assert.ok(near(byId.get(turnedSpeaker)!.facing, audienceWay + Math.PI / 2), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
+  assert.ok(near(byId.get(turnedSpeaker)!.facing, Math.PI) && !near(audienceWay, Math.PI), `a speaker turned 90 degrees faces where its turn points, not the audience (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
+  for (const g of [turnedCamera, turnedConsole]) assert.ok(near(byId.get(g)!.facing, -Math.PI / 2), `${byId.get(g)!.name} turned 180 degrees faces the stage (got ${(byId.get(g)!.facing * 180 / Math.PI).toFixed(0)})`);
   assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');
   assert.equal(chairFrontFromTurn(undefined, 0), null);
   assert.equal(chairFrontFromTurn(0.3, 0), null, '17 degrees off every side of the outline');
