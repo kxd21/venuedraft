@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
+import { routeKey, routePatchLines, type RoutePath } from './patch-routes';
 import type { Scene, ScenePrimitive } from '../../format/scene.js';
 import { classify } from '../../inventory/classify.js';
 import { resolveStyle, type DrawingStyle } from '../../format/style.js';
@@ -877,6 +878,16 @@ export function PlanCanvas({
     return result;
   }, [prepared, visibleLayers]);
 
+  /** Wall objects, which cable runs in Cable mode go round instead of through. */
+  const wallIds = useMemo(() => {
+    const ids = new Set<number>();
+    for (const item of prepared) {
+      const p = item.primitive;
+      if (p.discipline === 'architecture' && (p.type === 'line' || p.type === 'polyline')) ids.add(p.selectId);
+    }
+    return ids;
+  }, [prepared]);
+
   /**
    * Walls, free lines and dimension ends a drag or a drawing click can snap
    * to. Built once per layer change, like `objectBounds`.
@@ -1668,7 +1679,7 @@ export function PlanCanvas({
 
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
-    if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view);
+    if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view, wallIds);
 
     // One editable object in select mode gets the real transform frame; every
     // other case keeps the plain highlight.
@@ -2036,6 +2047,7 @@ export function PlanCanvas({
     placeOnLabel,
     warningIds,
     patchLines,
+    wallIds,
     stackSet,
     showStackPeek,
     handlesLive,
@@ -4254,73 +4266,132 @@ function drawTransformFrame(
   ctx.restore();
 }
 
-/** Red dashed outlines round items the plan warns about. */
 /**
- * Cable mode: one line between each pair of patched gear, in the cable type's
- * color, with a count where several cables share the pair. Lines between the
- * same two items are fanned apart so SDI and HDMI side by side both show.
+ * Cable mode: cables drawn the way a crew runs them (see patch-routes.ts):
+ * square to the room, around gear and seating, bundled into shared runs.
+ * Where several types share a run they sit side by side in fixed lanes, one
+ * per color. A count shows where several cables share one pair of gear.
  */
+let patchRouteCache: {
+  signature: string;
+  bounds: unknown;
+  walls: unknown;
+  routes: Map<string, RoutePath>;
+} | null = null;
+
 function drawPatchLines(
   ctx: CanvasRenderingContext2D,
   bounds: Map<number, { minX: number; minY: number; maxX: number; maxY: number }>,
   lines: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean }>,
   view: View,
+  walls: ReadonlySet<number>,
 ): void {
-  const centre = (id: number) => {
-    const b = bounds.get(id);
-    if (!b) return null;
-    return { x: ((b.minX + b.maxX) / 2) * view.scale + view.offsetX, y: screenY(view, (b.minY + b.maxY) / 2) };
+  // Routing only changes with the plan or the patch list, not with pan/zoom.
+  // Selecting a cable only changes which line is bold, so it keeps the routes.
+  const signature = lines.map(routeKey).join(',');
+  const cache = patchRouteCache;
+  if (!cache || cache.signature !== signature || cache.bounds !== bounds || cache.walls !== walls) {
+    patchRouteCache = { signature, bounds, walls, routes: routePatchLines(lines, bounds, UNITS_PER_FOOT, walls) };
+  }
+  const routes = patchRouteCache!.routes;
+  const LANE = 3;
+  const toScreen = (p: { x: number; y: number }) => ({ x: p.x * view.scale + view.offsetX, y: screenY(view, p.y) });
+
+  // Lanes: runs on the same street (same x for uprights, same y for
+  // crossings) get one lane per color, centered on the street.
+  const segKey = (p: { x: number; y: number }, q: { x: number; y: number }) =>
+    Math.abs(p.x - q.x) < 1e-6 ? `v${Math.round(p.x)}` : Math.abs(p.y - q.y) < 1e-6 ? `h${Math.round(p.y)}` : '';
+  const colorsOn = new Map<string, string[]>();
+  for (const line of lines) {
+    const path = routes.get(routeKey(line));
+    if (!path) continue;
+    for (let i = 1; i < path.length; i++) {
+      const key = segKey(path[i - 1]!, path[i]!);
+      if (!key) continue;
+      const list = colorsOn.get(key) ?? [];
+      if (!list.includes(line.color)) list.push(line.color);
+      colorsOn.set(key, list);
+    }
+  }
+  for (const list of colorsOn.values()) list.sort();
+  const lane = (key: string, color: string) => {
+    const list = colorsOn.get(key);
+    if (!list || list.length < 2) return 0;
+    return (list.indexOf(color) - (list.length - 1) / 2) * LANE;
   };
-  const fan = new Map<string, number>();
+
   ctx.save();
   ctx.lineCap = 'round';
-  const ordered = [...lines].sort((a, b) => Number(a.active) - Number(b.active));
+  ctx.lineJoin = 'round';
+  const ordered = [...lines].sort((p, q) => Number(p.active) - Number(q.active));
   for (const line of ordered) {
-    const a = centre(line.fromId);
-    const b = centre(line.toId);
-    if (!a || !b) continue;
-    const pair = line.fromId < line.toId ? `${line.fromId}|${line.toId}` : `${line.toId}|${line.fromId}`;
-    const n = fan.get(pair) ?? 0;
-    fan.set(pair, n + 1);
-    const len = Math.hypot(b.x - a.x, b.y - a.y) || 1;
-    const off = (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 5;
-    const nx = (-(b.y - a.y) / len) * off;
-    const ny = ((b.x - a.x) / len) * off;
-    const midX = (a.x + b.x) / 2 + nx;
-    const midY = (a.y + b.y) / 2 + ny;
-    ctx.globalAlpha = line.active ? 1 : 0.85;
-    ctx.strokeStyle = line.color;
-    ctx.lineWidth = line.active ? 3.5 : 1.75;
+    const path = routes.get(routeKey(line));
+    if (!path || path.length < 2) continue;
+    const c = line.color;
+    // Offset each leg sideways by its lane; corners take both offsets.
+    const legs = path.slice(1).map((q, i) => {
+      const p = path[i]!;
+      const key = segKey(p, q);
+      return { vertical: key.startsWith('v'), off: key ? lane(key, c) : 0 };
+    });
+    const pts = path.map((p, i) => {
+      const s = toScreen(p);
+      const before = legs[i - 1];
+      const after = legs[i];
+      for (const leg of [before, after]) {
+        if (!leg) continue;
+        if (leg.vertical) s.x += leg.off;
+        else s.y += leg.off;
+      }
+      return s;
+    });
+    ctx.globalAlpha = line.active ? 1 : 0.8;
+    ctx.strokeStyle = c;
+    ctx.lineWidth = line.active ? 3.5 : 1.5;
     ctx.beginPath();
-    ctx.moveTo(a.x + nx, a.y + ny);
-    ctx.quadraticCurveTo(midX + nx, midY + ny, b.x + nx, b.y + ny);
+    ctx.moveTo(pts[0]!.x, pts[0]!.y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i]!;
+      const next = pts[i + 1]!;
+      const prev = pts[i - 1]!;
+      const room = Math.min(Math.hypot(p.x - prev.x, p.y - prev.y), Math.hypot(next.x - p.x, next.y - p.y)) / 2;
+      ctx.arcTo(p.x, p.y, next.x, next.y, Math.min(6, room));
+    }
+    const last = pts[pts.length - 1]!;
+    ctx.lineTo(last.x, last.y);
     ctx.stroke();
-    ctx.fillStyle = line.color;
-    for (const p of [a, b]) {
+    ctx.fillStyle = c;
+    for (const p of [pts[0]!, last]) {
       ctx.beginPath();
-      ctx.arc(p.x + nx, p.y + ny, line.active ? 4 : 2.5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, line.active ? 4 : 2.25, 0, Math.PI * 2);
       ctx.fill();
     }
-    if (line.count > 1 || line.active) {
-      const text = line.count > 1 ? `×${line.count}` : '';
-      if (text) {
-        ctx.font = '600 10px -apple-system, "Segoe UI", system-ui, sans-serif';
-        const w = ctx.measureText(text).width + 8;
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = line.color;
-        ctx.beginPath();
-        ctx.roundRect(midX + nx - w / 2, midY + ny - 8, w, 16, 8);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.textAlign = 'center';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(text, midX + nx, midY + ny + 0.5);
+    if (line.count > 1) {
+      // On the run's longest leg, where it is easiest to read.
+      let best = 0;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const len = Math.hypot(pts[i + 1]!.x - pts[i]!.x, pts[i + 1]!.y - pts[i]!.y);
+        if (len > Math.hypot(pts[best + 1]!.x - pts[best]!.x, pts[best + 1]!.y - pts[best]!.y)) best = i;
       }
+      const mx = (pts[best]!.x + pts[best + 1]!.x) / 2;
+      const my = (pts[best]!.y + pts[best + 1]!.y) / 2;
+      const text = `×${line.count}`;
+      ctx.font = '600 10px -apple-system, "Segoe UI", system-ui, sans-serif';
+      const w = ctx.measureText(text).width + 8;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.roundRect(mx - w / 2, my - 7, w, 14, 7);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, mx, my + 0.5);
     }
   }
   ctx.restore();
 }
 
+/** Red dashed outlines round items the plan warns about. */
 function drawWarningFrames(
   ctx: CanvasRenderingContext2D,
   bounds: Map<number, { minX: number; minY: number; maxX: number; maxY: number }>,
