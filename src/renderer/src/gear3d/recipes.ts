@@ -50,6 +50,9 @@ const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
 const FLOOR_COVER = /\b(carpet|rug|runner|marley|turf)\b(?!\s*(kicker|tape|cleaner|covers?)\b)/i;
 /** Hard surrounds and fascia panels (a "White DSM Hardset Surround"). */
 const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
+/** A PAR or uplight stands on the floor unless its name puts it on a stand. */
+const ON_STAND = /\b(stand|tripod|on pole)\b/i;
+
 /** Fills and foldback set straight on the floor or the stage lip, with no tripod. */
 const FLOOR_SPEAKER = /\b(front|lip|center|centre|in)\s*-?\s*fills?\b|\bfold\s*-?\s*back\b|\bwedges?\b|\blip\s*fill/i;
 /** A speaker on a pole over a sub ("K8.2 on Sub Pole"): a bare pole, no tripod legs. */
@@ -216,6 +219,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
     case 'ellipsoidal':
       if (input.hung) hungFixture(k, w, d, kind === 'ellipsoidal', input.tilt ?? 45);
       else if (input.mounted) k.group({ at: [0, -6 * FT, 0] }, (k) => fixtureOnStand(k, w, d, kind === 'ellipsoidal', true));
+      else if (kind === 'par-light' && !ON_STAND.test(name)) floorPar(k, w, d);
       else fixtureOnStand(k, w, d, kind === 'ellipsoidal');
       return true;
     case 'light-batten':
@@ -923,6 +927,18 @@ function hungMover(k: Kit, w: number, d: number): void {
   k.group({ at: [0, -0.5, 0], rot: [45, 0, 0] }, (k) => {
     k.group({ rot: [90, 0, 0] }, (k) => k.cyl(0.13, 0.32, { at: [0, -0.16, 0], r2: 0.1, mat: 'satin:black' }));
     k.group({ at: [0, 0, 0.165], rot: [90, 0, 0] }, (k) => k.cyl(0.1, 0.004, { mat: 'glow:lamp' }));
+  });
+}
+
+/** An uplight or PAR on the floor, as in the Front and Side views: a low yoke with the head tipped up. */
+function floorPar(k: Kit, w: number, d: number): void {
+  const size = Math.min(Math.max(Math.min(w, d), 0.15), 0.35);
+  const pivot = size * 0.6;
+  k.box(size, 0.02, size * 0.8, { at: [0, 0, 0], mat: 'satin:black', r: 0.004 });
+  k.mirrorX((k) => k.box(0.015, pivot, 0.04, { at: [size / 2 - 0.008, 0.01, 0], mat: 'satin:black' }));
+  k.group({ at: [0, pivot, 0], rot: [-65, 0, 0] }, (k) => {
+    k.box(size * 0.82, size * 0.82, size * 0.7, { at: [0, -size * 0.41, 0], mat: 'satin:black', r: 0.015 });
+    k.group({ at: [0, 0, size * 0.35 + 0.002], rot: [90, 0, 0] }, (k) => k.cyl(size * 0.33, 0.004, { mat: 'glow:lamp' }));
   });
 }
 

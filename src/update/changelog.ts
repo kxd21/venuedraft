@@ -34,6 +34,7 @@ export const CHANGELOG: ReleaseEntry[] = [
     changes: [
       { kind: 'fixed', text: 'Cameras, consoles, projectors and other turned gear face the way you turned them in 3D.' },
       { kind: 'fixed', text: "Consoles, director's chairs, executive chairs and barstools, and the acrylic podium are no longer drawn backwards." },
+      { kind: 'fixed', text: 'Uplights and PARs sit on the floor in 3D, not on tall stands.' },
       { kind: 'improved', text: 'Fix this show turns those drawings round in plans that already use them.' },
     ],
   },
