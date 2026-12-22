@@ -458,6 +458,8 @@ import { agentBridgeStatus, startAgentBridge, stopAgentBridge, type AgentDispatc
 import { createAgentDispatcher, spatialItems } from './agent-tools.js';
 import { isAgentTool, unknownArguments, type BridgeCallReply } from '../agent/protocol.js';
 import { runMcpStdio } from '../agent/mcp-stdio.js';
+import { bundlePathFromExec, handoffOpenArgs, makeHandoffGate } from './mcp-handoff.js';
+import { spawn as spawnProcess } from 'node:child_process';
 import { installShapeCatalog } from './shape-libraries.js';
 import {
   unavailableMessage,
@@ -482,6 +484,29 @@ if (MCP_MODE) {
   console.info = console.error;
   app.dock?.hide();
   void runMcpStdio({ version: app.getVersion() }).then(() => app.exit(0));
+  // macOS sends a click on the VenueDraft icon (or a double-clicked plan) to
+  // this hidden copy when it is the one running; start a real copy instead.
+  if (process.platform === 'darwin') {
+    const bundle = bundlePathFromExec(process.execPath);
+    const gate = makeHandoffGate();
+    const handOff = (target?: { file?: string; url?: string }): void => {
+      if (!bundle || !gate()) return;
+      try {
+        spawnProcess('/usr/bin/open', handoffOpenArgs(bundle, target), { detached: true, stdio: 'ignore' }).unref();
+      } catch (err) {
+        console.error('[mcp] could not open VenueDraft:', err);
+      }
+    };
+    app.on('activate', () => handOff());
+    app.on('open-file', (event, file) => {
+      event.preventDefault();
+      handOff({ file });
+    });
+    app.on('open-url', (event, url) => {
+      event.preventDefault();
+      handOff({ url });
+    });
+  }
 }
 
 /**
@@ -11019,6 +11044,7 @@ app.on('open-url', (event, url) => {
 // Opening a plan by double-click / "Open With" on macOS.
 app.on('open-file', (event, path) => {
   event.preventDefault();
+  if (MCP_MODE) return; // handed to a real copy above
   dispatchOpenPath(path);
   // Before startup has made the window, the path waits in pendingOpenPath and
   // that window shows it. Only a later request (all windows closed on macOS)
