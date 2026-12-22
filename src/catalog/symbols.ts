@@ -402,6 +402,22 @@ export function generateSymbol(product: CatalogProduct): GeneratedSymbol {
     }
 
     case 'riser': {
+      // A triangle deck is a right triangle with its square corner at the
+      // back left, legs at its three corners (Staging Dimensions 4').
+      const shape = `${product.name ?? ''} ${product.model ?? ''} ${JSON.stringify(product.specifications ?? {})}`;
+      if (/\btriang(le|ular)\b/i.test(shape)) {
+        paths.push({ points: [-hw, -hd, hw, -hd, -hw, hd], closed: true });
+        const rail = Math.min(width, depth) * 0.04;
+        const k = rail * (1 + Math.SQRT2);
+        paths.push({ points: [-hw + rail, -hd + rail, hw - k, -hd + rail, -hw + rail, hd - k], closed: true });
+        const leg = Math.min(width, depth) * 0.05;
+        const inset = rail + leg;
+        for (const [x, y] of [[-hw + inset, -hd + inset], [hw - inset * 2.6, -hd + inset], [-hw + inset, hd - inset * 2.6]]) {
+          paths.push(rect(x - leg / 2, y - leg / 2, x + leg / 2, y + leg / 2));
+        }
+        basis = 'triangle deck';
+        break;
+      }
       paths.push(rect(-hw, -hd, hw, hd));
       // Frame rail inside the deck and the leg sockets at each corner, which
       // is how a stage deck reads on a plan.
