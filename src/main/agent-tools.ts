@@ -38,7 +38,7 @@ import { findSavedView, parseSavedViews } from '../format/saved-views.js';
 import { classifyFurnitureName, countFurniture } from '../renderer/src/furniture-counts.js';
 import { readRoom } from '../renderer/src/gear3d/placement.js';
 import { showHealth } from '../renderer/src/gear3d/show-health.js';
-import { findDuplicateItems } from '../format/fix-show.js';
+import { findBackwardDrawings, findDuplicateItems } from '../format/fix-show.js';
 import { ITEM_SOURCES, SCHEDULE_FIELDS, SOURCE_FIELD, type ItemSource, type ScheduleEntry } from '../format/schedule.js';
 import { planPerimeter, SIDES, type Side } from '../format/perimeter.js';
 import { cleanSets, isInSet, neverTogether, setNames } from '../format/sets.js';
@@ -1624,10 +1624,20 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'fix_show': {
           const session = needPlan();
           const fixes = findDuplicateItems(session.scene);
-          if (args.apply !== true || !fixes.length) {
-            return { ok: true, result: { duplicates: fixes, note: fixes.length ? 'call again with apply true to remove them' : 'no items are drawn twice' } };
+          const doubled = new Set(fixes.map((f) => f.id));
+          const backward = findBackwardDrawings(session.scene).filter((b) => !doubled.has(b.id));
+          if (args.apply !== true || (!fixes.length && !backward.length)) {
+            const note = fixes.length || backward.length ? 'call again with apply true to fix them' : 'nothing to fix';
+            return { ok: true, result: { duplicates: fixes, drawnBackwards: backward, note } };
           }
-          return finish(await call('edit:batch', 'delete', fixes.map((f) => f.id)), { removed: fixes });
+          // Turn the drawings first: removing items leaves the other ids alone,
+          // but a refused turn should stop before anything is deleted.
+          let reply: unknown = null;
+          if (backward.length) {
+            reply = await call('edit:batch', 'turn-drawing', backward.map((b) => b.id));
+            if (!fixes.length || (reply as { ok?: boolean })?.ok === false) return finish(reply as Parameters<typeof finish>[0], { removed: [], turnedRound: backward });
+          }
+          return finish(await call('edit:batch', 'delete', fixes.map((f) => f.id)), { removed: fixes, turnedRound: backward });
         }
 
         case 'gear_list': {
@@ -3516,7 +3526,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'show_health': {
           const session = needPlan();
           const frame = frameOf(session);
-          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene));
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene), findBackwardDrawings(session.scene));
           const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
           const guesses = (await sources(session)).filter((s) => s.source === 'guess');
           return {

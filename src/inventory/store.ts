@@ -23,6 +23,8 @@ import {
   type SizeSource,
 } from './model.js';
 import { straightenIcon, type CatalogIcon } from '../catalog/icon.js';
+import { isDrawnBackwards } from '../format/drawn-front.js';
+import { MODERN_GEAR_MAP_REASON } from './library-pack.js';
 import { doorIcon, doorSwingFromName } from '../format/synthesize.js';
 
 export const INVENTORY_FILENAME = 'inventory.json';
@@ -156,6 +158,21 @@ function straightenHarvestedIcon(item: Record<string, unknown>): boolean {
 }
 
 /**
+ * Turns round the consoles, chairs and lecterns VenueDraft drew upside down up
+ * to 1.4.10, in libraries already installed. Only our own drawings: a user's
+ * trace is theirs.
+ */
+function turnBackwardIcon(item: Record<string, unknown>): boolean {
+  if (item.mapReason !== MODERN_GEAR_MAP_REASON) return false;
+  const icon = record(item.tracedIcon) as unknown as CatalogIcon | null;
+  if (!icon || !Array.isArray(icon.paths)) return false;
+  if (!icon.paths.every((p) => p && Array.isArray(p.points) && p.points.every((n) => typeof n === 'number'))) return false;
+  if (!isDrawnBackwards(String(item.name), icon.paths.map((p) => p.points))) return false;
+  item.tracedIcon = { ...icon, paths: icon.paths.map((p) => ({ ...p, points: p.points.map((n) => (n === 0 ? 0 : -n)) })) };
+  return true;
+}
+
+/**
  * Migrates a parsed inventory without dropping unknown, forward-compatible
  * item fields. Unique existing IDs remain stable; missing/duplicate IDs get a
  * deterministic replacement based on name and position.
@@ -283,6 +300,7 @@ export function migrateInventory(value: unknown): {
       report.straightenedIcons = (report.straightenedIcons ?? 0) + 1;
       report.changed = true;
     }
+    if (turnBackwardIcon(item)) report.changed = true;
 
     // Doors harvested from empty plan husks kept a lone box silhouette — replace
     // with the synthesized jamb/leaf/swing mark so the palette matches place.

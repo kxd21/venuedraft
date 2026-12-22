@@ -955,6 +955,17 @@ export function rotateNode(doc: RVDocument, node: RVNode, radians: number): Edit
 }
 
 /**
+ * Turns an item's drawing half round and leaves its saved turn alone, for
+ * shapes the library drew upside down (drawn-front.ts).
+ */
+export function turnDrawingRound(doc: RVDocument, node: RVNode): EditResult {
+  const geometry = node.cls === 'RVShape' && !isLibraryShape(node) ? node.children.find((c) => c.cls === 'RVGeometry') : null;
+  if (!geometry || !transformGeometry(doc, geometry, (x, y) => [-x, -y])) return { ok: false, reason: 'this item has no outline to turn' };
+  refreshShapeBounds(doc, node);
+  return { ok: true };
+}
+
+/**
  * Scales a placed item about its centre.
  *
  * Scale factors are relative to the item's current size, so 2 doubles it.
