@@ -501,13 +501,19 @@ export function readRoom(scene: Scene): Room3D {
     // draws it. Guess only when there is none, or when it doesn't line up with
     // the outline (some early AI-built plans saved the turn mirrored).
     const planFront = s.kind === 'chair' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
+    // Gear that faces the audience or the stage picks its front as if it were
+    // unturned, then keeps the turn it was given. Picking the side nearest the
+    // target after the turn undid any turn of 45 degrees or more: a speaker
+    // turned 90 degrees in 3D snapped straight back.
+    const turn = scene.turns?.[s.id];
+    const shift = s.kind !== 'chair' && turn != null && Number.isFinite(turn) ? turn : 0;
     if (planFront != null) {
       facing = planFront;
     } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
       const want = Math.atan2(target[1] - rect.cy, target[0] - rect.cx);
       let bestDiff = Infinity;
       for (const a of sides) {
-        const diff = Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)));
+        const diff = Math.abs(Math.atan2(Math.sin(a - shift - want), Math.cos(a - shift - want)));
         if (diff < bestDiff) {
           bestDiff = diff;
           facing = a;
