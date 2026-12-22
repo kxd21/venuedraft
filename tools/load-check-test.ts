@@ -3,7 +3,7 @@
  *
  *   npx tsx tools/load-check-test.ts
  */
-import { publishedWeightLb, ratingFor, spatialCheck, trussCapacity, weightOf, type SpatialItem } from '../src/format/load-check.js';
+import { kindOf, publishedWeightLb, ratingFor, spaceWarnings, spatialCheck, trussCapacity, weightOf, type SpatialItem } from '../src/format/load-check.js';
 
 let passed = 0;
 let failed = 0;
@@ -30,11 +30,22 @@ const box = (name: string, category: SpatialItem['category'], x: number, y: numb
 
 // A stage with a speaker sunk into it, and a podium standing on it.
 const stage = box('Stage 8x4', 'riser', 0, 0, 8, 4, 0, 2);
-const sunk = box('Speaker', 'speaker', 1, 1, 1.5, 1.5, 0, 3);
+const sunk = box('Speaker', 'speaker', 1, 1, 1.5, 1.5, 1, 4);
 const podium = box('Podium', 'podium', 5, 1, 2, 2, 2, 6);
 let report = spatialCheck([stage, sunk, podium]);
 check('a speaker inside a deck is a clash', report.conflicts.some((c) => [c.a, c.b].includes(sunk.id) && c.hint.includes('2 ft')), report.conflicts);
 check('a podium on the deck is not a clash', !report.conflicts.some((c) => [c.a, c.b].includes(podium.id)));
+const sunkWarning = spaceWarnings(report, 50, [stage, sunk, podium]).find((w) => w.ids.includes(sunk.id));
+check('the sunk speaker offers Set on top at the deck height', sunkWarning?.fix?.heightUnits === 2 * FT && sunkWarning.fix.ids[0] === sunk.id && sunkWarning.x != null, sunkWarning);
+// Drawn on the stage with no height of its own: it stands on the deck, like the 3D view shows it.
+const floorPodium = box('Podium/Lectern', 'podium', 3, 1, 2, 2, 0, 4);
+const backdrop = box("Pipe and Drape - 12 '", 'drape', -2, 3.5, 12, 1, 0, 8);
+report = spatialCheck([stage, floorPodium, backdrop]);
+check('a podium drawn on the stage is not a clash', report.conflicts.length === 0, report.conflicts);
+check('the stage carries it', report.loads.find((l) => l.id === stage.id)?.carries.some((c) => c.id === floorPodium.id) === true);
+// Room Viewer's stock chair, named by its size, tucks under a table like any chair.
+check('Standard 18"x18" is a chair', kindOf('Standard 18"x18"', 'not-drawn') === 'chair' && kindOf("Stage 24' x 12' x 24\"", 'not-drawn') === 'riser');
+report = spatialCheck([stage, sunk, podium]);
 const deckLoad = report.loads.find((l) => l.id === stage.id);
 check('the deck carries the podium against 150 lb/sq ft', deckLoad?.ratedLb === 4800 && deckLoad.status === 'ok', deckLoad);
 

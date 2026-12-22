@@ -70,3 +70,31 @@ export function fittingPrintSetup(options: {
   const fit = scales.find((scale) => !scale.inchesPerFoot);
   return { scaleId: fit?.id ?? scaleId, landscape: wide };
 }
+
+/**
+ * The largest fixed scale that shows the whole plan on this paper, turning
+ * the sheet if that lets a bigger scale fit. Export opens here, so a small
+ * room fills its sheet instead of sitting on 40% of it. Null when no fixed
+ * scale fits (Fit to page is the answer then).
+ */
+export function largestPrintSetup(options: {
+  drawingWidth: number;
+  drawingHeight: number;
+  paper: { width: number; height: number };
+  scales: readonly PrintScaleChoice[];
+  landscape: boolean;
+}): { scaleId: string; landscape: boolean } | null {
+  const { drawingWidth, drawingHeight, paper, scales, landscape } = options;
+  const wide = drawingWidth >= drawingHeight;
+  // Same scale either way: the sheet that matches the drawing's shape, then the one already chosen.
+  const orientations = wide === landscape ? [landscape, !landscape] : [wide, landscape];
+  const fixed = scales.filter((scale) => scale.inchesPerFoot > 0).sort((a, b) => b.inchesPerFoot - a.inchesPerFoot);
+  for (const scale of fixed) {
+    for (const turned of orientations) {
+      if (printFits(drawingWidth, drawingHeight, paper, scale.inchesPerFoot, turned)) {
+        return { scaleId: scale.id, landscape: turned };
+      }
+    }
+  }
+  return null;
+}

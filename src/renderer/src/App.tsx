@@ -5,7 +5,7 @@ import { RenameNotice } from './RenameNotice.js';
 import { UpdateOfferDialog } from './UpdateOfferDialog.js';
 import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
-import { ShowHealthButton } from './ShowHealthButton.js';
+import { PlanCheckButton, type PlanCheckRow } from './PlanCheckButton.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
@@ -160,7 +160,7 @@ import {
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
-import { fittingPrintSetup } from './print-fit.js';
+import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
@@ -6010,6 +6010,7 @@ export function App() {
   // so the dialog never opens on a cropped drawing. Runs once per opening;
   // what the user picks after that is theirs.
   const printFittedRef = useRef(false);
+  const printScaleChosenRef = useRef(false);
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
@@ -6018,17 +6019,27 @@ export function App() {
     if (printFittedRef.current || !printPreview) return;
     printFittedRef.current = true;
     const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const next = fittingPrintSetup({
+    const size = { drawingWidth: printPreview.drawingWidth, drawingHeight: printPreview.drawingHeight, paper, scales: PRINT_SCALES };
+    // A scale picked by hand this session is kept while it fits; otherwise
+    // the sheet opens at the largest scale that shows the whole plan.
+    const next =
+      (printScaleChosenRef.current ? null : largestPrintSetup({ ...size, landscape: printLandscape })) ??
+      fittingPrintSetup({ ...size, scaleId: printScale, landscape: printLandscape });
+    if (next.scaleId !== printScale) setPrintScale(next.scaleId);
+    if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
+  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
+  /** The largest fixed scale that fits the sheet as it is turned now, for the "Largest scale that fits" note. */
+  const printLargest = useMemo(() => {
+    if (!printPreview) return null;
+    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
+    return largestPrintSetup({
       drawingWidth: printPreview.drawingWidth,
       drawingHeight: printPreview.drawingHeight,
       paper,
       scales: PRINT_SCALES,
-      scaleId: printScale,
       landscape: printLandscape,
     });
-    if (next.scaleId !== printScale) setPrintScale(next.scaleId);
-    if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
+  }, [printPreview, printPaper, printLandscape]);
 
   /** Placed items no loaded shape library draws (dashed stand-ins on the plan). */
   const missingLibraryItems = useMemo(
@@ -6056,18 +6067,37 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, [doc]);
-  const spaceWarningIds = useMemo(() => [...new Set(spaceWarnings.flatMap((w) => w.ids))], [spaceWarnings]);
-  useEffect(() => {
-    if (!spaceWarnings.length) setSpaceWarningsOpen(false);
-  }, [spaceWarnings.length]);
-  useEffect(() => {
-    if (!spaceWarningsOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSpaceWarningsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [spaceWarningsOpen]);
+  // Red outlines show only while the Plan check list is open (and never in seat view).
+  const spaceWarningIds = useMemo(
+    () => (spaceWarningsOpen ? [...new Set(spaceWarnings.flatMap((w) => w.ids))] : []),
+    [spaceWarnings, spaceWarningsOpen],
+  );
+  const runCommandRef = useRef<(id: CommandId) => void>(() => undefined);
+  const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
+    setSelectionScope(null);
+    setSelectedIds(row.ids);
+    if (row.x != null && row.y != null) {
+      const { x, y } = row;
+      setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1 }));
+    }
+  }, []);
+  const fixPlanCheckRow = useCallback(
+    async (row: PlanCheckRow) => {
+      if (!row.fix) return;
+      if (row.fix.run === 'fix-show') {
+        setSpaceWarningsOpen(false);
+        runCommandRef.current('plan.fix-show');
+        return;
+      }
+      const reply = await api.setElevations(row.fix.ids, row.fix.heightUnits);
+      if (!reply.ok) notify(reply.reason ?? 'Could not set height');
+      else {
+        if (reply.doc) setDoc(reply.doc as Doc);
+        showStatus('Set on top. Undo puts it back.', 2400);
+      }
+    },
+    [notify, showStatus],
+  );
 
   const furnitureCounts = useMemo(
     () => countFurniture(doc?.scene.inventory ?? []),
@@ -7751,6 +7781,7 @@ export function App() {
       darkMode,
     ],
   );
+  runCommandRef.current = runCommand;
 
   const guideContext = useMemo<GuideContext>(
     () => ({
@@ -7942,13 +7973,30 @@ export function App() {
       case 'folders.reload':
         refreshPlanFolders();
         return { reloaded: true };
+      case 'plancheck.open':
+        setSpaceWarningsOpen(args.open !== false);
+        return { open: args.open !== false };
       case 'drawing.svg': {
         if (!scene) throw new Error('no plan is open');
         const forSheet = args.sheet === true;
         const layers = forSheet ? printableLayers : visible;
-        const scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
         const paper = typeof args.paper === 'string' && args.paper ? args.paper : printPaper;
-        const landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        let scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
+        let landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        // "largest": the biggest standard scale that shows the whole plan, turning the sheet if needed.
+        if (scale === 'largest') {
+          const best = printPreview
+            ? largestPrintSetup({
+                drawingWidth: printPreview.drawingWidth,
+                drawingHeight: printPreview.drawingHeight,
+                paper: PRINT_PAPERS[paper] ?? PRINT_PAPERS.Tabloid,
+                scales: PRINT_SCALES,
+                landscape,
+              })
+            : null;
+          scale = best?.scaleId ?? 'fit';
+          if (best && typeof args.landscape !== 'boolean') landscape = best.landscape;
+        }
         const shown = hiddenObjectIds.size
           ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
           : scene;
@@ -11667,7 +11715,9 @@ export function App() {
                           {printScale === 'fit'
                             ? 'Fits on one sheet, not to scale'
                             : printPreview.fits
-                              ? 'Fits at this scale'
+                              ? printLargest?.scaleId === printScale
+                                ? 'Largest scale that fits'
+                                : 'Fits at this scale'
                               : `Drawing will crop by about ${Math.max(1, Math.round((printPreview.overBy - 1) * 100))}%`}
                         </strong>
                         <small>
@@ -11678,6 +11728,19 @@ export function App() {
                               : 'Try a smaller scale, a bigger sheet, or Fit to page.'}
                         </small>
                       </span>
+                      {printScale !== 'fit' && printPreview.fits && printLargest && printLargest.scaleId !== printScale && (
+                        <span className="print-fit-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrintScale(printLargest.scaleId);
+                              setPrintLandscape(printLargest.landscape);
+                            }}
+                          >
+                            Use largest that fits
+                          </button>
+                        </span>
+                      )}
                       {printScale !== 'fit' && !printPreview.fits && (
                         <span className="print-fit-actions">
                           {printPreview.alternateFits && (
@@ -11728,7 +11791,14 @@ export function App() {
                       </div>
                       <div className="field">
                         <label htmlFor="p-scale" className="sr-only">Scale</label>
-                        <Select id="p-scale" value={printScale} onChange={(event) => setPrintScale(event.target.value)}>
+                        <Select
+                          id="p-scale"
+                          value={printScale}
+                          onChange={(event) => {
+                            printScaleChosenRef.current = true;
+                            setPrintScale(event.target.value);
+                          }}
+                        >
                           {PRINT_SCALES.map((scale) => (
                             <option value={scale.id} key={scale.id}>{scale.label}</option>
                           ))}
@@ -15002,54 +15072,14 @@ export function App() {
           </button>
         )}
         {view === 'plan' && doc && (
-          <ShowHealthButton
+          <PlanCheckButton
             scene={doc.scene}
-            onJump={(issue) => {
-              setSelectionScope(null);
-              setSelectedIds(issue.ids);
-              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1 }));
-            }}
-            onFix={() => runCommand('plan.fix-show')}
+            warnings={spaceWarnings}
+            open={spaceWarningsOpen}
+            onOpenChange={setSpaceWarningsOpen}
+            onShow={showPlanCheckRow}
+            onFix={fixPlanCheckRow}
           />
-        )}
-        {view === 'plan' && doc && spaceWarnings.length > 0 && (
-          <span className="status-space">
-            <button
-              type="button"
-              className="status-space-button"
-              aria-expanded={spaceWarningsOpen}
-              onClick={() => setSpaceWarningsOpen((open) => !open)}
-              title="Overloaded supports and gear that runs into other gear"
-            >
-              {spaceWarnings.length} {spaceWarnings.length === 1 ? 'warning' : 'warnings'}
-            </button>
-            {spaceWarningsOpen && (
-              <div className="status-space-list" role="dialog" aria-label="Plan warnings">
-                <div className="status-space-head">
-                  <span>Plan warnings</span>
-                  <span className="status-space-sub">Planning check, not a rigging sign-off</span>
-                </div>
-                <ul>
-                  {spaceWarnings.map((warning, index) => (
-                    <li key={`${warning.kind}-${warning.ids.join('-')}-${index}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectionScope(null);
-                          setSelectedIds(warning.ids);
-                        }}
-                      >
-                        <span className={`status-space-kind is-${warning.kind}`}>
-                          {warning.kind === 'load' ? 'Load' : 'Clash'}
-                        </span>
-                        <span>{warning.text}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </span>
         )}
         {view === 'plan' && doc && <span className="status-format num">RV4</span>}
         {view === 'plan' && selection && (

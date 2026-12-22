@@ -43,7 +43,7 @@ import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
 import { placedItems } from './plan-model.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
-import { kindOf, ratingFor, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
+import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
@@ -688,6 +688,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     'select_objects',
     'get_report',
     'show_health',
+    'plan_check',
     'list_layers',
     'set_layer',
     'set_object_state',
@@ -2349,6 +2350,48 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 yFt: ft(frame.originY - i.y),
               })),
               more: Math.max(0, health.issues.length - 200),
+            },
+          };
+        }
+
+        case 'plan_check': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
+          const where = (x?: number, y?: number) =>
+            x == null || y == null ? {} : { xFt: ft(x - frame.originX), yFt: ft(frame.originY - y) };
+          const items = spatialItems(session);
+          const warnings = spaceWarnings(spatialCheck(items), 200, items);
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene));
+          const rows: Array<Record<string, unknown>> = [];
+          for (const w of warnings) {
+            rows.push({
+              kind: w.kind,
+              ids: w.ids,
+              text: w.text,
+              ...where(w.x, w.y),
+              fix: w.fix
+                ? { label: w.fix.label, tool: 'set_height', args: { ids: w.fix.ids, heightFt: ft(w.fix.heightUnits) } }
+                : undefined,
+            });
+          }
+          for (const i of health.issues.slice(0, 200)) {
+            rows.push({
+              kind: i.check,
+              ids: i.ids,
+              text: `${i.name}: ${i.note}`,
+              ...where(i.x, i.y),
+              fix: i.check === 'stacked' ? { label: 'Remove the copy', tool: 'fix_show', args: { apply: true } } : undefined,
+            });
+          }
+          if (typeof args.open === 'boolean') await ui('plancheck.open', { open: args.open });
+          return {
+            ok: true,
+            result: {
+              clean: rows.length === 0,
+              needsALook: rows,
+              more: Math.max(0, health.issues.length - 200) || undefined,
+              note: 'Planning check, not a rigging sign-off. select_objects the ids to show the user a row.',
             },
           };
         }

@@ -8887,7 +8887,8 @@ function seedSeatingTemplate(
     async () => {
       if (!session) return [];
       const { spatialCheck, spaceWarnings } = await import('../format/load-check.js');
-      return spaceWarnings(spatialCheck(spatialItems(session)));
+      const items = spatialItems(session);
+      return spaceWarnings(spatialCheck(items), 50, items);
     },
     [],
   );
