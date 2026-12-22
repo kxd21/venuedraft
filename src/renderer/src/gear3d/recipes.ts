@@ -16,6 +16,7 @@ import { LED_WALL } from '../../../format/led.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
 import { FT, IN, Kit } from './kit.js';
 import { modelKind } from '../gear-models.js';
+import { PIPE_BATTEN, isFlownPipe, pipeValanceFt } from '../../../inventory/flown-pipe.js';
 import { buildModel } from './models3d.js';
 
 const DEG = Math.PI / 180;
@@ -81,6 +82,8 @@ export function heightFromName(name: string): number | null {
 
 export function gearKind(name: string): GearKind {
   if (LED_WALL.test(name)) return 'led-wall';
+  // A flown lighting pipe (perimeter pipe, batten), often dressed with a valance.
+  if (isFlownPipe(name)) return 'truss';
   // "White Wrap 2' Skirt" reads as a table skirt to the classifier; a truss is still a truss.
   if (TRUSS_WRAP.test(name) && /\btruss\b/i.test(name) && !/\btower|\bbase\b|\bupright|\btree\b|\bgoal\s*post/i.test(name)) return 'truss';
   // A DSM surround or stage fascia is the panel that hides the monitors, not
@@ -210,7 +213,8 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       lightTree(k, name, w, d, !input.mounted);
       return true;
     case 'truss':
-      truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      if (isFlownPipe(name)) pipeBatten(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
       return true;
     case 'truss-base':
       trussTower(k, w, d, input.trim ?? 16 * FT);
@@ -926,8 +930,56 @@ function lightTree(k: Kit, name: string, w: number, d: number, heads = true): vo
 /** Box truss: four chords with zig-zag webbing, flown along its long side. */
 /** Box truss section size (m): 12, 16 or 20.5 in. */
 export function trussSize(name: string, w: number, d: number): number {
+  if (isFlownPipe(name)) return 2 * IN;
   const across = Math.max(Math.min(w, d), 12 * IN);
   return /20\.5/.test(name) ? 20.5 * IN : /16/.test(name) ? 16 * IN : Math.min(across, 20.5 * IN);
+}
+
+/**
+ * A flown pipe for lights: "Perimeter Pipe 10' White Valance 3'", "Lighting
+ * Pipe", "Pipe Batten", "Hanging Pipe" (names in inventory/flown-pipe.ts).
+ * Drawn as schedule 40 pipe at trim on cable picks, with a valance hanging
+ * off it when the name has one ("Valence" too); lights drawn over it hang
+ * under it like truss.
+ */
+export { PIPE_BATTEN };
+
+/** Radius of 1-1/2 in schedule 40 pipe (1.9 in OD), metres. */
+export const PIPE_R = 0.024;
+
+/** Valance drop from the name ("Valance 3'", "3' Valence"), in metres; 3 ft by default. */
+export function nameValance(name: string): number | undefined {
+  const ft = pipeValanceFt(name);
+  return ft == null ? undefined : ft * FT;
+}
+
+/** How far a pipe's underside (valance bottom, or the pipe) sits under its trim, metres. */
+export function pipeUnderside(name: string): number {
+  return Math.max(nameValance(name) ?? 0, 2 * PIPE_R);
+}
+
+function pipeBatten(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
+  const along = Math.max(w, d);
+  const turn = d > w ? 90 : 0;
+  const r = PIPE_R;
+  k.group({ at: [0, trim - 2 * r, 0], ry: turn }, (k) => {
+    k.rod([-along / 2, r, 0], [along / 2, r, 0], r, { mat: /\bblack\b/i.test(name) && !/\bval[ae]nce\b/i.test(name) ? 'metal:black' : 'metal:silver' });
+    const drop = nameValance(name);
+    if (drop) {
+      const cloth = /\bblack\s+val[ae]nce\b/i.test(name) ? 'fabric:velour' : 'fabric:linen';
+      // Tied on to the pipe and gathered, hanging just behind the lights (wall
+      // side), so the lights read dark against a lit white band as in photos.
+      k.drape(along, drop, { at: [0, 2 * r - drop, -0.16], mat: cloth, folds: Math.max(2, Math.round(along / 0.3)), depth: 0.05 });
+    }
+    // Cable picks up to the ceiling every 10 ft (none on a lift).
+    if (!mounted) {
+      const n = Math.max(2, Math.round(along / (10 * FT)) + 1);
+      for (let i = 0; i < n; i++) {
+        const x = -along / 2 + 0.15 + ((along - 0.3) * i) / (n - 1);
+        k.rod([x, 2 * r, 0], [x, 2 * r + 1.5, 0], 0.003, { mat: 'metal:silver' });
+      }
+    }
+  });
 }
 
 /** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
