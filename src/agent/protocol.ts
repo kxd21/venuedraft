@@ -1301,10 +1301,13 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'add_led_wall',
     description:
-      'Build an LED video wall from panels, columns × rows, centered at xFt/yFt, with its build list, pixels and power. ' +
-      'It stands up: the plan shows a thin strip with a mark at each column, and 3D and Front/Side show its real height. ' +
-      'rotationDeg turns it (clockwise; 0 runs left to right, facing the top of the plan). curveDeg bends it end to end ' +
-      '(positive bows the middle back so the ends wrap toward the audience; a curved wall is one piece per column, grouped). ' +
+      'Build an LED video wall from panels, columns × rows, centered at xFt/yFt (the middle of the line between its ends), ' +
+      'with its build list, pixels and power. It stands up: the plan shows a thin band with a tick at each column, and 3D ' +
+      'and Front/Side show its real height, a lit face and 12in silver box-truss towers behind it (about every 8 ft). ' +
+      'rotationDeg turns it (clockwise; 0 runs left to right, facing the top of the plan). curveDeg bends it end to end as ' +
+      'ONE continuous piece (positive wraps the ends toward the audience; the name gets "Curved 40°"). wings adds SL and SR ' +
+      'wings that stand IN FRONT of this wall\'s edges, overlapping them (overlapFt, default 1) with a walk-on gap behind ' +
+      '(walkGapFt, default 3) so people can walk onto the stage; never butt LED walls side by side. ' +
       'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
       'p3.9-500, p3.9-500x1000, p4.8-500x1000 or p6-500x1000 (or just the pitch, e.g. "2.6mm").',
     inputSchema: {
@@ -1317,7 +1320,20 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rows: { type: 'number' },
         name: str('Label for the wall, e.g. "Center LED Wall"'),
         rotationDeg: num('Clockwise turn (optional)'),
-        curveDeg: num('Bend end to end in degrees (optional)'),
+        curveDeg: num('Bend end to end in degrees, one continuous piece (optional)'),
+        wings: {
+          type: 'object',
+          description: 'SL and SR wings in front of this wall\'s edges (optional)',
+          properties: {
+            columns: num('Panels across each wing'),
+            rows: num('Panels down (default: same as this wall)'),
+            curveDeg: num('Bend of each wing in degrees (default 0; positive wraps toward the audience)'),
+            overlapFt: num('How far each wing runs past this wall\'s edge, in front of it (default 1)'),
+            walkGapFt: num('Gap behind each wing to walk onto the stage (default 3)'),
+            angleDeg: num('Toe each wing in toward the audience by this much (default 0)'),
+          },
+          required: ['columns'],
+        },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
       required: ['xFt', 'yFt', 'panel', 'columns', 'rows'],

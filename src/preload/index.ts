@@ -11,6 +11,7 @@ import type {
   RecentFile,
   ReloadShapesResult,
 } from '../main/index.js';
+import type { LedWallRequest } from '../format/led.js';
 import type { ShowBrief as ShowBriefView } from '../format/show-brief.js';
 import type { SavedPin, SavedView } from '../format/saved-views.js';
 import type { Floor, FloorsInfo } from '../format/floors.js';
@@ -873,7 +874,7 @@ const api = {
   ledWall: (
     x: number,
     y: number,
-    request: { panel: string; columns: number; rows: number; name?: string },
+    request: LedWallRequest,
   ): Promise<
     EditReply & {
       note?: string;

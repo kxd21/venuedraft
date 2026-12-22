@@ -9,8 +9,9 @@
  */
 import type { Room3D, Item3D } from './placement.js';
 import { isPlanOnlySymbol } from './recipes.js';
+import { LED_DEPTH, arcCentreLine, arcSag, ledCurveFromName } from '../../../format/led.js';
 
-export type HealthCheckId = 'drape' | 'chairs' | 'stacked' | 'models';
+export type HealthCheckId = 'drape' | 'chairs' | 'stacked' | 'models' | 'led';
 
 export interface HealthIssue {
   check: HealthCheckId;
@@ -51,6 +52,116 @@ const dist = (a: Item3D, b: Item3D) => Math.hypot(a.x - b.x, a.y - b.y);
 /** Dining and classroom tables chairs pull up to: not carts or cocktail rounds. */
 function isSeatingTable(it: Item3D): boolean {
   return (it.kind.startsWith('table') || it.kind === 'desk') && !/\bcart\b|\bhigh\s*boy|\bcocktail\b/i.test(it.name) && Math.max(it.w, it.d) >= 400;
+}
+
+const IN = 10;
+/** Narrower than this, an LED piece is one column of a wall (500mm cabinets are 19.7in). */
+const LED_COLUMN_MAX = 47 * IN;
+/** An LED wall's end this close to another wall's face leaves no walk-on gap. */
+const LED_BUTT = 1.5 * FT;
+
+type P = [number, number];
+
+/** One LED wall: a single item, or the touching same-named columns of an old one. */
+interface LedWall {
+  pieces: Item3D[];
+  name: string;
+  /** Points along the front face, end to end (each piece's run kept apart). */
+  faces: P[][];
+  /** The wall's two ends, on the cabinets' centre line. */
+  ends: [P, P];
+}
+
+/** Front face and ends of one LED item, in plan. */
+function ledPieceShape(it: Item3D): { face: P[]; ends: [P, P] } {
+  const n: P = [Math.cos(it.facing), Math.sin(it.facing)];
+  const u: P = [n[1], -n[0]];
+  const at = (x: number, y: number): P => [it.x + u[0] * x + n[0] * y, it.y + u[1] * x + n[1] * y];
+  const deg = it.w < LED_COLUMN_MAX ? null : ledCurveFromName(it.name);
+  if (deg === null) {
+    const front = it.d / 2;
+    return { face: [at(-it.w / 2, front), at(it.w / 2, front)], ends: [at(-it.w / 2, 0), at(it.w / 2, 0)] };
+  }
+  // One continuous curved wall: w is the chord. Find the panel length along
+  // the curve whose chord that is, then walk the arc (its ends sit on y = 0,
+  // the middle back by the sag for a positive curve).
+  const c = (deg * Math.PI) / 180;
+  const length = (it.w * Math.abs(c)) / (2 * Math.sin(Math.abs(c) / 2));
+  const sag = arcSag(length, c);
+  const shift = Math.sign(c) * sag / 2;
+  const pts = arcCentreLine(length, c, 16);
+  const face = pts.map((p) => at(p.x - (Math.sin(p.angle) * LED_DEPTH) / 2, p.y + shift + (Math.cos(p.angle) * LED_DEPTH) / 2));
+  const a = pts[0]!;
+  const b = pts[pts.length - 1]!;
+  return { face, ends: [at(a.x, a.y + shift), at(b.x, b.y + shift)] };
+}
+
+/**
+ * LED walls as the crew builds them. Old plans drew a curved wall as one
+ * narrow item per 500mm column, all with the same name: pieces that touch are
+ * one wall (two wings can share a name, so the chains are kept apart).
+ */
+function ledWalls(items: Item3D[]): LedWall[] {
+  const leds = items.filter((it) => it.kind === 'led-wall');
+  const out: LedWall[] = [];
+  const columns = new Map<string, Item3D[]>();
+  for (const it of leds) {
+    if (it.w < LED_COLUMN_MAX) columns.set(it.name, [...(columns.get(it.name) ?? []), it]);
+    else out.push({ pieces: [it], name: it.name, ...wallShape([it]) });
+  }
+  for (const list of columns.values()) {
+    const left = new Set(list);
+    while (left.size) {
+      const chain: Item3D[] = [left.values().next().value!];
+      left.delete(chain[0]!);
+      for (let i = 0; i < chain.length; i++) {
+        for (const o of [...left]) {
+          if (Math.hypot(o.x - chain[i]!.x, o.y - chain[i]!.y) <= Math.max(o.w, chain[i]!.w) * 1.6) {
+            chain.push(o);
+            left.delete(o);
+          }
+        }
+      }
+      out.push({ pieces: chain, name: chain[0]!.name, ...wallShape(chain) });
+    }
+  }
+  return out;
+}
+
+function wallShape(pieces: Item3D[]): { faces: P[][]; ends: [P, P] } {
+  const shapes = pieces.map(ledPieceShape);
+  if (shapes.length === 1) return { faces: [shapes[0]!.face], ends: shapes[0]!.ends };
+  // A chain's ends are its two column ends furthest apart.
+  const all = shapes.flatMap((s) => s.ends);
+  let ends: [P, P] = [all[0]!, all[1]!];
+  let far = -1;
+  for (let i = 0; i < all.length; i++)
+    for (let j = i + 1; j < all.length; j++) {
+      const d = Math.hypot(all[i]![0] - all[j]![0], all[i]![1] - all[j]![1]);
+      if (d > far) {
+        far = d;
+        ends = [all[i]!, all[j]!];
+      }
+    }
+  return { faces: shapes.map((s) => s.face), ends };
+}
+
+/** Nearest point on a wall's front face to p. */
+function nearestOnFace(wall: LedWall, p: P): { at: P; dist: number } {
+  let best: { at: P; dist: number } = { at: wall.faces[0]![0]!, dist: Infinity };
+  for (const face of wall.faces) {
+    for (let i = 0; i + 1 < face.length; i++) {
+      const [a, b] = [face[i]!, face[i + 1]!];
+      const dx = b[0] - a[0];
+      const dy = b[1] - a[1];
+      const len2 = dx * dx + dy * dy;
+      const t = len2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2)) : 0;
+      const at: P = [a[0] + t * dx, a[1] + t * dy];
+      const dist = Math.hypot(p[0] - at[0], p[1] - at[1]);
+      if (dist < best.dist) best = { at, dist };
+    }
+  }
+  return best;
 }
 
 export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealth {
@@ -153,11 +264,58 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealt
     issues.push({ check: 'models', ids: [it.id], name: it.name, x: it.x, y: it.y, note: 'Shows as a plain box in 3D' });
   }
 
+  // LED: wings stand in front of the centre wall, overlapping its edge, with a
+  // walk-on gap behind them (Prince, Bentley Cesium, Dec 2026): an end of one
+  // wall right against another's face means they butt together. And a curved
+  // wall is one item now, not a column per 500mm cabinet.
+  const walls = ledWalls(room.items);
+  const flagged = new Set<LedWall>();
+  for (const wall of walls) {
+    if (wall.pieces.length < 3 || wall.pieces.some((p) => p.w >= LED_COLUMN_MAX)) continue;
+    flagged.add(wall);
+    const n = wall.pieces.length;
+    issues.push({
+      check: 'led',
+      ids: wall.pieces.map((p) => p.id),
+      name: wall.name,
+      x: wall.pieces.reduce((a, p) => a + p.x, 0) / n,
+      y: wall.pieces.reduce((a, p) => a + p.y, 0) / n,
+      note: 'Curved LED wall is built from loose columns: rebuild it as one curved wall',
+    });
+  }
+  for (let i = 0; i < walls.length; i++) {
+    for (let j = i + 1; j < walls.length; j++) {
+      const [a, b] = [walls[i]!, walls[j]!];
+      let joint: { end: P; at: P; dist: number } | null = null;
+      for (const [from, to] of [
+        [a, b],
+        [b, a],
+      ] as const) {
+        for (const end of from.ends) {
+          const hit = nearestOnFace(to, end);
+          if (hit.dist <= LED_BUTT && (!joint || hit.dist < joint.dist)) joint = { end, ...hit };
+        }
+      }
+      if (!joint) continue;
+      flagged.add(a);
+      flagged.add(b);
+      issues.push({
+        check: 'led',
+        ids: [...a.pieces, ...b.pieces].map((p) => p.id),
+        name: a.name === b.name ? a.name : `${a.name} / ${b.name}`,
+        x: (joint.end[0] + joint.at[0]) / 2,
+        y: (joint.end[1] + joint.at[1]) / 2,
+        note: 'LED walls butt together: set the wing in front with a walk-on gap',
+      });
+    }
+  }
+
   const checks: HealthCheck[] = [
     { id: 'drape', label: 'Drape joined', ok: sections - lone, total: sections },
     { id: 'chairs', label: 'Chairs facing forward', ok: chairs - away, total: chairs },
     { id: 'stacked', label: 'Nothing drawn twice', ok: room.items.length - stacked.length, total: room.items.length },
     { id: 'models', label: 'Gear with a 3D model', ok: modelled, total: looked },
+    { id: 'led', label: 'LED walls built right', ok: walls.length - flagged.size, total: walls.length },
   ];
   const counted = checks.filter((c) => c.total > 0);
   const score = counted.length ? Math.floor((100 * counted.reduce((n, c) => n + c.ok / c.total, 0)) / counted.length) : 100;

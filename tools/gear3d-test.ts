@@ -11,8 +11,9 @@ import type { Scene, ScenePrimitive } from '../src/format/scene.js';
 import * as THREE from 'three';
 
 import { Kit } from '../src/renderer/src/gear3d/kit.js';
+import { arcCentreLine, arcChord, arcSag } from '../src/format/led.js';
 import { isMouseWheel, orbitBy, panBy, panGrab, zoomAt } from '../src/renderer/src/plan3d-nav.js';
-import { chainDrape, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
+import { chainDrape, ledTowerColumns, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
 import { chairFrontFromTurn } from '../src/format/footprint.js';
 import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
@@ -412,6 +413,80 @@ assert.equal(throwRatio('Projector'), 1.5);
   const dsm = room.items.find((it) => it.kind === 'confidence-monitor')!;
   assert.ok(Math.sin(dsm.facing) < -0.99, 'confidence monitor faces the stage (up the plan)');
   for (const c of room.items.filter((it) => it.name.startsWith('Standard'))) assert.ok(Math.sin(c.facing) < -0.9, 'audience chairs face the stage');
+}
+
+// A curved LED wall (one 500mm column per piece) carries a truss tower on
+// every third column and both ends; a straight wall is not split up.
+{
+  const col = (id: number, x: number, name = "SL LED Wing 13.1' W x 14.8' H") =>
+    ({ id, name, kind: 'led-wall', x, y: 0, w: 19.7 * IN, d: 6 * IN, facing: 0, outline: [] }) as unknown as import('../src/renderer/src/gear3d/placement.js').Item3D;
+  const wing = Array.from({ length: 8 }, (_, i) => col(i + 1, i * 19.7 * IN));
+  const other = Array.from({ length: 8 }, (_, i) => col(i + 11, 400 * FT + i * 19.7 * IN));
+  const towers = ledTowerColumns([...wing, ...other]);
+  assert.deepEqual([...towers].filter((id) => id < 10).sort((a, b) => a - b).length, 4, 'one wing: columns 1, 4, 7 and the last');
+  assert.equal([...towers].filter((id) => id > 10).length, 4, 'a same-named wing elsewhere gets its own towers');
+  assert.equal(ledTowerColumns([col(30, 0, 'Center LED Wall')].map((c) => ({ ...c, w: 21 * FT }))).size, 0, 'a wide wall spaces its own towers');
+  assert.equal(ledTowerColumns([col(31, 0, "SL LED Wing 3.3' W x 13.1' H Curved 40°")]).size, 0, 'a one-piece curved wall spaces its own towers');
+}
+
+// A curved LED wall is one plan item: cabinets laid along the arc inside its
+// chord-by-depth box, truss towers behind about every 8 ft of arc.
+{
+  for (const deg of [40, -30, 90, 180]) {
+    const arc = 19.7 * 0.3048;
+    const rad = (deg * Math.PI) / 180;
+    // As the plan's band measures: its back arc's ends stand a little wider.
+    const w = arcChord(arc, rad) + 6 * 0.0254 * Math.sin(Math.abs(rad) / 2);
+    const d = arcSag(arc, rad) + 6 * 0.0254;
+    const k = new Kit();
+    assert.ok(buildGear(k, { name: `SL LED Wing 19.7' W x 13.1' H Curved ${deg}°`, w, d }), `curved ${deg}° builds`);
+    const cabs = new THREE.Box3();
+    let count = 0;
+    let towers = 0;
+    for (const p of k.parts) {
+      p.geometry.computeBoundingBox();
+      if (p.material === 'satin:black') {
+        count++;
+        cabs.union(p.geometry.boundingBox!);
+      }
+      if (p.material === 'metal:#7d8188') towers++;
+    }
+    assert.equal(count, Math.round(arc / 0.5), `curved ${deg}°: one cabinet column per 500mm of arc`);
+    assert.ok(cabs.max.x - cabs.min.x < w + 0.05 && cabs.max.x - cabs.min.x > w - 0.15, `curved ${deg}°: spans the chord`);
+    assert.ok(cabs.max.z <= d / 2 + 0.001 && cabs.min.z >= -d / 2 - 0.001, `curved ${deg}°: fits the plan depth`);
+    assert.ok(Math.abs(cabs.max.y - 13.1 * 0.3048) < 0.01, `curved ${deg}°: as tall as named`);
+    assert.ok(Math.abs(towers - (arc / (8 * 0.3048) + 1)) <= 1, `curved ${deg}°: ${towers} towers along ${arc.toFixed(1)} m of arc`);
+  }
+  // Positive: the ends wrap forward, so the middle cabinets are furthest back.
+  const k = new Kit();
+  buildGear(k, { name: "SL LED Wing 19.7' W x 13.1' H Curved 60°", w: 5.6, d: 0.9 });
+  const centreZ = (pick: (x: number) => boolean) => {
+    const zs = k.parts.filter((p) => p.material === 'led:white').map((p) => (p.geometry.computeBoundingBox(), p.geometry.boundingBox!)).filter((b) => pick((b.min.x + b.max.x) / 2)).map((b) => (b.min.z + b.max.z) / 2);
+    return zs.reduce((a, z) => a + z, 0) / zs.length;
+  };
+  assert.ok(centreZ((x) => Math.abs(x) < 0.5) < centreZ((x) => Math.abs(x) > 2.3) - 0.3, 'positive curve: middle behind the ends');
+  // A straight wall is drawn as before: one face, two towers on 13 ft.
+  const flat = new Kit();
+  buildGear(flat, { name: "Center LED Wall 13.1' W x 9.8' H", w: 4, d: 0.15 });
+  assert.equal(flat.parts.filter((p) => p.material === 'led:white').length, 1, 'straight wall: one face');
+}
+
+// The plan draws a curved wall as one bent band: the 3D view reads it as one
+// LED wall, chord wide, facing the audience off its long side, even bent 180°.
+for (const deg of [40, 90, 180]) {
+  const arc = 19.7 * FT;
+  const rad = (deg * Math.PI) / 180;
+  const pts = arcCentreLine(arc, rad, 24);
+  const band = [...pts.map((p) => [p.x - Math.sin(p.angle) * 3 * IN, p.y + Math.cos(p.angle) * 3 * IN]), ...pts.reverse().map((p) => [p.x + Math.sin(p.angle) * 3 * IN, p.y - Math.cos(p.angle) * 3 * IN])];
+  const prims: ScenePrimitive[] = [
+    { id: 1, nodeId: 1, selectId: 1, type: 'polygon', pts: band.flatMap(([x, y]) => [x! + 30 * FT, y! + 8 * FT]), color: 0, cls: 'RVShape', layer: 'furniture', discipline: 'Video', owner: `SL LED Wing 19.7' W x 13.1' H Curved ${deg}°` } as ScenePrimitive,
+    ...Array.from({ length: 6 }, (_, i) => ({ id: 2 + i, nodeId: 2 + i, selectId: 2 + i, type: 'polygon', pts: [0, 0, 18 * IN, 0, 18 * IN, 18 * IN, 0, 18 * IN].map((v, j) => v + (j % 2 ? 30 * FT : (40 + 2 * i) * FT)), color: 0, cls: 'RVShape', layer: 'furniture', discipline: 'Staging', owner: 'Standard 18"x18"' }) as ScenePrimitive),
+  ];
+  const room = readRoom({ primitives: prims, extent: { minX: 0, minY: 0, maxX: 80 * FT, maxY: 40 * FT }, roomExtent: { minX: 0, minY: 0, maxX: 80 * FT, maxY: 40 * FT }, counts: {}, inventory: [] });
+  const wall = room.items.find((it) => it.kind === 'led-wall')!;
+  assert.ok(wall, `curved ${deg}°: one LED wall item`);
+  assert.ok(Math.abs(wall.w - (arcChord(arc, rad) + 6 * IN * Math.sin(rad / 2))) < 6 * IN, `curved ${deg}°: w ${(wall.w / FT).toFixed(1)}' is the chord`);
+  assert.ok(Math.sin(wall.facing) > 0.9, `curved ${deg}°: faces the audience (down the plan)`);
 }
 
 // A wide front row close to the stage: every chair faces the stage, the
