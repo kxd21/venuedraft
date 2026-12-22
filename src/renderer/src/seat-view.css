@@ -603,3 +603,64 @@
 .plan-canvas-host:has(.plan-3d) .table-quick-hud {
   bottom: 112px;
 }
+
+/* Moving items from the seat: the 3D edit bar comes back (turn, height,
+   warnings), and seat notes drop below it. */
+.plan-3d.is-seat-editing .plan-3d-hud.plan-3d-edit {
+  display: flex;
+}
+.plan-3d.is-seat-editing .seat-banner {
+  top: 62px;
+}
+
+/* Plan text in 3D, and the Text tool's typing box. */
+.seat-text-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+.seat-text-tag {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: 260px;
+  padding: 2px 7px;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.92);
+  color: #111;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+}
+.plan-3d.is-presenting .seat-text-tag {
+  padding: 3px 9px;
+  font-size: 15px;
+}
+.seat-text-box {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  pointer-events: auto;
+}
+.seat-text-box input {
+  width: 200px;
+  padding: 6px 10px;
+  border: 1px solid #111;
+  border-radius: 6px;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  font-size: 13px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3);
+  outline: none;
+}
+.plan-3d.is-texting > canvas {
+  cursor: text;
+}

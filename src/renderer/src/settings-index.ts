@@ -122,6 +122,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   // App → Appearance
   { id: 'theme', page: 'appearance', label: 'Interface theme', hint: 'Follow your computer, or always light or dark.', terms: 'theme dark light mode appearance' },
   { id: 'ui-scale', page: 'appearance', label: 'Interface size', hint: 'How big text and buttons are. Auto fits this display.', terms: 'zoom scale text size font size bigger smaller larger display ui size magnify' },
+  { id: 'graphics', page: 'appearance', label: 'Graphics', hint: 'Fast keeps 3D smooth on built-in graphics, such as older Intel Macs. Auto picks for this computer.', terms: 'graphics performance speed fast slow lag smooth 3d gpu intel quality battery older mac laptop' },
   { id: 'density', page: 'appearance', label: 'Panel density', hint: 'Comfortable has roomier rows that are easier to hit. Compact fits more on screen.', terms: 'compact comfortable spacing size' },
   { id: 'tooltips', page: 'appearance', label: 'Show tool names on hover', hint: 'Display toolbar and control explanations.', terms: 'tooltips hover help tips' },
 

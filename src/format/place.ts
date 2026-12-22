@@ -27,6 +27,7 @@ import { addRoot, appendChild, duplicateNode, moveNode, recolorNode, type Docume
 import { boxOutline, circleOutline, createShape, doorOutline, doorSwingFromName, quarterCircleOutline } from './synthesize.js';
 import { libraryOutline, readLibrary } from './library.js';
 import { planBody } from './plan-skeleton.js';
+import { isFlownPipe, pipeLengthFt } from '../inventory/flown-pipe.js';
 
 /** Flat catalog/trace path list → outline runs for `createShape`. */
 export function outlineFromTracedPaths(
@@ -112,6 +113,10 @@ export function parseDimensions(description: string): Dimensions {
  */
 export function gearSize(description: string, known?: { width: number; height: number }): Dimensions {
   if (known) return { width: known.width, height: known.height, source: 'parsed' };
+  // A flown lighting pipe is a thin line on the plan, as long as its name says (10 ft unnamed).
+  if (isFlownPipe(description)) {
+    return { width: (pipeLengthFt(description) ?? 10) * UNITS_PER_FOOT, height: 2 * UNITS_PER_INCH, source: pipeLengthFt(description) ? 'parsed' : 'default' };
+  }
   const size = parseDimensions(description);
   if (/\bdrape\b|\bmasking\b/i.test(description) && !/\bupright\b/i.test(description)) {
     // A drape section is 10′ wide unless the name gives its length.

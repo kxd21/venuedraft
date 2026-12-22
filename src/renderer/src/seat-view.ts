@@ -36,8 +36,10 @@
 import * as THREE from 'three';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 
-import { formatLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
+import { formatLength, type UnitSystem } from '../../format/units.js';
 import { IN } from './gear3d/kit.js';
+import { M, planX, planY, worldZ } from './gear3d/frame.js';
+import { TextTags } from './seat-text.js';
 import type { Item3D, Room3D } from './gear3d/placement.js';
 import { seatControl } from './seat-control.js';
 import type { SavedPin, SavedView } from '../../format/saved-views.js';
@@ -46,7 +48,8 @@ import { rateSeats, screenTargets } from './seat-sightlines.js';
 import { seatReportHtml, type ReportSeat } from './seat-report.js';
 
 /** Plan units (tenths of an inch) to metres. */
-const M = IN / UNITS_PER_INCH;
+// Plan y runs the other way to world z (gear3d/frame.ts).
+const wz = (y: number): number => worldZ(y);
 
 /** Seated eye height above the seat's floor (an adult in a banquet chair). */
 export const SEATED_EYE = 46 * IN;
@@ -69,6 +72,8 @@ export interface SeatState {
   show: DistanceKinds;
   /** Click-to-measure is on. */
   measuring: boolean;
+  /** Text tool: a click opens a box to type a plan label there. */
+  texting: boolean;
   /** Measurements kept on screen. */
   pins: number;
   /** The first spot of a measurement is placed; the next click ends it. */
@@ -114,8 +119,19 @@ export interface SeatHost {
   onPins?: (pins: SavedPin[]) => void;
   /** Text labels of the plan (plan units), for table numbers. */
   texts?: () => Array<{ x: number; y: number; text: string }>;
+  /** The plan's text labels (not dimension figures), shown as tags in 3D. */
+  labels?: () => Array<{ x: number; y: number; text: string }>;
   /** Selects as a click in the 3D view would (extend: Shift or Cmd held). */
   select: (id: number | undefined, extend: boolean) => void;
+  /** Adds a plan text label (plan units). Missing on a read-only plan. */
+  addText?: (text: string, x: number, y: number) => Promise<unknown> | void;
+  /** False on a read-only plan: the Text tool says so instead. */
+  canAddText?: () => boolean;
+  /**
+   * 3D Edit is on. Seated, a click on a chair then selects it (to move it)
+   * instead of sitting in it; double-click sits.
+   */
+  editing?: () => boolean;
 }
 
 interface Pose {
@@ -187,7 +203,8 @@ export function tablePlaces(
   for (const [tableId, chairs] of at) {
     const t = tables.find((x) => x.id === tableId)!;
     const start = room.stage ? Math.atan2(room.stage[1] - t.y, room.stage[0] - t.x) : -Math.PI / 2;
-    const turn = (a: number) => (((a - start) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
+    // Clockwise on the plan (+y is up the page), so angles fall.
+    const turn = (a: number) => (((start - a) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
     chairs.sort((a, b) => turn(a.angle) - turn(b.angle));
     chairs.forEach((c, i) => out.set(c.id, `${named.get(tableId)}, seat ${i + 1}`));
   }
@@ -207,7 +224,7 @@ export function itemPolygon(it: Item3D): P[] {
     [-hd, -hw],
     [-hd, hw],
   ];
-  return corners.map(([a, b]) => [(it.x + a * c - b * s) * M, (it.y + a * s + b * c) * M]);
+  return corners.map(([a, b]) => [(it.x + a * c - b * s) * M, wz(it.y + a * s + b * c)]);
 }
 
 function boxPolygon(b: THREE.Box3): P[] {
@@ -310,6 +327,7 @@ export const SEAT_START: SeatState = {
   distances: false,
   show: { screens: true, stage: true, selected: true },
   measuring: false,
+  texting: false,
   pins: 0,
   pending: false,
   presenting: false,
@@ -380,6 +398,9 @@ export class SeatView {
   private rated = new Map<number, SeatRating>();
   private ratingMesh: THREE.InstancedMesh | null = null;
   private ratingTimer = 0;
+  /** Plan text as tags in 3D, and the Text tool's typing box. */
+  private tags: TextTags;
+  private textLayer: HTMLDivElement;
 
   constructor(host: SeatHost, onChange: (s: SeatState) => void) {
     this.host = host;
@@ -390,6 +411,19 @@ export class SeatView {
     this.layer.className = 'seat-measure-layer';
     this.layer.setAttribute('aria-hidden', 'true');
     host.wrap.appendChild(this.layer);
+    this.textLayer = document.createElement('div');
+    this.textLayer.className = 'seat-text-layer';
+    host.wrap.appendChild(this.textLayer);
+    this.tags = new TextTags({
+      layer: this.textLayer,
+      canvas: host.canvas,
+      camera: host.camera,
+      room: host.room,
+      footprints: host.footprints,
+      texts: () => host.labels?.() ?? [],
+      addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
+      request: host.request,
+    });
     this.detach = this.listen();
     seatControl.current = this;
   }
@@ -406,6 +440,11 @@ export class SeatView {
   /** True while Measure has the clicks (the 3D editor must not drag then). */
   get measuring(): boolean {
     return this.state.measuring;
+  }
+
+  /** True while the Text tool has the clicks (the 3D editor must not drag then). */
+  get texting(): boolean {
+    return this.state.texting;
   }
 
   get seated(): boolean {
@@ -479,6 +518,7 @@ export class SeatView {
   setMeasuring(on: boolean): void {
     this.first = null;
     this.clearRubber();
+    if (on && this.state.texting) this.setTexting(false);
     this.set({ measuring: on, pending: false });
     if (on) this.host.canvas.focus({ preventScroll: true });
     this.refreshOverlay();
@@ -543,7 +583,7 @@ export class SeatView {
 
   /** Measures between two plan points (plan units), on the floor (AI bridge). */
   measurePlanPoints(a: { x: number; y: number }, b: { x: number; y: number }): number {
-    return this.addMeasurement(new THREE.Vector3(a.x * M, 0.03, a.y * M), new THREE.Vector3(b.x * M, 0.03, b.y * M));
+    return this.addMeasurement(new THREE.Vector3(a.x * M, 0.03, wz(a.y)), new THREE.Vector3(b.x * M, 0.03, wz(b.y)));
   }
 
   /** Meeting mode: the 3D view fills the screen. */
@@ -574,6 +614,45 @@ export class SeatView {
     const hit = ray.intersectObjects([...this.host.pick(), ...this.host.surfaces()], false)[0];
     if (hit) return hit.point.clone();
     return ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+  }
+
+  /** Text tool on or off: a click then opens a box to type a label there. */
+  setTexting(on: boolean): void {
+    if (on && (!this.host.addText || this.host.canAddText?.() === false)) {
+      this.say('This plan is read-only, so text cannot be added.');
+      return;
+    }
+    if (on && this.state.measuring) this.setMeasuring(false);
+    if (!on) this.tags.close();
+    this.set({ texting: on, hint: on ? 'Click where the text goes.' : this.seated ? this.seatHint() : '' });
+    if (on) this.host.canvas.focus({ preventScroll: true });
+  }
+
+  /** Adds a plan label at a 3D spot right away (AI bridge). */
+  addTextAt(text: string, at: THREE.Vector3): void {
+    void this.host.addText?.(text, planX(at.x), planY(at.z));
+  }
+
+  /** Plan text changed: redraw the tags. */
+  refreshText(): void {
+    this.tags.refresh();
+  }
+
+  private textClick(clientX: number, clientY: number): void {
+    const p = this.pointAt(clientX, clientY);
+    if (!p) return;
+    this.tags.open(p, () => this.host.canvas.focus({ preventScroll: true }));
+  }
+
+  private seatHint(): string {
+    return this.host.editing?.()
+      ? 'Drag a selected item to move it. Double-click a chair to sit in it.'
+      : 'Drag to look around, or click another chair to move.';
+  }
+
+  /** Edit was turned on or off: the seated hint says what a click does now. */
+  editChanged(): void {
+    if (this.seated && !this.state.texting) this.set({ hint: this.seatHint() });
   }
 
   /** A click while measuring: first spot, then the second ends the measurement. */
@@ -661,17 +740,16 @@ export class SeatView {
     if (!room) return;
     const risers = room.items.filter((it) => it.kind === 'riser');
     if (risers.some((it) => insidePolygon([seat.x, seat.z], itemPolygon(it)))) return;
-    // The middle of the show: the stage decks, else the screens, else the
-    // stage the room reader found.
+    // The middle of the show: the stage (the biggest deck; averaging every
+    // riser let camera decks behind the house pull the eye sideways), else
+    // the screens.
     const screens = this.screens(room, this.host.footprints());
     let focus: P | null = null;
-    if (risers.length) {
-      const area = (it: Item3D) => Math.max(1, it.w * it.d);
-      const total = risers.reduce((a, it) => a + area(it), 0);
-      focus = [risers.reduce((a, it) => a + it.x * area(it), 0) * (M / total), risers.reduce((a, it) => a + it.y * area(it), 0) * (M / total)];
+    if (room.stage && risers.length) {
+      focus = [room.stage[0] * M, wz(room.stage[1])];
     } else if (screens.length) {
       focus = [screens.reduce((a, c) => a + c.x, 0) / screens.length, screens.reduce((a, c) => a + c.z, 0) / screens.length];
-    } else if (room.stage) focus = [room.stage[0] * M, room.stage[1] * M];
+    } else if (room.stage) focus = [room.stage[0] * M, wz(room.stage[1])];
     if (!focus) return;
     const sx = focus[0] - seat.x;
     const sz = focus[1] - seat.z;
@@ -711,7 +789,8 @@ export class SeatView {
   }
 
   /** Goes to a saved view: sits in its chair, or glides the overview camera there. */
-  goToView(view: SavedView): void {
+  /** `now` puts the camera there at once (a picture for the AI), with no glide. */
+  goToView(view: SavedView, now = false): void {
     this.clearHover();
     // A view saved with measurements shows them again (and they stay kept).
     if (view.pins?.length) {
@@ -749,6 +828,7 @@ export class SeatView {
       controls.target.copy(target);
       this.restoreControls();
     });
+    if (now && this.glide) this.glide.start = -Infinity;
     this.set({ viewId: view.id });
     this.refreshOverlay();
   }
@@ -773,6 +853,7 @@ export class SeatView {
       seatName: s.seatName || null,
       distances: s.distances,
       measuring: s.measuring,
+      texting: s.texting,
       measurements: this.measures.map((m) => ({ label: m.label, metres: m.metres })),
       ...(s.ratings ? this.ratingsReport() : {}),
     };
@@ -896,7 +977,7 @@ export class SeatView {
       n: i + 1,
       name: seat.place ?? seat.name,
       x: seat.x / M,
-      y: seat.z / M,
+      y: planY(seat.z),
       rating: rated.get(seat.id),
     }));
   }
@@ -1044,7 +1125,7 @@ export class SeatView {
     if (target.id != null) seat = this.seats.find((s) => s.id === target.id);
     else if (target.number != null) seat = this.seats[Math.round(target.number) - 1];
     else if (target.x != null && target.y != null) {
-      const p: P = [target.x * M, target.y * M];
+      const p: P = [target.x * M, wz(target.y)];
       let best = Infinity;
       for (const s of this.seats) {
         const d = d2(p, [s.x, s.z]);
@@ -1079,8 +1160,10 @@ export class SeatView {
    */
   click(id: number | undefined, extend: boolean): boolean {
     // Measuring took this click already (see listen()).
-    if (this.state.measuring) return true;
+    if (this.state.measuring || this.state.texting) return true;
     if (this.state.mode === 'off' || extend) return false;
+    // Editing from the seat: a click picks the chair up instead of sitting.
+    if (this.seated && this.host.editing?.()) return false;
     const seat = id == null ? undefined : this.seats.find((s) => s.id === id);
     if (seat) {
       this.sit(seat);
@@ -1103,9 +1186,18 @@ export class SeatView {
     this.clearRubber();
     if (this.state.pending) this.set({ pending: false });
     this.collectSeats();
+    this.tags.refresh(true);
     if (this.current) {
       const again = this.seats.find((s) => s.id === this.current!.id);
-      if (again) this.current = again;
+      if (again) {
+        // The chair you sit in was moved: the eye goes with it.
+        const was = this.current;
+        this.current = again;
+        if (this.seated && !this.glide && (was.x !== again.x || was.z !== again.z || was.floor !== again.floor)) {
+          this.host.camera.position.copy(this.eye(again));
+          this.host.request();
+        }
+      }
       this.set({
         seats: this.seats.length,
         seat: again ? this.seats.indexOf(again) + 1 : this.state.seat,
@@ -1148,6 +1240,7 @@ export class SeatView {
   /** Keeps the distance labels on their lines. Call after each render. */
   afterRender(): void {
     this.placeLabels();
+    this.tags.place();
     this.onFrame?.();
   }
 
@@ -1173,6 +1266,8 @@ export class SeatView {
     window.clearTimeout(this.ratingTimer);
     this.clearRatings();
     this.layer.remove();
+    this.tags.dispose();
+    this.textLayer.remove();
     window.cancelAnimationFrame(this.hoverFrame);
   }
 
@@ -1191,12 +1286,12 @@ export class SeatView {
         id: it.id,
         name: it.name,
         x: it.x * M,
-        z: it.y * M,
-        floor: Math.max(0, fp.get(it.id)!.min.y),
+        z: wz(it.y),
+        floor: fp.get(it.id)!.min.y,
         fx: Math.cos(it.facing),
-        fz: Math.sin(it.facing),
+        fz: -Math.sin(it.facing),
       }));
-    const toWorld = (p: P | null): P | null => (p ? [p[0] * M, p[1] * M] : null);
+    const toWorld = (p: P | null): P | null => (p ? [p[0] * M, wz(p[1])] : null);
     this.seats = seatOrder(chairs, toWorld(room.stage), toWorld(room.audience));
     const places = tablePlaces(room, this.host.texts?.() ?? []);
     for (const s of this.seats) s.place = places.get(s.id);
@@ -1220,7 +1315,7 @@ export class SeatView {
       mode: 'seated',
       seat: this.seats.indexOf(seat) + 1,
       seatName: seat.place ?? seat.name,
-      hint: 'Drag to look around, or click another chair to move.',
+      hint: this.seatHint(),
       seatRating: this.state.ratings ? ratingLine(this.rated.get(seat.id) ?? null) : '',
     });
     this.startGlide(this.seatPose(seat, SEAT_FOV));
@@ -1319,7 +1414,7 @@ export class SeatView {
     const ours = (e: Event) => this.seated && e.target === canvas;
     const onDown = (e: PointerEvent) => {
       // Measuring in the overview: orbit drags still work, a still click measures.
-      if (!this.seated && this.state.measuring && e.target === canvas && e.button === 0) {
+      if (!this.seated && (this.state.measuring || this.state.texting) && e.target === canvas && e.button === 0) {
         this.press = { id: e.pointerId, x: e.clientX, y: e.clientY };
       }
       if (!ours(e)) return;
@@ -1358,10 +1453,11 @@ export class SeatView {
       const pr = this.press;
       if (pr && e.pointerId === pr.id) {
         this.press = null;
-        if (e.type === 'pointerup' && this.state.measuring && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) <= 4) {
+        if (e.type === 'pointerup' && (this.state.measuring || this.state.texting) && Math.hypot(e.clientX - pr.x, e.clientY - pr.y) <= 4) {
           // The event goes on, so the orbit controls see their drag end;
           // click() tells the view's own click handler not to select.
-          this.measureClick(e.clientX, e.clientY);
+          if (this.state.measuring) this.measureClick(e.clientX, e.clientY);
+          else this.textClick(e.clientX, e.clientY);
           return;
         }
       }
@@ -1372,6 +1468,7 @@ export class SeatView {
       this.drag = null;
       if (e.type !== 'pointerup' || Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > 4) return;
       if (this.state.measuring) return this.measureClick(e.clientX, e.clientY);
+      if (this.state.texting) return this.textClick(e.clientX, e.clientY);
       const id = this.itemAt(e.clientX, e.clientY);
       const extend = e.shiftKey || e.metaKey;
       if (!this.click(id, extend)) this.host.select(id, extend);
@@ -1380,6 +1477,12 @@ export class SeatView {
       // Double-click fits the room in the overview; seated it looks ahead.
       if (!ours(e)) return;
       e.stopPropagation();
+      if (this.host.editing?.() && !this.state.measuring && !this.state.texting) {
+        // Editing from the seat: double-click a chair to sit in it.
+        const id = this.itemAt(e.clientX, e.clientY);
+        const seat = id == null ? undefined : this.seats.find((s) => s.id === id);
+        if (seat) return this.sit(seat);
+      }
       this.resetLook();
     };
     const onLeave = () => this.clearHover();
@@ -1398,6 +1501,10 @@ export class SeatView {
         case 'd':
         case 'D':
           this.setDistances(!st.distances);
+          break;
+        case 't':
+        case 'T':
+          this.setTexting(!st.texting);
           break;
         // F is the app's Present (panels hidden); the bar's Full screen button fills the screen.
         case 'g':
@@ -1425,6 +1532,7 @@ export class SeatView {
           if (st.help) this.toggleHelp(false);
           else if (this.first) this.undoMeasurement();
           else if (st.measuring) this.setMeasuring(false);
+          else if (st.texting) this.setTexting(false);
           else if (this.active) this.exit();
           else used = false;
           break;

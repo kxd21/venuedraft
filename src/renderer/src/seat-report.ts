@@ -27,11 +27,33 @@ export interface SeatReportInput {
   date: string;
 }
 
+/** The room with y negated (and turns reversed), for drawing in SVG's y-down frame. */
+function flipY(room: Room3D): Room3D {
+  const p = (q: [number, number]): [number, number] => [q[0], -q[1]];
+  const wall = (w: Room3D['walls'][number]) => ({ ...w, y0: -w.y0, y1: -w.y1, ...(w.out ? { out: p(w.out) } : {}) });
+  return {
+    ...room,
+    walls: room.walls.map(wall),
+    partitions: room.partitions.map(wall),
+    floorLines: room.floorLines.map(([a, b]) => [p(a), p(b)]),
+    items: room.items.map((it) => ({ ...it, y: -it.y, facing: -it.facing, outline: it.outline.map(p) })),
+    drapes: room.drapes.map((d) => ({ ...d, joints: d.joints.map(p) })),
+    minY: -room.maxY,
+    maxY: -room.minY,
+    stage: room.stage && p(room.stage),
+    audience: room.audience && p(room.audience),
+  };
+}
+
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const n = (v: number) => Math.round(v * 10) / 10;
 
 /** The room from above: walls, risers, tables, screens and every chair as a coloured dot. */
-export function seatMapSvg(room: Room3D, seats: ReportSeat[], colors: readonly string[]): string {
+export function seatMapSvg(plan: Room3D, planSeats: ReportSeat[], colors: readonly string[]): string {
+  // SVG y runs down the page and the plan's y runs up: draw the plan flipped
+  // in y so the map reads the same way round as the plan (not a mirror image).
+  const room = flipY(plan);
+  const seats = planSeats.map((s) => ({ ...s, y: -s.y }));
   const pad = 60;
   const minX = room.minX - pad;
   const minY = room.minY - pad;
@@ -57,7 +79,7 @@ export function seatMapSvg(room: Room3D, seats: ReportSeat[], colors: readonly s
         `<circle cx="${n(it.x)}" cy="${n(it.y)}" r="${n(Math.max(it.w, it.d) / 2)}" fill="#fff" stroke="#999" stroke-width="${n(stroke)}"/>`,
       );
     else if (it.kind === 'table-rect') parts.push(rect(it, '#fff', '#999'));
-    else if (it.kind === 'screen' || it.kind === 'flat-panel') parts.push(rect(it, '#222', '#222'));
+    else if (it.kind === 'screen' || it.kind === 'flat-panel' || it.kind === 'led-wall') parts.push(rect(it, '#222', '#222'));
   }
   for (const run of room.drapes) {
     const pts = run.joints.map((p) => `${n(p[0])},${n(p[1])}`).join(' ');

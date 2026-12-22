@@ -46,7 +46,7 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { solveWall, wallBuildList } from '../format/led.js';
+import { LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -54,6 +54,7 @@ import {
   patchShowBrief,
   type ShowBrief,
 } from '../format/show-brief.js';
+import { cleanSets, itemsToBring } from '../format/sets.js';
 import { diffPlans, type PlanDiff } from '../format/versions.js';
 import {
   cableSchedule,
@@ -126,11 +127,33 @@ import {
 import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
 import { UNITS_PER_FOOT, type Point, type RVDocument, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, indexDocument, rotateNode, type DocumentIndex } from '../format/edit.js';
+import { addRoot, appendChild, indexDocument, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
+import {
+  ELEVATOR_SIZE,
+  STAIR_WIDTH,
+  elevatorOutline,
+  feetText,
+  findFloor,
+  floorsByHeight,
+  mainFloor,
+  newFloorId,
+  nextFloorElevation,
+  nextFloorName,
+  floorBases,
+  itemFloors,
+  parseFloorArea,
+  stairOutline,
+  stairPlan,
+  turnOutline,
+  type Floor,
+  type FloorItem,
+  type FloorsInfo,
+} from '../format/floors.js';
 import { companionPathFor, loadCompanion, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
+import type { Scene } from '../format/scene.js';
 
 // ---------------------------------------------------------------------------
 // State that belongs to the open document
@@ -174,6 +197,8 @@ interface PlanModelState {
   stage: StageBuild | null;
   /** Stage + stairs node ids from the last build (for rebuild / clear). */
   stageIds: number[];
+  /** Multi-floor plans: the floor being edited (new items go on it). */
+  activeFloor?: string | null;
 }
 
 const EMPTY: PlanModelState = {
@@ -372,6 +397,7 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
     !!companion.showBrief ||
     !!companion.savedViews?.length ||
     !!companion.seatPins?.length ||
+    !!companion.floors?.length ||
     companion.overrides.length > 0 ||
     companion.library.length > 0;
   if (!worthKeeping) return;
@@ -2679,74 +2705,168 @@ export function addLedWall(
   session: Session,
   x: number,
   y: number,
-  request: { panel: string; columns: number; rows: number; name?: string },
+  request: LedWallRequest,
 ): ModelEdit & {
   wall?: ReturnType<typeof solveWall>;
   buildList?: Array<{ item: string; quantity: number; detail?: string }>;
   warnings?: string[];
 } {
   const wall = solveWall(request);
-  if (!wall) return { ok: false, reason: 'choose an LED panel type' };
+  if (!wall) return { ok: false, reason: `choose an LED panel type: ${PANEL_TYPES.map((p) => p.id).join(', ')}` };
 
   const doc = session.loaded.document;
-  const label = request.name?.trim() || `LED wall ${wall.columns}×${wall.rows}`;
+  const turn = (-(Number(request.rotationDeg) || 0) * Math.PI) / 180; // clockwise on screen = negative in plan
+  const rotate = (px: number, py: number, a: number) => ({
+    x: px * Math.cos(a) - py * Math.sin(a),
+    y: px * Math.sin(a) + py * Math.cos(a),
+  });
+  const clampCurve = (deg: unknown) => Math.max(-180, Math.min(180, Number(deg) || 0));
 
-  // One closed outline per cabinet, in the shape's own local space.
-  const outline: Array<Array<{ x: number; y: number }>> = [];
-  const cw = wall.width / wall.columns;
-  const ch = wall.height / wall.rows;
-  const left = -wall.width / 2;
-  const top = -wall.height / 2;
-  for (let row = 0; row < wall.rows; row++) {
-    for (let col = 0; col < wall.columns; col++) {
-      const px = left + col * cw;
-      const py = top + row * ch;
-      outline.push([
-        { x: px, y: py },
-        { x: px + cw, y: py },
-        { x: px + cw, y: py + ch },
-        { x: px, y: py + ch },
-        { x: px, y: py },
-      ]);
-    }
+  // One wall's pieces in the centre wall's own frame (audience +y), before
+  // the whole set is turned and moved into place.
+  interface Piece {
+    solved: NonNullable<ReturnType<typeof solveWall>>;
+    label: string;
+    curveDeg: number;
+    /** Middle of the line between the wall's ends, and its own turn, in the set's frame. */
+    at: { x: number; y: number };
+    angle: number;
   }
 
-  const shape = createShape(doc, { name: label, x, y, outline });
-  if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
-  const host = planBody(doc);
-  const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);
-  if (!added.ok) return { ok: false, reason: added.reason };
-
-  // The wall's real numbers go on the definition, so the weight and power
-  // rollups pick it up without anybody retyping them.
-  if (!state.companion) state.companion = createCompanion(doc, 'imperial');
-  const existing = state.companion.library.findIndex(
-    (item) => item.name.toLowerCase() === label.toLowerCase(),
-  );
-  const spec = {
-    id: `led:${label.toLowerCase().replace(/\s+/g, '-')}`,
-    name: label,
-    category: 'video',
-    width: wall.width,
-    depth: 6 * UNITS_PER_INCH,
-    height: wall.height,
-    elevation: 0,
-    weightLb: wall.weightLb,
-    powerW: wall.powerW,
-    notes:
-      `${wall.panels} × ${wall.panel.label} · ${wall.pixelsWide}×${wall.pixelsHigh} px · ` +
-      `${wall.aspectLabel} · ${(wall.widthMm / 304.8).toFixed(1)}×${(wall.heightMm / 304.8).toFixed(1)} ft`,
+  const labelFor = (solved: NonNullable<ReturnType<typeof solveWall>>, base: string, curveDeg: number) => {
+    // The name carries the wall's height so the 3D view and the Front/Side
+    // views stand it up at its real size ("Center LED Wall 19.7' W x 13.1' H"),
+    // and a curve tag so they bend it ("… Curved 40°").
+    const sizeTag = `${(solved.widthMm / 304.8).toFixed(1)}' W x ${(solved.heightMm / 304.8).toFixed(1)}' H`;
+    const curveTag = Math.abs(curveDeg) >= 0.5 ? ` Curved ${Math.round(curveDeg * 10) / 10}°` : '';
+    return (LED_WALL.test(base) ? `${base} ${sizeTag}` : `${base} LED Wall ${sizeTag}`) + curveTag;
   };
-  if (existing >= 0) state.companion.library[existing] = spec;
-  else state.companion.library.push(spec);
 
+  const centreCurve = clampCurve(request.curveDeg);
+  const pieces: Piece[] = [
+    {
+      solved: wall,
+      label: labelFor(wall, request.name?.trim() || `LED wall ${wall.columns}×${wall.rows}`, centreCurve),
+      curveDeg: centreCurve,
+      at: { x: 0, y: 0 },
+      angle: 0,
+    },
+  ];
+
+  const warnings = [...wall.warnings];
+  if (request.wings && Number(request.wings.columns) >= 1) {
+    // Wings stand IN FRONT of the centre wall's edges, overlapping them, with
+    // a walk-on gap behind (Prince, Dec 19: never butt them side by side).
+    const wingReq = request.wings;
+    const wing = solveWall({
+      panel: request.panel,
+      columns: Math.max(1, Math.floor(Number(wingReq.columns))),
+      rows: Math.max(1, Math.floor(Number(wingReq.rows) || wall.rows)),
+    });
+    if (!wing) return { ok: false, reason: 'the wings need a panel type' };
+    const wingCurve = clampCurve(wingReq.curveDeg);
+    const overlap = (Number.isFinite(Number(wingReq.overlapFt)) ? Number(wingReq.overlapFt) : 1) * UNITS_PER_FOOT;
+    const gap = Math.max(0, Number.isFinite(Number(wingReq.walkGapFt)) ? Number(wingReq.walkGapFt) : 3) * UNITS_PER_FOOT;
+    const toe = ((Number(wingReq.angleDeg) || 0) * Math.PI) / 180;
+    if (gap < 2 * UNITS_PER_FOOT) warnings.push(`walk-on gap behind the wings is under 2 ft (${(gap / UNITS_PER_FOOT).toFixed(1)} ft)`);
+
+    const centreRad = (centreCurve * Math.PI) / 180;
+    const centreHalf = arcChord(wall.width, centreRad) / 2;
+    // The face at the centre wall's ends: the ends are frontmost on a
+    // positive curve, and the middle is on a negative one.
+    const centreFront = LED_DEPTH / 2 + (centreCurve < 0 ? arcSag(wall.width, centreRad) : 0);
+    const wingRad = (wingCurve * Math.PI) / 180;
+    const wingHalf = arcChord(wing.width, wingRad) / 2;
+    // The wing's back face at its inner end sits the gap in front of the
+    // centre wall's face; on a negative wing curve its ends sit behind its middle.
+    const innerY = centreFront + gap + LED_DEPTH / 2 + (wingCurve < 0 ? arcSag(wing.width, wingRad) : 0);
+    for (const side of [-1, 1] as const) {
+      const inner = { x: side * (centreHalf - overlap), y: innerY };
+      // Each wing runs outward from its inner end, toed in toward the audience.
+      const angle = side * toe;
+      const along = rotate(side * wingHalf, 0, angle);
+      pieces.push({
+        solved: wing,
+        label: labelFor(wing, side < 0 ? 'SL LED Wing' : 'SR LED Wing', wingCurve),
+        curveDeg: wingCurve,
+        at: { x: inner.x + along.x, y: inner.y + along.y },
+        angle,
+      });
+    }
+    warnings.push(...wing.warnings.filter((w) => !warnings.includes(w)));
+  }
+
+  const host = planBody(doc);
+  const created: number[] = [];
+  if (!state.companion) state.companion = createCompanion(doc, 'imperial');
+  for (const piece of pieces) {
+    const { solved } = piece;
+    const curve = (piece.curveDeg * Math.PI) / 180;
+    // One piece, however much it bends: from above, a thin band of cabinets
+    // (6in deep) with a tick at every column. A curved wall is one continuous
+    // band rather than a column per piece, so it moves, turns and counts as
+    // one wall.
+    const line = arcCentreLine(solved.width, curve, solved.columns);
+    const a = turn + piece.angle;
+    const origin = rotate(piece.at.x, piece.at.y, turn);
+    // The outline is drawn relative to the shape's insertion point.
+    const toPlan = (px: number, py: number) => rotate(px, py, a);
+    const face = (p: { x: number; y: number; angle: number }, side: 1 | -1) =>
+      toPlan(p.x - side * Math.sin(p.angle) * (LED_DEPTH / 2), p.y + side * Math.cos(p.angle) * (LED_DEPTH / 2));
+    const band = [...line.map((p) => face(p, 1)), ...[...line].reverse().map((p) => face(p, -1))];
+    band.push(band[0]!);
+    const outline: Array<Array<{ x: number; y: number }>> = [band];
+    for (let col = 1; col < solved.columns; col++) outline.push([face(line[col]!, -1), face(line[col]!, 1)]);
+    const shape = createShape(doc, { name: piece.label, x: x + origin.x, y: y + origin.y, outline });
+    if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
+    const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);
+    if (!added.ok) return { ok: false, reason: added.reason };
+    created.push(shape.node.id);
+
+    // The wall's real numbers go on the definition, so the weight and power
+    // rollups pick it up without anybody retyping them.
+    const spec = {
+      id: `led:${piece.label.toLowerCase().replace(/\s+/g, '-')}`,
+      name: piece.label,
+      category: 'video',
+      width: arcChord(solved.width, curve),
+      depth: LED_DEPTH + arcSag(solved.width, curve),
+      height: solved.height,
+      elevation: 0,
+      weightLb: solved.weightLb,
+      powerW: solved.powerW,
+      notes:
+        `${solved.panels} × ${solved.panel.label} · ${solved.pixelsWide}×${solved.pixelsHigh} px · ` +
+        `${solved.aspectLabel} · ${(solved.widthMm / 304.8).toFixed(1)}×${(solved.heightMm / 304.8).toFixed(1)} ft` +
+        (Math.abs(piece.curveDeg) >= 0.5 ? ` · curved through ${Math.round(Math.abs(piece.curveDeg))}°` : '') +
+        ' · ground support: 12" box-truss towers behind, about every 8 ft',
+    };
+    const existing = state.companion.library.findIndex((item) => item.name.toLowerCase() === piece.label.toLowerCase());
+    if (existing >= 0) state.companion.library[existing] = spec;
+    else state.companion.library.push(spec);
+  }
+
+  const wings = pieces.length > 1 ? pieces[1]!.solved : null;
+  const buildList = wallBuildList(wall);
+  if (wings) {
+    for (const line of wallBuildList(wings)) {
+      const same = buildList.find((b) => b.item === line.item);
+      if (same) {
+        same.quantity += line.quantity * 2;
+        if (same.detail && line.detail) same.detail = `${same.detail}, plus 2 wings of ${line.detail}`;
+      }
+      else buildList.push({ ...line, quantity: line.quantity * 2 });
+    }
+  }
   return {
     ok: true,
-    created: [shape.node.id],
+    created,
     wall,
-    buildList: wallBuildList(wall),
-    warnings: wall.warnings,
-    note: `${label} · ${wall.panels} panels · ${wall.pixelsWide}×${wall.pixelsHigh} px · ${wall.aspectLabel}`,
+    buildList,
+    warnings,
+    note:
+      `${pieces[0]!.label} · ${wall.panels} panels · ${wall.pixelsWide}×${wall.pixelsHigh} px · ${wall.aspectLabel}` +
+      (wings ? ` · wings ${wings.panels} panels each, in front of its edges with a walk-on gap` : ''),
   };
 }
 
@@ -2909,7 +3029,328 @@ export function planAllocation(
   session: Session,
   owned: Array<{ name: string; quantity: number }>,
 ): { lines: Allocation[]; summary: ReturnType<typeof summariseAllocation> } {
-  const items = placedItems(session.loaded.document);
+  const items = itemsToBring(placedItems(session.loaded.document));
   const lines = allocate(items, new Map(owned.map((o) => [o.name, o.quantity])));
   return { lines, summary: summariseAllocation(lines) };
+}
+
+
+/* ── Floors (multi-level plans) ──────────────────────────────────────────── */
+
+export function planCeiling(session: Session): number {
+  const room = resolvePlanRoom(session.loaded.document).room;
+  return room.ceilingHeight && room.ceilingHeight > 0 ? room.ceilingHeight : 0;
+}
+
+/** The plan's floors as entered (first = the floor unassigned items stand on). */
+export function planFloors(): Floor[] {
+  return state.companion?.floors ?? [];
+}
+
+/** The floor being edited, when the plan has more than one. */
+export function activeFloorId(): string | null {
+  const floors = planFloors();
+  if (floors.length < 2) return null;
+  const id = state.activeFloor;
+  return id && floors.some((f) => f.id === id) ? id : mainFloor(floors)!.id;
+}
+
+/** Floors, the active one, and which floor every placed item is on. */
+export function floorsInfo(session: Session): FloorsInfo {
+  const floors = planFloors();
+  if (floors.length < 2) return { floors: floorsByHeight(floors), active: null, items: [] };
+  const main = mainFloor(floors)!.id;
+  const known = new Set(floors.map((f) => f.id));
+  const byKey = new Map<string, InstanceOverride>();
+  for (const o of state.companion?.overrides ?? []) if (o.floor || o.toFloor || o.link) byKey.set(o.key, o);
+  const items: FloorItem[] = [];
+  for (const item of placedItems(session.loaded.document)) {
+    const o = byKey.get(item.key);
+    const floor = o?.floor && known.has(o.floor) ? o.floor : main;
+    const row: FloorItem = { id: item.nodeId, floor };
+    if (o?.toFloor && known.has(o.toFloor) && o.toFloor !== floor) {
+      row.toFloor = o.toFloor;
+      row.link = o.link ?? 'stair';
+      // Stairs climb along their own +x: the drawn arrow (elevators: the door is
+      // on their −y). Room Viewer stores the turn with the opposite sign (see rotateNode).
+      row.climb = (-item.rotation * Math.PI) / 180;
+    }
+    items.push(row);
+  }
+  return { floors: floorsByHeight(floors), active: activeFloorId(), items };
+}
+
+/**
+ * Which floors each item stands on (stairs and elevators: every floor they
+ * reach), and how high its floor is. Null on a one-floor plan. Clash checks use
+ * this so a balcony table never collides with the chairs below it.
+ */
+export function floorMembership(session: Session): { floors: Map<number, Set<string>>; base: Map<number, number>; active: string | null } | null {
+  const info = floorsInfo(session);
+  if (info.floors.length < 2) return null;
+  const floors = new Map<number, Set<string>>();
+  for (const it of info.items) floors.set(it.id, itemFloors(it, info.floors));
+  return { floors, base: floorBases(info), active: info.active };
+}
+
+function mergeOverride(key: string, patch: Partial<InstanceOverride>): void {
+  const companion = state.companion!;
+  const prior = companion.overrides.find((o) => o.key === key);
+  const rest = companion.overrides.filter((o) => o.key !== key);
+  const merged: InstanceOverride = { ...(prior ?? {}), ...patch, key };
+  for (const k of Object.keys(merged) as Array<keyof InstanceOverride>) if (merged[k] == null) delete merged[k];
+  if (Object.keys(merged).some((k) => k !== 'key')) rest.push(merged);
+  companion.overrides = rest;
+}
+
+/** Switches the floor being edited. Not an undo step: it is a view choice. */
+export function setActiveFloor(key: unknown): ModelEdit & { active?: string } {
+  const floor = findFloor(planFloors(), key);
+  if (!floor) return { ok: false, reason: 'No such floor. Add a floor first.' };
+  state.activeFloor = floor.id;
+  return { ok: true, active: floor.id, note: `Editing ${floor.name}` };
+}
+
+export interface FloorEdit {
+  op: 'add' | 'update' | 'remove';
+  /** update / remove: id, name or number. */
+  floor?: string | number;
+  name?: string;
+  /** Above the ground floor, plan units. */
+  elevation?: number;
+  /** Floor to ceiling, plan units; 0 clears it. */
+  height?: number;
+  /** Part of the room it covers; null makes it the whole room. */
+  area?: unknown;
+}
+
+/**
+ * Adds, changes or removes a floor (run inside applyEdit, sidecar only).
+ * The first floor added to a plain plan also makes "Floor 1" for what is
+ * already drawn, so a plan goes from one floor to two in one step.
+ */
+export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem): ModelEdit & { floor?: Floor } {
+  const doc = session.loaded.document;
+  if (!state.companion) state.companion = createCompanion(doc, units);
+  const companion = state.companion;
+  const floors = [...(companion.floors ?? [])];
+  if (edit.op === 'add') {
+    if (!floors.length) floors.push({ id: 'floor-1', name: 'Floor 1', elevation: 0 });
+    if (floors.length >= 20) return { ok: false, reason: 'A plan can have 20 floors at most.' };
+    const elevation = Number.isFinite(edit.elevation) ? Number(edit.elevation) : nextFloorElevation(floors, planCeiling(session));
+    const floor: Floor = { id: newFloorId(floors), name: edit.name?.trim().slice(0, 60) || nextFloorName(floors), elevation };
+    if (edit.height && edit.height > 0) floor.height = edit.height;
+    const area = parseFloorArea(edit.area);
+    if (area) floor.area = area;
+    floors.push(floor);
+    companion.floors = floors;
+    state.activeFloor = floor.id;
+    return { ok: true, floor, note: `Added ${floor.name} at ${feetText(floor.elevation)}` };
+  }
+  const floor = findFloor(floors, edit.floor);
+  if (!floor) return { ok: false, reason: 'No such floor.' };
+  const at = floors.findIndex((f) => f.id === floor.id);
+  if (edit.op === 'remove') {
+    if (floors.length <= 1) return { ok: false, reason: 'A plan keeps at least one floor.' };
+    // Items on it are not deleted: they go to the floor that takes over.
+    floors.splice(at, 1);
+    // Unassigned items stand on the first floor, so items on the removed
+    // floor (and on the new first floor) simply lose their floor.
+    const fallback = mainFloor(floors)!.id;
+    let moved = 0;
+    for (const o of companion.overrides) {
+      if (o.floor === floor.id) moved++;
+      if (o.floor === floor.id || o.floor === fallback) delete o.floor;
+      if (o.toFloor === floor.id) {
+        delete o.toFloor;
+        delete o.link;
+      }
+    }
+    companion.overrides = companion.overrides.filter((o) => Object.keys(o).some((k) => k !== 'key' && o[k as keyof InstanceOverride] != null));
+    // One floor left is a plain plan again.
+    if (floors.length === 1 && floors[0]!.elevation === 0 && !floors[0]!.area) {
+      delete companion.floors;
+      for (const o of companion.overrides) delete o.floor;
+    } else companion.floors = floors;
+    if (state.activeFloor === floor.id) state.activeFloor = null;
+    return { ok: true, note: `Removed ${floor.name}${moved ? `; ${moved} item${moved === 1 ? '' : 's'} moved to ${mainFloor(floors)?.name ?? 'the floor below'}` : ''}` };
+  }
+  const next: Floor = { ...floor };
+  if (typeof edit.name === 'string' && edit.name.trim()) next.name = edit.name.trim().slice(0, 60);
+  if (edit.elevation != null && Number.isFinite(Number(edit.elevation))) next.elevation = Number(edit.elevation);
+  if (edit.height != null && Number.isFinite(Number(edit.height))) {
+    if (Number(edit.height) > 0) next.height = Number(edit.height);
+    else delete next.height;
+  }
+  if (edit.area === null) delete next.area;
+  else if (edit.area !== undefined) {
+    const area = parseFloorArea(edit.area);
+    if (!area) return { ok: false, reason: 'That area is too small. Use at least 1 ft by 1 ft.' };
+    next.area = area;
+  }
+  floors[at] = next;
+  companion.floors = floors;
+  return { ok: true, floor: next, note: `${next.name} updated` };
+}
+
+/** Puts items on a floor (one undo step). */
+/** Says which stage sets items are there for; none means always there. */
+export function assignSets(session: Session, change: Map<number, string[]>, units: UnitSystem): ModelEdit {
+  const items = placedItems(session.loaded.document).filter((item) => change.has(item.nodeId));
+  if (!items.length) return { ok: false, reason: 'None of those are placed items: labels, walls and lines are in every set.' };
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  for (const item of items) {
+    const sets = cleanSets(change.get(item.nodeId));
+    mergeOverride(item.key, { sets: sets.length ? sets : undefined });
+  }
+  return { ok: true, note: `${items.length} item${items.length === 1 ? '' : 's'} changed` };
+}
+
+/** What the plan draws, less second copies of things that move between sets. */
+export function sceneToBring(session: Session): Scene {
+  const items = placedItems(session.loaded.document);
+  const bring = itemsToBring(items);
+  if (bring.length === items.length) return session.scene;
+  const spare = new Map<string, number>();
+  for (const item of items) spare.set(item.name, (spare.get(item.name) ?? 0) + 1);
+  for (const item of bring) spare.set(item.name, spare.get(item.name)! - 1);
+  return { ...session.scene, inventory: session.scene.inventory.map((row) => ({ ...row, count: row.count - (spare.get(row.name) ?? 0) })) };
+}
+
+export function assignFloor(session: Session, ids: number[], key: unknown, units: UnitSystem): ModelEdit {
+  const floors = planFloors();
+  const floor = findFloor(floors, key);
+  if (!floor) return { ok: false, reason: 'No such floor.' };
+  const wanted = new Set(ids);
+  const items = placedItems(session.loaded.document).filter((item) => wanted.has(item.nodeId));
+  if (!items.length) return { ok: false, reason: 'Nothing selected can go on a floor. Walls belong to every floor.' };
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  const main = mainFloor(floors)!.id;
+  for (const item of items) {
+    const prior = state.companion.overrides.find((o) => o.key === item.key);
+    // A stair keeps its rise: moving it moves both ends.
+    let toFloor = prior?.toFloor;
+    if (toFloor && prior?.floor !== floor.id) {
+      const from = floors.find((f) => f.id === (prior?.floor ?? main));
+      const to = floors.find((f) => f.id === toFloor);
+      if (from && to) {
+        const want = floor.elevation + (to.elevation - from.elevation);
+        toFloor = floorsByHeight(floors).find((f) => f.id !== floor.id && Math.abs(f.elevation - want) < UNITS_PER_INCH)?.id ?? toFloor;
+      }
+    }
+    mergeOverride(item.key, { floor: floor.id === main ? undefined : floor.id, toFloor: toFloor === floor.id ? undefined : toFloor });
+  }
+  return { ok: true, note: `${items.length === 1 ? items[0]!.name : `${items.length} items`} on ${floor.name}` };
+}
+
+/**
+ * New items go on the floor being edited. applyEdit passes the ids that
+ * existed before the edit; anything new gets the active floor.
+ */
+export function placedIdsForFloors(session: Session): Set<number> | null {
+  const active = activeFloorId();
+  if (!active || active === mainFloor(planFloors())?.id) return null;
+  return new Set(placedItems(session.loaded.document).map((item) => item.nodeId));
+}
+
+export function tagNewItemsWithFloor(session: Session, before: Set<number>): number {
+  const active = activeFloorId();
+  if (!active || !state.companion) return 0;
+  let tagged = 0;
+  for (const item of placedItems(session.loaded.document)) {
+    if (before.has(item.nodeId)) continue;
+    const prior = state.companion.overrides.find((o) => o.key === item.key);
+    if (prior?.floor || prior?.toFloor) continue;
+    mergeOverride(item.key, { floor: active });
+    tagged++;
+  }
+  return tagged;
+}
+
+export interface FloorLinkSpec {
+  kind: 'stair' | 'elevator';
+  /** Bottom and top floor (id, name or number). Defaults: the active floor and the one above it. */
+  from?: unknown;
+  to?: unknown;
+  /** Centre, plan units. */
+  x: number;
+  y: number;
+  /** Stair: width across the treads; elevator: shaft width. Plan units. */
+  width?: number;
+  /** Elevator: shaft depth. Stair: length of the flight (default from the rise). */
+  length?: number;
+  /** Plan direction of travel going up (stair) or of the door (elevator), degrees clockwise on screen from +x. */
+  rotationDeg?: number;
+}
+
+/** Draws a stair or an elevator between two floors and links it to them. */
+export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitSystem): ModelEdit {
+  const doc = session.loaded.document;
+  const floors = planFloors();
+  if (floors.length < 2) return { ok: false, reason: 'Add a second floor first.' };
+  const sorted = floorsByHeight(floors);
+  const fromFloor = findFloor(floors, spec.from) ?? floors.find((f) => f.id === activeFloorId()) ?? sorted[0]!;
+  const above = sorted.filter((f) => f.elevation > fromFloor.elevation);
+  const below = sorted.filter((f) => f.elevation < fromFloor.elevation);
+  const toFloor = findFloor(floors, spec.to) ?? above[0] ?? below[below.length - 1];
+  if (!toFloor || toFloor.id === fromFloor.id) return { ok: false, reason: 'Pick two different floors.' };
+  // Always store bottom to top.
+  const [lo, hi] = fromFloor.elevation <= toFloor.elevation ? [fromFloor, toFloor] : [toFloor, fromFloor];
+  const rise = hi.elevation - lo.elevation;
+  if (!(spec.x === spec.x && spec.y === spec.y)) return { ok: false, reason: 'Say where it goes.' };
+  // The same turn as set_object's rotationDeg, so get_object reads it back unchanged.
+  // rotationDeg is clockwise on screen; turnOutline turns in plan terms.
+  const turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
+  let outline: Array<Array<{ x: number; y: number }>>;
+  let name: string;
+  if (spec.kind === 'stair') {
+    if (rise < 6 * UNITS_PER_INCH) return { ok: false, reason: 'Those floors are less than 6" apart. Use a ramp or a step instead.' };
+    const plan = stairPlan(rise);
+    const width = spec.width && spec.width > 0 ? spec.width : STAIR_WIDTH;
+    const run = spec.length && spec.length > 0 ? spec.length : plan.run;
+    outline = turnOutline(stairOutline(width, run, plan.steps), turn);
+    name = `Staircase ${feetText(width)} x ${feetText(run)} (${plan.steps} steps)`;
+  } else {
+    const width = spec.width && spec.width > 0 ? spec.width : ELEVATOR_SIZE;
+    const depth = spec.length && spec.length > 0 ? spec.length : width;
+    outline = turnOutline(elevatorOutline(width, depth), turn);
+    name = `Elevator ${feetText(width)} x ${feetText(depth)}`;
+  }
+  const shape = createShape(doc, { name, x: spec.x, y: spec.y, outline, angle: -turn });
+  if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
+  const host = planBody(doc);
+  const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);
+  if (!added.ok) return { ok: false, reason: added.reason };
+  if (!state.companion) state.companion = createCompanion(doc, units);
+  const item = placedItems(doc).find((p) => p.nodeId === shape.node!.id);
+  if (item) {
+    mergeOverride(item.key, {
+      floor: lo.id === mainFloor(floors)!.id ? undefined : lo.id,
+      toFloor: hi.id,
+      link: spec.kind,
+    });
+  }
+  return {
+    ok: true,
+    created: [shape.node.id],
+    note: `${spec.kind === 'stair' ? 'Stairs' : 'Elevator'} from ${lo.name} to ${hi.name} (${feetText(rise)})`,
+  };
+}
+
+/** Joins an item that is already drawn (a stair symbol, a lift) to two floors, or unlinks it with to = null. */
+export function linkFloors(session: Session, id: number, kind: 'stair' | 'elevator', from: unknown, to: unknown, units: UnitSystem): ModelEdit {
+  const floors = planFloors();
+  const item = placedItems(session.loaded.document).find((p) => p.nodeId === id);
+  if (!item) return { ok: false, reason: 'Select one stair or elevator.' };
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  if (to === null) {
+    mergeOverride(item.key, { toFloor: undefined, link: undefined });
+    return { ok: true, note: `${item.name} no longer joins floors` };
+  }
+  const a = findFloor(floors, from);
+  const b = findFloor(floors, to);
+  if (!a || !b || a.id === b.id) return { ok: false, reason: 'Pick two different floors.' };
+  const [lo, hi] = a.elevation <= b.elevation ? [a, b] : [b, a];
+  mergeOverride(item.key, { floor: lo.id === mainFloor(floors)!.id ? undefined : lo.id, toFloor: hi.id, link: kind });
+  return { ok: true, note: `${item.name} joins ${lo.name} and ${hi.name}` };
 }

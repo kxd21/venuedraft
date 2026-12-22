@@ -7,6 +7,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { graphicsQuality, viewPixelRatios } from './graphics-quality.js';
 import { releaseContext, softwareRenderer } from './gear3d/software-gl.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
@@ -44,7 +45,7 @@ export function ItemPreview3D({ name, width, depth, outline, dark }: Props) {
       return;
     }
     const software = softwareRenderer(renderer);
-    renderer.setPixelRatio(software ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(viewPixelRatios(graphicsQuality(), window.devicePixelRatio, software).rest);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.shadowMap.enabled = !software;
@@ -65,7 +66,7 @@ export function ItemPreview3D({ name, width, depth, outline, dark }: Props) {
     const kit = new Kit();
     const w = Math.max(width, UNITS_PER_INCH) * M;
     const d = Math.max(depth, UNITS_PER_INCH) * M;
-    const ok = buildGear(kit, { name, w, d, outline: outline?.map(([x, y]) => [x * M, y * M] as [number, number]) });
+    const ok = buildGear(kit, { name, w, d, outline: outline?.map(([x, y]) => [x * M, -y * M] as [number, number]) });
     const box = new THREE.Box3();
     if (ok && kit.parts.length) {
       const model = kit.build();

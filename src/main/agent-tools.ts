@@ -12,13 +12,16 @@
  */
 
 import { loupedeckLayout } from '../shell/loupedeck-layout.js';
+import { readFile, stat } from 'node:fs/promises';
+import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
-import type { RVNode } from '../format/rv.js';
-import { measureNode, nodeCentre, shapeFacing } from '../format/edit.js';
+import { UNITS_PER_FOOT, type RVNode } from '../format/rv.js';
+import type { LedWingRequest } from '../format/led.js';
+import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
-import { mountingOf } from '../inventory/mounting.js';
+import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, mountingOf, withLineArrayBoxes } from '../inventory/mounting.js';
 import { AGENT_GUIDE } from '../agent/guide.js';
 import { JOINT_FAMILIES, collectJointItems, connectedRun, nextSectionOffset, joinedJoints } from '../renderer/src/item-joints.js';
 import {
@@ -36,17 +39,27 @@ import { classifyFurnitureName, countFurniture } from '../renderer/src/furniture
 import { readRoom } from '../renderer/src/gear3d/placement.js';
 import { showHealth } from '../renderer/src/gear3d/show-health.js';
 import { findDuplicateItems } from '../format/fix-show.js';
-import { SCHEDULE_FIELDS } from '../format/schedule.js';
-import { buildStableSchedule } from './schedule-metadata.js';
+import { ITEM_SOURCES, SCHEDULE_FIELDS, SOURCE_FIELD, type ItemSource, type ScheduleEntry } from '../format/schedule.js';
+import { planPerimeter, SIDES, type Side } from '../format/perimeter.js';
+import { cleanSets, isInSet, neverTogether, setNames } from '../format/sets.js';
+import { focalPxToLens, meetSightLines, mirrorSightLine, photoPointHeight, photoPointToPlan, projectPoint, sightLine, solvePhoto, type PhotoMark, type SightLine } from '../format/photo-match.js';
+import { coverHalfTan, photoSvg, type PhotoLayers, type PlanBox } from './photo-overlay.js';
+import { buildStableSchedule, setItemSources } from './schedule-metadata.js';
 import { toCsv, type GearItem, type GearList } from '../gear/model.js';
+import { GENERIC_ROW_WORDS, isModelToken, KIND_WORDS, matchScore, searchTokens } from '../gear/match.js';
+import { compactReconcile, type ReconcileReport } from '../gear/reconcile.js';
 import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
-import { placedItems } from './plan-model.js';
+import { floorMembership, placedItems, planCeiling } from './plan-model.js';
+import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
 import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
+import type { FloorsInfo } from '../format/floors.js';
+import { gearModel } from '../renderer/src/gear-models.js';
+import { PHONE_LENS_MM, STANDING_EYE_FT, describePose, lensFovDeg, photoCameraPose, type PhotoLook } from '../renderer/src/photo-camera.js';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const VIEW_MODES = new Set(['top', 'front', 'side', '3d']);
@@ -83,6 +96,17 @@ export interface AgentHostContext {
   runCommand?(id: string): Promise<{ ok: boolean; reason?: string }>;
   /** Lets the handlers read a file the assistant named (they only read files the user picked or allowed). */
   allowFile?(path: string, extensions: string[]): string;
+  /**
+   * Part of a photo, the right way up, as a JPEG data URL. `region` and the
+   * size returned are in the pixels of the whole photo at PHOTO_LONG_SIDE.
+   */
+  photo?(
+    path: string,
+    region: { x1: number; y1: number; x2: number; y2: number } | null,
+    maxPx: number,
+  ): Promise<{ href: string; width: number; height: number; lensMm?: number }>;
+  /** Any picture as a smaller JPEG data URL. */
+  shrinkPicture?(png: Buffer, maxPx: number): { href: string; width: number; height: number };
   /** The open gear list document (Gear tab), or null. */
   gearState?(): { path?: string; dirty: boolean; lists: GearList[] } | null;
   /** Objects that travel with this one (stage and its stairs, stacks). */
@@ -128,11 +152,40 @@ function frameOf(session: Session | null): Frame {
   };
 }
 
+/** Files match_photo accepts (HEIC gets a reason of its own). */
+const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.dng', '.heic'];
+
+/** Files trace_image accepts. */
+const TRACE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.pdf']);
+
+/** set_view arguments that place the photo-match camera. */
+const PHOTO_KEYS = ['xFt', 'yFt', 'heightFt', 'lookAtXFt', 'lookAtYFt', 'lookAtHeightFt', 'tiltDeg', 'lensMm', 'fovDeg'];
+
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 function requireNumbers(args: Record<string, unknown>, keys: string[]): void {
   const missing = keys.filter((key) => !finite(args[key]));
   if (missing.length) throw new Error(`${missing.join(', ')} must be numbers (feet)`);
+}
+
+/** add_led_wall's wings, checked: columns is the one thing they need. */
+function wingsOf(raw: unknown): LedWingRequest | undefined {
+  if (raw == null || raw === false) return undefined;
+  if (typeof raw !== 'object') throw new Error('wings must be an object, e.g. {"columns": 12, "curveDeg": 20}');
+  const w = raw as Record<string, unknown>;
+  const known = ['columns', 'rows', 'curveDeg', 'overlapFt', 'walkGapFt', 'angleDeg'];
+  const extra = Object.keys(w).filter((key) => !known.includes(key));
+  if (extra.length) throw new Error(`wings does not take ${extra.join(', ')} (it takes ${known.join(', ')})`);
+  if (!finite(w.columns) || w.columns < 1) throw new Error('wings.columns must be a number of panels across each wing');
+  for (const key of known) if (w[key] != null && !finite(w[key])) throw new Error(`wings.${key} must be a number`);
+  return {
+    columns: Math.floor(w.columns),
+    rows: finite(w.rows) ? Math.max(1, Math.floor(w.rows)) : undefined,
+    curveDeg: finite(w.curveDeg) ? Math.max(-180, Math.min(180, w.curveDeg)) : undefined,
+    overlapFt: finite(w.overlapFt) ? w.overlapFt : undefined,
+    walkGapFt: finite(w.walkGapFt) ? Math.max(0, w.walkGapFt) : undefined,
+    angleDeg: finite(w.angleDeg) ? Math.max(-90, Math.min(90, w.angleDeg)) : undefined,
+  };
 }
 
 function idList(raw: unknown): number[] {
@@ -233,9 +286,9 @@ let describing: Session | null = null;
 
 /** Which way an item faces, clockwise on screen, 0 to 359. */
 function facingDegrees(node: RVNode): number | undefined {
-  const facing = shapeFacing(node);
+  const facing = facingClockwiseDegrees(node);
   if (facing == null) return undefined;
-  return ((Math.round((facing * 180) / Math.PI) % 360) + 360) % 360;
+  return ((Math.round(facing) % 360) + 360) % 360;
 }
 
 /** One object as an assistant sees it: where it is and how big, in feet. */
@@ -255,6 +308,8 @@ function describeObject(node: RVNode, frame: Frame, layer?: string): Record<stri
     depthFt: unitsToFeet(size.height),
     // Clockwise on screen, the same sense place_items and set_object take.
     rotationDeg: facingDegrees(node),
+    // One line-array hang: the boxes its name gives (set_object boxes sets them).
+    boxes: name ? (lineArrayBoxes(name) ?? undefined) : undefined,
   };
 }
 
@@ -310,6 +365,7 @@ function describePlan(session: Session, args: Record<string, unknown>) {
   const frame = frameOf(session);
   const needle = typeof args.nameContains === 'string' ? args.nameContains.toLowerCase() : null;
   const limit = finite(args.limit) && args.limit >= 0 ? Math.min(1000, Math.floor(args.limit)) : 150;
+  const offset = finite(args.offset) && args.offset > 0 ? Math.floor(args.offset) : 0;
   const near =
     finite(args.nearXFt) && finite(args.nearYFt)
       ? { x: args.nearXFt, y: args.nearYFt, r: finite(args.radiusFt) && args.radiusFt > 0 ? args.radiusFt : 5 }
@@ -318,6 +374,7 @@ function describePlan(session: Session, args: Record<string, unknown>) {
   const seen = new Set<number>();
   const objects: Array<Record<string, unknown>> = [];
   let total = 0;
+  let matched = 0;
   for (const primitive of session.scene.primitives) {
     if (seen.has(primitive.selectId)) continue;
     seen.add(primitive.selectId);
@@ -326,9 +383,14 @@ function describePlan(session: Session, args: Record<string, unknown>) {
     total++;
     const name = nameOf(node);
     if (needle && !(name ?? '').toLowerCase().includes(needle)) continue;
-    if (objects.length >= limit) continue;
+    if (!near && (matched >= offset + limit || matched < offset)) {
+      matched++;
+      continue;
+    }
     const described = describeObject(node, frame, String(primitive.discipline ?? primitive.layer));
     if (near && Math.hypot(Number(described.xFt) - near.x, Number(described.yFt) - near.y) > near.r) continue;
+    matched++;
+    if (matched <= offset || objects.length >= limit) continue;
     objects.push(described);
   }
   const schedule = buildSchedule(session.loaded.document);
@@ -346,7 +408,12 @@ function describePlan(session: Session, args: Record<string, unknown>) {
       'The front of the room (stage end, where seating faces) is the bottom wall, y = room depth.',
     counts: schedule.groups.map((group) => ({ name: group.name, count: group.count })),
     objectsOnPlan: total,
+    matching: matched,
     listed: objects.length,
+    more:
+      matched > offset + objects.length
+        ? `${matched - offset - objects.length} more; call get_plan again with offset ${offset + objects.length} (or narrow it with nameContains / nearXFt)`
+        : undefined,
     objects,
   };
 }
@@ -401,6 +468,9 @@ function detailObject(
     }
   }
   if (node.children?.length) out.parts = node.children.length;
+  // Named gear drawn as its real fixture in Front/Side and 3D (gear-models.ts).
+  const model = typeof out.name === 'string' ? gearModel(out.name) : null;
+  if (model) out.model3d = { id: model.id, look: model.look, specIn: { w: +model.w.toFixed(1), d: +model.d.toFixed(1), h: +model.h.toFixed(1) } };
   const partners = linked?.(id).filter((other) => other !== id) ?? [];
   if (partners.length) out.linkedWith = partners;
   const item = joints?.get(id);
@@ -470,41 +540,6 @@ function frameSvg(
 }
 
 /**
- * Words of a library search, with sizes spelled one way: 60in, 60 inch, 60″
- * and 60" are all `60"`; 6ft, 6 foot and 6′ are all `6'`.
- */
-function searchTokens(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[″”“]/g, '"')
-    .replace(/[′’‘]/g, "'")
-    .replace(/(\d+(?:\.\d+)?)\s*(?:inches|inch|in)\b/g, '$1"')
-    .replace(/(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b/g, "$1'")
-    .replace(/(\d)\s*[x×]\s*(\d)/g, '$1 $2')
-    .replace(/[^a-z0-9'".]+/g, ' ')
-    .split(' ')
-    .map((t) => t.replace(/^\.+|\.+$/g, ''))
-    .filter((t) => t && !['a', 'an', 'the', 'of', 'with', 'and', 'for'].includes(t))
-    .map((t) => (t.length > 3 && t.endsWith('s') && !/\d/.test(t) ? t.slice(0, -1) : t));
-}
-
-/** How many query words a name holds; a bare number matches that size in inches or feet. */
-function matchScore(query: string[], name: string[]): number {
-  let score = 0;
-  for (const q of query) {
-    const bare = /^\d+(\.\d+)?$/.test(q);
-    if (
-      name.some(
-        (n) => n === q || (bare && (n === `${q}"` || n === `${q}'`)) || (!/\d/.test(q) && q.length >= 3 && n.startsWith(q)),
-      )
-    ) {
-      score++;
-    }
-  }
-  return score;
-}
-
-/**
  * The seating solver counts a crescent or cabaret table by the chairs a full
  * round would hold and then leaves the stage side open (about 60% / 70% of the
  * ring). People say "crescent rounds of 6", meaning six chairs, so convert.
@@ -530,8 +565,30 @@ const ALIGN_MODES: Record<string, string> = {
 };
 
 /** Every placed item as a box in space, for clash and load checks. */
+/** The turned rectangle of an item set at an angle off the axes; none when it is square to them. */
+function turnedCorners(node: RVNode, box: { minX: number; minY: number; maxX: number; maxY: number }): Array<{ x: number; y: number }> | undefined {
+  const own = orientedExtent(node);
+  if (!own || Math.abs(Math.sin(2 * own.angleRadians)) < 0.05) return undefined;
+  const cx = (box.minX + box.maxX) / 2;
+  const cy = (box.minY + box.maxY) / 2;
+  const c = Math.cos(own.angleRadians);
+  const s = Math.sin(own.angleRadians);
+  return [
+    [-1, -1],
+    [1, -1],
+    [1, 1],
+    [-1, 1],
+  ].map(([u, v]) => {
+    const x = (u! * own.width) / 2;
+    const y = (v! * own.height) / 2;
+    return { x: cx + x * c - y * s, y: cy + x * s + y * c };
+  });
+}
+
 export function spatialItems(session: Session): SpatialItem[] {
   const out: SpatialItem[] = [];
+  // Items on an upper floor stand that much higher, so they never clash with the floor below.
+  const base = floorMembership(session)?.base;
   for (const item of placedItems(session.loaded.document)) {
     const node = session.index.byId.get(item.nodeId);
     const box = node ? worldAabb(node) : null;
@@ -545,9 +602,11 @@ export function spatialItems(session: Session): SpatialItem[] {
       minY: box.minY,
       maxX: box.maxX,
       maxY: box.maxY,
-      bottom: item.elevation,
-      top: Math.max(item.top, item.elevation),
+      bottom: item.elevation + (base?.get(item.nodeId) ?? 0),
+      top: Math.max(item.top, item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
+      corners: node ? turnedCorners(node, box) : undefined,
+      sets: item.sets,
     });
   }
   return out;
@@ -603,6 +662,62 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return { x: frame.originX + feetToUnits(xFt), y: frame.originY - feetToUnits(yFt) };
   };
 
+  /**
+   * set_view's photo-match camera: the eye where the photographer stood (plan
+   * feet, eye height), what they aimed at (a point, or clockwise turn and
+   * tilt; by default the stage) and their lens.
+   */
+  const photoCamera = (args: Record<string, unknown>) => {
+    if (!finite(args.xFt) || !finite(args.yFt)) {
+      throw new Error('give xFt and yFt (where the photographer stood, feet from the top-left of the room)');
+    }
+    if (args.camera !== undefined || args.zoom !== undefined) throw new Error('camera and zoom do not mix with xFt/yFt; use lensMm or fovDeg');
+    const range = (key: string, min: number, max: number, fallback: number): number => {
+      const v = args[key];
+      if (v === undefined) return fallback;
+      if (!finite(v) || v < min || v > max) throw new Error(`${key} must be a number from ${min} to ${max}`);
+      return v;
+    };
+    const heightFt = range('heightFt', 0.5, 300, STANDING_EYE_FT);
+    if (args.lensMm !== undefined && args.fovDeg !== undefined) throw new Error('give lensMm or fovDeg, not both');
+    const lensMm = range('lensMm', 8, 600, PHONE_LENS_MM);
+    const fovDeg = args.fovDeg !== undefined ? range('fovDeg', 3, 120, 0) : lensFovDeg(lensMm);
+    const eye = at(args.xFt, args.yFt);
+    let look: PhotoLook;
+    if (args.lookAtXFt !== undefined || args.lookAtYFt !== undefined) {
+      if (!finite(args.lookAtXFt) || !finite(args.lookAtYFt)) throw new Error('give both lookAtXFt and lookAtYFt');
+      if (args.turnDeg !== undefined || args.tiltDeg !== undefined) throw new Error('give lookAtXFt/lookAtYFt or turnDeg/tiltDeg, not both');
+      const p = at(args.lookAtXFt, args.lookAtYFt);
+      look = { x: p.x, y: p.y, heightFt: range('lookAtHeightFt', -50, 300, 4) };
+    } else if (args.turnDeg !== undefined || args.tiltDeg !== undefined) {
+      if (args.turnDeg !== undefined && !finite(args.turnDeg)) throw new Error('turnDeg must be a number');
+      look = { turnDeg: finite(args.turnDeg) ? args.turnDeg : 0, tiltDeg: range('tiltDeg', -89, 89, 0) };
+    } else {
+      // Nothing to aim at: the stage (or the middle of the room), 4 ft up.
+      const session = ctx.session();
+      const room = session ? readRoom(session.scene) : null;
+      const [x, y] = room?.stage ?? (room ? [(room.minX + room.maxX) / 2, (room.minY + room.maxY) / 2] : [eye.x, eye.y + 1]);
+      look = { x, y, heightFt: range('lookAtHeightFt', -50, 300, 4) };
+    }
+    if ('x' in look && Math.hypot(look.x - eye.x, look.y - eye.y) < 1 && Math.abs(look.heightFt - heightFt) < 0.1) {
+      throw new Error('the camera and the point it looks at are the same spot');
+    }
+    const pose = photoCameraPose({ x: eye.x, y: eye.y, heightFt, look, fovDeg });
+    const seen = describePose(pose);
+    return {
+      pose,
+      report: {
+        xFt: args.xFt,
+        yFt: args.yFt,
+        heightFt: seen.heightFt,
+        turnDeg: seen.turnDeg,
+        tiltDeg: seen.tiltDeg,
+        fovDeg: seen.fovDeg,
+        ...(args.fovDeg === undefined ? { lensMm } : {}),
+      },
+    };
+  };
+
   const finish = (reply: EditReply, extra?: Record<string, unknown>): BridgeCallReply => {
     if (reply.doc) ctx.showDoc(reply.doc, false);
     if (!reply.ok) return { ok: false, reason: reply.reason ?? (reply.cancelled ? 'the user cancelled' : 'refused') };
@@ -629,6 +744,53 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
       .filter((item) => typeof item.quantityOwned === 'number')
       .map((item) => ({ name: item.name, quantity: item.quantityOwned as number }));
   };
+
+  /** Sets a placed line array's box count through its name ("Kiva array x4" → "x8"). The caller shows `doc`. */
+  const setBoxes = async (id: number, boxes: unknown): Promise<{ ok: boolean; reason?: string; name?: string; doc?: unknown }> => {
+    if (!finite(boxes) || !Number.isInteger(boxes) || boxes < 1 || boxes > MAX_LINE_ARRAY_BOXES) {
+      return { ok: false, reason: `boxes must be a whole number from 1 to ${MAX_LINE_ARRAY_BOXES}` };
+    }
+    const node = ctx.session()?.index.byId.get(id);
+    const name = node ? nameOf(node) : undefined;
+    if (!name || !LINE_ARRAY.test(name)) return { ok: false, reason: `${name ?? `object ${id}`} is not a line array` };
+    const next = withLineArrayBoxes(name, boxes);
+    if (next === name) return { ok: true, name };
+    const renamed = await call('edit:relabel', id, next);
+    return renamed.ok ? { ok: true, name: next, doc: renamed.doc } : { ok: false, reason: renamed.reason ?? 'refused', doc: renamed.doc };
+  };
+
+  /** Schedule rows of placed items, by object id: the rows have ids of their own. */
+  const scheduleRows = async (session: Session): Promise<Map<number, ScheduleEntry>> => {
+    const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
+    const at = new Map<string, ScheduleEntry[]>();
+    const spot = (i: { name: string; x: number; y: number }) => `${i.name}@${i.x},${i.y}`;
+    for (const entry of schedule.groups.flatMap((group) => group.entries)) at.set(spot(entry), [...(at.get(spot(entry)) ?? []), entry]);
+    const out = new Map<number, ScheduleEntry>();
+    for (const item of placedItems(session.loaded.document)) {
+      const rows = at.get(spot(item));
+      const row = rows?.[Number(/#(\d+)$/.exec(item.key)?.[1] ?? 1) - 1] ?? rows?.[0];
+      if (row) out.set(item.nodeId, row);
+    }
+    return out;
+  };
+
+  /** Notes where items came from. Returns the ids that have no schedule row. */
+  const markSource = async (list: number[], source: ItemSource | 'clear', note: string): Promise<number[]> => {
+    const session = needPlan();
+    const rows = await scheduleRows(session);
+    const keys = list.flatMap((id) => rows.get(id)?.key ?? []);
+    const value = source === 'clear' ? '' : note ? `${source}: ${note}` : source;
+    if (keys.length) await setItemSources(session.loaded.document, session.path, keys, value);
+    return list.filter((id) => !rows.has(id));
+  };
+
+  /** Items by where they came from. */
+  const sources = async (session: Session): Promise<Array<{ id: number; name: string; source: ItemSource; note: string }>> =>
+    [...(await scheduleRows(session))].flatMap(([id, row]) => {
+      const said = row.data?.[SOURCE_FIELD];
+      const source = ITEM_SOURCES.find((s) => said === s || said?.startsWith(`${s}: `));
+      return said && source ? [{ id, name: row.name, source, note: said.slice(source.length + 2) }] : [];
+    });
 
   /** Puts placed items at a height above the floor (null: back to their usual height). */
   const setHeights = async (list: number[], height: number | null): Promise<BridgeCallReply> => {
@@ -668,6 +830,32 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return out;
   };
 
+  /** Up to 40 rows of a photo tool's list argument. */
+  const photoRows = (value: unknown, what: string): Array<Record<string, unknown>> => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > 40) throw new Error(`${what} must be a list of at most 40`);
+    return value as Array<Record<string, unknown>>;
+  };
+  const rowName = (row: Record<string, unknown>, i: number) => (typeof row.name === 'string' && row.name.trim() ? row.name.trim() : String(i + 1));
+  const photoMarks = (value: unknown): PhotoMark[] =>
+    photoRows(value, 'marks').map((row, i) => {
+      requireNumbers(row, ['px', 'py', 'xFt', 'yFt']);
+      if (row.heightFt !== undefined && !finite(row.heightFt)) throw new Error('heightFt must be a number of feet');
+      return { name: rowName(row, i), px: Number(row.px), py: Number(row.py), xFt: Number(row.xFt), yFt: Number(row.yFt), heightFt: Number(row.heightFt ?? 0) };
+    });
+  const photoLens = (asked: unknown, fromFile: number | undefined): { lensMm: number; known: boolean } => {
+    if (asked !== undefined && (!finite(asked) || asked < 8 || asked > 600)) throw new Error('lensMm must be a number from 8 to 600');
+    const lens = finite(asked) ? asked : fromFile;
+    return { lensMm: lens ?? PHONE_LENS_MM, known: lens !== undefined };
+  };
+
+  /** Changes which stage sets items are there for, as one undo step. */
+  const changeSets = async (changes: Array<[number, string[]]>): Promise<EditReply> => {
+    const reply = await call('plan:sets-assign', changes);
+    if (reply.doc) ctx.showDoc(reply.doc, false);
+    return reply;
+  };
+
   const needPlan = (): Session => {
     const session = ctx.session();
     if (!session) throw new Error('no plan is open. Use new_plan or open_plan first');
@@ -683,6 +871,9 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     'update_inventory_item',
     'get_plan',
     'get_plan_image',
+    'match_photo',
+    'measure_photos',
+    'evidence',
     'get_object',
     'get_selection',
     'select_objects',
@@ -796,6 +987,246 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           };
         }
 
+        case 'match_photo': {
+          if (!ctx.photo || !ctx.rasterize || !ctx.allowFile) throw new Error('matching photos needs the VenueDraft app');
+          const path = ctx.allowFile(String(args.path ?? ''), PHOTO_EXTENSIONS);
+          const whole = await ctx.photo(path, null, 1600);
+          const [width, height] = [whole.width, whole.height];
+          let region = { x1: 0, y1: 0, x2: width, y2: height };
+          let photo = whole;
+          if (args.region !== undefined) {
+            const ask = (args.region ?? {}) as Record<string, unknown>;
+            requireNumbers(ask, ['x1', 'y1', 'x2', 'y2']);
+            const within = (n: unknown, max: number) => Math.max(0, Math.min(max, Math.round(Number(n))));
+            region = { x1: within(ask.x1, width), y1: within(ask.y1, height), x2: within(ask.x2, width), y2: within(ask.y2, height) };
+            if (region.x2 - region.x1 < 20 || region.y2 - region.y1 < 20) {
+              throw new Error(`region must be at least 20 pixels each way inside the ${width} x ${height} photo, x1 < x2 and y1 < y2`);
+            }
+            photo = await ctx.photo(path, region, 1600);
+          }
+          const picture = { href: photo.href, width, height, region };
+          const size = { photo: { widthPx: width, heightPx: height, lensMm: whole.lensMm } };
+          const marks = photoMarks(args.marks);
+          const measure = photoRows(args.measure, 'measure').map((row, i) => {
+            requireNumbers(row, ['px', 'py']);
+            if (row.heightFt !== undefined && !finite(row.heightFt)) throw new Error('heightFt must be a number of feet');
+            const over = row.xFt !== undefined || row.yFt !== undefined;
+            if (over) requireNumbers(row, ['xFt', 'yFt']);
+            if (over && row.heightFt !== undefined) throw new Error('to measure, give heightFt (to get the spot) or xFt and yFt (to get the height), not both');
+            return {
+              name: rowName(row, i),
+              px: Number(row.px),
+              py: Number(row.py),
+              heightFt: Number(row.heightFt ?? 0),
+              spot: over ? { xFt: Number(row.xFt), yFt: Number(row.yFt) } : null,
+            };
+          });
+          if (!marks.length) {
+            if (measure.length || args.ids !== undefined) throw new Error('give marks first: measuring and outlines need to know where the photographer stood');
+            const png = await ctx.rasterize(photoSvg(picture, {}), 1600);
+            return {
+              ok: true,
+              imagePng: png.toString('base64'),
+              result: { ok: true, ...size, note: 'Read marks off the grid (zoom with region for a finer one), then call again with marks.' },
+            };
+          }
+
+          const session = needPlan();
+          const frame = frameOf(session);
+          const fit = solvePhoto(marks, width, height, photoLens(args.lensMm, whole.lensMm));
+          const camera = fit.camera;
+          const tenth = (n: number) => Math.round(n * 10) / 10;
+
+          const boxes: PlanBox[] = [];
+          if (args.ids !== undefined) {
+            const wanted = new Set(idList(args.ids));
+            for (const item of spatialItems(session)) {
+              if (!wanted.has(item.id)) continue;
+              const corners = item.corners ?? [
+                { x: item.minX, y: item.minY },
+                { x: item.maxX, y: item.minY },
+                { x: item.maxX, y: item.maxY },
+                { x: item.minX, y: item.maxY },
+              ];
+              boxes.push({
+                label: `${item.id} ${item.name.length > 28 ? `${item.name.slice(0, 27)}…` : item.name}`,
+                corners: corners.map((c) => ({ xFt: unitsToFeet(c.x - frame.originX), yFt: unitsToFeet(frame.originY - c.y) })),
+                bottomFt: unitsToFeet(item.bottom),
+                topFt: unitsToFeet(item.top),
+              });
+            }
+          }
+
+          const layers: PhotoLayers = {
+            camera,
+            boxes,
+            marks: marks.map((m, i) => {
+              const lands = projectPoint(camera, m, width, height);
+              return { label: m.name!, px: m.px, py: m.py, landsPx: lands?.px, landsPy: lands?.py, suspect: fit.suspect === i };
+            }),
+            measured: measure.map((m) => ({ label: m.name, px: m.px, py: m.py })),
+          };
+          let noRender: string | undefined;
+          if (args.compare !== false && ctx.shrinkPicture) {
+            const before = await ui('view.set', {});
+            try {
+              if (before.mode !== '3d') {
+                await ui('view.set', { mode: '3d' });
+                await pause(1200);
+              }
+              const halfTan = coverHalfTan(camera, width, height);
+              const eye = at(camera.xFt, camera.yFt);
+              const pose = photoCameraPose({
+                ...eye,
+                heightFt: camera.heightFt,
+                look: { turnDeg: camera.turnDeg, tiltDeg: camera.tiltDeg },
+                fovDeg: (2 * Math.atan(halfTan) * 180) / Math.PI,
+              });
+              await ui('view.camera', { pose, now: true });
+              await pause(300);
+              const shot = await ui('seat.export', { what: 'picture' });
+              layers.render = { ...ctx.shrinkPicture(Buffer.from(String(shot.base64 ?? ''), 'base64'), 1600), halfTan };
+            } catch (error) {
+              // The numbers still stand without the 3D picture.
+              noRender = error instanceof Error ? error.message : String(error);
+            } finally {
+              if (before.mode && before.mode !== '3d') await ui('view.set', { mode: before.mode });
+            }
+          }
+          const png = await ctx.rasterize(photoSvg(picture, layers), layers.render ? 2400 : 1600);
+          const suspect = fit.suspect === null ? undefined : marks[fit.suspect]!;
+          // A pixel is worth this much where the marks are, roughly.
+          const farAway = marks.reduce((sum, m) => sum + Math.hypot(m.xFt - camera.xFt, m.yFt - camera.yFt), 0) / marks.length;
+          return {
+            ok: true,
+            imagePng: png.toString('base64'),
+            result: {
+              ok: true,
+              ...size,
+              camera: {
+                xFt: tenth(camera.xFt),
+                yFt: tenth(camera.yFt),
+                heightFt: tenth(camera.heightFt),
+                turnDeg: tenth(camera.turnDeg),
+                tiltDeg: tenth(camera.tiltDeg),
+                leanDeg: tenth(camera.rollDeg),
+                lensMm: tenth(focalPxToLens(camera.focalPx, width, height)),
+              },
+              averageErrorPx: tenth(fit.rmsPx),
+              averageErrorFt: tenth((fit.rmsPx * farAway) / camera.focalPx),
+              marks: marks.map((m, i) => ({ name: m.name, offPx: tenth(fit.errorsPx[i]!) })),
+              disagrees: suspect && `"${suspect.name}" does not fit the others: either it was marked wrong, or the plan has it in the wrong place. The camera was worked out without it.`,
+              measured: measure.length
+                ? measure.map((m) => {
+                    if (m.spot) {
+                      const up = photoPointHeight(camera, { ...m.spot, px: m.px, py: m.py }, width, height);
+                      return up
+                        ? { name: m.name, ...m.spot, heightFt: tenth(up.heightFt), offPx: tenth(up.offPx) }
+                        : { name: m.name, reason: 'that spot is behind the camera' };
+                    }
+                    const spot = photoPointToPlan(camera, m, width, height);
+                    return spot
+                      ? { name: m.name, xFt: tenth(spot.xFt), yFt: tenth(spot.yFt), heightFt: m.heightFt, feetPerPixel: Math.round(spot.feetPerPixel * 1000) / 1000 }
+                      : { name: m.name, reason: `that point is not on anything ${m.heightFt} ft high` };
+                  })
+                : undefined,
+              no3d: noRender,
+              note:
+                fit.rmsPx > 12
+                  ? 'The marks do not agree well. Zoom in with region and read them again before you trust the measurements.'
+                  : marks.length < 6
+                    ? 'With fewer than 6 marks a wrong one cannot be spotted. Add more.'
+                    : 'Yellow: your marks. Green: measured points. Cyan: plan items. Things that sit apart in the two pictures are in the wrong place on the plan.',
+            },
+          };
+        }
+
+        case 'measure_photos': {
+          if (!ctx.photo || !ctx.allowFile) throw new Error('matching photos needs the VenueDraft app');
+          const shots = photoRows(args.photos, 'photos');
+          if (shots.length < 2 || shots.length > 6) throw new Error('photos must list 2 to 6 photos');
+          const points = photoRows(args.points, 'points');
+          if (!points.length) throw new Error('points must list at least one thing to locate');
+          const tenth = (n: number) => Math.round(n * 10) / 10;
+          const solved: Array<{ width: number; height: number; fit: ReturnType<typeof solvePhoto>; marks: PhotoMark[] }> = [];
+          for (const [i, shot] of shots.entries()) {
+            const marks = photoMarks(shot.marks);
+            const picture = await ctx.photo(ctx.allowFile(String(shot.path ?? ''), PHOTO_EXTENSIONS), null, 1600);
+            try {
+              solved.push({ ...picture, marks, fit: solvePhoto(marks, picture.width, picture.height, photoLens(shot.lensMm, picture.lensMm)) });
+            } catch (error) {
+              throw new Error(`photo ${i + 1}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          const { widthFt } = frameOf(ctx.session());
+          if (args.mirrorXFt !== undefined && !finite(args.mirrorXFt)) throw new Error('mirrorXFt must be a number of feet');
+          const middle = finite(args.mirrorXFt) ? args.mirrorXFt : widthFt == null ? null : widthFt / 2;
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              photos: solved.map(({ fit, marks }) => ({
+                camera: { xFt: tenth(fit.camera.xFt), yFt: tenth(fit.camera.yFt), heightFt: tenth(fit.camera.heightFt) },
+                averageErrorPx: tenth(fit.rmsPx),
+                disagrees: fit.suspect === null ? undefined : marks[fit.suspect]!.name,
+              })),
+              points: points.map((point, i) => {
+                const name = rowName(point, i);
+                const seen = photoRows(point.seen, 'seen');
+                if (seen.length < 2) throw new Error(`"${name}" must be seen in at least 2 photos`);
+                const lines = seen.map((row): SightLine => {
+                  requireNumbers(row, ['photo', 'px', 'py']);
+                  const shot = solved[Number(row.photo) - 1];
+                  if (!shot) throw new Error(`"${name}": photo is 1 to ${solved.length}, in the order you listed them`);
+                  const line = sightLine(shot.fit.camera, { px: Number(row.px), py: Number(row.py) }, shot.width, shot.height);
+                  if (row.twin !== true) return line;
+                  if (middle === null) throw new Error('twin needs mirrorXFt, the center line of the show');
+                  return mirrorSightLine(line, middle);
+                });
+                const spot = meetSightLines(lines);
+                if (!spot) return { name, reason: 'the lines of sight do not meet: pick photos taken from further apart, and check the pixels' };
+                const { apartFt, angleDeg } = spot;
+                return {
+                  name,
+                  xFt: tenth(spot.xFt),
+                  yFt: tenth(spot.yFt),
+                  heightFt: tenth(spot.heightFt),
+                  apartFt: tenth(apartFt),
+                  warning:
+                    apartFt > 2
+                      ? 'The photos disagree. Check that it is the same point in each one, and the marks.'
+                      : angleDeg < 10
+                        ? 'The photos look from nearly the same direction, so the distance is weak. Use one from further round.'
+                        : undefined,
+                };
+              }),
+            },
+          };
+        }
+
+        case 'evidence': {
+          const session = needPlan();
+          if (args.ids === undefined) {
+            if (args.source !== undefined) throw new Error('ids is required to set a source');
+            const known = await sources(session);
+            const count = (source: ItemSource) => known.filter((k) => k.source === source).length;
+            return {
+              ok: true,
+              result: {
+                bySource: Object.fromEntries(ITEM_SOURCES.map((s) => [s, count(s)])),
+                unmarked: placedItems(session.loaded.document).length - known.length,
+                guesses: known.filter((k) => k.source === 'guess').map(({ id, name, note }) => ({ id, name, note: note || undefined })),
+              },
+            };
+          }
+          const source = args.source === 'clear' ? 'clear' : ITEM_SOURCES.find((s) => s === args.source);
+          if (!source) throw new Error(`source must be one of ${ITEM_SOURCES.join(', ')}, clear`);
+          const list = idList(args.ids);
+          const missed = await markSource(list, source, typeof args.note === 'string' ? args.note.trim().slice(0, 300) : '');
+          if (missed.length === list.length) return { ok: false, reason: 'none of those are placed items: labels, walls and lines have no source' };
+          return { ok: true, result: { ok: true, marked: list.length - missed.length, notPlacedItems: missed.length ? missed : undefined } };
+        }
+
         case 'get_object': {
           const session = needPlan();
           const frame = frameOf(session);
@@ -803,11 +1234,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const list = idList(args.ids).slice(0, 100);
           const heights = await elevationsOf(list);
           const space = spatialItems(session);
+          const sets = new Map(space.map((item) => [item.id, item.sets]));
           return {
             ok: true,
             result: {
               objects: list.map((id) => ({
                 ...detailObject(session, id, frame, ctx.linked, joints),
+                sets: sets.get(id),
                 ...heights.get(id),
                 ...spaceFacts(space, id),
               })),
@@ -834,8 +1267,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'select_objects': {
           const session = needPlan();
           const list = Array.isArray(args.ids) ? args.ids.map(Number).filter((id) => session.index.byId.has(id)) : [];
-          await ui('selection.set', { ids: list });
-          return { ok: true, result: { ok: true, selected: list.length } };
+          const shown = await ui('selection.set', { ids: list, zoom: args.zoom === true });
+          return {
+            ok: true,
+            result: { ok: true, selected: list.length, ...(args.zoom === true ? { framed: shown.framed === true } : {}) },
+          };
         }
 
         case 'get_report': {
@@ -946,22 +1382,91 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         }
 
         case 'set_view': {
-          const sizeOnly = args.interfaceSize != null && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
+          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined && !PHOTO_KEYS.some((key) => args[key] !== undefined);
           if (!sizeOnly) needPlan();
-          const camera = ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
-          const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || camera;
-          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, mode, camera, turnDeg, zoom, walls3d, present');
+          const photo = PHOTO_KEYS.some((key) => args[key] !== undefined) ? photoCamera(args) : null;
+          const camera = photo != null || ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
+          const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || args.graphics != null || camera;
+          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present, xFt/yFt');
+          if (args.graphics != null && !['auto', 'high', 'fast'].includes(String(args.graphics))) throw new Error('graphics must be auto, high or fast');
           if (typeof args.mode === 'string' && !VIEW_MODES.has(args.mode)) throw new Error('mode must be top, front, side or 3d');
           const { camera: cam, turnDeg, zoom, walls3d, ...rest } = args;
+          for (const key of PHOTO_KEYS) delete rest[key];
           let view = await ui('view.set', rest);
           if (camera) {
             if (view.mode !== '3d') {
               view = await ui('view.set', { mode: '3d' });
               await pause(1200);
             }
-            view = await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
+            view = photo
+              ? await ui('view.camera', { pose: photo.pose, walls3d })
+              : await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
           }
-          return { ok: true, result: { ok: true, ...view } };
+          return { ok: true, result: { ok: true, ...view, ...(photo ? { photoCamera: photo.report } : {}) } };
+        }
+
+        case 'trace_image': {
+          needPlan();
+          const frame = frameOf(ctx.session());
+          const ask: Record<string, unknown> = {};
+          if (args.remove === true) {
+            await ui('trace.set', { remove: true });
+            return { ok: true, result: { ok: true, removed: true } };
+          }
+          if (typeof args.path === 'string' && args.path) {
+            const path = args.path.replace(/^~(?=$|[\\/])/, process.env.HOME ?? process.env.USERPROFILE ?? '~');
+            if (!TRACE_EXTENSIONS.has(extname(path).toLowerCase())) {
+              throw new Error('path must be a PNG, JPEG, WebP, SVG or PDF file');
+            }
+            const info = await stat(path).catch(() => null);
+            if (!info?.isFile()) throw new Error('no file at that path');
+            if (info.size > 25 * 1024 * 1024) throw new Error('choose a file smaller than 25 MB');
+            ask.name = basename(path);
+            ask.bytes = new Uint8Array(await readFile(path));
+          }
+          if (args.widthFt !== undefined) {
+            if (!finite(args.widthFt) || args.widthFt <= 0) throw new Error('widthFt must be a positive number of feet');
+            ask.width = feetToUnits(args.widthFt);
+          }
+          if (args.xFt !== undefined || args.yFt !== undefined) {
+            requireNumbers(args, ['xFt', 'yFt']);
+            const corner = at(args.xFt, args.yFt);
+            ask.left = corner.x;
+            ask.top = corner.y;
+          }
+          if (args.scale !== undefined) {
+            const scale = (args.scale ?? {}) as Record<string, unknown>;
+            const from = (scale.from ?? {}) as Record<string, unknown>;
+            const to = (scale.to ?? {}) as Record<string, unknown>;
+            requireNumbers(from, ['xFt', 'yFt']);
+            requireNumbers(to, ['xFt', 'yFt']);
+            if (!finite(scale.lengthFt) || scale.lengthFt <= 0) throw new Error('scale.lengthFt must be a positive number of feet');
+            ask.scale = { a: at(from.xFt, from.yFt), b: at(to.xFt, to.yFt), length: feetToUnits(scale.lengthFt) };
+          }
+          for (const key of ['opacity', 'locked', 'visible', 'includeInExport'] as const) {
+            if (args[key] !== undefined) ask[key] = args[key];
+          }
+          // The window prepares the file and saves it through 'plan:background-set',
+          // exactly as the New plan dialog and Background Studio do.
+          const placed = await ui('trace.set', ask);
+          const n = (value: unknown) => (finite(value) ? value : 0);
+          const round = (feet: number) => Math.round(feet * 100) / 100;
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              name: placed.name,
+              xFt: round(unitsToFeet(n(placed.x) - frame.originX)),
+              yFt: round(unitsToFeet(frame.originY - (n(placed.y) + n(placed.height)))),
+              widthFt: round(unitsToFeet(n(placed.width))),
+              depthFt: round(unitsToFeet(n(placed.height))),
+              opacity: placed.opacity,
+              locked: placed.locked,
+              visible: placed.visible,
+              includeInExport: placed.includeInExport,
+              note: 'xFt/yFt is the image\'s top-left corner. Look with get_plan_image, then trace with set_room_outline.',
+            },
+          };
         }
 
         case 'seat_view': {
@@ -974,6 +1479,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             turnUpDeg: args.turnUpDeg,
             show: args.show,
             ratings: args.ratings,
+            edit: args.edit,
+            textTool: args.textTool,
           };
           if (action === 'measure') {
             if (Array.isArray(args.ids) && args.ids.length === 2) ask.ids = idList(args.ids);
@@ -1052,7 +1559,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'check_space': {
           const session = needPlan();
-          const items = spatialItems(session);
+          let items = spatialItems(session);
+          if (args.set !== undefined) {
+            const known = setNames(items);
+            const [set] = cleanSets([args.set]);
+            if (!set || !known.some((k) => k.toLowerCase() === set.toLowerCase())) throw new Error(`set must be one of: ${known.join(', ') || 'none yet, use stage_sets'}`);
+            items = items.filter((item) => isInSet(item, set));
+          }
           const focus = Array.isArray(args.ids) && args.ids.length ? new Set(idList(args.ids)) : undefined;
           const report = spatialCheck(items, focus);
           const problems = report.loads.filter((l) => l.status !== 'ok');
@@ -1195,9 +1708,100 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               const reply = (await ctx.invoke('show:link-current', listIndex)) as { ok?: boolean; reason?: string } | null;
               return reply?.ok === false ? { ok: false, reason: reply.reason ?? 'refused' } : { ok: true, result: { ok: true, linked: true } };
             }
-            case 'compare':
+            case 'compare': {
+              // With a path, the pull sheet is read in memory and checked
+              // against the open plan; the Gear tab's own list is untouched.
               needPlan();
-              return { ok: true, result: { report: (await ctx.invoke('gear:reconcile', listIndex)) ?? null } };
+              const fromPdf = typeof args.path === 'string' && args.path.trim() !== '';
+              let report: ReconcileReport | null;
+              if (fromPdf) {
+                if (!ctx.allowFile) throw new Error('reading a pull sheet needs the VenueDraft app');
+                const path = ctx.allowFile(String(args.path), ['.pdf']);
+                report = ((await ctx.invoke('gear:reconcile-path', path, listIndex)) as ReconcileReport | null) ?? null;
+              } else {
+                report = ((await ctx.invoke('gear:reconcile', listIndex)) as ReconcileReport | null) ?? null;
+              }
+              if (!report) {
+                return {
+                  ok: false,
+                  reason: fromPdf
+                    ? 'that pull sheet has no list at that listIndex'
+                    : 'no gear list is open: pass path (a pull sheet PDF) or import one first',
+                };
+              }
+              return { ok: true, result: compactReconcile(report) };
+            }
+            case 'match': {
+              // Each pull sheet row against the library, so an assistant knows
+              // at once which gear it can place by name and which is missing,
+              // instead of a search_library call per row.
+              const gear = state();
+              const list = gear?.lists[listIndex];
+              if (!list) throw new Error('no gear list is open; import a pull sheet first (action "import")');
+              const inventory = (await ctx.invoke('inventory:list', '', null, null)) as {
+                items?: Array<{ name: string; department?: string; category?: string; view?: string; width?: number; height?: number }>;
+              };
+              const library = (inventory?.items ?? [])
+                .filter((item) => !item.view || item.view === 'plan' || item.view === 'top')
+                .map((item) => ({ item, tokens: searchTokens(`${item.name} ${item.category ?? ''}`) }));
+              const flat: Array<{ department: string; item: GearItem }> = [];
+              const walk = (department: string, items: GearItem[]) => {
+                for (const item of items) {
+                  flat.push({ department, item });
+                  walk(department, item.children);
+                }
+              };
+              for (const d of list.departments) walk(d.name, d.items);
+              // A model number ("SB15m", "ULXD2", "PXL") says more than "speaker".
+              // Not "4k", "1080p", "60hz", "12ru" or "nl4": those are specs any number of products share.
+              const isModel = isModelToken;
+              const weight = (t: string) => (isModel(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
+              const matched: unknown[] = [];
+              const unsure: unknown[] = [];
+              const missing: unknown[] = [];
+              for (const { department, item } of flat) {
+                const words = searchTokens(item.description);
+                if (!words.length) continue;
+                const total = words.reduce((sum, w) => sum + weight(w), 0);
+                const scored = library
+                  .map(({ item: lib, tokens }) => {
+                    let hit = 0;
+                    for (const w of words) if (matchScore([w], tokens) > 0) hit += weight(w);
+                    return { lib, share: hit / total, model: words.some((w) => isModel(w) && matchScore([w], tokens) > 0) };
+                  })
+                  .filter((r) => r.share > 0)
+                  .sort((a, b) => b.share - a.share || a.lib.name.length - b.lib.name.length);
+                const top = scored[0];
+                const row = { itemId: item.id, department, quantity: item.quantity, description: item.description };
+                if (words.every((w) => GENERIC_ROW_WORDS.has(w))) continue;
+                // A different size or kind is a different thing: an 8' drape is not a 16' one, a wash light is
+                // not a spot, a speaker case is not the speaker.
+                const libWords = top ? searchTokens(top.lib.name) : [];
+                const sizes = (list: string[]) => list.filter((w) => /^\d+(\.\d+)?['"]/.test(w));
+                const sizeClash = sizes(words).length > 0 && sizes(libWords).length > 0 && !sizes(words).every((w) => libWords.includes(w));
+                const kindClash = [...KIND_WORDS].some((k) => words.includes(k) !== libWords.includes(k));
+                if (top && !sizeClash && !kindClash && ((top.model && top.share >= 0.5) || top.share >= 0.8)) {
+                  matched.push({ ...row, library: top.lib.name, widthFt: finite(top.lib.width) ? unitsToFeet(top.lib.width) : undefined, depthFt: finite(top.lib.height) ? unitsToFeet(top.lib.height) : undefined });
+                } else if (top && top.share >= 0.4) {
+                  unsure.push({ ...row, candidates: scored.slice(0, 3).map((r) => r.lib.name) });
+                } else {
+                  missing.push(row);
+                }
+              }
+              return {
+                ok: true,
+                result: {
+                  rows: flat.length,
+                  matched,
+                  unsure,
+                  missing,
+                  note:
+                    'matched: place by the library name. unsure: check the candidates with search_library. missing: not in the ' +
+                    'library (many are cables and parts nobody draws); for gear that is drawn, place the closest item and rename ' +
+                    'it, or add it with edit_gear.',
+                },
+              };
+            }
             case 'save': {
               const reply = (await ctx.invoke('gear:save', false)) as { ok?: boolean; reason?: string; path?: string; cancelled?: boolean } | null;
               if (!reply || reply.cancelled) return { ok: false, reason: 'the user cancelled' };
@@ -1254,17 +1858,9 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           if (!(SCHEDULE_FIELDS as readonly string[]).includes(field)) {
             throw new Error(`field must be one of ${SCHEDULE_FIELDS.join(', ')}`);
           }
-          const item = placedItems(session.loaded.document).find((p) => p.nodeId === args.id);
-          if (!item) return { ok: false, reason: 'not a placed item: labels, walls and lines have no schedule row' };
-          // Schedule rows have their own ids; find this one by name and spot (and which copy, if stacked).
-          const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-          const rows = schedule.groups
-            .flatMap((group) => group.entries)
-            .filter((entry) => entry.name === item.name && entry.x === item.x && entry.y === item.y);
-          const copy = Number(/#(\d+)$/.exec(item.key)?.[1] ?? 1);
-          const key = rows[copy - 1]?.key ?? rows[0]?.key;
-          if (!key) return { ok: false, reason: 'that item has no schedule row yet; save the plan first' };
-          const reply = (await ctx.invoke('schedule:set-field', key, field, String(args.value ?? ''))) as EditReply;
+          const row = (await scheduleRows(session)).get(args.id);
+          if (!row) return { ok: false, reason: 'not a placed item: labels, walls and lines have no schedule row' };
+          const reply = (await ctx.invoke('schedule:set-field', row.key, field, String(args.value ?? ''))) as EditReply;
           return reply?.ok === false ? { ok: false, reason: reply.reason ?? 'refused' } : { ok: true, result: { ok: true } };
         }
 
@@ -1639,8 +2235,184 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             columns: Math.max(1, Math.floor(Number(args.columns))),
             rows: Math.max(1, Math.floor(Number(args.rows))),
             name: typeof args.name === 'string' ? args.name : undefined,
+            rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
+            curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
+            wings: wingsOf(args.wings),
           })) as EditReply & { wall?: unknown };
-          return finish(reply, { wall: reply.wall, buildList: reply.buildList });
+          if (!reply.ok) return finish(reply);
+          // One piece per wall, curved or not; wings are their own walls.
+          const made = Array.isArray(reply.created) ? (reply.created as number[]) : [];
+          if (finite(args.elevationFt) && args.elevationFt > 0 && made.length) await setHeights(made, args.elevationFt);
+          return finish(reply, {
+            wall: reply.wall,
+            buildList: reply.buildList,
+            ids: made,
+            ...(made.length > 1 ? { wingIds: { stageLeft: made[1], stageRight: made[2] } } : {}),
+          });
+        }
+
+        case 'add_perimeter_pipe': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const round = (v: number, step = 100) => Math.round(v * step) / step;
+          const ends = ['x1Ft', 'y1Ft', 'x2Ft', 'y2Ft'] as const;
+          const given = ends.filter((k) => args[k] !== undefined);
+          let x1: number;
+          let y1: number;
+          let x2: number;
+          let y2: number;
+          if (given.length) {
+            if (args.wall !== undefined) throw new Error('give wall or the ends x1Ft, y1Ft, x2Ft, y2Ft, not both');
+            requireNumbers(args, [...ends]);
+            [x1, y1, x2, y2] = ends.map((k) => Number(args[k])) as [number, number, number, number];
+          } else {
+            const wall = args.wall;
+            if (wall !== 'left' && wall !== 'right' && wall !== 'top' && wall !== 'bottom') {
+              throw new Error('give wall ("left", "right", "top" or "bottom") or the ends x1Ft, y1Ft, x2Ft, y2Ft');
+            }
+            if (frame.widthFt == null || frame.depthFt == null) throw new Error('the plan has no room walls yet; give the ends x1Ft, y1Ft, x2Ft, y2Ft');
+            const offset = finite(args.offsetFt) ? Math.max(0, args.offsetFt) : 1.5;
+            const across = wall === 'left' || wall === 'right';
+            const wallLength = across ? frame.depthFt : frame.widthFt;
+            // Clear of the walls at each end by as much as it stands off its own.
+            const clear = Math.max(1, offset);
+            const length = finite(args.lengthFt) ? args.lengthFt : wallLength - 2 * clear;
+            if (!(length > 0)) throw new Error(`the ${wall} wall is too short for a pipe; give lengthFt`);
+            const start = finite(args.startFt) ? args.startFt : (wallLength - length) / 2;
+            const line = wall === 'left' ? offset : wall === 'right' ? frame.widthFt - offset : wall === 'top' ? offset : frame.depthFt - offset;
+            if (across) [x1, y1, x2, y2] = [line, start, line, start + length];
+            else [x1, y1, x2, y2] = [start, line, start + length, line];
+          }
+          const lengthFt = Math.hypot(x2 - x1, y2 - y1);
+          if (lengthFt < 1) throw new Error('the pipe must be at least 1 ft long');
+          if (lengthFt > 200) throw new Error('a pipe over 200 ft is more than one run; split it into several calls');
+          const valanceFt = finite(args.valanceFt) ? Math.max(0, Math.min(8, args.valanceFt)) : 3;
+          const color = args.valanceColor === 'black' ? 'black' : 'white';
+          if (args.valanceColor !== undefined && args.valanceColor !== 'white' && args.valanceColor !== 'black') {
+            throw new Error('valanceColor is "white" or "black"');
+          }
+          let name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : pipeName(round(lengthFt, 10), valanceFt, color);
+          // A name the app would not read as a flown pipe would be drawn as something else.
+          if (!isFlownPipe(name)) name = `${name} Perimeter Pipe`;
+          const ceilingFt = unitsToFeet(planCeiling(session)) || null;
+          const trimFt = finite(args.heightFt) ? args.heightFt : pipeTrimFt(ceilingFt);
+          if (!(trimFt > 0)) throw new Error('heightFt must be above the floor');
+          // Turned so its front (where the valance hangs and the lights point)
+          // faces into the room.
+          const cx = (x1 + x2) / 2;
+          const cy = (y1 + y2) / 2;
+          let nx = -(y2 - y1) / lengthFt;
+          let ny = (x2 - x1) / lengthFt;
+          const midX = frame.widthFt != null ? frame.widthFt / 2 : cx + nx;
+          const midY = frame.depthFt != null ? frame.depthFt / 2 : cy + ny;
+          if (nx * (midX - cx) + ny * (midY - cy) < 0) [nx, ny] = [-nx, -ny];
+          const turn = round(((Math.atan2(nx, -ny) * 180) / Math.PI + 360) % 360);
+          // A set height is an item's underside: for a pipe, the valance hem.
+          const undersideFt = round(trimFt - pipeUndersideFt(name), 1000);
+          const pipeReply = await run('place_items', {
+            items: [{ name, xFt: round(cx, 1000), yFt: round(cy, 1000), widthFt: lengthFt, depthFt: 2 / 12, rotationDeg: turn, elevationFt: Math.max(0, undersideFt) }],
+            allowOverlap: true,
+          });
+          const pipeRow = ((pipeReply.result as { results?: Array<Record<string, unknown>> } | undefined)?.results ?? [])[0];
+          const pipeId = pipeRow && finite(pipeRow.id) ? pipeRow.id : undefined;
+          if (!pipeReply.ok || pipeId == null) return { ok: false, reason: pipeReply.reason ?? `the pipe could not be placed: ${JSON.stringify(pipeRow ?? {})}` };
+
+          // Fixtures, evenly under the pipe at trim.
+          const fixture = typeof args.fixture === 'string' ? args.fixture.trim() : '';
+          let fixtureIds: number[] = [];
+          let fixtureNote: string | undefined;
+          let fixtureElevationFt: number | undefined;
+          let spacingFt: number | undefined;
+          let fixturesLb = 0;
+          let fixturesEstimated = false;
+          if (!fixture && (args.fixtureCount !== undefined || args.fixtureSpacingFt !== undefined)) {
+            throw new Error('fixtureCount and fixtureSpacingFt need fixture (a library name from search_library)');
+          }
+          if (fixture) {
+            let ts: number[];
+            if (finite(args.fixtureCount) && args.fixtureCount >= 1) {
+              const n = Math.min(100, Math.floor(args.fixtureCount));
+              ts = Array.from({ length: n }, (_, i) => (i + 0.5) / n);
+              spacingFt = round(lengthFt / n);
+            } else {
+              const spacing = finite(args.fixtureSpacingFt) && args.fixtureSpacingFt > 0 ? args.fixtureSpacingFt : 10;
+              const n = Math.max(1, Math.min(100, Math.floor(lengthFt / spacing + 1e-6)));
+              const lead = (lengthFt - (n - 1) * spacing) / 2;
+              ts = Array.from({ length: n }, (_, i) => Math.min(1, Math.max(0, (lead + i * spacing) / lengthFt)));
+              spacingFt = n > 1 ? spacing : undefined;
+            }
+            const placed = await run('place_items', {
+              items: ts.map((t) => ({ name: fixture, xFt: round(x1 + (x2 - x1) * t, 1000), yFt: round(y1 + (y2 - y1) * t, 1000), rotationDeg: turn })),
+              allowOverlap: true,
+            });
+            const rows = ((placed.result as { results?: Array<Record<string, unknown>> } | undefined)?.results ?? []);
+            fixtureIds = rows.map((r) => r.id).filter((id): id is number => finite(id));
+            if (!fixtureIds.length) fixtureNote = placed.reason ?? 'no fixtures were placed';
+            else {
+              // Each hangs with its top at the pipe's underside (2 in under trim).
+              const items = spatialItems(ctx.session() ?? session);
+              const byHeight = new Map<number, number[]>();
+              for (const id of fixtureIds) {
+                const it = items.find((c) => c.id === id);
+                const tall = it ? unitsToFeet(it.top - it.bottom) : 1.5;
+                const at = round(Math.max(0, trimFt - 2 / 12 - (tall > 0 ? tall : 1.5)), 1000);
+                byHeight.set(at, [...(byHeight.get(at) ?? []), id]);
+                if (it) {
+                  const w = weightOf(it);
+                  fixturesLb += w.weightLb ?? 0;
+                  fixturesEstimated ||= w.estimated || w.weightLb == null;
+                }
+              }
+              for (const [at, ids] of byHeight) {
+                const raised = await setHeights(ids, at);
+                if (!raised.ok) fixtureNote = raised.reason;
+                fixtureElevationFt = at;
+              }
+              if (fixtureIds.length < ts.length) fixtureNote = `${ts.length - fixtureIds.length} of ${ts.length} fixtures could not be placed`;
+            }
+          }
+
+          const weight = pipeWeight(lengthFt, valanceFt);
+          const rating = pipeRating(lengthFt);
+          const totalLb = round(weight.totalLb + fixturesLb, 10);
+          const pieces = valancePieces(lengthFt, valanceFt);
+          const created = [pipeId, ...fixtureIds];
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              created,
+              pipe: {
+                id: pipeId,
+                name,
+                lengthFt: round(lengthFt),
+                from: { xFt: round(x1), yFt: round(y1) },
+                to: { xFt: round(x2), yFt: round(y2) },
+                trimFt: round(trimFt),
+                elevationFt: undersideFt,
+                note: 'elevationFt is its underside (the valance hem); the pipe itself is at trimFt. One item for the whole run.',
+              },
+              valance: valanceFt > 0
+                ? { dropFt: valanceFt, color, pieces, pieceSize: `${valanceFt}'H x 10'W`, note: `${pieces} tie-on valance pieces, 10 ft wide each` }
+                : { pieces: 0 },
+              fixtures: fixture
+                ? { name: fixture, count: fixtureIds.length, ids: fixtureIds, spacingFt, elevationFt: fixtureElevationFt, note: fixtureNote }
+                : undefined,
+              picks: rating.picks,
+              weight: {
+                pipeLb: weight.pipeLb,
+                valanceLb: weight.valanceLb,
+                fixturesLb: round(fixturesLb, 10),
+                totalLb,
+                estimated: weight.estimated || fixturesEstimated || undefined,
+              },
+              rating: {
+                ratedLb: rating.ratedLb,
+                status: fixturesLb > rating.ratedLb ? 'over' : 'ok',
+                basis: rating.basis,
+              },
+            },
+          };
         }
 
         case 'export_plan': {
@@ -1976,6 +2748,36 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               continue;
             }
             const id = placed.created?.[0];
+            // A line array's box count is in its name: set it before anything keys off the name.
+            const extra: Record<string, unknown> = {};
+            if (id != null && item.boxes != null) {
+              if (lastDoc) ctx.showDoc(lastDoc, false);
+              const set = await setBoxes(id, item.boxes);
+              if (set.doc) lastDoc = set.doc;
+              if (set.ok) Object.assign(extra, { name: set.name, boxes: item.boxes });
+              else extra.boxesNote = set.reason;
+            }
+            if (id != null && (finite(item.widthFt) || finite(item.depthFt))) {
+              // A size of its own (a 30 ft drape panel, a custom riser): resize,
+              // then put its centre back on the spot asked for.
+              if (!finite(item.widthFt) || !finite(item.depthFt) || item.widthFt <= 0 || item.depthFt <= 0) {
+                results.push({ name, ok: true, id, how: placed.method, sizeNote: 'give both widthFt and depthFt to size it', ...extra });
+                continue;
+              }
+              if (lastDoc) ctx.showDoc(lastDoc, false);
+              const sized = await call('plan:resize', id, feetToUnits(item.widthFt), feetToUnits(item.depthFt));
+              if (sized.doc) lastDoc = sized.doc;
+              if (sized.ok) {
+                if (lastDoc) ctx.showDoc(lastDoc, false);
+                const live = ctx.session();
+                const node = live?.index.byId.get(id);
+                if (live && node) {
+                  const now = drawnCentre(live, node);
+                  const moved = await call('edit:batch', 'move', [id], point.x - now.x, point.y - now.y, { allowOverlap: true });
+                  if (moved.doc) lastDoc = moved.doc;
+                }
+              }
+            }
             if (id != null && finite(item.rotationDeg) && item.rotationDeg % 360 !== 0) {
               const turned = await call('plan:rotate', id, item.rotationDeg);
               if (turned.doc) lastDoc = turned.doc;
@@ -1983,13 +2785,30 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (id != null && height != null && height > 0) {
               if (lastDoc) ctx.showDoc(lastDoc, false);
               const raised = await setHeights([id], height);
-              if (!raised.ok) results.push({ name, ok: true, id, how: placed.method, heightNote: raised.reason });
-              else results.push({ name, ok: true, id, how: placed.method, elevationFt: height });
+              if (!raised.ok) results.push({ name, ok: true, id, how: placed.method, heightNote: raised.reason, ...extra });
+              else results.push({ name, ok: true, id, how: placed.method, elevationFt: height, ...extra });
               continue;
             }
-            results.push({ name, ok: true, id, how: placed.method });
+            results.push({ name, ok: true, id, how: placed.method, ...extra });
           }
           if (lastDoc) ctx.showDoc(lastDoc, false);
+          // Where each spot came from, in as few saves as there are sources.
+          const said = new Map<string, { source: ItemSource; note: string; ids: number[] }>();
+          list.forEach((item, i) => {
+            const id = results[i]?.id;
+            const source = ITEM_SOURCES.find((s) => s === item.source);
+            if (!finite(id) || !source) return;
+            const note = typeof item.sourceNote === 'string' ? item.sourceNote.trim().slice(0, 300) : '';
+            const key = `${source}: ${note}`;
+            said.set(key, { source, note, ids: [...(said.get(key)?.ids ?? []), id] });
+          });
+          for (const { source, note, ids } of said.values()) await markSource(ids, source, note);
+          const inSets = list.flatMap((item, i): Array<[number, string[]]> => {
+            const id = results[i]?.id;
+            const sets = cleanSets(item.sets);
+            return finite(id) && sets.length ? [[id, sets]] : [];
+          });
+          const tagged = inSets.length ? await changeSets(inSets) : null;
           const placedCount = results.filter((r) => r.ok).length;
           // What the new items hit in 3D, and anything now carrying too much.
           const newIds = results.map((r) => r.id).filter((id): id is number => finite(id));
@@ -2003,10 +2822,231 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               placed: placedCount,
               of: list.length,
               results,
+              setsNote: tagged && !tagged.ok ? tagged.reason : undefined,
               clashes: report?.conflicts.length ? report.conflicts : undefined,
               loadProblems: loadProblems?.length ? loadProblems : undefined,
             },
           };
+        }
+
+        case 'place_along': {
+          needPlan();
+          const name = typeof args.name === 'string' ? args.name.trim() : '';
+          if (!name) throw new Error('name is required (a library name from search_library)');
+          const arc = args.arc && typeof args.arc === 'object' ? (args.arc as Record<string, unknown>) : null;
+          const from = args.from && typeof args.from === 'object' ? (args.from as Record<string, unknown>) : null;
+          const to = args.to && typeof args.to === 'object' ? (args.to as Record<string, unknown>) : null;
+          let length: number;
+          let pointAt: (t: number) => { x: number; y: number; dir: number };
+          if (arc) {
+            requireNumbers(arc, ['centerXFt', 'centerYFt', 'radiusFt', 'startDeg', 'endDeg']);
+            const cx = Number(arc.centerXFt);
+            const cy = Number(arc.centerYFt);
+            const r = Number(arc.radiusFt);
+            const a0 = Number(arc.startDeg);
+            const a1 = Number(arc.endDeg);
+            if (!(r > 0)) throw new Error('arc.radiusFt must be more than 0');
+            length = (Math.abs(a1 - a0) * Math.PI * r) / 180;
+            const sense = a1 >= a0 ? 1 : -1;
+            pointAt = (t) => {
+              const a = ((a0 + (a1 - a0) * t) * Math.PI) / 180;
+              return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a), dir: a0 + (a1 - a0) * t + 90 * sense };
+            };
+          } else if (from && to) {
+            requireNumbers(from, ['xFt', 'yFt']);
+            requireNumbers(to, ['xFt', 'yFt']);
+            const x0 = Number(from.xFt);
+            const y0 = Number(from.yFt);
+            const x1 = Number(to.xFt);
+            const y1 = Number(to.yFt);
+            length = Math.hypot(x1 - x0, y1 - y0);
+            const dir = (Math.atan2(y1 - y0, x1 - x0) * 180) / Math.PI;
+            pointAt = (t) => ({ x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t, dir });
+          } else {
+            throw new Error('give from and to (a straight line) or arc (centerXFt, centerYFt, radiusFt, startDeg, endDeg)');
+          }
+          let ts: number[];
+          if (finite(args.count) && args.count >= 1) {
+            const n = Math.min(200, Math.floor(args.count));
+            ts = n === 1 ? [0.5] : Array.from({ length: n }, (_, i) => i / (n - 1));
+          } else if (finite(args.spacingFt) && args.spacingFt > 0) {
+            const spacing = args.spacingFt;
+            if (length / spacing > 200) throw new Error('that spacing gives more than 200 items; space them wider or split the run');
+            const n = Math.floor(length / spacing + 1e-6) + 1;
+            ts = Array.from({ length: n }, (_, i) => (length ? (i * spacing) / length : 0));
+          } else {
+            throw new Error('give count (items, ends included) or spacingFt (center to center)');
+          }
+          const turnWith = args.turnWithPath !== false;
+          const offset = finite(args.rotationOffsetDeg) ? args.rotationOffsetDeg : 0;
+          const items = ts.map((t) => {
+            const p = pointAt(t);
+            return {
+              name,
+              xFt: Math.round(p.x * 1000) / 1000,
+              yFt: Math.round(p.y * 1000) / 1000,
+              rotationDeg: Math.round(((turnWith ? p.dir : 0) + offset) * 100) / 100,
+              ...(finite(args.widthFt) ? { widthFt: args.widthFt } : {}),
+              ...(finite(args.depthFt) ? { depthFt: args.depthFt } : {}),
+              ...(finite(args.elevationFt) ? { elevationFt: args.elevationFt } : {}),
+            };
+          });
+          return run('place_items', { items, allowOverlap: args.allowOverlap !== false });
+        }
+
+        case 'place_perimeter': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const name = typeof args.name === 'string' ? args.name.trim() : '';
+          if (!name) throw new Error('name is required (a library name from search_library)');
+          const count = finite(args.count) ? Math.floor(args.count) : undefined;
+          const spacingFt = finite(args.spacingFt) ? args.spacingFt : undefined;
+          if ((count === undefined) === (spacingFt === undefined)) throw new Error('give count (how many) or spacingFt (center to center), not both');
+          if (count !== undefined && (count < 1 || count > 200)) throw new Error('count must be 1 to 200');
+          if (spacingFt !== undefined && spacingFt <= 0) throw new Error('spacingFt must be more than 0');
+          const asked = args.walls === undefined ? [...SIDES] : Array.isArray(args.walls) ? args.walls : [args.walls];
+          const sides = asked.filter((side): side is Side => SIDES.includes(side as Side));
+          if (!sides.length || sides.length !== asked.length) throw new Error('walls must be from top, right, bottom, left');
+          const facing = args.facing ?? 'room';
+          if (facing !== 'room' && facing !== 'wall') throw new Error('facing must be "room" or "wall"');
+          const feet = (key: string, fallback: number): number => {
+            const v = args[key];
+            if (v === undefined) return fallback;
+            if (!finite(v) || v < 0) throw new Error(`${key} must be 0 or more feet`);
+            return v;
+          };
+          const elevationFt = feet('elevationFt', 0);
+          if ((args.widthFt === undefined) !== (args.depthFt === undefined)) throw new Error('give both widthFt and depthFt to size it');
+          // How much floor one takes: the size asked for, else the library's.
+          let widthFt = feet('widthFt', 0);
+          let depthFt = feet('depthFt', 0);
+          if (!widthFt) {
+            const library = (await ctx.invoke('inventory:list', '', null, null)) as { items?: Array<{ name: string; width?: number; height?: number; view?: string }> } | null;
+            const found = (library?.items ?? []).filter((item) => item.name.toLowerCase() === name.toLowerCase());
+            const item = found.find((i) => !i.view || i.view === 'plan' || i.view === 'top') ?? found[0];
+            widthFt = finite(item?.width) ? unitsToFeet(item.width) : 1;
+            depthFt = finite(item?.height) ? unitsToFeet(item.height) : 1;
+          }
+          const sets = cleanSets(args.sets);
+          const [low, high] = [feetToUnits(elevationFt), feetToUnits(elevationFt + 3)];
+          const obstacles = spatialItems(session)
+            // Carpet and marks on the floor are stood on; what hangs higher or belongs to another set is not in the way.
+            .filter((item) => item.top - item.bottom > 12 && item.top > low && item.bottom < high && !neverTogether(item, { sets }))
+            .map((item) => ({
+              id: item.id,
+              name: item.name,
+              corners: (item.corners ?? [
+                { x: item.minX, y: item.minY },
+                { x: item.maxX, y: item.minY },
+                { x: item.maxX, y: item.maxY },
+                { x: item.minX, y: item.maxY },
+              ]).map((c) => ({ x: (c.x - frame.originX) / UNITS_PER_FOOT, y: (frame.originY - c.y) / UNITS_PER_FOOT })),
+            }));
+          const walls = readRoom(session.scene).walls.map((w) => ({
+            x1: (w.x0 - frame.originX) / UNITS_PER_FOOT,
+            y1: (frame.originY - w.y0) / UNITS_PER_FOOT,
+            x2: (w.x1 - frame.originX) / UNITS_PER_FOOT,
+            y2: (frame.originY - w.y1) / UNITS_PER_FOOT,
+            gaps: w.gaps,
+          }));
+          if (!walls.length) throw new Error('the plan has no room walls yet; draw them with set_room');
+          const plan = planPerimeter({
+            walls,
+            obstacles,
+            count,
+            spacingFt,
+            offsetFt: feet('offsetFt', Math.max(1, Math.max(widthFt, depthFt) / 2 + 0.5)),
+            radiusFt: Math.max(widthFt, depthFt) / 2,
+            // Hung above a door, it is not in anyone's way.
+            doorClearFt: elevationFt >= 8 ? -Infinity : 1,
+            sides,
+          });
+          const evenly = {
+            spacingFt: plan.spacingFt,
+            perWall: Object.fromEntries(SIDES.map((side) => [side, plan.spots.filter((s) => s.side === side).length]).filter(([, n]) => n)),
+            moved: plan.spots.filter((s) => s.movedFt).map(({ xFt, yFt, movedFt }) => ({ xFt, yFt, movedFt })),
+            skipped: plan.skipped.length ? plan.skipped : undefined,
+          };
+          if (!plan.spots.length) return { ok: false, reason: `nothing fits along those walls: ${JSON.stringify(plan.skipped.slice(0, 5))}` };
+          if (plan.spots.length > 200) throw new Error('that spacing gives more than 200 items; space them wider or do fewer walls');
+          if (args.preview === true) return { ok: true, result: { ok: true, ...evenly, spots: plan.spots } };
+          const extra = finite(args.rotationOffsetDeg) ? args.rotationOffsetDeg : 0;
+          const reply = await run('place_items', {
+            items: plan.spots.map((spot) => ({
+              name,
+              xFt: spot.xFt,
+              yFt: spot.yFt,
+              rotationDeg: (Math.round((spot.inwardDeg + (facing === 'wall' ? 180 : 0) + extra) * 100) / 100) % 360,
+              ...(args.widthFt !== undefined ? { widthFt, depthFt } : {}),
+              ...(elevationFt ? { elevationFt } : {}),
+              ...(args.source !== undefined ? { source: args.source, sourceNote: args.sourceNote } : {}),
+              ...(sets.length ? { sets } : {}),
+            })),
+            // Already kept clear of gear above; the flat check would also refuse what hangs overhead.
+            allowOverlap: true,
+          });
+          return reply.ok ? { ...reply, result: { ...(reply.result as Record<string, unknown>), ...evenly } } : reply;
+        }
+
+        case 'stage_sets': {
+          const session = needPlan();
+          const items = placedItems(session.loaded.document);
+          const known = setNames(items);
+          const summary = (now: typeof items) => ({
+            sets: setNames(now).map((set) => ({
+              set,
+              items: now.filter((i) => i.sets?.length && isInSet(i, set)).slice(0, 100).map((i) => ({ id: i.nodeId, name: i.name })),
+            })),
+            alwaysThere: now.filter((i) => !i.sets?.length).length,
+          });
+          const named = (value: unknown): string => {
+            const [set] = cleanSets([value]);
+            const match = known.find((k) => k.toLowerCase() === set?.toLowerCase());
+            if (!match) throw new Error(`set must be one of: ${known.join(', ') || 'none yet, use assign first'}`);
+            return match;
+          };
+          const save = async (changes: Array<[number, string[]]>): Promise<BridgeCallReply> => {
+            const reply = await changeSets(changes);
+            if (!reply.ok) return { ok: false, reason: reply.reason };
+            return { ok: true, result: { ok: true, changed: changes.length, ...summary(placedItems(needPlan().loaded.document)) } };
+          };
+          switch (args.action) {
+            case 'list':
+              return { ok: true, result: summary(items) };
+            case 'assign': {
+              const wanted = new Set(idList(args.ids));
+              const picked = items.filter((i) => wanted.has(i.nodeId));
+              if (!picked.length) throw new Error('none of those are placed items: labels, walls and lines are in every set');
+              if (!Array.isArray(args.sets)) throw new Error('sets must be a list of names; [] means always there');
+              // A name already in use keeps its spelling.
+              const sets = cleanSets(args.sets).map((s) => known.find((k) => k.toLowerCase() === s.toLowerCase()) ?? s);
+              return save(picked.map((i) => [i.nodeId, args.add === true ? cleanSets([...(i.sets ?? []), ...sets]) : sets]));
+            }
+            case 'show': {
+              const all = args.set === undefined || args.set === 'all';
+              const set = all ? null : named(args.set);
+              const tagged = items.filter((i) => i.sets?.length);
+              const on = tagged.filter((i) => set === null || isInSet(i, set)).map((i) => i.nodeId);
+              const off = tagged.filter((i) => set !== null && !isInSet(i, set)).map((i) => i.nodeId);
+              if (on.length) await ui('objects.state', { ids: on, hidden: false });
+              if (off.length) await ui('objects.state', { ids: off, hidden: true });
+              return { ok: true, result: { ok: true, showing: set ?? 'all sets', shown: on, hidden: off } };
+            }
+            case 'rename':
+            case 'remove': {
+              const set = named(args.set);
+              const [to] = args.action === 'rename' ? cleanSets([args.to]) : [];
+              if (args.action === 'rename' && !to) throw new Error('to is the new name');
+              const members = items.filter((i) => i.sets?.length && isInSet(i, set));
+              // Items only there for a removed set would turn into always there: say which.
+              const only = args.action === 'remove' ? members.filter((i) => i.sets!.length === 1).map((i) => i.nodeId) : [];
+              const reply = await save(members.map((i) => [i.nodeId, cleanSets(i.sets!.flatMap((s) => (s.toLowerCase() === set.toLowerCase() ? (to ? [to] : []) : [s])))]));
+              if (reply.ok && only.length) (reply.result as Record<string, unknown>).nowAlwaysThere = only;
+              return reply;
+            }
+            default:
+              throw new Error('action must be list, assign, show, rename or remove');
+          }
         }
 
         case 'fill_seating': {
@@ -2121,6 +3161,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           requireNumbers(args, ['id']);
           const id = Number(args.id);
           if (!session.index.byId.has(id)) throw new Error(`no object with id ${id}; use get_plan`);
+          // An id from inside an object (its outline, a part) would take the
+          // size change and then refuse the name, leaving half an edit behind.
+          if (!session.scene.primitives.some((p) => p.selectId === id)) {
+            throw new Error(`id ${id} is part of an object, not an object; use the object's id from get_plan`);
+          }
           const steps: string[] = [];
           if (finite(args.widthFt) || finite(args.depthFt)) {
             requireNumbers(args, ['widthFt', 'depthFt']);
@@ -2155,7 +3200,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (!renamed.ok) return { ok: false, reason: `name: ${renamed.reason ?? 'refused'}` };
             steps.push('name');
           }
-          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt or name');
+          if (args.boxes != null) {
+            const set = await setBoxes(id, args.boxes);
+            if (set.doc) ctx.showDoc(set.doc, false);
+            if (!set.ok) return { ok: false, reason: `boxes: ${set.reason}` };
+            steps.push('boxes');
+          }
+          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt, name or boxes');
           const now = ctx.session()?.index.byId.get(id);
           describing = ctx.session();
           return {
@@ -2251,6 +3302,138 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           );
         }
 
+        case 'floors': {
+          needPlan();
+          const action = String(args.action ?? 'list');
+          const frame = frameOf(ctx.session());
+          const floorKey = (v: unknown) => (typeof v === 'string' || typeof v === 'number' ? v : undefined);
+          const areaOf = (raw: unknown) => {
+            if (!raw || typeof raw !== 'object') return undefined;
+            const a = raw as Record<string, unknown>;
+            requireNumbers(a, ['xFt', 'yFt', 'widthFt', 'depthFt']);
+            const width = feetToUnits(a.widthFt);
+            const height = feetToUnits(a.depthFt);
+            return { x: frame.originX + feetToUnits(a.xFt), y: frame.originY - feetToUnits(a.yFt) - height, width, height };
+          };
+          const list = async () => {
+            const info = (await call('plan:floors')) as unknown as FloorsInfo;
+            const named = new Map(info.floors.map((f) => [f.id, f.name]));
+            const count = new Map<string, number>();
+            for (const it of info.items) count.set(it.floor, (count.get(it.floor) ?? 0) + 1);
+            const busiest = [...count].sort((a, b) => b[1] - a[1])[0]?.[0];
+            return {
+              floors: info.floors.map((f, i) => ({
+                number: i + 1,
+                id: f.id,
+                name: f.name,
+                heightFt: unitsToFeet(f.elevation),
+                ceilingFt: f.height ? unitsToFeet(f.height) : null,
+                area: f.area
+                  ? {
+                      xFt: unitsToFeet(f.area.x - frame.originX),
+                      yFt: unitsToFeet(frame.originY - (f.area.y + f.area.height)),
+                      widthFt: unitsToFeet(f.area.width),
+                      depthFt: unitsToFeet(f.area.height),
+                    }
+                  : 'whole room',
+                active: f.id === info.active,
+              })),
+              // The main floor holds most of the plan: list only what is elsewhere or links floors.
+              itemsPerFloor: Object.fromEntries(info.floors.map((f) => [f.name, count.get(f.id) ?? 0])),
+              items: info.items
+                .filter((it) => it.link || it.floor !== busiest)
+                .map((it) => ({
+                  id: it.id,
+                  floor: named.get(it.floor) ?? it.floor,
+                  ...(it.link ? { link: it.link, to: named.get(it.toFloor ?? '') ?? it.toFloor } : {}),
+                })),
+            };
+          };
+          if (action === 'list') return { ok: true, result: await list() };
+          const withList = async (reply: EditReply) => {
+            const done = finish(reply);
+            if (!done.ok) return done;
+            return { ok: true, result: { ...(done.result as Record<string, unknown>), ...(await list()) } };
+          };
+          if (action === 'add' || action === 'update' || action === 'remove') {
+            const edit: Record<string, unknown> = { op: action, floor: floorKey(args.floor) };
+            if (typeof args.name === 'string') edit.name = args.name;
+            if (finite(args.heightFt)) edit.elevation = feetToUnits(args.heightFt);
+            if (finite(args.ceilingFt)) edit.height = Math.max(0, feetToUnits(args.ceilingFt));
+            if (args.wholeRoom === true) edit.area = null;
+            else if (args.area != null) edit.area = areaOf(args.area);
+            if (action !== 'add' && edit.floor == null) throw new Error(`${action} needs floor`);
+            return withList(await call('plan:floors-edit', edit));
+          }
+          if (action === 'switch') {
+            const key = floorKey(args.floor);
+            if (key == null) throw new Error('switch needs floor');
+            if (ctx.ui) await ui('floors.switch', { floor: key });
+            else {
+              const reply = await call('plan:floor-active', key);
+              if (!reply.ok) return { ok: false, reason: reply.reason ?? 'no such floor' };
+            }
+            return { ok: true, result: await list() };
+          }
+          if (action === 'move_items') {
+            if (floorKey(args.floor) == null) throw new Error('move_items needs floor');
+            return withList(await call('plan:floor-assign', idList(args.ids), floorKey(args.floor)));
+          }
+          if (action === 'add_stairs' || action === 'add_elevator') {
+            requireNumbers(args, ['xFt', 'yFt']);
+            const p = at(args.xFt, args.yFt);
+            const reply = await call('plan:floor-link-add', {
+              kind: action === 'add_stairs' ? 'stair' : 'elevator',
+              from: floorKey(args.from),
+              to: floorKey(args.to),
+              x: p.x,
+              y: p.y,
+              width: optionalFeet(args.widthFt),
+              length: optionalFeet(args.lengthFt),
+              rotationDeg: finite(args.rotationDeg) ? Number(args.rotationDeg) : undefined,
+            });
+            return withList(reply);
+          }
+          if (action === 'link') {
+            requireNumbers(args, ['id']);
+            const kind = args.kind === 'elevator' ? 'elevator' : 'stair';
+            const to = args.unlink === true ? null : floorKey(args.to);
+            return withList(await call('plan:floor-link', Number(args.id), kind, floorKey(args.from), to));
+          }
+          throw new Error('action must be list, add, update, remove, switch, move_items, add_stairs, add_elevator or link');
+        }
+
+        case 'walk_3d': {
+          needPlan();
+          const action = String(args.action ?? 'status');
+          const ask: Record<string, unknown> = { action, turnRightDeg: args.turnRightDeg, turnUpDeg: args.turnUpDeg };
+          if (typeof args.floor === 'string' || typeof args.floor === 'number') ask.floor = args.floor;
+          if (finite(args.xFt) && finite(args.yFt)) Object.assign(ask, at(args.xFt, args.yFt));
+          else if (action === 'walk_to' || (action === 'start' && (args.xFt != null || args.yFt != null)))
+            throw new Error(`${action} needs both xFt and yFt`);
+          const seen = await ui('walk.set', ask);
+          const frame = frameOf(ctx.session());
+          const out: Record<string, unknown> = { ...seen };
+          if (finite(seen.x) && finite(seen.y)) {
+            out.xFt = Math.round(unitsToFeet(Number(seen.x) - frame.originX) * 10) / 10;
+            out.yFt = Math.round(unitsToFeet(frame.originY - Number(seen.y)) * 10) / 10;
+          }
+          if (Array.isArray(seen.waypoints)) {
+            // World +z runs down the plan. The agent measures from the top left.
+            out.waypoints = seen.waypoints.map(({ x, z, ...link }) => ({
+              ...link,
+              xFt: Math.round((Number(x) / 0.3048 - unitsToFeet(frame.originX)) * 100) / 100,
+              yFt: Math.round((Number(z) / 0.3048 + unitsToFeet(frame.originY)) * 100) / 100,
+            }));
+          }
+          if (finite(seen.heightM)) out.eyeFloorFt = Math.round((Number(seen.heightM) / 0.3048) * 10) / 10;
+          delete out.x;
+          delete out.y;
+          delete out.z;
+          delete out.heightM;
+          return { ok: true, result: out };
+        }
+
         case 'aim_lights': {
           needPlan();
           if (args.clear === true) return finish(await call('plan:set-aim', idList(args.ids), null));
@@ -2336,10 +3519,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const frame = frameOf(session);
           const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene));
           const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
+          const guesses = (await sources(session)).filter((s) => s.source === 'guess');
           return {
             ok: true,
             result: {
               score: health.score,
+              guesses: guesses.length ? guesses.map(({ id, name, note }) => ({ id, name, note: note || undefined })) : undefined,
+              tellTheUser: guesses.length ? 'These were placed on a guess. Say so, and ask.' : undefined,
               checks: health.checks.filter((c) => c.total > 0).map((c) => ({ check: c.id, label: c.label, ok: c.ok, of: c.total })),
               needsALook: health.issues.slice(0, 200).map((i) => ({
                 check: i.check,

@@ -24,7 +24,13 @@ export function toSvg(
   background: PlanBackground | null = null,
   sheet: { paper: string; landscape: boolean } = { paper: 'Letter', landscape: true },
 ): string {
-  const exportBackground = background?.visible && background.includeInExport ? background : null;
+  // The background is stored in plan space (y up, x/y its bottom-left corner),
+  // like the primitives below; move it into the flipped SVG space once, here.
+  // Its rotation is already a turn on screen, as PlanCanvas draws it. Without
+  // this an underlay drew mirrored about y = 0, so a PDF under a plan built
+  // from it sat feet away from the walls and gear it was built from.
+  const exportBackground =
+    background?.visible && background.includeInExport ? { ...background, y: -(background.y + background.height) } : null;
 
   // Plan y grows upward, SVG y grows down — see `screenY` in PlanCanvas for why
   // the drawing was coming out mirrored. Flipping the coordinates once, here,

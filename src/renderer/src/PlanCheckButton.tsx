@@ -45,6 +45,8 @@ const HEALTH_TAG: Record<HealthCheckId, string> = {
   chairs: 'Chair',
   stacked: 'Twice',
   models: '3D',
+  led: 'LED',
+  steps: 'Steps',
 };
 
 /** Health issues and space warnings as one list, the ones with a fix first within each kind. */

@@ -19,6 +19,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type FocusEvent as ReactFocusEvent,
   type FormEvent,
   type CSSProperties,
@@ -26,6 +27,8 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react';
+import { CursorReadout, createCursorStore } from './CursorReadout.js';
+import { graphicsChipName, graphicsQuality, graphicsSnapshot, isGraphicsSetting, setGraphicsSetting, subscribeGraphics } from './graphics-quality.js';
 import { createPortal } from 'react-dom';
 import {
   activatePane,
@@ -61,8 +64,10 @@ import { GearView, GearSummary } from './GearView.js';
 import { GearPalette } from './GearPalette.js';
 import { InventoryView, type InventoryState } from './InventoryView.js';
 import { departmentGroup, sortByGearGroup } from '../../inventory/groups.js';
+import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, withLineArrayBoxes } from '../../inventory/mounting.js';
 import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
+import { chairFrontFromOutline } from '../../format/footprint.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
@@ -157,6 +162,8 @@ import {
   IconWarning,
   BrandTile,
 } from './icons.js';
+import { EMPTY_FLOORS, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
+import { FloorsControl } from './FloorsControl.js';
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
@@ -167,6 +174,7 @@ import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
 import EditorToolRail from './EditorToolRail.js';
 import ShapeEditorWizard from './ShapeEditorWizard.js';
 import BuildStageDialog from './BuildStageDialog.js';
+import BuildLedWallDialog from './BuildLedWallDialog.js';
 import PointEditor, { type EditablePointPath } from './PointEditor.js';
 import SpaceCalculator from './SpaceCalculator.js';
 import type { ProjectionPlacement } from './calculators/LensCalculator.js';
@@ -182,7 +190,8 @@ import PlanContextMenu, { type PlanMenuEntry, type PlanMenuItem } from './PlanCo
 import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItemEditor.js';
 import BackgroundLayerPanel from './BackgroundLayerPanel.js';
 import BackgroundImageDialog from './BackgroundImageDialog.js';
-import { scaleBackgroundToSegment } from './background-calibrate.js';
+import { scaleBackgroundToSegment, traceBackground } from './background-calibrate.js';
+import { prepareBackgroundFile } from './background-prepare.js';
 import PlanFolderWorkspace from './PlanFolderWorkspace.js';
 import type { SettingsPageId } from './settings-index.js';
 import WelcomeHome from './WelcomeHome.js';
@@ -225,6 +234,7 @@ import type { GroundplanApi } from '../../preload/index.js';
 import { formatViewAngle, normalizeDegrees, nudgeForView, settleTwist } from './view-rotation.js';
 import { Select } from './ui/Select.js';
 import { FileRow } from './ui/FileRow.js';
+import { worldZ as walkWorldZ, planY as walkPlanY, M as walkMetres } from './gear3d/frame.js';
 import { seatControl } from './seat-control.js';
 import { findSavedView, parseSavedView } from '../../format/saved-views.js';
 
@@ -818,7 +828,18 @@ export function App() {
   const [fitToken, setFitToken] = useState(0);
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
-  const [focusRequest, setFocusRequest] = useState({ x: 0, y: 0, span: 0, n: 0 });
+  /**
+   * Take the user to items: every view frames `ids` (the plan centres on
+   * x, y with `span` across) each time `n` changes. See jumpToItems.
+   */
+  const [focusRequest, setFocusRequest] = useState<{
+    x: number;
+    y: number;
+    span: number;
+    n: number;
+    ids: number[];
+    ringSpan?: number;
+  }>({ x: 0, y: 0, span: 0, n: 0, ids: [] });
   /**
    * How far this window's plan view is turned, in degrees clockwise on screen.
    * The plan itself never turns (view-rotation.ts), so this is not saved with
@@ -1078,6 +1099,7 @@ export function App() {
     null,
   );
   const [buildStageOpen, setBuildStageOpen] = useState(false);
+  const [buildLedWallOpen, setBuildLedWallOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   /** Last structured action ID — shown in the status bar for agents and power users. */
@@ -1121,6 +1143,15 @@ export function App() {
   const [bgCalibratePoints, setBgCalibratePoints] = useState<Array<{ x: number; y: number }> | null>(
     null,
   );
+  /** The real length typed for the two clicked points. */
+  const [bgCalibrateLength, setBgCalibrateLength] = useState('');
+  /**
+   * Set while a new plan's trace image is being scaled: when scaling ends
+   * (applied or skipped) the image locks and the room outline takes over.
+   */
+  const [traceSetup, setTraceSetup] = useState(false);
+  const traceSetupRef = useRef(false);
+  traceSetupRef.current = traceSetup;
   const [allocationSummary, setAllocationSummary] = useState<{
     short: number;
     ok: number;
@@ -1193,7 +1224,11 @@ export function App() {
     Array<{ id: number; name: string; elevation: number; kind: string }> | null
   >(null);
   const [colorDraft, setColorDraft] = useState('#242424');
-  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  // The pointer readout changes on every mouse move. It lives in a tiny store
+  // that only the status bar's X/Y reads, so moving the mouse does not redraw
+  // the whole window (on a big plan that was most of the cost of hovering).
+  const cursorStore = useMemo(() => createCursorStore(), []);
+  const setCursor = cursorStore.set;
   const [view, setView] = useState<Workspace>('plan');
   /** Bumped by the New asset command (menu, palette, Stream Deck) to open the inventory's new-item form. */
   const [newAssetRequest, setNewAssetRequest] = useState(0);
@@ -1497,6 +1532,8 @@ export function App() {
     const n = Number(stored);
     return stored && stored !== 'auto' && [90, 100, 110, 125, 140].includes(n) ? (n as SettingsAppPreferences['uiScale']) : 'auto';
   });
+  // Settings → Graphics (graphics-quality.ts); the 3D views read it themselves.
+  const graphicsChoice = useSyncExternalStore(subscribeGraphics, graphicsSnapshot);
   const [uiZoom, setUiZoom] = useState<{ zoom: number; auto: number }>({ zoom: 1, auto: 1 });
   useEffect(() => {
     localStorage.setItem('groundplan:ui-scale', String(uiScale));
@@ -2288,6 +2325,66 @@ export function App() {
     [notify, showStatus],
   );
 
+  /**
+   * End two-point scaling. `knownText` is the typed real length, or null to
+   * stop without scaling (Esc, Cancel, Skip). A new plan's trace image locks
+   * either way, so the outline clicks that follow cannot nudge it.
+   */
+  const endBackgroundCalibrate = useCallback(
+    (knownText: string | null) => {
+      const points = bgCalibratePoints;
+      const wasTraceSetup = traceSetup;
+      let next: PlanBackground | null = planBackground;
+      let message: string | undefined;
+      if (knownText != null) {
+        if (!planBackground || !points || points.length < 2) return;
+        const known = parseLength(knownText, unitSystem);
+        if (!(known && known > 0)) {
+          notify(unitSystem === 'metric' ? 'Enter a length, like 12 m' : "Enter a length, like 40'");
+          return;
+        }
+        const scaled = scaleBackgroundToSegment(planBackground, points[0]!, points[1]!, known);
+        if ('error' in scaled) {
+          notify(scaled.error);
+          return;
+        }
+        next = scaled;
+        message = 'Image scaled';
+      }
+      setBgCalibratePoints(null);
+      setBgCalibrateLength('');
+      setTraceSetup(false);
+      if (next && wasTraceSetup) next = { ...next, locked: true };
+      if (next && next !== planBackground) void commitPlanBackground(next, wasTraceSetup ? undefined : message);
+      // Show the whole image at its new size.
+      if (next && knownText != null) {
+        const bg = next;
+        setFocusRequest((r) => ({
+          x: bg.x + bg.width / 2,
+          y: bg.y + bg.height / 2,
+          // The canvas fits three spans across the shorter side.
+          span: Math.max(bg.width, bg.height) / 2.7,
+          n: r.n + 1,
+          ids: [],
+          ringSpan: 0, // just show the image, no jump ring
+        }));
+      }
+      if (wasTraceSetup) {
+        showStatus(
+          knownText != null
+            ? 'Image scaled and locked. Now click the room corners · Enter closes'
+            : 'Image locked. Click the room corners · Enter closes',
+          6400,
+        );
+      } else if (knownText == null) {
+        showStatus('Two-point scale canceled', 2500);
+      }
+    },
+    [bgCalibratePoints, traceSetup, planBackground, unitSystem, notify, commitPlanBackground, showStatus],
+  );
+  const endBackgroundCalibrateRef = useRef(endBackgroundCalibrate);
+  endBackgroundCalibrateRef.current = endBackgroundCalibrate;
+
   // Custom New Plan: arm the outline tool without opening Create/inspector —
   // the canvas banner is the guide until the room exists.
   useEffect(() => {
@@ -2307,6 +2404,8 @@ export function App() {
     const lock = customRoomPrefs?.angleLock ?? 'free';
     const lockHint =
       lock === 'ortho' ? ' · orthogonal walls' : lock === '45' ? ' · 45° snap' : ' · Shift for 90°';
+    // A trace image is scaled first; its banner says what to click.
+    if (traceSetupRef.current) return;
     showStatus(
       `Click each room corner in order, then Enter to finish${lockHint}`,
       6200,
@@ -3010,6 +3109,13 @@ export function App() {
     return { x: (extent.minX + extent.maxX) / 2, y: extent.minY };
   }, [doc?.scene.roomExtent, stageRebuildOrigin]);
 
+  // LED wall: centered on the back wall, two feet in, facing the room.
+  const ledWallOrigin = useMemo(() => {
+    const extent = doc?.scene.roomExtent;
+    if (!extent) return { x: 0, y: 0 };
+    return { x: (extent.minX + extent.maxX) / 2, y: extent.minY + 2 * UNITS_PER_FOOT };
+  }, [doc?.scene.roomExtent]);
+
   const armInsertLeaf = useCallback(
     (leafId: string) => {
       const leaf = flattenInsertLeaves().find((row) => row.id === leafId);
@@ -3488,6 +3594,20 @@ export function App() {
       ),
     ]);
   }, [doc, visible, lockedLayers, lockedObjectIds, hiddenObjectIds]);
+
+  // What the 3D view leaves out: items on hidden layers and items hidden one
+  // by one in Layers, the same as the plan. Without this the 3D view drew every
+  // layer, and a hidden layer's labels still floated over the room as tags.
+  const hidden3dIds = useMemo(() => {
+    if (!doc) return undefined;
+    const ids = new Set<number>();
+    for (const p of doc.scene.primitives) {
+      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId)) continue;
+      ids.add(p.selectId);
+      ids.add(p.nodeId);
+    }
+    return ids.size ? ids : undefined;
+  }, [doc, visible, hiddenObjectIds]);
 
   const printPdf = useCallback(async () => {
     if (!doc || printBusy || visible.size === 0) return;
@@ -4243,7 +4363,7 @@ export function App() {
   /** Hand-set heights for the 3D view, read back after every plan change. */
   const [elevations3d, setElevations3d] = useState<ReadonlyMap<number, number>>(() => new Map());
   useEffect(() => {
-    if (planView !== '3d' || !doc) return;
+    if (planView === 'top' || !doc) return;
     let live = true;
     void api.elevationOverrides().then((rows) => {
       if (!live) return;
@@ -4319,6 +4439,138 @@ export function App() {
       }
     },
     [doc?.editable, notify, showStatus],
+  );
+
+  /* ── Floors ─────────────────────────────────────────────────────────── */
+  const [floorsInfo, setFloorsInfo] = useState<FloorsInfo>(EMPTY_FLOORS);
+  const [floorsOpen, setFloorsOpen] = useState(false);
+  const refreshFloors = useCallback(async () => {
+    const next = await api.floors();
+    setFloorsInfo((current) => (JSON.stringify(current) === JSON.stringify(next) ? current : next));
+    return next;
+  }, []);
+  useEffect(() => {
+    if (!doc) {
+      setFloorsInfo(EMPTY_FLOORS);
+      return;
+    }
+    void refreshFloors();
+  }, [doc, refreshFloors]);
+  const multiFloor = floorsInfo.floors.length > 1;
+  /** Items on other floors: faded and not pickable on the 2D plan. */
+  const otherFloorSet = useMemo(() => new Set(otherFloorIds(floorsInfo)), [floorsInfo]);
+  const floorFocusIds = useMemo(() => {
+    if (!otherFloorSet.size || !doc) return isolationFocusIds;
+    const base = isolationFocusIds ?? [...new Set(doc.scene.primitives.map((p) => p.selectId || p.nodeId))];
+    return base.filter((id) => !otherFloorSet.has(id));
+  }, [otherFloorSet, isolationFocusIds, doc]);
+  const floorBase = useMemo(() => floorBases(floorsInfo), [floorsInfo]);
+
+  const activeFloorName = floorsInfo.floors.find((f) => f.id === floorsInfo.active)?.name ?? '';
+  const floorArea = useMemo(() => {
+    const f = floorsInfo.floors.find((x) => x.id === floorsInfo.active);
+    return multiFloor && f?.area ? { ...f.area, label: f.name } : null;
+  }, [floorsInfo, multiFloor]);
+  const switchFloor = useCallback(
+    async (key: string | number) => {
+      const reply = await api.setActiveFloor(key);
+      if (!reply.ok) {
+        notify(reply.reason ?? 'No such floor');
+        return;
+      }
+      const next = await refreshFloors();
+      const away = new Set(otherFloorIds(next));
+      setSelectedIds((ids) => (ids.some((id) => away.has(id)) ? ids.filter((id) => !away.has(id)) : ids));
+      showStatus(reply.note ?? 'Floor changed', 2000);
+    },
+    [notify, refreshFloors, showStatus],
+  );
+  const stepFloor = useCallback(
+    (dir: 1 | -1) => {
+      const floors = floorsInfo.floors;
+      if (floors.length < 2) {
+        showStatus('This plan has one floor. Add one from View → Floors.', 3000);
+        return;
+      }
+      const at = floors.findIndex((f) => f.id === floorsInfo.active);
+      const next = floors[Math.max(0, Math.min(floors.length - 1, at + dir))];
+      if (next && next.id !== floorsInfo.active) void switchFloor(next.id);
+    },
+    [floorsInfo, showStatus, switchFloor],
+  );
+  const editFloor = useCallback(
+    async (edit: Parameters<typeof api.editFloors>[0]) => {
+      if (!doc?.editable) return;
+      const reply = await api.editFloors(edit);
+      if (!reply.ok) {
+        notify(reply.reason ?? 'Could not change floors');
+        return;
+      }
+      if (reply.doc) setDoc(reply.doc as Doc);
+      await refreshFloors();
+      if (edit.op === 'add') setFloorsOpen(true);
+      showStatus(reply.note ?? 'Floors updated', 2600);
+    },
+    [doc?.editable, notify, refreshFloors, showStatus],
+  );
+  const addFloorLink = useCallback(
+    async (kind: 'stair' | 'elevator') => {
+      if (!doc?.editable) return;
+      if (floorsInfo.floors.length < 2) {
+        showStatus('Add a second floor first.', 2600);
+        return;
+      }
+      const box = doc.scene.roomExtent ?? doc.scene.extent;
+      const x = box ? (box.minX + box.maxX) / 2 : 0;
+      const y = box ? (box.minY + box.maxY) / 2 : 0;
+      const reply = await api.addFloorLink({ kind, x, y });
+      applied(reply as { ok: boolean; reason?: string; doc?: Doc; created?: number[] });
+      if (reply.ok) {
+        await refreshFloors();
+        showStatus(`${reply.note ?? 'Added'}. Drag it into place; turn it with R.`, 4200);
+      }
+    },
+    [doc, floorsInfo.floors.length, applied, refreshFloors, showStatus],
+  );
+  const moveSelectionToFloor = useCallback(
+    async (key: string) => {
+      if (!doc?.editable || !selectedIds.length) return;
+      const reply = await api.assignFloor(selectedIds, key);
+      if (!reply.ok) {
+        notify(reply.reason ?? 'Could not move to that floor');
+        return;
+      }
+      if (reply.doc) setDoc(reply.doc as Doc);
+      await refreshFloors();
+      showStatus(reply.note ?? 'Moved', 2600);
+    },
+    [doc?.editable, selectedIds, notify, refreshFloors, showStatus],
+  );
+  const setFloorArea = useCallback(
+    (id: string, fromSelection: boolean) => {
+      if (!doc) return;
+      if (!fromSelection) {
+        void editFloor({ op: 'update', floor: id, area: null });
+        return;
+      }
+      const ids = new Set(selectedIds);
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const p of doc.scene.primitives) {
+        if (!ids.has(p.selectId || p.nodeId)) continue;
+        for (let i = 0; i + 1 < p.pts.length; i += 2) {
+          minX = Math.min(minX, p.pts[i]!);
+          maxX = Math.max(maxX, p.pts[i]!);
+          minY = Math.min(minY, p.pts[i + 1]!);
+          maxY = Math.max(maxY, p.pts[i + 1]!);
+        }
+      }
+      if (!Number.isFinite(minX)) return;
+      void editFloor({ op: 'update', floor: id, area: { x: minX, y: minY, width: maxX - minX, height: maxY - minY } });
+    },
+    [doc, selectedIds, editFloor],
   );
 
   /** Changes the "turn while placing" angle and turns the piece just placed to match. */
@@ -4739,11 +4991,17 @@ export function App() {
     };
   }, [doc?.revision, selectedTableIds]);
 
+  /** Set by a Layers list click: keep that list in front so the next row is one click away. */
+  const keepPaneOnSelectRef = useRef(false);
   useEffect(() => {
     // Clicking an object asks to see its properties. A placement selecting
     // what it just created does not: the panel being placed from is the one
     // in use, and pulling it away mid-run took the label field out from under
-    // whatever was being typed into it.
+    // whatever was being typed into it. Nor does a row in the Layers list.
+    if (keepPaneOnSelectRef.current) {
+      keepPaneOnSelectRef.current = false;
+      return;
+    }
     if (openPropertiesOnSelect && opensProperties(selectedIds.length, tool)) {
       setInspectorTab('properties');
     }
@@ -5019,6 +5277,11 @@ export function App() {
           setBuildStageOpen(false);
           return;
         }
+        if (buildLedWallOpen) {
+          e.preventDefault();
+          setBuildLedWallOpen(false);
+          return;
+        }
         // Modals handled above. Tool / gesture / workspace / selection unwind
         // continues below after the INPUT check — one layer per press.
       }
@@ -5191,8 +5454,7 @@ export function App() {
       if (e.key === 'Escape') {
         if (bgCalibratePoints) {
           e.preventDefault();
-          setBgCalibratePoints(null);
-          showStatus('Two-point scale canceled', 2500);
+          endBackgroundCalibrateRef.current(null);
           return;
         }
         if (placeOnParentId != null && toolRef.current.tool.kind !== 'stamp') {
@@ -5248,6 +5510,13 @@ export function App() {
         setLastCommandId('tool.select');
         dispatchTool({ type: 'pick', choice: SELECT });
         if (workspace.mode === 'draw') enterMode('canvas');
+        return;
+      }
+
+      // Page Up / Page Down step between floors on a multi-floor plan.
+      if ((e.key === 'PageUp' || e.key === 'PageDown') && !mod && doc && planView === 'top' && multiFloor) {
+        e.preventDefault();
+        stepFloor(e.key === 'PageUp' ? 1 : -1);
         return;
       }
 
@@ -5399,6 +5668,8 @@ export function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    multiFloor,
+    stepFloor,
     selectedIds,
     undo,
     redo,
@@ -5420,6 +5691,7 @@ export function App() {
     shortcutsOpen,
     shapeWizardOpen,
     buildStageOpen,
+    buildLedWallOpen,
     seatingOpen,
     calculatorOpen,
     refineRoomOpen,
@@ -5839,16 +6111,57 @@ export function App() {
     [selectLayerSet],
   );
 
+  /**
+   * Frame items in whichever view is showing (plan, Front/Side, 3D) and pulse
+   * a ring round them. Returns false when none of them draws anything.
+   * Multi-floor plans: switch to the items' floor here, before framing.
+   */
+  const scenePrimitivesRef = useRef(doc?.scene.primitives);
+  scenePrimitivesRef.current = doc?.scene.primitives;
+  const jumpToItems = useCallback((ids: number[]): boolean => {
+    const want = new Set(ids);
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const prim of scenePrimitivesRef.current ?? []) {
+      if (!want.has(prim.selectId)) continue;
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        const x = prim.pts[i]!;
+        const y = prim.pts[i + 1]!;
+        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+        minX = Math.min(minX, x);
+        maxX = Math.max(maxX, x);
+        minY = Math.min(minY, y);
+        maxY = Math.max(maxY, y);
+      }
+    }
+    if (!Number.isFinite(minX)) return false;
+    const extent = Math.max(maxX - minX, maxY - minY);
+    setFocusRequest((r) => ({
+      x: (minX + maxX) / 2,
+      y: (minY + maxY) / 2,
+      // Small items keep some room round them, so you can see where they are.
+      span: Math.max(extent, 8 * UNITS_PER_FOOT),
+      ringSpan: Math.hypot(maxX - minX, maxY - minY),
+      n: r.n + 1,
+      ids: [...want],
+    }));
+    return true;
+  }, []);
+
   const selectLayerItem = useCallback(
     (layer: string, item: LayerListItem) => {
       setVisible((current) => new Set(current).add(layer));
       dispatchTool({ type: 'pick', choice: SELECT });
       setSelectionScope(null);
       setSelection(null);
+      keepPaneOnSelectRef.current = true;
       setSelectedIds([item.selectId]);
+      jumpToItems([item.selectId]);
       showStatus(`Selected ${item.label}`);
     },
-    [dispatchTool, showStatus],
+    [dispatchTool, showStatus, jumpToItems],
   );
 
   const selectionScopeMeta = useMemo(() => {
@@ -6078,7 +6391,7 @@ export function App() {
     setSelectedIds(row.ids);
     if (row.x != null && row.y != null) {
       const { x, y } = row;
-      setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1 }));
+      setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: row.ids }));
     }
   }, []);
   const fixPlanCheckRow = useCallback(
@@ -6436,7 +6749,9 @@ export function App() {
             nodeId: selection.nodeId,
             width: selection.widthUnits,
             height: selection.heightUnits,
-            angleDegrees: selection.angleDegrees,
+            // Properties shows degrees clockwise on screen; the canvas frame
+            // works in plan degrees (counterclockwise, plan y up).
+            angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
             canResize: canResizeSelection,
             canRotate: canTransformSelection,
           }
@@ -6833,6 +7148,11 @@ export function App() {
     { id: 'stack', label: 'Stack markers', checked: showStackPeek, onSelect: () => runCommand('view.stack') },
     { id: 'sight', label: 'Sightline grades on seats', checked: showSightlineMarkers, onSelect: () => runCommand('view.sight') },
     { id: 'labels-level', label: 'Keep labels level when turned', checked: levelLabels, onSelect: () => runCommand('view.labels-level') },
+    { id: 'sep-floors', separator: true },
+    { id: 'floors-heading', heading: multiFloor ? `Floors · ${activeFloorName}` : 'Floors' },
+    multiFloor
+      ? { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') }
+      : { id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') },
     { id: 'sep-sheet', separator: true },
     { id: 'sheet-heading', heading: 'Sheet' },
     { id: 'sheet-paper', label: 'Paper', checked: paper, onSelect: () => setPaper(true) },
@@ -7177,6 +7497,21 @@ export function App() {
       { id: 'flip-v', label: 'Flip vertical', disabled: !editable, onSelect: () => runCommand('edit.flip-vertical') },
       { id: 'sep-layer', separator: true },
     );
+    if (multiFloor) {
+      const here = new Set(floorsInfo.items.filter((it) => selectedIds.includes(it.id)).map((it) => it.floor));
+      const only = here.size === 1 ? floorsInfo.floors.find((f) => here.has(f.id)) : undefined;
+      entries.push({
+        id: 'floor',
+        label: only ? `Floor: ${only.name}` : 'Floor',
+        disabled: !editable || !here.size,
+        submenu: [...floorsInfo.floors].reverse().map((f) => ({
+          id: `floor-${f.id}`,
+          label: `Move to ${f.name}`,
+          checked: here.size === 1 && here.has(f.id),
+          onSelect: () => void moveSelectionToFloor(f.id),
+        })),
+      });
+    }
     if (disciplines.length === 1) {
       const layer = LAYERS.find((candidate) => candidate.id === disciplines[0]);
       entries.push({
@@ -7448,6 +7783,11 @@ export function App() {
         case 'view.fit':
           setFitToken((t) => t + 1);
           return;
+        case 'view.zoom-selection':
+          if (!selectedIds.length || !jumpToItems(selectedIds)) {
+            showStatus('Select something first, then Go to selection', 2600);
+          }
+          return;
         case 'view.zoom-in':
           setZoomRequest((r) => ({ factor: 1.3, n: r.n + 1 }));
           return;
@@ -7586,6 +7926,9 @@ export function App() {
           return;
         case 'stage.build':
           setBuildStageOpen(true);
+          return;
+        case 'led.build':
+          setBuildLedWallOpen(true);
           return;
         case 'insert.open':
           setShellMode('place');
@@ -7727,6 +8070,28 @@ export function App() {
         case 'view.snap':
           toggleSnap();
           return;
+        case 'floors.add':
+          void editFloor({ op: 'add' });
+          return;
+        case 'floors.manage':
+          if (!multiFloor) void editFloor({ op: 'add' });
+          else {
+            if (planView !== 'top' && planView !== '3d') setPlanView('top');
+            setFloorsOpen(true);
+          }
+          return;
+        case 'floors.up':
+          stepFloor(1);
+          return;
+        case 'floors.down':
+          stepFloor(-1);
+          return;
+        case 'floors.add-stairs':
+          void addFloorLink('stair');
+          return;
+        case 'floors.add-elevator':
+          void addFloorLink('elevator');
+          return;
         default:
           return;
       }
@@ -7779,6 +8144,13 @@ export function App() {
       popOutCalculator,
       reloadGear,
       darkMode,
+      editFloor,
+      multiFloor,
+      planView,
+      stepFloor,
+      addFloorLink,
+      selectedIds,
+      jumpToItems,
     ],
   );
   runCommandRef.current = runCommand;
@@ -7924,7 +8296,8 @@ export function App() {
         const ids = idsOf(args.ids);
         setSelectionScope(null);
         setSelectedIds(ids);
-        return { ids };
+        const framed = args.zoom === true && ids.length > 0 ? jumpToItems(ids) : false;
+        return { ids, framed };
       }
       case 'view.set': {
         const mode = args.mode;
@@ -7937,6 +8310,13 @@ export function App() {
         if (typeof args.rotationDeg === 'number' && Number.isFinite(args.rotationDeg)) {
           announceTurn(turnView(args.rotationDeg));
         }
+        let graphics = graphicsSnapshot();
+        if (args.graphics != null) {
+          if (!isGraphicsSetting(args.graphics)) throw new Error('graphics must be "auto", "high" or "fast"');
+          setGraphicsSetting(args.graphics);
+          graphics = args.graphics;
+        }
+        const graphicsInfo = { graphics, graphicsNow: graphicsQuality(graphics), graphicsChip: graphicsChipName() || undefined };
         if (args.interfaceSize != null) {
           const want = args.interfaceSize === 'auto' ? 'auto' : Number(args.interfaceSize);
           if (want !== 'auto' && ![90, 100, 110, 125, 140].includes(want)) {
@@ -7951,9 +8331,10 @@ export function App() {
             interfaceZoomPercent: reply ? Math.round(reply.zoom * 100) : undefined,
             mode: nextMode,
             present: nextChrome === 'present',
+            ...graphicsInfo,
           };
         }
-        return { rotationDeg: viewRotationRef.current, mode: nextMode, present: nextChrome === 'present', interfaceSize: uiScale };
+        return { rotationDeg: viewRotationRef.current, mode: nextMode, present: nextChrome === 'present', interfaceSize: uiScale, ...graphicsInfo };
       }
       case 'view.camera': {
         // Plan3DView listens for this; it is only mounted in the 3D view.
@@ -8000,7 +8381,11 @@ export function App() {
         const shown = hiddenObjectIds.size
           ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
           : scene;
-        const svg = toSvg(shown, layers, scale, planBackground, { paper, landscape });
+        // The assistant's own look (not a sheet) shows a trace image even when
+        // it is left off prints, so it can trace what the user sees.
+        const shownBackground =
+          !forSheet && planBackground?.visible ? { ...planBackground, includeInExport: true } : planBackground;
+        const svg = toSvg(shown, layers, scale, shownBackground, { paper, landscape });
         const extent = scene.roomExtent ?? scene.extent;
         return {
           svg,
@@ -8084,6 +8469,123 @@ export function App() {
         seat.goToView(view);
         return { view: { id: view.id, name: view.name }, ...seat.report() };
       }
+      case 'floors.switch': {
+        // Show and edit another floor (the floor stack does the same).
+        if (!scene) throw new Error('no plan is open');
+        await switchFloor(args.floor as string | number);
+        const next = await refreshFloors();
+        return { active: next.floors.find((f) => f.id === next.active)?.name ?? null };
+      }
+      case 'walk.set': {
+        // Walk mode in the 3D view (walk-view.ts): stand at eye height, walk,
+        // climb the stairs and ride the elevators between floors.
+        if (!scene) throw new Error('no plan is open');
+        const action = String(args.action ?? 'status');
+        const report = () => {
+          const w = seatControl.walk;
+          if (!w) return { walking: false, view3d: false };
+          const r = w.report() as Record<string, unknown>;
+          return { ...r, x: Number(r.x) / walkMetres, y: walkPlanY(Number(r.z)), z: undefined };
+        };
+        const turning = typeof args.turnRightDeg === 'number' || typeof args.turnUpDeg === 'number';
+        if ((action === 'status' && !(turning && seatControl.walk?.active)) || (action === 'stop' && !seatControl.walk?.active)) return report();
+        if (action === 'stop') {
+          seatControl.walk?.exitRequest?.();
+          return report();
+        }
+        setPlanView('3d');
+        const started = Date.now();
+        while (!(seatControl.walk && seatControl.current?.ready()) && Date.now() - started < 20000)
+          await new Promise((r) => setTimeout(r, 100));
+        const walk = seatControl.walk;
+        if (!walk || !seatControl.current?.ready()) throw new Error('the 3D view did not open (this computer may not have WebGL)');
+        if (seatControl.current?.seated) seatControl.current.exit();
+        const floorKey = args.floor as string | number | undefined;
+        const info = floorsInfo;
+        const floor = floorKey == null ? undefined : (findFloor(info.floors, floorKey) ?? undefined);
+        if (floorKey != null && !floor) throw new Error(`no floor called ${String(floorKey)}`);
+        if (!walk.active) walk.enter(floor?.id ?? info.active ?? null);
+        if (action === 'start' && typeof args.x === 'number' && typeof args.y === 'number') {
+          if (!walk.placeAt(args.x * walkMetres, walkWorldZ(args.y), floor?.id)) throw new Error('there is no floor to stand on there');
+        }
+        if (action === 'walk_to') {
+          if (typeof args.x !== 'number' || typeof args.y !== 'number') throw new Error('walk_to needs xFt and yFt');
+          const there = walk.walkTo(args.x * walkMetres, walkWorldZ(args.y));
+          const r = report();
+          return { ...r, arrived: there, ...(there ? {} : { note: 'stopped short: a wall, a drop or the edge of a floor is in the way' }) };
+        }
+        if (action === 'ride') {
+          if (!floor) throw new Error('ride needs a floor');
+          if (!walk.rideTo(floor.id)) throw new Error('stand inside an elevator that stops at that floor first');
+          const t0 = Date.now();
+          await new Promise((r) => setTimeout(r, 50));
+          while (walk.riding && Date.now() - t0 < 15000) await new Promise((r) => setTimeout(r, 100));
+        }
+        const right = typeof args.turnRightDeg === 'number' ? args.turnRightDeg : 0;
+        const up = typeof args.turnUpDeg === 'number' ? args.turnUpDeg : 0;
+        if (right || up) walk.turnBy((right * Math.PI) / 180, (up * Math.PI) / 180);
+        return report();
+      }
+      case 'trace.set': {
+        // A floor plan picture or PDF to trace over (trace_image).
+        if (!doc) throw new Error('no plan is open');
+        if (args.remove === true) {
+          await commitPlanBackground(null, 'Trace image removed');
+          return { removed: true };
+        }
+        const num = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : undefined);
+        let next = planBackground;
+        const box = doc.scene.roomExtent ?? doc.scene.extent ?? null;
+        if (args.bytes) {
+          const name = typeof args.name === 'string' ? args.name : 'floor plan';
+          const ext = name.toLowerCase().split('.').pop() ?? '';
+          const type =
+            ext === 'pdf' ? 'application/pdf'
+              : ext === 'svg' ? 'image/svg+xml'
+                : ext === 'png' ? 'image/png'
+                  : ext === 'webp' ? 'image/webp'
+                    : 'image/jpeg';
+          const file = new File([args.bytes as Uint8Array<ArrayBuffer>], name, { type });
+          const prepared = await prepareBackgroundFile(file);
+          next = traceBackground(prepared, box, {
+            widthPlan: num(args.width),
+            left: num(args.left),
+            top: num(args.top),
+            locked: false,
+          });
+        } else if (!next) {
+          throw new Error('no trace image yet: give path');
+        } else if (num(args.width) || num(args.left) != null || num(args.top) != null) {
+          const width = num(args.width) ?? next.width;
+          const height = next.width > 0 ? (width * next.height) / next.width : next.height;
+          const left = num(args.left) ?? next.x;
+          const top = num(args.top) ?? next.y + next.height;
+          next = { ...next, x: left, y: top - height, width, height };
+        }
+        const scale = args.scale as { a?: { x: number; y: number }; b?: { x: number; y: number }; length?: number } | undefined;
+        if (scale?.a && scale.b && num(scale.length)) {
+          const scaled = scaleBackgroundToSegment(next, scale.a, scale.b, scale.length!);
+          if ('error' in scaled) throw new Error(scaled.error);
+          next = scaled;
+        }
+        const opacity = num(args.opacity);
+        if (opacity != null) next = { ...next, opacity: Math.min(1, Math.max(0.05, opacity)) };
+        if (typeof args.visible === 'boolean') next = { ...next, visible: args.visible };
+        if (typeof args.includeInExport === 'boolean') next = { ...next, includeInExport: args.includeInExport };
+        next = { ...next, locked: typeof args.locked === 'boolean' ? args.locked : true };
+        await commitPlanBackground(next, args.bytes ? 'Trace image added' : 'Trace image updated');
+        return {
+          name: next.name,
+          x: next.x,
+          y: next.y,
+          width: next.width,
+          height: next.height,
+          opacity: next.opacity,
+          locked: next.locked,
+          visible: next.visible,
+          includeInExport: next.includeInExport,
+        };
+      }
       case 'seat.set': {
         // Seat view in the 3D view (seat-view.ts): sit in a chair and look
         // from it, with distances to the screens, the stage and selected items.
@@ -8093,7 +8595,7 @@ export function App() {
         if (action === 'status' || action === 'exit' || (action === 'clear' && !seatControl.current)) {
           const open = seatControl.current;
           if (action === 'exit') open?.exit();
-          return open ? open.report() : { mode: 'off', view3d: false };
+          return open ? { ...open.report(), editing: seatControl.edit?.get() ?? false } : { mode: 'off', view3d: false };
         }
         setPlanView('3d');
         const started = Date.now();
@@ -8110,6 +8612,11 @@ export function App() {
           });
         }
         if (typeof args.ratings === 'boolean') seat.setRatings(args.ratings);
+        if (typeof args.edit === 'boolean') {
+          if (!seatControl.edit) throw new Error('this plan is read-only, so items cannot be moved');
+          seatControl.edit.set(args.edit);
+        }
+        if (typeof args.textTool === 'boolean') seat.setTexting(args.textTool);
         if (action === 'rate') seat.setRatings(true);
         else if (action === 'worst' && !seat.sitWorst()) throw new Error('no seat could be rated: add a screen or a stage');
         if (action === 'measure') {
@@ -8127,7 +8634,8 @@ export function App() {
         else if (action === 'previous') seat.step(-1);
         else if (action === 'pick') seat.enter([]);
         if (num(args.turnRightDeg) || num(args.turnUpDeg)) seat.turn(num(args.turnRightDeg) ?? 0, num(args.turnUpDeg) ?? 0);
-        return seat.report();
+        // Edit was just set: read what the bridge asked for, not the last render.
+        return { ...seat.report(), editing: typeof args.edit === 'boolean' ? args.edit && !!seatControl.edit : (seatControl.edit?.get() ?? false) };
       }
       default:
         throw new Error(`the window does not know "${op}"`);
@@ -8304,7 +8812,26 @@ export function App() {
             if (options.brief) void saveShowBrief(options.brief);
             setStartNewRoomOutline(options.startRoomOutline);
             setAwaitingRoomOutline(options.startRoomOutline);
-            if (options.openBackground) {
+            if (options.traceImage) {
+              // Fitted to the working area first, then scaled from two clicks.
+              const created_ = created as Doc;
+              const box = created_.scene.roomExtent ?? created_.scene.extent ?? null;
+              const guide = options.customRoom;
+              const fitBox = guide
+                ? {
+                    // The working-size guide is centred on the origin.
+                    minX: -guide.guideWidth / 2,
+                    minY: -guide.guideDepth / 2,
+                    maxX: guide.guideWidth / 2,
+                    maxY: guide.guideDepth / 2,
+                  }
+                : box;
+              void commitPlanBackground(traceBackground(options.traceImage, fitBox, { locked: false }));
+              setTraceSetup(true);
+              setBgCalibrateLength('');
+              setBgCalibratePoints([]);
+              showStatus('Click both ends of a wall you know the length of', 7200);
+            } else if (options.openBackground) {
               setBackgroundOpen(true);
               showStatus(
                 'Add your site plan or CAD PDF, set a known width, then click corners to trace the room',
@@ -8393,6 +8920,25 @@ export function App() {
           onStatus={showStatus}
         />
       )}
+
+      <BuildLedWallDialog
+        open={buildLedWallOpen}
+        origin={ledWallOrigin}
+        disabled={!doc?.editable}
+        onClose={() => setBuildLedWallOpen(false)}
+        onBuilt={(next, created) => {
+          if (next) setDoc(next as Doc);
+          enterMode('inspect');
+          setInspectorTab('properties');
+          if (created?.length) {
+            setSelectedIds(created);
+            setSelection(null);
+          }
+          setFitToken((t) => t + 1);
+        }}
+        onError={notify}
+        onStatus={showStatus}
+      />
 
       <BuildStageDialog
         open={buildStageOpen}
@@ -8615,10 +9161,12 @@ export function App() {
             toolDockCompact,
             toolDockSide,
             uiScale,
+            graphics: graphicsChoice,
           }}
           uiZoom={uiZoom}
           onAppPreferences={(change) => {
             if (change.uiScale != null) setUiScale(change.uiScale);
+            if (change.graphics != null) setGraphicsSetting(change.graphics);
             if (change.appearance) setAppearance(change.appearance);
             if (change.density) setDensity(change.density);
             if (change.showTooltips != null) setShowTooltips(change.showTooltips);
@@ -10916,6 +11464,23 @@ export function App() {
                 />
               )}
               <div className="plan-canvas-host">
+              {(planView === 'top' || planView === '3d') && doc && (
+                <FloorsControl
+                  info={floorsInfo}
+                  units={unitSystem}
+                  editable={!!doc.editable}
+                  selectionCount={selectedIds.length}
+                  open={floorsOpen}
+                  onOpenChange={setFloorsOpen}
+                  onActive={(id) => void switchFloor(id)}
+                  onAdd={() => void editFloor({ op: 'add' })}
+                  onUpdate={(id, patch) => void editFloor({ op: 'update', floor: id, ...patch })}
+                  onRemove={(id) => void editFloor({ op: 'remove', floor: id })}
+                  onAddLink={(kind) => void addFloorLink(kind)}
+                  onMoveSelection={(id) => void moveSelectionToFloor(id)}
+                  onArea={setFloorArea}
+                />
+              )}
               {placeOnParentId != null && (
                 <div className="place-on-banner" role="status">
                   <div className="place-on-banner-visual" aria-hidden>
@@ -11051,10 +11616,13 @@ export function App() {
                     onSelect={setSelectedIds}
                     units={unitSystem}
                     warningIds={spaceWarningIds}
+                    hiddenIds={hidden3dIds}
                     editable={doc.editable}
                     snapStep={snapStep}
                     objectSnap={objectSnap}
                     elevations={elevations3d}
+                    floors={multiFloor ? floorsInfo : undefined}
+                    onFloor={(id) => void switchFloor(id)}
                     aims={aims3d}
                     onArrange={(mode) => void arrangeSelection(mode)}
                     onCable={async (kind, points) => {
@@ -11079,11 +11647,16 @@ export function App() {
                         : rotateSelection(degrees)
                     }
                     onLift={liftInThreeD}
+                    onAddText={async (text, x, y) => {
+                      if (!doc?.editable) return;
+                      applied(await api.addLabel(text, x, y));
+                    }}
                     onDuplicate={() => void duplicateSelection()}
                     onDelete={() => void deleteSelection()}
                     onDropGear={dropGear}
                     onDropItem={dropItem}
                     followIds={followIds}
+                    focusRequest={focusRequest}
                     frame={
                       selection && selectedIds.length === 1 && selection.nodeId === selectedIds[0] && selection.widthUnits > 0 && selection.heightUnits > 0
                         ? {
@@ -11092,7 +11665,8 @@ export function App() {
                             y: selection.y,
                             width: selection.widthUnits,
                             height: selection.heightUnits,
-                            angle: selection.angleDegrees ?? 0,
+                            // Plan degrees (counterclockwise); Properties is clockwise.
+                            angle: -(selection.angleDegrees ?? 0),
                           }
                         : null
                     }
@@ -11116,6 +11690,7 @@ export function App() {
               ) : planView !== 'top' && doc ? (
                 <ElevationCanvas
                   planView={planView as 'front' | 'side'}
+                  focusRequest={focusRequest}
                   paper={paper}
                   room={
                     doc.scene.roomExtent
@@ -11126,12 +11701,17 @@ export function App() {
                   units={unitSystem}
                   onSelect={setSelectedIds}
                   warningIds={spaceWarningIds}
+                  floors={multiFloor ? floorsInfo : undefined}
                   inventory={(inventory?.items ?? []).map((item) => ({
                     name: item.name,
                     view: item.view,
                   }))}
                   items={(() => {
                     const byOwner = new Map<number, ElevationItem>();
+                    const bounds = new Map<number, [number, number, number, number]>();
+                    // Outlines of turned items, to read a chair's front from its turn.
+                    const turns = doc.scene.turns ?? {};
+                    const outlines = new Map<number, number[]>();
                     for (const prim of doc.scene.primitives) {
                       if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
                         continue;
@@ -11143,6 +11723,11 @@ export function App() {
                       if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
                       const pts = prim.pts;
                       if (!pts || pts.length < 4) continue;
+                      if (turns[id] != null) {
+                        const o = outlines.get(id);
+                        if (o) o.push(...pts);
+                        else outlines.set(id, [...pts]);
+                      }
                       let minX = Infinity;
                       let minY = Infinity;
                       let maxX = -Infinity;
@@ -11156,24 +11741,34 @@ export function App() {
                         if (y > maxY) maxY = y;
                       }
                       if (!Number.isFinite(minX)) continue;
+                      // One object can be drawn as several pieces (a straight
+                      // LED wall is a strip of column rectangles): it stands
+                      // up as the union of all of them, not its biggest piece.
                       const existing = byOwner.get(id);
+                      const seen = bounds.get(id);
+                      if (seen) {
+                        minX = Math.min(minX, seen[0]);
+                        minY = Math.min(minY, seen[1]);
+                        maxX = Math.max(maxX, seen[2]);
+                        maxY = Math.max(maxY, seen[3]);
+                      }
+                      bounds.set(id, [minX, minY, maxX, maxY]);
                       const width = Math.max(120, maxX - minX);
                       const height = Math.max(120, maxY - minY);
-                      const next: ElevationItem = {
+                      byOwner.set(id, {
                         id,
-                        name: prim.owner || prim.cls || `Object ${id}`,
+                        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
                         x: (minX + maxX) / 2,
                         y: (minY + maxY) / 2,
                         width,
                         height,
-                        elevation: existing?.elevation ?? 0,
-                      };
-                      if (
-                        !existing ||
-                        next.width * next.height > existing.width * existing.height
-                      ) {
-                        byOwner.set(id, next);
-                      }
+                        elevation: elevations3d.get(id) ?? 0,
+                        floorBase: floorBase.get(id) ?? 0,
+                      });
+                    }
+                    for (const [id, item] of byOwner) {
+                      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
+                      if (front != null) item.facing = front;
                     }
                     return [...byOwner.values()];
                   })()}
@@ -11212,7 +11807,8 @@ export function App() {
               }}
               scene={doc.scene}
               visibleLayers={visible}
-              focusIds={isolationFocusIds}
+              floorArea={floorArea}
+              focusIds={floorFocusIds}
               paper={paper}
               showGrid={showGrid}
               objectSnap={objectSnap}
@@ -11284,7 +11880,11 @@ export function App() {
               onDropGear={dropGear}
               snapStep={snapStep}
               units={unitSystem}
-              pointerMode={pointerMode}
+              pointerMode={
+                bgCalibratePoints
+                  ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints.length ? 'end' : 'start' }
+                  : pointerMode
+              }
               directPaths={tool.tool.kind === 'direct-select' ? selection?.pointPaths ?? [] : []}
               onMovePoint={(pathNodeId, pointIndex, x, y) => {
                 void moveSelectionPoint(pathNodeId, pointIndex, x, y);
@@ -11362,12 +11962,22 @@ export function App() {
                   );
                 })();
               }}
-              spanFrom={tool.tool.kind === 'span' ? tool.tool.from : null}
+              spanFrom={
+                bgCalibratePoints
+                  ? bgCalibratePoints.length === 1
+                    ? bgCalibratePoints[0]!
+                    : null
+                  : tool.tool.kind === 'span'
+                    ? tool.tool.from
+                    : null
+              }
               pathPoints={tool.tool.kind === 'path' ? tool.tool.points : []}
               pathGuide={
                 tool.tool.kind === 'path' &&
                 tool.tool.path.what === 'room' &&
-                customRoomPrefs?.showGuide
+                customRoomPrefs?.showGuide &&
+                // A trace image is the guide once it is there.
+                !planBackground?.visible
                   ? { width: customRoomPrefs.guideWidth, depth: customRoomPrefs.guideDepth }
                   : null
               }
@@ -11386,7 +11996,13 @@ export function App() {
                   ? customRoomPrefs?.angleLock ?? 'free'
                   : 'free'
               }
-              readout={tool.readout}
+              readout={
+                bgCalibratePoints
+                  ? bgCalibratePoints.length >= 2
+                    ? { points: bgCalibratePoints }
+                    : null
+                  : tool.readout
+              }
               onFinishMeasure={
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure'
                   ? () => dispatchTool({ type: 'finish' })
@@ -11394,35 +12010,9 @@ export function App() {
               }
               onCanvasClick={(at) => {
                 if (bgCalibratePoints) {
+                  if (bgCalibratePoints.length >= 2) return;
                   const next = [...bgCalibratePoints, at];
-                  if (next.length < 2) {
-                    setBgCalibratePoints(next);
-                    showStatus('Click the other end of that wall', 4500);
-                    return;
-                  }
-                  setBgCalibratePoints(null);
-                  if (!planBackground) {
-                    notify('No site plan to scale');
-                    return;
-                  }
-                  const knownText = window.prompt(
-                    unitSystem === 'metric'
-                      ? 'Real length of that wall (e.g. 12 m)'
-                      : "Real length of that wall (e.g. 40')",
-                    unitSystem === 'metric' ? '10 m' : "40'",
-                  );
-                  if (knownText == null) return;
-                  const known = parseLength(knownText, unitSystem);
-                  if (!(known && known > 0)) {
-                    notify('Enter a valid length');
-                    return;
-                  }
-                  const scaled = scaleBackgroundToSegment(planBackground, next[0]!, next[1]!, known);
-                  if ('error' in scaled) {
-                    notify(scaled.error);
-                    return;
-                  }
-                  void commitPlanBackground(scaled, 'Site plan scaled to measured wall');
+                  setBgCalibratePoints(next);
                   return;
                 }
                 const { effect, refusal } = dispatchTool({ type: 'click', at });
@@ -11467,7 +12057,7 @@ export function App() {
                   </div>
                 </div>
               )}
-              {(awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice) ? (
+              {!bgCalibratePoints && ((awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice)) ? (
                 <div className="room-outline-banner" role="status">
                   <IconDrawPolygon size={16} />
                   <span>
@@ -11515,19 +12105,60 @@ export function App() {
                 </div>
               ) : null}
               {bgCalibratePoints && (
-                <div className="room-outline-banner" role="status">
+                <div className="room-outline-banner calibrate-banner" role="status">
                   <IconRuler size={16} />
                   <span>
                     <strong>
                       {bgCalibratePoints.length === 0
-                        ? 'Two-point scale: click first end of a known wall'
-                        : 'Click the other end of that wall'}
+                        ? 'Scale the image: click one end of a wall you know'
+                        : bgCalibratePoints.length === 1
+                          ? 'Click the other end'
+                          : 'How long is that wall?'}
                     </strong>
-                    <small>Esc cancels · then enter the real length</small>
+                    {bgCalibratePoints.length < 2 && (
+                      <small>{traceSetup ? 'Skip if the image is already the right size' : 'Esc cancels'}</small>
+                    )}
                   </span>
                   <div className="room-outline-banner-actions">
-                    <button type="button" className="link-btn is-danger" onClick={() => setBgCalibratePoints(null)}>
-                      Cancel
+                    {bgCalibratePoints.length >= 2 && (
+                      <form
+                        className="calibrate-form"
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          endBackgroundCalibrate(bgCalibrateLength);
+                        }}
+                      >
+                        <input
+                          ref={(input) => {
+                            // The canvas takes focus on the click that set the
+                            // second point, so focus once it has let go.
+                            if (input && document.activeElement !== input && !input.dataset.focused) {
+                              input.dataset.focused = '1';
+                              window.setTimeout(() => input.focus(), 0);
+                            }
+                          }}
+                          className="calibrate-length num"
+                          aria-label="Real length"
+                          placeholder={unitSystem === 'metric' ? '12 m' : "40'"}
+                          value={bgCalibrateLength}
+                          onChange={(event) => setBgCalibrateLength(event.target.value)}
+                        />
+                        <button type="submit" className="btn-solid" disabled={!bgCalibrateLength.trim()}>
+                          Apply
+                        </button>
+                      </form>
+                    )}
+                    {bgCalibratePoints.length > 0 && (
+                      <button type="button" className="btn-outline" onClick={() => setBgCalibratePoints([])}>
+                        Redo
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={traceSetup ? 'btn-outline' : 'link-btn is-danger'}
+                      onClick={() => endBackgroundCalibrate(null)}
+                    >
+                      {traceSetup ? 'Skip' : 'Cancel'}
                     </button>
                   </div>
                 </div>
@@ -11917,7 +12548,7 @@ export function App() {
               </section>
             </div>
           )}
-          {toolBannerState && !(planView === '3d' && (isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice))) && (
+          {toolBannerState && !bgCalibratePoints && !(doc && ((awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice))) && !(planView === '3d' && (isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice))) && (
             <div
               className={`arming${tool.tool.kind === 'path' ? ' is-path' : ''}${
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure' ? ' is-measure' : ''
@@ -12167,14 +12798,9 @@ export function App() {
               showStatus(`Exported recipe${reply.path ? ` · ${reply.path.split(/[\\/]/).pop()}` : ''}`, 4500);
             })();
           }}
-          onSaveAsKit={() => {
+          kitNameSuggestion={planIdentityFields.event.trim() || planIdentityFields.venue.trim() || 'My layout'}
+          onSaveAsKit={(name) => {
             void (async () => {
-              const suggested =
-                planIdentityFields.event.trim() ||
-                planIdentityFields.venue.trim() ||
-                'My layout';
-              const name = window.prompt('Name this layout', suggested);
-              if (name == null) return;
               const trimmed = name.trim();
               if (!trimmed) {
                 notify('Enter a layout name');
@@ -13858,6 +14484,38 @@ export function App() {
                       </div>
                     )}
 
+                    {selection.canRelabel && selection.cls !== 'RVLabel' && selection.name && LINE_ARRAY.test(selection.name) && (
+                      <div className="field">
+                        <label htmlFor="line-array-boxes">Boxes</label>
+                        <input
+                          // A new name (from here or the Name field) resets the box.
+                          key={selection.name}
+                          id="line-array-boxes"
+                          type="number"
+                          min={1}
+                          max={MAX_LINE_ARRAY_BOXES}
+                          step={1}
+                          defaultValue={lineArrayBoxes(selection.name) ?? 6}
+                          onBlur={async (e) => {
+                            const n = Number(e.target.value);
+                            const name = selection.name;
+                            if (!name || !Number.isInteger(n) || n < 1 || n > MAX_LINE_ARRAY_BOXES || n === (lineArrayBoxes(name) ?? 6)) return;
+                            const next = withLineArrayBoxes(name, n);
+                            setLabelDraft(next);
+                            applied((await api.relabel(selection.nodeId, next)) as { ok: boolean; reason?: string; doc?: Doc });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                          disabled={!doc.editable}
+                        />
+                        <span className="field-help">Boxes in this hang.</span>
+                      </div>
+                    )}
+
                     {selection.cls === 'RVLabel' && selection.textStyle && (
                       <div className="tool-group text-format-inspector">
                         <span className="tool-label">Text formatting</span>
@@ -14731,7 +15389,7 @@ export function App() {
                                     <div className="layer-item-panel-heading">
                                       <span>
                                         <strong>{hasItemSearchMatch ? 'Matching items' : 'Every item'}</strong>
-                                        <small>Choose a row to select it on the plan</small>
+                                        <small>Choose a row to go to it</small>
                                       </span>
                                       <span className="num">{displayedItems.length.toLocaleString()}</span>
                                     </div>
@@ -14985,10 +15643,7 @@ export function App() {
 
       <footer className={`statusbar${welcomeMode ? ' is-welcome-hidden' : ''}`}>
         {view === 'plan' && doc && (
-          <span className="status-coords num" aria-label="Pointer position">
-            <span>X {cursor ? formatLength(cursor.x, unitSystem) : '—'}</span>
-            <span>Y {cursor ? formatLength(cursor.y, unitSystem) : '—'}</span>
-          </span>
+          <CursorReadout store={cursorStore} units={unitSystem} />
         )}
         {view === 'plan' && doc && (
           <span className={`status-snap num${snapStep ? ' is-on' : ''}`}>

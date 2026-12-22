@@ -7,6 +7,8 @@ import * as THREE from 'three';
 import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
 import { findSavedView, nextViewName, parseSavedViews } from '../src/format/saved-views.js';
+import { roomTexts, textAnchor } from '../src/renderer/src/seat-text.js';
+import { M, worldZ } from '../src/renderer/src/gear3d/frame.js';
 
 type P = [number, number];
 const sq = (x: number, z: number, s = 1): P[] => [
@@ -107,15 +109,16 @@ assert.equal(nextViewName(views), 'View 3');
     stage: null,
     audience: null,
   } as Room3D;
+  // World boxes: plan (x, y) feet sit at world (x, -y) (gear3d/frame.ts).
   const box = (x: number, y: number, w: number, d: number, h0: number, h1: number) =>
-    new THREE.Box3(new THREE.Vector3((x - w / 2) * FTM, h0 * FTM, (y - d / 2) * FTM), new THREE.Vector3((x + w / 2) * FTM, h1 * FTM, (y + d / 2) * FTM));
+    new THREE.Box3(new THREE.Vector3((x - w / 2) * FTM, h0 * FTM, -(y + d / 2) * FTM), new THREE.Vector3((x + w / 2) * FTM, h1 * FTM, -(y - d / 2) * FTM));
   const fp = new Map([
     [1, box(0, 0, 10, 1, 4, 12)],
     [2, box(0, 30, 1.5, 1.5, 0, 3)],
     [3, box(8, 15, 2, 2, 0, 12)],
   ]);
   const cab = new THREE.Mesh(new THREE.BoxGeometry(2 * FTM, 12 * FTM, 2 * FTM));
-  cab.position.set(8 * FTM, 6 * FTM, 15 * FTM);
+  cab.position.set(8 * FTM, 6 * FTM, -15 * FTM);
   cab.updateMatrixWorld(true);
   cab.userData.ids = [3];
   const input = { room, footprints: fp, pick: [cab] };
@@ -148,8 +151,10 @@ assert.equal(nextViewName(views), 'View 3');
   };
   const places = tablePlaces(room, [{ x: 10, y: 5, text: '12' }, { x: 3000, y: 0, text: 'Buffet' }]);
   assert.equal(places.get(11), 'Table 12, seat 1'); // toward the stage
-  assert.equal(places.get(12), 'Table 12, seat 2'); // then clockwise on the plan
-  assert.equal(places.get(14), 'Table 12, seat 4');
+  // Then clockwise on the plan (+y up the page): stage side, left, far side, right.
+  assert.equal(places.get(14), 'Table 12, seat 2');
+  assert.equal(places.get(13), 'Table 12, seat 3');
+  assert.equal(places.get(12), 'Table 12, seat 4');
   assert.equal(places.has(20), false); // not at a table
   assert.equal(tablePlaces(room, []).size, 0); // no numbers, no places
 }
@@ -173,6 +178,41 @@ assert.equal(nextViewName(views), 'View 3');
   assert.ok(html.indexOf('Truss blocks') < html.indexOf('7.0 picture'), 'poor seats first');
   assert.ok(html.includes('<b>1</b> good'));
   assert.ok(!html.includes('<script'));
+}
+
+
+// Plan text in 3D (seat-text.ts): tags sit on top of what is there, else on
+// the floor; text outside the room (title blocks) stays off.
+{
+  const m = M;
+  const wz2 = worldZ;
+  // A 30 in high table at plan (1200, 1200), 60 in across.
+  const fp = new Map<number, THREE.Box3>([
+    [1, new THREE.Box3(new THREE.Vector3(900 * m, 0, wz2(1500)), new THREE.Vector3(1500 * m, 300 * m, wz2(900)))],
+    // A 16 ft truss tower: too tall to stand a tag on.
+    [2, new THREE.Box3(new THREE.Vector3(2900 * m, 0, wz2(3100)), new THREE.Vector3(3100 * m, 1920 * m, wz2(2900)))],
+  ]);
+  const onTable = textAnchor(1200, 1200, fp);
+  assert.ok(Math.abs(onTable.y - (300 * m + 0.05)) < 1e-9, `on the table: ${onTable.y}`);
+  assert.ok(Math.abs(onTable.z - wz2(1200)) < 1e-9, 'plan y runs to world −z');
+  assert.ok(Math.abs(textAnchor(2000, 2000, fp).y - 0.05) < 1e-9, 'open floor');
+  assert.ok(Math.abs(textAnchor(3000, 3000, fp).y - 0.05) < 1e-9, 'not on top of a truss tower');
+  const room = { minX: 0, minY: 0, maxX: 6000, maxY: 6000 } as unknown as Room3D;
+  const shown = roomTexts(
+    [
+      { x: 1200, y: 1200, text: 'Table 1' },
+      { x: 9000, y: 100, text: 'Title block' },
+      { x: 100, y: 100, text: '   ' },
+      { x: 200, y: 200, text: 'A very long note about where the coat check will go tonight' },
+    ],
+    room,
+    fp,
+  );
+  assert.deepEqual(
+    shown.map((s) => s.text),
+    ['Table 1', 'A very long note about where the coat c…'],
+  );
+  assert.deepEqual(roomTexts([{ x: 1, y: 1, text: 'x' }], null, fp), []);
 }
 
 console.log('seat-view-test: ok');

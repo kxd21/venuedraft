@@ -14,6 +14,8 @@ check('"theme" finds the light/dark switch', first('theme'), /light and dark int
 check('"metric" finds Settings', first('metric'), 'Settings');
 check('"undo" finds Undo', first('undo'), 'Undo');
 check('"rotate" finds a rotate command', first('rotate'), /Rotate|Turn/);
+check('"led" finds Build LED wall', first('led'), /Build LED wall/);
+check('"video wall" finds Build LED wall', first('video wall'), /Build LED wall/);
 check('Windows writes ⇧⌘O as Ctrl+Shift+O', formatShortcut('⇧⌘O', 'win32'), 'Ctrl+Shift+O');
 check('Windows writes ⌥[ as Alt+[', formatShortcut('⌥[', 'win32'), 'Alt+[');
 check('Mac keeps glyphs', formatShortcut('⇧⌘O', 'darwin'), '⇧⌘O');
