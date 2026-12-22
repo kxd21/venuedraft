@@ -14,6 +14,7 @@ import type { RVDocument } from '../format/rv.js';
 import {
   buildSchedule,
   SCHEDULE_FIELDS,
+  SOURCE_FIELD,
   type Schedule,
   type ScheduleEntry,
 } from '../format/schedule.js';
@@ -64,7 +65,7 @@ function anchorOf(entry: ScheduleEntry): ScheduleAnchor {
 
 function validFields(value: unknown): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
-  const allowed = new Set<string>(SCHEDULE_FIELDS);
+  const allowed = new Set<string>([...SCHEDULE_FIELDS, SOURCE_FIELD]);
   return Object.fromEntries(
     Object.entries(value).flatMap(([field, fieldValue]) =>
       allowed.has(field) && typeof fieldValue === 'string' && fieldValue.trim()
@@ -275,4 +276,33 @@ export async function setStableScheduleField(
   record.anchor = anchorOf(entry);
   await saveMetadata(planPath, loaded.file);
   return { ...stable, schedule: stable.schedule };
+}
+
+/** Marks where several placed items came from (empty clears it), in one save. */
+export async function setItemSources(
+  doc: RVDocument,
+  planPath: string,
+  keys: string[],
+  value: string,
+): Promise<StableScheduleResult> {
+  const stable = await buildStableSchedule(doc, planPath);
+  if (stable.damaged) throw new Error(stable.warnings[0] ?? 'schedule metadata is damaged');
+  const loaded = await loadMetadata(planPath);
+  const wanted = new Set(keys);
+  for (const entry of entriesOf(stable.schedule)) {
+    if (!wanted.has(entry.key)) continue;
+    let record = loaded.file.entries.find((candidate) => candidate.id === entry.key);
+    if (!record) {
+      if (!value) continue;
+      record = { id: randomUUID(), anchor: anchorOf(entry), fields: {} };
+      loaded.file.entries.push(record);
+      entry.key = record.id;
+    }
+    if (value) record.fields[SOURCE_FIELD] = value;
+    else delete record.fields[SOURCE_FIELD];
+    entry.data = record.fields;
+    record.anchor = anchorOf(entry);
+  }
+  await saveMetadata(planPath, loaded.file);
+  return stable;
 }

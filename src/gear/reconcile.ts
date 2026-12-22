@@ -31,6 +31,10 @@
  *     needs one 10' panel per 10' of pipe (the length in the name, else its
  *     drawn length), matched to the pull sheet's valance rows by drop height.
  *     "Valence" is read as "valance".
+ *   - LED tiles are counted from the walls drawn: a 27.9' x 14.8' wall is 17 x 9
+ *     tiles of 500 mm. A few spare on the pull sheet still agrees; a wall drawn
+ *     as one piece per column that is short of its named width does not.
+ *   - "Set of Paired Steps" is two step units.
  *   - Cable, consumables, cases, socks, barrels and drape hardware (uprights,
  *     crossbars, bases, pins) are left out when nothing drawn names them: a
  *     pipe-and-drape run is drawn as the drape, never as its hardware.
@@ -42,8 +46,9 @@
 
 import type { Scene } from '../format/scene.js';
 import { classify } from '../inventory/classify.js';
+import { LED_WALL } from '../format/led.js';
 import { gearGroup, type GearGroup } from '../inventory/groups.js';
-import { compareNames, modelTokens, pipeLength, unitsPerItem, VALANCE, valanceDrop, valancePanelWidth } from './match.js';
+import { compareNames, modelTokens, pipeLength, unitsPerItem, unitsPerRow, VALANCE, valanceDrop, valancePanelWidth } from './match.js';
 import { walkItems, type GearItem, type GearList } from './model.js';
 
 export type ReconcileStatus = 'match' | 'missing-on-plan' | 'missing-on-list' | 'count';
@@ -65,8 +70,11 @@ export interface ReconcileRow {
   planNames?: string[];
   /** Pull sheet descriptions counted toward this row. */
   listNames?: string[];
-  /** "valance": panels counted from dressed pipes on the plan by drop height. */
-  kind?: 'valance';
+  /**
+   * "valance": panels counted from dressed pipes on the plan by drop height.
+   * "led": tiles counted from the LED walls' sizes; the pull sheet may carry a few spare.
+   */
+  kind?: 'valance' | 'led';
 }
 
 export interface ReconcileReport {
@@ -194,6 +202,32 @@ function differs(listed: number, drawn: number): string {
 
 const feet = (n: number) => `${Math.round(n * 100) / 100}'`;
 
+/** Pull sheet rows for the tiles an LED wall is built from. */
+const LED_TILE = /\bled\b.*\b(tiles?|cabinets?)\b/i;
+/** Spare tiles a pull sheet carries beyond the walls, as a share of the total. */
+const LED_SPARE = 0.05;
+const TILE_FT = 500 / 304.8;
+
+/**
+ * 500 mm tiles in the LED walls of one name, from the size in it
+ * ("SL LED Wall 27.9' W x 14.8' H"). Older plans drew a curved wall as one
+ * item per column, all named for the whole wall: there the items are columns,
+ * and too few of them means one went missing.
+ */
+export function ledTiles(name: string, count: number): { tiles: number; columnsShort: number } | null {
+  const text = name.replace(/[′’‘]/g, "'");
+  const m = text.match(/(\d+(?:\.\d+)?)\s*'\s*W?\s*[x×]\s*(\d+(?:\.\d+)?)\s*'/i);
+  if (!m) return null;
+  const columns = Math.round(Number(m[1]) / TILE_FT);
+  const high = Math.round(Number(m[2]) / TILE_FT);
+  if (columns < 1 || high < 1) return null;
+  const perColumn = count >= 3 && count > columns / 2;
+  if (!perColumn) return { tiles: columns * high * count, columnsShort: 0 };
+  // Two wings can share one name.
+  const wholeWalls = Math.max(1, Math.round(count / columns));
+  return { tiles: count * high, columnsShort: Math.max(0, wholeWalls * columns - count) };
+}
+
 function fingerprint(parts: string[]): string {
   let hash = 0x811c9dc5;
   for (const part of parts) {
@@ -305,9 +339,10 @@ export function reconcile(
   const add = (item: GearItem, department: string) => {
     if (item.quantity <= 0) return;
     const key = normalise(item.description);
+    const quantity = item.quantity * unitsPerRow(item.description);
     const existing = listed.get(key);
-    if (existing) existing.quantity += item.quantity;
-    else listed.set(key, { name: item.description, quantity: item.quantity, department, names: [item.description] });
+    if (existing) existing.quantity += quantity;
+    else listed.set(key, { name: item.description, quantity, department, names: [item.description] });
   };
 
   // A package row ("KIVA II Package" × 4) whose pieces include the thing
@@ -414,6 +449,35 @@ export function reconcile(
           `panels of ${feet(panel)}${differs(listedQty, drawnQty)}`,
       });
     }
+  }
+
+  // --- LED: tiles on the pull sheet against the walls drawn ------------------
+  const tileRow = [...listed.entries()].find(([, e]) => LED_TILE.test(e.name) && !neverDrawn(e.name));
+  const walls = drawn.filter((d) => LED_WALL.test(d.name) && ledTiles(d.name, d.count));
+  if (tileRow && walls.length) {
+    const [key, entry] = tileRow;
+    listed.delete(key);
+    for (const wall of walls) drawn.splice(drawn.indexOf(wall), 1);
+    const counted = walls.map((d) => ({ name: d.name, ...ledTiles(d.name, d.count)! }));
+    const drawnQty = counted.reduce((sum, c) => sum + c.tiles, 0);
+    const short = counted.filter((c) => c.columnsShort > 0);
+    const spare = entry.quantity - drawnQty;
+    const agrees = !short.length && spare >= 0 && spare <= Math.max(4, entry.quantity * LED_SPARE);
+    rows.push({
+      name: entry.name,
+      status: agrees ? 'match' : 'count',
+      listed: entry.quantity,
+      drawn: drawnQty,
+      department: entry.department,
+      listNames: entry.names,
+      planNames: walls.map((d) => d.name),
+      kind: 'led',
+      reason:
+        `pull sheet ${entry.quantity} ${entry.name}; the walls drawn use ` +
+        `${counted.map((c) => `${c.tiles} (${c.name})`).join(' + ')} = ${drawnQty}` +
+        (agrees ? (spare ? `, ${spare} spare` : '') : differs(entry.quantity, drawnQty)) +
+        short.map((c) => `; ${c.name} is drawn ${c.columnsShort} column${c.columnsShort === 1 ? '' : 's'} narrower than its name says`).join(''),
+    });
   }
 
   // --- everything else: each drawn item goes to the row that names it best --

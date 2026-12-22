@@ -317,6 +317,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               depthFt: num('Its own size front to back, feet, with widthFt; optional'),
               allowOverlap: { type: 'boolean', description: 'Place even where it overlaps something (e.g. a podium on a stage)' },
               boxes: num('Line array: boxes in this hang (1-24); optional'),
+              source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess'], description: 'Where this spot came from, when rebuilding a real show; "guess" items are listed for the user' },
+              sourceNote: str('Which photo or page (optional)'),
             },
             required: ['name', 'xFt', 'yFt'],
           },
@@ -778,6 +780,82 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
   {
+    name: 'match_photo',
+    description:
+      'Read positions off a site photo instead of judging them by eye. Call it first with only path: the photo comes ' +
+      'back with a pixel grid (region zooms in, same pixel numbers). Then give marks: 6 or more things you can find ' +
+      'both in the photo and on the plan and trust (stage corners at floor and deck height, screen corners, a column ' +
+      'foot), each with its pixel and its plan spot. It works out where the photographer stood, says how far each mark ' +
+      'is off and which one disagrees with the rest (misread, or in the wrong place on the plan), and returns the ' +
+      'photo beside the 3D view from the same spot. measure turns other photo points into plan feet; ids outlines ' +
+      'those plan items on the photo, so a wrong position shows at once. JPEG, PNG or iPhone DNG.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Full path of the photo'),
+        marks: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Things seen in the photo whose plan spot you know. 4 at least, 6 or more to catch a wrong one; spread them out, near and far, low and high',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is, e.g. "stage left front corner, floor"'),
+              px: num('Across the photo, pixels as on the grid'),
+              py: num('Down the photo, pixels as on the grid'),
+              xFt: { type: 'number' },
+              yFt: { type: 'number' },
+              heightFt: num('Height above the floor (default 0)'),
+            },
+            required: ['px', 'py', 'xFt', 'yFt'],
+          },
+        },
+        measure: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Photo points to turn into plan feet. Pick where the thing meets the floor or deck; or give its xFt and yFt to read its height instead',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is'),
+              px: { type: 'number' },
+              py: { type: 'number' },
+              heightFt: num('Height of that point above the floor: 0 for the floor (default), 2 on a 2 ft deck'),
+              xFt: num('With yFt: its known plan spot, to get its height (offPx says how well the spot fits)'),
+              yFt: { type: 'number' },
+            },
+            required: ['px', 'py'],
+          },
+        },
+        ids: { ...ids, description: 'Plan items to outline on the photo' },
+        lensMm: num('35 mm-equivalent lens, only when the photo file does not say (iPhone main 26, wide 13)'),
+        region: {
+          type: 'object',
+          description: 'Zoom in on part of the photo, in grid pixels',
+          properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' } },
+          required: ['x1', 'y1', 'x2', 'y2'],
+        },
+        compare: { type: 'boolean', description: 'false leaves out the 3D view (faster while you adjust marks)' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'evidence',
+    description:
+      'Say where placed items came from, so a guess is never passed off as fact: source "user", "photo", "pull sheet", ' +
+      '"drawing" or "guess", with a short note (which photo, what you saw). With no ids it lists the count by source and ' +
+      'every guess. show_health lists the guesses too: tell the user about each one. source "clear" removes the mark.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { ...ids, description: 'Placed items; leave out to list' },
+        source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess', 'clear'] },
+        note: str('Which photo or page, and what it shows'),
+      },
+    },
+  },
+  {
     name: 'get_object',
     description:
       'Everything about one or more objects: name, what it is, layer, center, size including height, height above the ' +
@@ -825,7 +903,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'show_health',
     description:
       'Show health, the score in the status bar: what an old plan still gets wrong, read the way the 3D view reads it. ' +
-      'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, and gear with a 3D model. ' +
+      'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, gear with a 3D model, LED walls, and steps that meet ' +
+      'the stage. guesses lists items placed on a guess (evidence): tell the user about them. ' +
       'needsALook lists each problem with the ids to select (select_objects) and where it is.',
     inputSchema: { type: 'object', properties: {} },
   },
@@ -1712,6 +1791,7 @@ export const READ_ONLY_TOOLS = new Set([
   'get_inventory_item',
   'get_plan',
   'get_plan_image',
+  'match_photo',
   'get_object',
   'get_selection',
   'get_report',

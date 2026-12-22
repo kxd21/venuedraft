@@ -1803,7 +1803,7 @@ export function Plan3DView(props: Props) {
         // Orbiting stops at level; a camera looking up at a screen needs more.
         const polar = Math.acos(THREE.MathUtils.clamp(offset.y / Math.max(1e-6, offset.length()), -1, 1));
         st.controls.maxPolarAngle = Math.min(Math.PI * 0.97, Math.max(MAX_POLAR, polar + 0.01));
-        st.seat.goToView({ id: '', name: '', position: pose.position, target: pose.target, fov: pose.fov });
+        st.seat.goToView({ id: '', name: '', position: pose.position, target: pose.target, fov: pose.fov }, detail.now === true);
         return;
       }
       if (detail.camera === 'fit') st.fit();

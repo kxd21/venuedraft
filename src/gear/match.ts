@@ -86,6 +86,7 @@ const BRAND_WORDS = new Set([
   // Filler that both sides drop at will.
   'passive', 'active', 'powered', 'unit', 'fixture', 'light', 'loudspeaker', 'speaker', 'performance', 'standard',
   'white', 'black', 'w', 'tie', 'on', 'pocket', 'hang', 'array', 'flown', 'fly', 'delay', 'main', 'left', 'right',
+  'dell', 'viewsonic', 'computer', 'datavideo', 'set', 'pair', 'paired',
   'sl', 'sr', 'dsl', 'dsr', 'usl', 'usr', 'center', 'centre', 'c18', 'piece', 'pc', 'x', 'h', 'each',
 ]);
 
@@ -106,12 +107,36 @@ const STYLE_WORDS = new Set(['wash', 'spot', 'beam', 'profile', 'hybrid']);
 const ROMAN = new Set(['ii', 'iii', 'iv', 'v', 'vi']);
 
 /**
+ * The same thing written two ways by the shop and by the plan. What gear
+ * stands on is left off too: a "65\" Display on Floor Stand" is the display,
+ * and the "stand" in it is not an accessory row.
+ */
+function oneSpelling(text: string): string {
+  const said = text
+    // A rental shop's own code in front: "(C18) Set of ...".
+    .replace(/^\s*\([A-Z]{1,2}\d{1,3}\)\s*/, '')
+    .replace(/\bon\s+(?:an?\s+)?(?:(?:floor|pipe|chief|speaker|\d+(?:\.\d+)?["”″])\s*)*(?:stand|base|tripod)\b/gi, ' ')
+    .replace(/\bsola\s*-?\s*(?:spot\s*)?frame\b/gi, 'solaframe')
+    .replace(/\bdata\s*video\b/gi, 'datavideo')
+    .replace(/\ball[-\s]in[-\s]one\b/gi, ' ')
+    .replace(/\b(?:down\s*stage|confidence)\s+monitors?\b/gi, 'dsm')
+    .replace(/\b(?:tvs?|televisions?|displays?)\b/gi, 'monitor');
+  // "Stage Deck" and "Deck" are the same platform.
+  return /\bdecks?\b/i.test(said) ? said.replace(/\bstage\s+(?=decks?\b)/gi, ' ') : said;
+}
+
+/** Things one pull sheet row counts for: a "Set of Paired Steps" is two step units. */
+export function unitsPerRow(name: string): number {
+  return /\bpair(?:ed|s)?\b|\bset of (?:2|two)\b/i.test(name) ? 2 : 1;
+}
+
+/**
  * Tokens for reconcile: searchTokens, with a trailing roman numeral or mark
  * fused to the model word ("Kiva II" is `kiva-ii`, which is not a plain Kiva),
  * size letters dropped ("30'H" is `30'`) and plan multipliers removed.
  */
 export function gearTokens(text: string): string[] {
-  const cleaned = text
+  const cleaned = oneSpelling(text)
     .replace(/\b(valence)\b/gi, 'valance')
     .replace(/(\d)\s*['’]\s*-\s*(\d)/g, '$1-$2')
     .replace(MULTIPLIER, ' ');
@@ -233,8 +258,9 @@ export function compareNames(listName: string, planName: string): NameMatch {
     // A shared model number carries it, as long as the plan name is mostly that model.
     score = sb >= 0.5 ? Math.max(0.75, (sa + sb) / 2) : 0;
   } else if (aModels.size || bModels.size) {
-    // One side names a model the other never mentions: only a near-exact name will do.
-    score = Math.min(sa, sb) >= 0.9 ? Math.min(sa, sb) : 0;
+    // One side names a model the other never mentions: only a near-exact name
+    // will do, or one that differs just by leaving the model off.
+    score = Math.min(sa, sb) >= 0.9 ? Math.min(sa, sb) : modelLeftOff(aAll, bAll, aModels, bModels) ? 0.6 : 0;
   } else {
     // One name inside the other ("Round 60\"" in "60\" Round Table") will do,
     // but not a single word: a plain "Chair" is not a "Director's Chair".
@@ -243,6 +269,37 @@ export function compareNames(listName: string, planName: string): NameMatch {
   }
   return { score, models: shared };
 }
+
+/**
+ * One side says less than the other about the same product:
+ *  - "Color Force 72" for a "Color Force II 72": the mark is dropped, and
+ *    another word and the number agree. (A plain "Kiva" is still not a Kiva II.)
+ *  - "Datavideo PTZ Camera" for a "Datavideo PTC-200 PTZ Camera": same brand,
+ *    and at least two more words agree.
+ */
+function modelLeftOff(a: string[], b: string[], aModels: Set<string>, bModels: Set<string>): boolean {
+  const tryPair = (named: string[], models: Set<string>, plain: string[], plainModels: Set<string>): boolean => {
+    if (plainModels.size) return false;
+    const mark = [...models].filter((t) => /-(?:ii|iii|iv|v|vi)$/.test(t));
+    const rest = named.filter((t) => !models.has(t) && !BRAND_WORDS.has(t));
+    const agree = rest.filter((t) => plain.includes(t));
+    if (mark.length && mark.length === models.size) {
+      const bases = mark.map((t) => t.slice(0, t.lastIndexOf('-')));
+      return bases.every((t) => plain.includes(t)) && agree.length === rest.length && agree.some((t) => /^\d+$/.test(t)) && agree.some((t) => /^[a-z]+$/.test(t));
+    }
+    const words = rest.filter((t) => /^[a-z]+$/.test(t));
+    const brand = named.some((t) => MAKER_WORDS.has(t) && plain.includes(t));
+    return brand && words.length >= 2 && words.every((t) => plain.includes(t));
+  };
+  return tryPair(a, aModels, b, bModels) || tryPair(b, bModels, a, aModels);
+}
+
+/** Brand words that are a maker on their own (not "high", "sound" or "light"). */
+const MAKER_WORDS = new Set([
+  'chauvet', 'martin', 'robe', 'glp', 'yamaha', 'shure', 'sennheiser', 'qsc', 'meyer', 'jbl', 'blackmagic', 'barco',
+  'panasonic', 'epson', 'christie', 'samsung', 'lg', 'sony', 'infiled', 'absen', 'roe', 'elation', 'ayrton', 'nec',
+  'behringer', 'intellistage', 'datavideo',
+]);
 
 // ---------------------------------------------------------------- valances
 
