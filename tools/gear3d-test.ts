@@ -19,7 +19,7 @@ import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
 import { chairElevation, drapeHeight, elevationProfile, lightTreeStyle, materialLiftTop, mirrorProfile } from '../src/renderer/src/elevation-profiles.js';
 import { gearSize } from '../src/format/place.js';
-import { findDuplicateItems, fixedCopyName } from '../src/format/fix-show.js';
+import { findBackwardDrawings, findDuplicateItems, fixedCopyName } from '../src/format/fix-show.js';
 
 const IN = 10;
 const FT = 12 * IN;
@@ -631,6 +631,31 @@ for (const deg of [40, 90, 180]) {
   turns[turnedSpeaker] = Math.PI / 2;
   const plainSpeaker = id;
   deck('QSC K12.2 Speaker', 95 * FT, 40 * FT, 2 * FT, 1.5 * FT);
+  turns[plainSpeaker] = 0;
+  const upstageSpeaker = id;
+  deck('QSC K12.2 Speaker', 30 * FT, 6 * FT, 2 * FT, 1.5 * FT);
+  turns[upstageSpeaker] = 0;
+  // A round par's outline has no side to line up with; its turn still counts.
+  const par = id;
+  deck('Chauvet Freedom Flex H4 IP', 100 * FT, 50 * FT, 1 * FT, 1 * FT);
+  turns[par] = (30 * Math.PI) / 180;
+  // Gear already turned 180 degrees to the stage looks at the stage (1.4.10
+  // spun it round: cameras, a QL5 and a Hog 4).
+  const toStage: number[] = [];
+  for (const [name, x] of [['Blackmagic URSA Broadcast G2 Camera on Tripod', 40], ['Yamaha QL5', 80], ['High End Systems Road Hog 4', 85], ['Barco LC w/1.2 Lens', 60]] as const) {
+    toStage.push(id);
+    turns[id] = Math.PI;
+    deck(name, x * FT, 60 * FT, 3 * FT, 2.6 * FT);
+  }
+  // Never turned: shown facing the stage, though it is drawn facing away.
+  const plainCamera = id;
+  deck('Video Camera', 50 * FT, 60 * FT, 2 * FT, 3 * FT);
+  turns[plainCamera] = 0;
+  // Room Viewer draws its plasmas facing down the page, so unturned is right
+  // for a stage at the bottom and a half turn faces the audience.
+  const plasma = id;
+  deck('Plasma - 50" on Stand', 60 * FT, 20 * FT, 4 * FT, 2 * FT);
+  turns[plasma] = Math.PI;
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -652,7 +677,12 @@ for (const deg of [40, 90, 180]) {
   for (const c of left) assert.ok(near(byId.get(c)!.facing, angled + Math.PI / 2), 'side-section chairs keep their 15 degree angle');
   assert.ok(near(byId.get(backward)!.facing, Math.PI / 2), 'a chair the plan turns backward shows backward');
   const audienceWay = byId.get(plainSpeaker)!.facing;
-  assert.ok(near(byId.get(turnedSpeaker)!.facing, audienceWay + Math.PI / 2), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
+  for (const g of toStage) assert.ok(near(byId.get(g)!.facing, -Math.PI / 2), `${byId.get(g)!.name} turned 180 degrees faces the stage (got ${((byId.get(g)!.facing * 180) / Math.PI).toFixed(0)})`);
+  assert.ok(near(byId.get(plainCamera)!.facing, -Math.PI / 2) && byId.get(plainCamera)!.guessedBack, 'an unturned camera is guessed round to the stage');
+  assert.ok(near(byId.get(par)!.facing, (120 * Math.PI) / 180), 'a round light keeps the turn it was given');
+  assert.ok(near(byId.get(upstageSpeaker)!.facing, Math.PI / 2) && !byId.get(upstageSpeaker)!.guessedBack, 'a speaker already drawn facing the audience is not');
+  assert.ok(near(byId.get(plasma)!.facing, Math.PI / 2), 'a Room Viewer plasma turned round faces the audience');
+  assert.ok(near(byId.get(turnedSpeaker)!.facing, Math.PI), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
   assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');
   assert.equal(chairFrontFromTurn(undefined, 0), null);
   assert.equal(chairFrontFromTurn(0.3, 0), null, '17 degrees off every side of the outline');
@@ -874,6 +904,33 @@ for (const deg of [40, 90, 180]) {
   assert.deepEqual(fixes.map((f) => [f.id, f.keeps]), [[2, 1]]);
   assert.equal(fixedCopyName('/a/b/Show.rv4'), '/a/b/Show (fixed).rv4');
   assert.equal(fixedCopyName('/a/b.c/VD.Show.vd'), '/a/b.c/VD.Show (fixed).vd');
+}
+
+// Consoles that VenueDraft up to 1.4.10 drew upside down are found at any turn,
+// and only those: here one drawn right, one drawn backwards, each turned 180.
+{
+  const prims: Scene['primitives'] = [];
+  const turns: Record<number, number> = {};
+  const drawConsole = (id: number, up: 1 | -1, turn: number) => {
+    turns[id] = turn;
+    const put = (pts: number[], closed: boolean) => {
+      const out: number[] = [];
+      for (let i = 0; i < pts.length; i += 2) {
+        const x = pts[i]! * up;
+        const y = pts[i + 1]! * up;
+        out.push(x * Math.cos(turn) - y * Math.sin(turn), x * Math.sin(turn) + y * Math.cos(turn));
+      }
+      prims.push({ type: closed ? 'polygon' : 'polyline', nodeId: id, selectId: id, owner: 'Yamaha QL5', pts: out, fill: null, stroke: '#000' } as unknown as Scene['primitives'][number]);
+    };
+    put([-160, -110, 160, -110, 160, 110, -160, 110], true);
+    for (let x = -140; x <= 140; x += 28) put([x, -100, x, -30], false);
+  };
+  drawConsole(1, 1, Math.PI);
+  drawConsole(2, -1, Math.PI);
+  drawConsole(3, -1, 0.3);
+  const box = { minX: 0, minY: 0, maxX: 600, maxY: 600 };
+  const scene: Scene = { primitives: prims, extent: box, roomExtent: box, counts: {}, inventory: [], turns };
+  assert.deepEqual(findBackwardDrawings(scene).map((b) => b.id), [2, 3]);
 }
 
 // Lighting trees: a crank-up stand unless the name says truss or pipe. The

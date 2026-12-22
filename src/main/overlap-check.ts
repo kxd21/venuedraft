@@ -55,6 +55,8 @@ export interface PlaceMoveOverlapOptions {
    * to it than to any other table, so moving a table never strands its seats.
    */
   withChairs?: boolean;
+  /** Rotate only: unturned items the 3D view shows facing opposite to their drawing. */
+  shownBack?: number[];
 }
 
 export type OverlapHit = Overlap;

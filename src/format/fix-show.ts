@@ -4,9 +4,12 @@
  * view can read correctly as drawn (loose drape, lights over truss, lifts,
  * stage decks, speaker names) is handled when the plan is shown, not here.
  *
- * Today that leaves one repair: the same item drawn twice on the same spot,
- * which double-counts gear and seats. The later copy is removed.
+ * That leaves two repairs: the same item drawn twice on the same spot, which
+ * double-counts gear and seats (the later copy is removed), and consoles,
+ * chairs and lecterns placed from drawings that were upside down in the
+ * library up to 1.4.10 (the drawing is turned round; the item's turn stays).
  */
+import { isDrawnBackwards } from './drawn-front.js';
 import type { Scene } from './scene.js';
 
 export interface ShowFix {
@@ -48,6 +51,31 @@ export function findDuplicateItems(scene: Scene): ShowFix[] {
     seen.set(key, list);
   }
   return fixes;
+}
+
+/** Items whose drawing faces the opposite way to their turn (drawn-front.ts). */
+export function findBackwardDrawings(scene: Scene): Array<{ id: number; name: string }> {
+  const items = new Map<number, { name: string; paths: number[][] }>();
+  for (const prim of scene.primitives) {
+    if (!prim.owner || prim.type === 'text' || prim.type === 'dimension' || !prim.pts) continue;
+    const id = prim.selectId || prim.nodeId;
+    if (!id) continue;
+    // Take the item's turn off, so every drawing is read as the library drew it.
+    const turn = scene.turns?.[id];
+    if (turn == null) continue;
+    const c = Math.cos(-turn);
+    const s = Math.sin(-turn);
+    const path: number[] = [];
+    for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+      const x = prim.pts[i]!;
+      const y = prim.pts[i + 1]!;
+      path.push(x * c - y * s, x * s + y * c);
+    }
+    const item = items.get(id);
+    if (item) item.paths.push(path);
+    else items.set(id, { name: prim.owner.trim(), paths: [path] });
+  }
+  return [...items].filter(([, it]) => isDrawnBackwards(it.name, it.paths)).map(([id, it]) => ({ id, name: it.name }));
 }
 
 /** "Plan.rv4" → "Plan (fixed).rv4"; keeps the folder and extension. */

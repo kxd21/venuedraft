@@ -149,6 +149,7 @@ import {
   recolorNode,
   renameNode,
   rotateNode,
+  turnDrawingRound,
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
@@ -216,7 +217,7 @@ import {
   type PlaceMoveOverlapOptions,
 } from './overlap-check.js';
 import { Session, type SideStateHooks } from './session.js';
-import { findDuplicateItems, fixedCopyName } from '../format/fix-show.js';
+import { findBackwardDrawings, findDuplicateItems, fixedCopyName } from '../format/fix-show.js';
 import { canonicalPath, pathIdentity, samePath } from './paths.js';
 import {
   LEGACY_APP_NAME,
@@ -9526,6 +9527,7 @@ function seedSeatingTemplate(
         | 'rotate'
         | 'rotate-each'
         | 'orient'
+        | 'turn-drawing'
         | 'recolor'
         | 'flip-horizontal'
         | 'flip-vertical'
@@ -9541,6 +9543,7 @@ function seedSeatingTemplate(
         kind === 'rotate' ||
         kind === 'rotate-each' ||
         kind === 'orient' ||
+        kind === 'turn-drawing' ||
         kind === 'flip-horizontal' ||
         kind === 'flip-vertical' ||
         kind === 'bring-to-front' ||
@@ -9641,6 +9644,15 @@ function seedSeatingTemplate(
               result = moveNode(s.loaded.document, node, moveDx, moveDy);
               break;
             case 'rotate': {
+              // 3D shows some unturned gear facing opposite to its drawing.
+              // Turn it the way it is shown first, so this turn adds to that.
+              if (options?.shownBack?.includes(node.id)) {
+                const shown = rotateNode(s.loaded.document, node, Math.PI);
+                if (!shown.ok) {
+                  result = shown;
+                  break;
+                }
+              }
               // Every caller gives degrees clockwise on screen: the Turn
               // buttons, ] and [, Properties, the grip, 3D and the AI bridge.
               const radians = clockwiseToPlanRadians(a);
@@ -9655,6 +9667,9 @@ function seedSeatingTemplate(
               result = rotateNode(s.loaded.document, node, clockwiseToPlanRadians(a));
               break;
             }
+            case 'turn-drawing':
+              result = turnDrawingRound(s.loaded.document, node);
+              break;
             case 'orient': {
               // Absolute facing in degrees clockwise on screen — spin each
               // piece in place to that angle.
@@ -10287,8 +10302,14 @@ function seedSeatingTemplate(
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
     const fixes = findDuplicateItems(s.scene);
-    if (fixes.length) {
+    const doubled = new Set(fixes.map((f) => f.id));
+    const backward = findBackwardDrawings(s.scene).filter((b) => !doubled.has(b.id));
+    if (fixes.length || backward.length) {
       const result = applyEdit((live) => {
+        for (const b of backward) {
+          const node = live.index.byId.get(b.id);
+          if (node) turnDrawingRound(live.loaded.document, node);
+        }
         let index = indexDocument(live.loaded.document);
         for (const f of fixes) {
           const node = index.byId.get(f.id);
@@ -10300,7 +10321,10 @@ function seedSeatingTemplate(
       });
       if (!result.ok) return { ok: false, reason: result.reason };
     }
-    const changes = fixes.map((f) => `Removed a second "${f.name}" drawn on top of another`);
+    const changes = [
+      ...fixes.map((f) => `Removed a second "${f.name}" drawn on top of another`),
+      ...backward.map((b) => `Turned the "${b.name}" drawing the right way round`),
+    ];
     const filePath = agentTarget
       ? agentTarget
       : (

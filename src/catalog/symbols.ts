@@ -875,6 +875,12 @@ export function generateSymbol(product: CatalogProduct): GeneratedSymbol {
     }
   }
 
+  // Everything faces up the page at 0 degrees. These are laid out above with
+  // the person at the top edge, so turn them round.
+  if (category === 'mixer' || category === 'lighting-console' || category === 'chair' || category === 'podium') {
+    for (const path of paths) path.points = path.points.map((n) => (n === 0 ? 0 : -n));
+  }
+
   return { paths, width, height: depth, basis };
 }
 

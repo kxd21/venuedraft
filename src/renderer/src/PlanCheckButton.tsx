@@ -18,12 +18,12 @@ import type { HealthCheckId, ShowHealth } from './gear3d/show-health.js';
 import './show-health.css';
 
 export async function readShowHealth(scene: Scene): Promise<ShowHealth> {
-  const [{ readRoom }, { showHealth }, { findDuplicateItems }] = await Promise.all([
+  const [{ readRoom }, { showHealth }, { findBackwardDrawings, findDuplicateItems }] = await Promise.all([
     import('./gear3d/placement.js'),
     import('./gear3d/show-health.js'),
     import('../../format/fix-show.js'),
   ]);
-  return showHealth(readRoom(scene), findDuplicateItems(scene));
+  return showHealth(readRoom(scene), findDuplicateItems(scene), findBackwardDrawings(scene));
 }
 
 /** One row of the list, whichever check found it. */
@@ -44,6 +44,7 @@ const HEALTH_TAG: Record<HealthCheckId, string> = {
   drape: 'Drape',
   chairs: 'Chair',
   stacked: 'Twice',
+  drawings: 'Facing',
   models: '3D',
   led: 'LED',
   steps: 'Steps',
@@ -72,7 +73,12 @@ export function planCheckRows(health: ShowHealth | null, warnings: SpaceWarning[
       ids: issue.ids,
       x: issue.x,
       y: issue.y,
-      fix: issue.check === 'stacked' ? { label: 'Remove copy', run: 'fix-show' } : undefined,
+      fix:
+        issue.check === 'stacked'
+          ? { label: 'Remove copy', run: 'fix-show' }
+          : issue.check === 'drawings'
+            ? { label: 'Turn around', run: 'fix-show' }
+            : undefined,
     });
   });
   return rows;

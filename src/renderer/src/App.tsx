@@ -4350,12 +4350,15 @@ export function App() {
     [selectedIds, applied],
   );
 
+  /** Unturned items 3D shows facing opposite to their drawing; a turn made in 3D goes on from what it shows. */
+  const shownBackRef = useRef<number[]>([]);
   const rotateSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      applied((await api.batch('rotate', selectedIds, degrees, 0, { withChairs: true })) as { ok: boolean; reason?: string; doc?: Doc });
+      const shownBack = planView === '3d' ? shownBackRef.current : [];
+      applied((await api.batch('rotate', selectedIds, degrees, 0, { withChairs: true, shownBack })) as { ok: boolean; reason?: string; doc?: Doc });
     },
-    [selectedIds, applied],
+    [selectedIds, applied, planView],
   );
 
   /** Chairs that follow the selected tables, so a drag shows them moving too. */
@@ -5123,14 +5126,14 @@ export function App() {
     async (nodeId: number, degrees: number, pivot?: { x: number; y: number }) => {
       if (!doc?.editable || !Number.isFinite(degrees)) return;
       applied(
-        (await api.batch('rotate', [nodeId], degrees, 0, pivot ? { pivot } : { withChairs: true })) as {
+        (await api.batch('rotate', [nodeId], degrees, 0, { ...(pivot ? { pivot } : { withChairs: true }), shownBack: planView === '3d' ? shownBackRef.current : [] })) as {
           ok: boolean;
           reason?: string;
           doc?: Doc;
         },
       );
     },
-    [doc?.editable, applied],
+    [doc?.editable, applied, planView],
   );
 
   const commitSelectionSize = useCallback(async () => {
@@ -11667,6 +11670,9 @@ export function App() {
                         ? rotateSelectionBy(selectedIds[0]!, degrees, pivot)
                         : rotateSelection(degrees)
                     }
+                    onShownBack={(ids) => {
+                      shownBackRef.current = ids;
+                    }}
                     onLift={liftInThreeD}
                     onAddText={async (text, x, y) => {
                       if (!doc?.editable) return;

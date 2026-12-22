@@ -51,6 +51,8 @@ export interface PlaceMoveOverlapOptions {
   stretch?: Array<{ nodeId: number; selectId: number; pointIndex: number; x: number; y: number }>;
   /** Move / rotate: tables bring the chairs set around them. */
   withChairs?: boolean;
+  /** Rotate only: unturned items the 3D view shows facing opposite to their drawing. */
+  shownBack?: number[];
 }
 
 export interface EditReply {

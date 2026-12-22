@@ -48,7 +48,7 @@ export const AI_FEATURES: readonly string[] = [
   'Seat view for clients: seat_view sits in any chair in 3D, measures, and rates every seat by its view of the screens; saved views (save_view, go_to_view); export_3d writes a 3D picture, a video through the saved views, or a seat ratings PDF.',
   'Floors: several levels in one plan, linked by stairs and elevators; walk between them in 3D (floors, walk_3d).',
   'Layout kits: apply a saved room setup or save this one (layout_kits).',
-  'Fix old Room Viewer shows: remove items drawn twice on one spot (fix_show).',
+  'Fix old Room Viewer shows: remove items drawn twice and turn backward drawings round (fix_show).',
   'Gear list document: departments, packages, prep ticks, compare with the plan (or a pull sheet PDF in one call), CSV (gear_list).',
   'Stacks and stairs that move together (stacks); schedule row fields (schedule_field).',
   'Rescale a plan from one known dimension (scale_plan); saved seating presets (seating_presets).',

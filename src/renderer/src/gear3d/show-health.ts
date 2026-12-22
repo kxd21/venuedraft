@@ -11,7 +11,7 @@ import type { Room3D, Item3D } from './placement.js';
 import { isPlanOnlySymbol } from './recipes.js';
 import { LED_DEPTH, arcCentreLine, arcSag, ledCurveFromName } from '../../../format/led.js';
 
-export type HealthCheckId = 'drape' | 'chairs' | 'stacked' | 'models' | 'led' | 'steps';
+export type HealthCheckId = 'drape' | 'chairs' | 'stacked' | 'models' | 'led' | 'steps' | 'drawings';
 
 export interface HealthIssue {
   check: HealthCheckId;
@@ -186,7 +186,7 @@ function distToItem(it: Item3D, p: P): number {
   return inside ? 0 : best;
 }
 
-export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealth {
+export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: Array<{ id: number; name: string }> = []): ShowHealth {
   const issues: HealthIssue[] = [];
   const byId = new Map(room.items.map((it) => [it.id, it]));
 
@@ -269,6 +269,12 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealt
       y: it?.y ?? 0,
       note: 'Drawn twice on the same spot',
     });
+  }
+
+  // Drawings: consoles, chairs and lecterns the library drew upside down.
+  for (const b of backward) {
+    const it = byId.get(b.id);
+    issues.push({ check: 'drawings', ids: [b.id], name: b.name, x: it?.x ?? 0, y: it?.y ?? 0, note: 'Drawn backwards on the plan' });
   }
 
   // Models: gear the 3D view can only draw as a plain box.
@@ -371,6 +377,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealt
     { id: 'models', label: 'Gear with a 3D model', ok: modelled, total: looked },
     { id: 'led', label: 'LED walls built right', ok: walls.length - flagged.size, total: walls.length },
     { id: 'steps', label: 'Steps meet the stage', ok: steps - badSteps, total: steps },
+    { id: 'drawings', label: 'Drawn the right way round', ok: 0, total: backward.length },
   ];
   const counted = checks.filter((c) => c.total > 0);
   const score = counted.length ? Math.floor((100 * counted.reduce((n, c) => n + c.ok / c.total, 0)) / counted.length) : 100;

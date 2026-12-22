@@ -97,6 +97,8 @@ interface Props {
   /** Point lights from the 3D view (plan units). */
   onAim?: (ids: number[], target: { x: number; y: number; z: number } | null) => Promise<unknown> | void;
   onMove?: (dx: number, dy: number) => Promise<unknown>;
+  /** Unturned items shown facing opposite to their drawing, each time the room is read. */
+  onShownBack?: (ids: number[]) => void;
   /** Turns the selection, in degrees clockwise on screen. */
   onRotate?: (degrees: number, pivot?: { x: number; y: number }) => Promise<unknown>;
   onLift?: (ids: number[], elevation: number | null) => Promise<unknown>;
@@ -1839,6 +1841,7 @@ export function Plan3DView(props: Props) {
         if (a && Math.hypot(a.x - it.x, a.y - it.y) > 1) it.facing = Math.atan2(a.y - it.y, a.x - it.x);
       }
     }
+    live.current.props.onShownBack?.(room.items.filter((it) => it.guessedBack && !aims?.has(it.id)).map((it) => it.id));
     const built = buildScene(room, ceiling, paper, hiddenIds, stacked, graphicsQuality(graphicsSetting3d), liftsFrom(live.current.props.elevations));
     built.scene.environment = st.env;
     built.scene.environmentIntensity = 0.35;
