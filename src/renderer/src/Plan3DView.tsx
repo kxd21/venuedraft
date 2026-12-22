@@ -65,6 +65,8 @@ interface Props {
   paper: boolean;
   selectedIds: number[];
   onSelect: (ids: number[]) => void;
+  /** Told when someone sits in (or walks) the room, and when they stand up. */
+  onSeated?: (seated: boolean) => void;
   /** Hidden layers' items are left out. */
   hiddenIds?: ReadonlySet<number>;
   /** Items with an overload or a clash: drawn with a red box. */
@@ -1903,6 +1905,12 @@ export function Plan3DView(props: Props) {
   }, [warningIds, planScene, ceiling, paper, hiddenIds]);
   // Seated, the view is the guest's: the red warning boxes stay in the overview.
   const seatedNow = seatState.mode === 'seated';
+  const onSeated = props.onSeated;
+  const inRoomView = seatedNow || walkState.active;
+  useEffect(() => {
+    onSeated?.(inRoomView);
+    return () => onSeated?.(false);
+  }, [onSeated, inRoomView]);
   useEffect(() => {
     for (const h of warningBoxes.current) h.visible = !seatedNow;
     stateRef.current?.request();

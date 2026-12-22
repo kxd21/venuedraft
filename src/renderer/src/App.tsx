@@ -517,6 +517,8 @@ type Workspace = 'plan' | 'gear' | 'inventory';
 type PlanRailSource = 'recent' | 'collections' | 'folder' | 'equipment';
 type EquipmentSource = 'inventory' | 'gear' | 'plan';
 type InspectorTab = PaneId;
+/** Rail tools that draw on the flat plan. The 3D view hides them; Top brings them back. */
+const FLAT_ONLY_TOOLS = new Set(['direct-select', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension', 'av-pair']);
 
 function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
@@ -928,6 +930,7 @@ export function App() {
   /** Settings → Default colours → Measurements, for the live Measure readout. */
   const [measureColor, setMeasureColor] = useState<string | undefined>(undefined);
   const [openPropertiesOnSelect, setOpenPropertiesOnSelect] = useState(true);
+  const [seated3d, setSeated3d] = useState(false);
   const [showStackPeek, setShowStackPeek] = useState(true);
   const [showSightlineMarkers, setShowSightlineMarkers] = useState(false);
   const [nudgeStep, setNudgeStep] = useState(UNITS_PER_INCH);
@@ -1342,6 +1345,28 @@ export function App() {
   });
   const pointerMode = useMemo(() => pointerSpec(tool), [tool]);
   const toolBannerState = useMemo(() => toolBanner(tool), [tool]);
+  // The tool's own next step, shown in the status bar so the tool row's
+  // controls (Snap) never shift when the words change.
+  const toolHintText =
+    tool.tool.kind === 'stamp'
+      ? ''
+      : tool.tool.kind === 'span'
+        ? tool.tool.span.what === 'draw'
+          ? tool.tool.span.shape === 'line'
+            ? `Shift locks to 45° · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+            : `Shift keeps it square · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+          : tool.tool.span.what === 'measure'
+            ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
+            : `${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+        : tool.tool.kind === 'path'
+          ? 'Enter finishes · Backspace removes the last point · Esc stops'
+          : tool.tool.kind === 'hand'
+          ? 'Drag to pan · H or Esc to finish'
+          : tool.tool.kind === 'direct-select'
+            ? 'Drag an anchor, or select an item to show its anchors'
+            : selectedIds.length
+              ? selectedIds.length > 1 ? `${selectedIds.length.toLocaleString()} selected` : ''
+              : 'Click to select · drag to move · Alt-click picks what is underneath';
   /**
    * A single text label or dimension. Arrays and wall setbacks mean nothing
    * for these, so the floating Array bar and Keep off the wall stay hidden.
@@ -7573,8 +7598,14 @@ export function App() {
    * right panel is its own toggle (the sidebar button and the Properties tool),
    * remembered between launches.
    */
-  const inspectorShown = planDock ? inspectorOpen || rightPanel : inspectorOpen;
-  const leftShown = planDock && (railOpen || createDialogOpen || toolDockOpen);
+  // Sitting in a seat is a look at the room, so both side panels step aside
+  // and come back as they were on standing up.
+  const seatFullBleed = seated3d && view === 'plan' && planView === '3d';
+  const inspectorShown = !seatFullBleed && (planDock ? inspectorOpen || rightPanel : inspectorOpen);
+  const leftShown = planDock && !seatFullBleed && (railOpen || createDialogOpen || toolDockOpen);
+  // One home per control: the floating Array and Table seating bars repeat
+  // what Properties shows, so they appear only while Properties is closed.
+  const quickHudsShown = !inspectorShown;
   const dockOpen = planDock && (leftShown || inspectorShown);
   /**
    * Whether the contextual second row has anything to say.
@@ -8998,7 +9029,7 @@ export function App() {
           <section
             className="seating-window"
             role="dialog"
-            aria-modal="true"
+            aria-modal="false"
             aria-labelledby="seating-window-title"
           >
             <header className="seating-window-header">
@@ -9310,6 +9341,18 @@ export function App() {
                   </span>
                 )}
               </div>
+              {planTabs.length < 2 && (
+                <button
+                  type="button"
+                  className="titlebar-close-plan"
+                  onClick={() => void closePlanTab(doc.path)}
+                  aria-label="Close plan"
+                  data-tooltip="Close plan"
+                  disabled={busy}
+                >
+                  ×
+                </button>
+              )}
             </div>
           ) : view === 'gear' && gear ? (
             <div className="titlebar-doc">
@@ -9462,49 +9505,7 @@ export function App() {
                         : 'Select'}
             </span>
             <span className="tool-options-sep" aria-hidden />
-            {tool.tool.kind === 'stamp' ? (
-              <>
-                <span className="tool-options-label">Item</span>
-                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
-                <span className="tool-options-label">Rotation</span>
-                <button
-                  type="button"
-                  className="tool-options-chip is-mono"
-                  onClick={() => turnWhilePlacing(15)}
-                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
-                >
-                  {placeTurn}°
-                </button>
-                <label className="tool-options-check">
-                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
-                  Keep placing
-                </label>
-              </>
-            ) : (
-              <span className="tool-options-label">
-                {/* The tool's own next step while one is in hand, so this
-                    bar never tells someone drawing a rectangle to "click to
-                    select". */}
-                {tool.tool.kind === 'span'
-                  ? tool.tool.span.what === 'draw'
-                    ? tool.tool.span.shape === 'line'
-                      ? `Shift locks to 45° · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
-                      : `Shift keeps it square · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
-                    : tool.tool.span.what === 'measure'
-                      ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
-                      : `${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
-                  : tool.tool.kind === 'path'
-                    ? 'Enter finishes · Backspace removes the last point · Esc stops'
-                    : tool.tool.kind === 'hand'
-                    ? 'Drag to pan · H or Esc to finish'
-                    : tool.tool.kind === 'direct-select'
-                      ? 'Drag an anchor, or select an item to show its anchors'
-                      : selectedIds.length
-                        ? `${selectedIds.length.toLocaleString()} selected`
-                        : 'Click to select · drag to move · Alt-click picks what is underneath'}
-              </span>
-            )}
-            <span className="tool-options-label">Snap</span>
+            <span className="tool-options-snap-label">Snap</span>
             <span className="tool-options-seg" role="group" aria-label="Snap to">
               <button
                 type="button"
@@ -9525,6 +9526,25 @@ export function App() {
                 Objects
               </button>
             </span>
+            {tool.tool.kind === 'stamp' && (
+              <>
+                <span className="tool-options-label">Item</span>
+                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
+                <span className="tool-options-label">Rotation</span>
+                <button
+                  type="button"
+                  className="tool-options-chip is-mono"
+                  onClick={() => turnWhilePlacing(15)}
+                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
+                >
+                  {placeTurn}°
+                </button>
+                <label className="tool-options-check">
+                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
+                  Keep placing
+                </label>
+              </>
+            )}
             <span className="tool-options-hint">
               {tool.tool.kind === 'stamp'
                 ? `Click to place · drag a tile onto the plan · ${shortcut('Z')} to undo`
@@ -10134,7 +10154,7 @@ export function App() {
           bar, and Copy / Paste / New are on the quick bar, the inspector, and
           the keyboard. Showing a one-item tab row cost 34px of canvas and a
           third copy of the same three buttons. */}
-      {view === 'plan' && !welcomeMode && planTabs.length >= 1 && (
+      {view === 'plan' && !welcomeMode && planTabs.length >= 2 && (
         <nav className="plan-document-tabs" aria-label="Open plans">
           <div className="plan-document-tabs-scroll" role="tablist">
             {planTabs.map((tab) => {
@@ -10209,7 +10229,7 @@ export function App() {
 
       <div
         className={`body${
-          railOpen && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
+          railOpen && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
         }${
           inspectorShown && !welcomeMode && !refineRoomOpen ? '' : ' is-inspector-hidden'
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
@@ -10486,7 +10506,7 @@ export function App() {
                   else showStatus('Click where the screen should sit; projector and throw follow', 5000);
                 },
               },
-            ]}
+            ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
           />
         )}
         <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
@@ -11506,7 +11526,7 @@ export function App() {
                   </button>
                 </div>
               )}
-              {doc.editable && selectedIds.length === 1 && !selectionIsMarkup && (
+              {doc.editable && quickHudsShown && selectedIds.length === 1 && !selectionIsMarkup && (
                 <div className="selection-repeat-hud" role="toolbar" aria-label="Array selection">
                   <span className="selection-repeat-hud-label">Array</span>
                   <div className="seg repeat-dirs" role="group" aria-label="1-row direction">
@@ -11559,7 +11579,7 @@ export function App() {
                   </button>
                 </div>
               )}
-              {doc.editable && planView === 'top' && selectedTableIds.length === 1 && (
+              {doc.editable && quickHudsShown && planView === 'top' && selectedTableIds.length === 1 && (
                 <div
                   className="table-quick-hud"
                   role="toolbar"
@@ -11614,6 +11634,7 @@ export function App() {
                     paper={paper}
                     selectedIds={selectedIds}
                     onSelect={setSelectedIds}
+                    onSeated={setSeated3d}
                     units={unitSystem}
                     warningIds={spaceWarningIds}
                     hiddenIds={hidden3dIds}
@@ -15645,19 +15666,14 @@ export function App() {
         {view === 'plan' && doc && (
           <CursorReadout store={cursorStore} units={unitSystem} />
         )}
-        {view === 'plan' && doc && (
-          <span className={`status-snap num${snapStep ? ' is-on' : ''}`}>
-            <span className="status-snap-dot" aria-hidden />
-            {snapStep ? `Snap: grid${objectSnap ? ' + objects' : ''}` : 'Snap off'}
-          </span>
-        )}
+        {/* Snap has one home: the Grid / Objects toggles on the tool row. */}
         {view === 'plan' && doc && snapStep > 0 && (
           <span className="status-grid num">Grid {formatLength(snapStep, unitSystem)}</span>
         )}
         <span className="status-context" title={view === 'plan' ? doc?.path ?? undefined : gear?.path ?? undefined}>
           {view === 'plan'
             ? doc
-              ? ''
+              ? toolHintText
               : 'No plan open'
             : view === 'gear'
               ? gear?.path ?? gear?.lists[gearIndex]?.title ?? 'No gear list open'

@@ -94,3 +94,62 @@
   text-overflow: clip;
   white-space: normal;
 }
+
+/* ── Package C: calm canvas ─────────────────────────────────────────────
+   Snap keeps one slot (right after the tool name) whatever is selected, and
+   a single open plan is closed from the title bar instead of a tab row. */
+.app[data-theme] .tool-options-snap-label {
+  flex: none;
+  color: var(--sh-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.app[data-theme] .toolbar .titlebar-doc .titlebar-close-plan {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-inline-start: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sh-ink-3);
+  font-size: 15px;
+  line-height: 1;
+  -webkit-app-region: no-drag;
+}
+.app[data-theme] .toolbar .titlebar-doc .titlebar-close-plan:hover:not(:disabled) {
+  background: var(--sh-fill-2);
+  color: var(--sh-ink);
+}
+.app[data-theme] .statusbar .status-context {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Seating is a side panel: the plan stays in view and in reach, so a change
+   to chairs or tables shows on the plan as it is made. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window-backdrop {
+  place-items: stretch end;
+  padding: 92px 10px 40px;
+  background: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .seating-window {
+  width: min(460px, calc(100vw - 120px));
+  min-width: 380px;
+  height: auto;
+  min-height: 0;
+  resize: none;
+  pointer-events: auto;
+  box-shadow: 0 10px 34px rgba(13, 13, 13, 0.2);
+}
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-intent-card :is(span, small, strong) {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
