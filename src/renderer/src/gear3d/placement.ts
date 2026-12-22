@@ -502,10 +502,12 @@ export function readRoom(scene: Scene): Room3D {
       if (across.length) sides = across;
     }
     let facing = sides[0]!;
-    // A chair's saved turn says where its front is, the same as the 2D plan
-    // draws it. Guess only when there is none, or when it doesn't line up with
-    // the outline (some early AI-built plans saved the turn mirrored).
-    const planFront = s.kind === 'chair' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
+    // A chair's or a step unit's saved turn says where its front is, the same
+    // as the 2D plan draws it (unturned, both face up the page). Guess only
+    // when there is none, or when it doesn't line up with the outline (some
+    // early AI-built plans saved the turn mirrored). Steps set at 45 degrees in
+    // a stage corner otherwise climbed from the side nearest the audience.
+    const planFront = s.kind === 'chair' || s.kind === 'stairs' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
     if (planFront != null) {
       facing = planFront;
     } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {

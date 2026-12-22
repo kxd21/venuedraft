@@ -606,6 +606,18 @@ for (const deg of [40, 90, 180]) {
   const backward = chair(60 * FT, 30 * FT, 0); // turned 0: front +y, back to the stage
   // An early AI plan: the outline is turned 162 but the saved turn says 198.
   const mirrored = chair(40 * FT, 40 * FT, (162 * Math.PI) / 180, (198 * Math.PI) / 180);
+  // Steps set at 45 degrees in the stage's left corner, climbing in from the
+  // front-left (Bentley Cesium, Dec 22): the audience is up and to the right
+  // of them, so a guess would make them climb in from the wrong side.
+  const stepTurn = Math.PI / 4;
+  const steps = chair(6 * FT, 12 * FT, stepTurn);
+  (prims[prims.length - 1] as { owner: string }).owner = 'White Steps w/ Acrylic Handrail 24"';
+  {
+    const c = Math.cos(stepTurn);
+    const s = Math.sin(stepTurn);
+    const corner = (u: number, v: number) => [6 * FT + u * c - v * s, 12 * FT + u * s + v * c];
+    (prims[prims.length - 1] as { pts: number[] }).pts = [...corner(-2 * FT, -1.5 * FT), ...corner(2 * FT, -1.5 * FT), ...corner(2 * FT, 1.5 * FT), ...corner(-2 * FT, 1.5 * FT)];
+  }
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -615,6 +627,12 @@ for (const deg of [40, 90, 180]) {
     turns,
   };
   const room = readRoom(scene);
+  {
+    const st = room.items.find((it) => it.id === steps)!;
+    assert.equal(st.kind, 'stairs');
+    const f = st.facing - (stepTurn + Math.PI / 2);
+    assert.ok(Math.abs(Math.atan2(Math.sin(f), Math.cos(f))) < 1e-6, `angled steps climb from their turned front, got ${((st.facing * 180) / Math.PI).toFixed(0)} degrees`);
+  }
   const byId = new Map(room.items.map((it) => [it.id, it]));
   const near = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-6;
   for (const c of centre) assert.ok(near(byId.get(c)!.facing, -Math.PI / 2) && byId.get(c)!.turnFromPlan, 'centre chairs face the stage, from their turn');
