@@ -62,7 +62,8 @@ import { GearPalette } from './GearPalette.js';
 import { InventoryView, type InventoryState } from './InventoryView.js';
 import { departmentGroup, sortByGearGroup } from '../../inventory/groups.js';
 import AddPanel from './AddPanel.js';
-import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
+import { ElevationCanvas } from './ElevationCanvas.js';
+import { elevationItemsFromScene, elevationPictures } from './elevation-snapshot.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
@@ -7977,6 +7978,16 @@ export function App() {
           },
         };
       }
+      case 'elevations.png': {
+        if (!doc) throw new Error('no plan is open');
+        const views = await elevationPictures({
+          scene: doc.scene,
+          room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
+          units: unitSystem,
+          inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
+        });
+        return { views };
+      }
       case 'seat.export': {
         // The 3D view's picture, a video through the saved views, or the seat
         // ratings page; the main process writes the file.
@@ -11082,53 +11093,7 @@ export function App() {
                     name: item.name,
                     view: item.view,
                   }))}
-                  items={(() => {
-                    const byOwner = new Map<number, ElevationItem>();
-                    for (const prim of doc.scene.primitives) {
-                      if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
-                        continue;
-                      }
-                      const id = prim.selectId || prim.nodeId;
-                      if (!id) continue;
-                      // Flat drawing (bare lines, rectangles, arcs) and cable
-                      // runs lie on the floor; they have nothing to stand up.
-                      if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
-                      const pts = prim.pts;
-                      if (!pts || pts.length < 4) continue;
-                      let minX = Infinity;
-                      let minY = Infinity;
-                      let maxX = -Infinity;
-                      let maxY = -Infinity;
-                      for (let i = 0; i + 1 < pts.length; i += 2) {
-                        const x = pts[i]!;
-                        const y = pts[i + 1]!;
-                        if (x < minX) minX = x;
-                        if (y < minY) minY = y;
-                        if (x > maxX) maxX = x;
-                        if (y > maxY) maxY = y;
-                      }
-                      if (!Number.isFinite(minX)) continue;
-                      const existing = byOwner.get(id);
-                      const width = Math.max(120, maxX - minX);
-                      const height = Math.max(120, maxY - minY);
-                      const next: ElevationItem = {
-                        id,
-                        name: prim.owner || prim.cls || `Object ${id}`,
-                        x: (minX + maxX) / 2,
-                        y: (minY + maxY) / 2,
-                        width,
-                        height,
-                        elevation: existing?.elevation ?? 0,
-                      };
-                      if (
-                        !existing ||
-                        next.width * next.height > existing.width * existing.height
-                      ) {
-                        byOwner.set(id, next);
-                      }
-                    }
-                    return [...byOwner.values()];
-                  })()}
+                  items={elevationItemsFromScene(doc.scene)}
                 />
               ) : (
               <PlanCanvas

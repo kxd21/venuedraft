@@ -1101,13 +1101,24 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Write the plan to a file without any dialog: pdf (the printed sheet with title block), svg, dxf (for CAD), ' +
       'png (a picture), csv (the item schedule with positions), pull-sheet (CSV of gear to pull, against the stock ' +
-      'owned), hang-plot (CSV of flown items with heights and weights) or report (Markdown: room, seating, gear, ' +
+      'owned), pull-sheet-pdf (the pull sheet in the company layout: job header, QTY / S-QTY to sub-rent, departments, ' +
+      'weight +30%), crew-packet (one PDF: cover, show info, plan, Front/Side, signal flow, patch list, pull sheet; ' +
+      'sections picks parts; show info comes from set_show_info), hang-plot (CSV of flown items with heights and weights) or report (Markdown: room, seating, gear, ' +
       'load, sight lines). Layers that are hidden or left off printing are left out of pictures. ' +
       'path is the full file path to write; ask the user where if they did not say.',
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['pdf', 'svg', 'dxf', 'png', 'csv', 'pull-sheet', 'hang-plot', 'report'] },
+        format: {
+          type: 'string',
+          enum: ['pdf', 'svg', 'dxf', 'png', 'csv', 'pull-sheet', 'pull-sheet-pdf', 'crew-packet', 'hang-plot', 'report'],
+        },
+        sections: {
+          type: 'array',
+          items: { type: 'string', enum: ['cover', 'info', 'plan', 'elevations', 'signal-flow', 'patch', 'pull-sheet'] },
+          description: 'crew-packet: only these parts (default all that have content)',
+        },
+        company: str('pull-sheet-pdf / crew-packet: company name for the header (remembered)'),
         path: str('Full path of the file to write; the extension is added if missing'),
         scale: str('pdf/svg: drawing scale, e.g. "1/8" (1/8in = 1ft), "1/4", "1/16", or "fit"'),
         paper: str('pdf/svg: Letter, Legal, Tabloid, ARCH C, ARCH D, A4, A3 … (default: the plan\'s print setting)'),
