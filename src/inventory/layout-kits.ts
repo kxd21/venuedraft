@@ -36,6 +36,11 @@ export interface LayoutKitInfo {
   extentFt?: { width: number; depth: number };
   /** Parent kit id when this is a seating/capacity variant. */
   variantOf?: string;
+  /** Setup kind for the template library ("Theater", "Classroom"). */
+  setup?: string;
+  description?: string;
+  /** Cables in the template's cable package (0 when it has none). */
+  cables?: number;
 }
 
 export interface BankPreset {
@@ -109,6 +114,15 @@ function kitExtentFt(recipe: LayoutRecipe): { width: number; depth: number } | u
   return { width: Math.round(maxX - minX), depth: Math.round(maxY - minY) };
 }
 
+/** A setup name for templates that don't say: what their seating is. */
+function setupFromKinds(recipe: LayoutRecipe): string | undefined {
+  const kinds = new Set(recipe.seating.map((block) => block.kind ?? 'theatre'));
+  if (kinds.has('round')) return 'Banquet';
+  if (kinds.has('schoolroom')) return 'Classroom';
+  if (kinds.has('theatre')) return 'Theater';
+  return undefined;
+}
+
 function describeKit(id: string, path: string, source: 'bundled' | 'user'): LayoutKitInfo | null {
   try {
     const raw = JSON.parse(readFileSync(path, 'utf8'));
@@ -134,6 +148,9 @@ function describeKit(id: string, path: string, source: 'bundled' | 'user'): Layo
       ],
       hasStage: (recipe.stage?.length ?? 0) > 0,
       extentFt: kitExtentFt(recipe),
+      setup: recipe.setup ?? setupFromKinds(recipe),
+      description: recipe.description,
+      cables: recipe.cables?.cables.length ?? 0,
     };
   } catch {
     return null;
@@ -172,6 +189,23 @@ export function loadLayoutKit(userDataDir: string, kitId: string): LayoutRecipe 
   if (!hit) return null;
   const raw = JSON.parse(readFileSync(hit.path, 'utf8'));
   return isLayoutRecipe(raw) ? raw : null;
+}
+
+/**
+ * Removes a saved template. Only the user's own; the bundled ones ship with
+ * the app. The file goes to the Trash (the caller passes `trash`), so a
+ * mistaken delete can be put back from there.
+ */
+export async function deleteLayoutKit(
+  userDataDir: string,
+  kitId: string,
+  trash: (path: string) => Promise<void>,
+): Promise<{ ok: true } | { ok: false; reason: string }> {
+  const hit = listLayoutKits(userDataDir).find((k) => k.id === kitId);
+  if (!hit) return { ok: false, reason: 'template not found' };
+  if (hit.source !== 'user') return { ok: false, reason: 'built-in templates can\'t be deleted' };
+  await trash(hit.path);
+  return { ok: true };
 }
 
 export function saveLayoutKit(
