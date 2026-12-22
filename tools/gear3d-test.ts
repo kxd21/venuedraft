@@ -624,6 +624,13 @@ for (const deg of [40, 90, 180]) {
     const corner = (u: number, v: number) => [6 * FT + u * c - v * s, 12 * FT + u * s + v * c];
     (prims[prims.length - 1] as { pts: number[] }).pts = [...corner(-2 * FT, -1.5 * FT), ...corner(2 * FT, -1.5 * FT), ...corner(2 * FT, 1.5 * FT), ...corner(-2 * FT, 1.5 * FT)];
   }
+  // A speaker turned 90 degrees (as a turn in 3D does) keeps that turn: it
+  // faces sideways, not back at the audience.
+  const turnedSpeaker = id;
+  deck('QSC K12.2 Speaker', 90 * FT, 40 * FT, 1.5 * FT, 2 * FT);
+  turns[turnedSpeaker] = Math.PI / 2;
+  const plainSpeaker = id;
+  deck('QSC K12.2 Speaker', 95 * FT, 40 * FT, 2 * FT, 1.5 * FT);
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -644,6 +651,8 @@ for (const deg of [40, 90, 180]) {
   for (const c of centre) assert.ok(near(byId.get(c)!.facing, -Math.PI / 2) && byId.get(c)!.turnFromPlan, 'centre chairs face the stage, from their turn');
   for (const c of left) assert.ok(near(byId.get(c)!.facing, angled + Math.PI / 2), 'side-section chairs keep their 15 degree angle');
   assert.ok(near(byId.get(backward)!.facing, Math.PI / 2), 'a chair the plan turns backward shows backward');
+  const audienceWay = byId.get(plainSpeaker)!.facing;
+  assert.ok(near(byId.get(turnedSpeaker)!.facing, audienceWay + Math.PI / 2), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
   assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');
   assert.equal(chairFrontFromTurn(undefined, 0), null);
   assert.equal(chairFrontFromTurn(0.3, 0), null, '17 degrees off every side of the outline');
