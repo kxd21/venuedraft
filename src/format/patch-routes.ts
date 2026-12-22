@@ -36,7 +36,7 @@ const CELL_FT = 2;
 const BLOCKED_COST = 8;
 const TURN_COST = 4;
 /** A cell some other cable already uses: cheaper, so cables bundle. */
-const SHARED_COST = 0.15;
+const SHARED_COST = 0.6;
 /** Anything this big across is the room or a wall run, not an obstacle. */
 const HUGE_FT = 60;
 
@@ -46,6 +46,12 @@ export function routePatchLines(
   unitsPerFoot: number,
   /** Objects that are walls: cables never cross them, and stay inside them. */
   walls: ReadonlySet<number> = new Set(),
+  /**
+   * What crossing one cell of an object costs, by id, instead of the usual
+   * (0 = not in the way, e.g. truss and lights overhead; seating costs more
+   * than a stage, which cable can run under or along).
+   */
+  weights: ReadonlyMap<number, number> = new Map(),
 ): Map<string, RoutePath> {
   const out = new Map<string, RoutePath>();
   const cell = CELL_FT * unitsPerFoot;
@@ -104,19 +110,32 @@ export function routePatchLines(
 
   // Which objects cover each cell, so a cable's own two ends never block it.
   const covered: number[][] = Array.from({ length: cols * rows }, () => []);
-  const wall = new Uint8Array(cols * rows);
+  // Walls block crossing, not the strip of floor beside them: a cable can
+  // still run along a wall. crossV[r*cols+c] blocks moving between rows r-1
+  // and r in column c; crossH blocks moving between columns c-1 and c.
+  const crossV = new Uint8Array(cols * (rows + 1));
+  const crossH = new Uint8Array((cols + 1) * rows);
   const huge = HUGE_FT * unitsPerFoot;
   for (const [id, b] of bounds) {
     if (walls.has(id)) {
-      // A straight wall run is a thin box; it blocks the cells it lies in.
-      // Angled and curved walls have fat boxes and are left to the edge.
-      if (Math.min(b.maxX - b.minX, b.maxY - b.minY) > cell) continue;
-      for (let r = toRow(b.minY); r <= toRow(b.maxY); r++) {
-        for (let c = toCol(b.minX); c <= toCol(b.maxX); c++) wall[r * cols + c] = 1;
+      // A straight wall run is a thin box. Angled and curved walls have fat
+      // boxes and are left to the room's edge.
+      const w = b.maxX - b.minX;
+      const h = b.maxY - b.minY;
+      if (Math.min(w, h) > cell) continue;
+      if (w >= h) {
+        const r = Math.round(((b.minY + b.maxY) / 2 - minY) / cell);
+        if (r <= 0 || r >= rows) continue;
+        for (let c = toCol(b.minX); c <= toCol(b.maxX); c++) crossV[r * cols + c] = 1;
+      } else {
+        const c = Math.round(((b.minX + b.maxX) / 2 - minX) / cell);
+        if (c <= 0 || c >= cols) continue;
+        for (let r = toRow(b.minY); r <= toRow(b.maxY); r++) crossH[r * (cols + 1) + c] = 1;
       }
       continue;
     }
     if (b.maxX - b.minX > huge && b.maxY - b.minY > huge) continue;
+    if (weights.get(id) === 0) continue;
     for (let r = toRow(b.minY); r <= toRow(b.maxY); r++) {
       for (let c = toCol(b.minX); c <= toCol(b.maxX); c++) covered[r * cols + c]!.push(id);
     }
@@ -137,9 +156,9 @@ export function routePatchLines(
     }
     const mine = new Set([line.fromId, line.toId]);
     const stepCost = (i: number) => {
-      const ids = covered[i]!;
-      const blocked = ids.length > 0 && ids.some((id) => !mine.has(id));
-      return (used[i] ? SHARED_COST : 1) + (blocked ? BLOCKED_COST : 0);
+      let extra = 0;
+      for (const id of covered[i]!) if (!mine.has(id)) extra = Math.max(extra, weights.get(id) ?? BLOCKED_COST);
+      return (used[i] ? SHARED_COST : 1) + extra;
     };
     // Dijkstra over (cell, heading); headings make turns cost something.
     const n = cols * rows * 4;
@@ -168,7 +187,10 @@ export function routePatchLines(
         const nr = r + DY[nd]!;
         if (nc < 0 || nr < 0 || nc >= cols || nr >= rows) continue;
         const ni = nr * cols + nc;
-        if (wall[ni] && ni !== goal) continue;
+        if (nd === 1 && crossV[nr * cols + nc]) continue;
+        if (nd === 3 && crossV[r * cols + c]) continue;
+        if (nd === 0 && crossH[r * (cols + 1) + nc]) continue;
+        if (nd === 2 && crossH[r * (cols + 1) + c]) continue;
         const next = cost + stepCost(ni) + (nd === d ? 0 : TURN_COST);
         const ns = ni * 4 + nd;
         if (next < dist[ns]!) {

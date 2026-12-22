@@ -4393,13 +4393,23 @@ export function App() {
   /** Lines on the plan between the two ends of each cable, one per pair of gear. */
   const patchLines = useMemo(() => {
     if (!cableMode || !patchReport) return [];
-    const byPair = new Map<string, { fromId: number; toId: number; color: string; count: number; active: boolean }>();
+    const byPair = new Map<
+      string,
+      { fromId: number; toId: number; color: string; count: number; active: boolean; route: number[] | null }
+    >();
     const typeOf = new Map(patchReport.cables.map((c) => [c.id, c.type] as const));
     for (const row of patchReport.rows) {
       if (row.fromId == null || row.toId == null) continue;
       const type = typeOf.get(row.id) ?? '';
       const k = `${row.fromId}>${row.toId}|${type}`;
-      const line = byPair.get(k) ?? { fromId: row.fromId, toId: row.toId, color: patchColor(type), count: 0, active: false };
+      const line = byPair.get(k) ?? {
+        fromId: row.fromId,
+        toId: row.toId,
+        color: patchColor(type),
+        count: 0,
+        active: false,
+        route: row.route ?? null,
+      };
       line.count++;
       if (row.id === activePatchId) line.active = true;
       byPair.set(k, line);

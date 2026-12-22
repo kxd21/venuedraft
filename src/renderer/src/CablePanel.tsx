@@ -150,6 +150,7 @@ export function CablePanel(props: Props) {
     return map;
   }, [deviceNames, devices]);
 
+  const planSource = report?.measure === 'direct' ? 'Straight line' : 'Drawn run';
   const save = async (next: PatchList, message?: string): Promise<boolean> => {
     setBusy(true);
     try {
@@ -293,6 +294,19 @@ export function CablePanel(props: Props) {
           ))}
         </div>
         <div className="cable-dock-filter">
+            {tab === 'pull' && cables.length > 0 && (
+              <Select
+                className="cable-dock-measure"
+                aria-label="Cable lengths"
+                title="How lengths are measured on the plan. Typed lengths always win."
+                value={report?.measure ?? 'route'}
+                disabled={!editable || busy}
+                onChange={(e) => void save({ ...list, measure: e.target.value === 'direct' ? 'direct' : 'route' })}
+              >
+                <option value="route">Lengths along drawn runs</option>
+                <option value="direct">Straight-line lengths</option>
+              </Select>
+            )}
             {tab === 'patch' && cables.length > 8 && (
               <input
                 className="cable-dock-search"
@@ -521,9 +535,9 @@ export function CablePanel(props: Props) {
                       {line.stockFt == null
                         ? 'Place both ends on the plan, or type a length'
                         : line.estimated === line.count
-                          ? 'The plan'
+                          ? planSource
                           : line.estimated
-                            ? `The plan (${line.estimated}), typed (${line.count - line.estimated})`
+                            ? `${planSource} (${line.estimated}), typed (${line.count - line.estimated})`
                             : 'Typed'}
                     </td>
                   </tr>

@@ -146,6 +146,12 @@ const run = resolvePatches(
 );
 check('linked run sets the length', run[0]!.source === 'run' && run[0]!.needFt === 66 && run[0]!.pullName === "SDI HD- 75'");
 
+const walked = resolvePatches({ cables: [list.cables[2]!] }, gear, [], shop, () => 120);
+check('drawn run measures the length (slack + dress)', walked[0]!.needFt === 138 && walked[0]!.source === 'plan', `${walked[0]!.needFt}`);
+const noRoute = resolvePatches({ cables: [list.cables[2]!] }, gear, [], shop, () => null);
+check('no drawn run falls back to the estimate', noRoute[0]!.needFt === 113.8);
+check('straight-line choice is kept', parsePatchList({ cables: [], measure: 'direct' })?.measure === 'direct' && parsePatchList({ cables: list.cables, measure: 'route' })?.measure === undefined);
+
 const loose = resolvePatches(
   { cables: [{ id: 'l', type: 'SDI', from: { item: 'ATEM 2 M/E Constellation HD', port: 'AUX 1' }, to: { item: 'Monitor', port: '' } }] },
   [

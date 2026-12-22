@@ -60,7 +60,14 @@ export interface PatchDevice {
 export interface PatchList {
   cables: PatchCable[];
   devices?: PatchDevice[];
+  /**
+   * How lengths are taken from the plan: along the run drawn in Cable mode
+   * (round gear and seating, the default) or the straight-line estimate.
+   */
+  measure?: PatchMeasure;
 }
+
+export type PatchMeasure = 'route' | 'direct';
 
 /* ── Cable types ─────────────────────────────────────────────────────────── */
 
@@ -274,8 +281,9 @@ export function parsePatchList(value: unknown): PatchList | null {
     const device = parseDevice(raw);
     if (device) byName.set(deviceKey(device.name), device);
   }
-  if (!cables.length && !byName.size) return null;
-  return { cables, ...(byName.size ? { devices: [...byName.values()] } : {}) };
+  const measure = value.measure === 'direct' ? ('direct' as const) : null;
+  if (!cables.length && !byName.size && !measure) return null;
+  return { cables, ...(byName.size ? { devices: [...byName.values()] } : {}), ...(measure ? { measure } : {}) };
 }
 
 /* ── Lengths ─────────────────────────────────────────────────────────────── */
@@ -633,6 +641,11 @@ export function resolvePatches(
   gear: PlanGear[],
   runs: PlanRun[],
   inventory: StockItem[] = [],
+  /**
+   * Feet of drawn run between two pieces of gear for a cable type, or null
+   * to use the straight-line estimate. Dress and the climb are added here.
+   */
+  measure?: (a: PlanGear, b: PlanGear, type: string) => number | null,
 ): ResolvedPatch[] {
   const alias = new Map<string, string>();
   for (const d of list.devices ?? []) if (d.planName) alias.set(deviceKey(d.name), deviceKey(d.planName));
@@ -728,7 +741,11 @@ export function resolvePatches(
       needFt = round1(run.lengthFt + 2 * DRESS_FT);
       source = 'run';
     } else if (a && b) {
-      needFt = estimateFt(a, b);
+      const drawn = measure?.(a, b, cable.type) ?? null;
+      needFt =
+        drawn != null && drawn > 0
+          ? round1(drawn * SLACK + Math.abs((a.elevFt ?? 0) - (b.elevFt ?? 0)) + 2 * DRESS_FT)
+          : estimateFt(a, b);
       source = 'plan';
     }
     // A typed length is the cable somebody chose: pull exactly that when the

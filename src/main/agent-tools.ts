@@ -1631,6 +1631,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             rows: Array<{ id: string; fromId: number | null; toId: number | null; needFt: number | null; source: string; stockFt: number | null; pullName: string; guessed: boolean }>;
             pull: Array<{ name: string; type: string; stockFt: number | null; count: number; estimated: number }>;
             runs: Array<{ key: string; id: number; name: string; lengthFt: number }>;
+            measure?: 'route' | 'direct';
           };
           const read = async () => ((await ctx.invoke('plan:patches')) ?? { cables: [], devices: [], rows: [], pull: [], runs: [] }) as Report;
           const text = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'number' ? String(v) : '');
@@ -1682,9 +1683,21 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 cables: rows.slice(0, 500),
                 truncated: rows.length > 500 || undefined,
                 notOnPlan: r.rows.filter((x) => x.source === 'unknown').length,
-                note: 'lengthFrom: typed, run (a drawn cable run), plan (estimated from where the gear sits), unknown (an end is not placed)',
+                measure: r.measure ?? 'route',
+                note:
+                  r.measure === 'direct'
+                    ? 'lengthFrom: typed, run (a drawn cable run), plan (straight-line estimate from where the gear sits), unknown (an end is not placed)'
+                    : 'lengthFrom: typed, run (a drawn cable run), plan (measured along the run Cable mode draws, round gear and seating), unknown (an end is not placed)',
               },
             };
+          }
+          if (action === 'set_measure') {
+            const measure = args.measure === 'direct' ? 'direct' : args.measure === 'route' ? 'route' : null;
+            if (!measure) return { ok: false, reason: 'set_measure needs measure: "route" or "direct"' };
+            const reply = (await ctx.invoke('plan:set-patches', { cables: r.cables, devices: r.devices, measure })) as EditReply & { report?: Report };
+            if (reply.doc) ctx.showDoc(reply.doc, false);
+            if (!reply.ok) return { ok: false, reason: reply.reason ?? 'could not change the patch list' };
+            return { ok: true, result: { ok: true, measure, pull: reply.report?.pull } };
           }
           if (action === 'pull') return { ok: true, result: { lines: r.pull, total: r.pull.reduce((n, l) => n + l.count, 0) } };
           if (action === 'devices') {

@@ -1626,13 +1626,13 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '"clear" (ask first); "import" {csv text or path, mode add|replace}; "export" {path} writes a CSV (without path it ' +
       'returns the CSV text); "pull" lists stock cables to pull by type and length; "devices" lists every device with ' +
       'its ports (seen in the list plus suggestions for common gear) and plan link; "set_device" {name, planName ' +
-      '(the placed item that stands for it), zone (area like FOH), inputs, outputs}; "show" opens Cable mode in the window.',
+      '(the placed item that stands for it), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['list', 'add', 'update', 'remove', 'clear', 'import', 'export', 'pull', 'devices', 'set_device', 'show'],
+          enum: ['list', 'add', 'update', 'remove', 'clear', 'import', 'export', 'pull', 'devices', 'set_device', 'set_measure', 'show'],
         },
         filter: str('list: only cables whose type, devices or ports contain this text'),
         cables: {
@@ -1670,6 +1670,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         name: str('set_device: the device name as the patch list says it'),
         planName: str('set_device: the placed item name that stands for this device ("" to clear)'),
         zone: str('set_device: area the device works in, e.g. "FOH" or "Video World"'),
+        measure: {
+          type: 'string',
+          enum: ['route', 'direct'],
+          description: 'set_measure: "route" measures along the runs Cable mode draws (default); "direct" uses the straight-line estimate',
+        },
         inputs: { type: 'array', items: { type: 'string' }, description: 'set_device: extra input names' },
         outputs: { type: 'array', items: { type: 'string' }, description: 'set_device: extra output names' },
       },

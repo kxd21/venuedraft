@@ -3,7 +3,7 @@
  *
  *   npx tsx tools/patch-routes-test.ts
  */
-import { routeKey, routePatchLines, type RouteBounds } from '../src/renderer/src/patch-routes.js';
+import { routeKey, routePatchLines, type RouteBounds } from '../src/format/patch-routes.js';
 
 let passed = 0;
 let failed = 0;
@@ -53,6 +53,22 @@ check('runs stay inside the walls', insideRoom(pa) && insideRoom(pb));
 const legsY = (p: typeof pa) => new Set(p.slice(1).filter((q, i) => Math.abs(q.y - p[i]!.y) < 1e-6).map((q) => Math.round(q.y)));
 const shared = [...legsY(pa)].some((y) => legsY(pb).has(y));
 check('cables heading the same way share a run', shared);
+
+// An inner wall with a gap at the far end: the cable goes through the gap,
+// and can still run along the wall's side.
+const room2 = new Map<number, RouteBounds>([
+  [1, box(0, 0, 60, 0)],
+  [2, box(0, 40, 60, 0)],
+  [3, box(0, 0, 0, 40)],
+  [4, box(60, 0, 0, 40)],
+  [5, box(30, 0, 0, 34)],
+  [10, box(10, 10, 2, 2)],
+  [11, box(48, 10, 2, 2)],
+]);
+const c = { fromId: 10, toId: 11, color: '#13968a' };
+const pc = routePatchLines([c], room2, U, new Set([1, 2, 3, 4, 5])).get(routeKey(c))!;
+const crossesAt = pc.find((q, i) => i > 0 && (pc[i - 1]!.x - 30 * U) * (q.x - 30 * U) < 0 && Math.abs(q.y - pc[i - 1]!.y) < 1e-6);
+check('inner walls are crossed only at a gap', !!crossesAt && crossesAt.y > 34 * U, JSON.stringify(pc.map((q) => [q.x / U, q.y / U])));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

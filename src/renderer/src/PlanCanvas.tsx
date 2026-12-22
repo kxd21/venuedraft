@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 
-import { routeKey, routePatchLines, type RoutePath } from './patch-routes';
 import type { Scene, ScenePrimitive } from '../../format/scene.js';
 import { classify } from '../../inventory/classify.js';
 import { resolveStyle, type DrawingStyle } from '../../format/style.js';
@@ -184,7 +183,7 @@ interface Props {
   /** Items with an overload or a clash (status bar warnings): drawn with a red outline. */
   warningIds?: number[];
   /** Cable mode: a line per pair of patched gear, colored by cable type. */
-  patchLines?: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean }>;
+  patchLines?: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean; route: number[] | null }>;
   placeOnLabel?: string | null;
   /** Linked stack set for the current selection (parent + children). */
   stackSet?: Array<{ id: number; name: string; elevation: number; kind: string }> | null;
@@ -878,15 +877,6 @@ export function PlanCanvas({
     return result;
   }, [prepared, visibleLayers]);
 
-  /** Wall objects, which cable runs in Cable mode go round instead of through. */
-  const wallIds = useMemo(() => {
-    const ids = new Set<number>();
-    for (const item of prepared) {
-      const p = item.primitive;
-      if (p.discipline === 'architecture' && (p.type === 'line' || p.type === 'polyline')) ids.add(p.selectId);
-    }
-    return ids;
-  }, [prepared]);
 
   /**
    * Walls, free lines and dimension ends a drag or a drawing click can snap
@@ -1679,7 +1669,7 @@ export function PlanCanvas({
 
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
-    if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view, wallIds);
+    if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view);
 
     // One editable object in select mode gets the real transform frame; every
     // other case keeps the plain highlight.
@@ -2047,7 +2037,6 @@ export function PlanCanvas({
     placeOnLabel,
     warningIds,
     patchLines,
-    wallIds,
     stackSet,
     showStackPeek,
     handlesLive,
@@ -4267,33 +4256,33 @@ function drawTransformFrame(
 }
 
 /**
- * Cable mode: cables drawn the way a crew runs them (see patch-routes.ts):
- * square to the room, around gear and seating, bundled into shared runs.
- * Where several types share a run they sit side by side in fixed lanes, one
- * per color. A count shows where several cables share one pair of gear.
+ * Cable mode: each cable along the run the app worked out for it
+ * (format/patch-routes.ts): square to the room, round gear and seating,
+ * bundled into shared runs. Where several types share a run they sit side by
+ * side in fixed lanes, one per color. A count shows where several cables share
+ * one pair of gear.
  */
-let patchRouteCache: {
-  signature: string;
-  bounds: unknown;
-  walls: unknown;
-  routes: Map<string, RoutePath>;
-} | null = null;
-
 function drawPatchLines(
   ctx: CanvasRenderingContext2D,
   bounds: Map<number, { minX: number; minY: number; maxX: number; maxY: number }>,
-  lines: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean }>,
+  lines: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean; route: number[] | null }>,
   view: View,
-  walls: ReadonlySet<number>,
 ): void {
-  // Routing only changes with the plan or the patch list, not with pan/zoom.
-  // Selecting a cable only changes which line is bold, so it keeps the routes.
-  const signature = lines.map(routeKey).join(',');
-  const cache = patchRouteCache;
-  if (!cache || cache.signature !== signature || cache.bounds !== bounds || cache.walls !== walls) {
-    patchRouteCache = { signature, bounds, walls, routes: routePatchLines(lines, bounds, UNITS_PER_FOOT, walls) };
-  }
-  const routes = patchRouteCache!.routes;
+  const centre = (id: number) => {
+    const b = bounds.get(id);
+    return b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : null;
+  };
+  const pathOf = (line: (typeof lines)[number]): Array<{ x: number; y: number }> | null => {
+    if (line.route && line.route.length >= 4) {
+      const out: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i + 1 < line.route.length; i += 2) out.push({ x: line.route[i]!, y: line.route[i + 1]! });
+      return out;
+    }
+    const a = centre(line.fromId);
+    const b = centre(line.toId);
+    return a && b ? [a, b] : null;
+  };
+  const routes = new Map(lines.map((line) => [line, pathOf(line)] as const));
   const LANE = 3;
   const toScreen = (p: { x: number; y: number }) => ({ x: p.x * view.scale + view.offsetX, y: screenY(view, p.y) });
 
@@ -4303,7 +4292,7 @@ function drawPatchLines(
     Math.abs(p.x - q.x) < 1e-6 ? `v${Math.round(p.x)}` : Math.abs(p.y - q.y) < 1e-6 ? `h${Math.round(p.y)}` : '';
   const colorsOn = new Map<string, string[]>();
   for (const line of lines) {
-    const path = routes.get(routeKey(line));
+    const path = routes.get(line);
     if (!path) continue;
     for (let i = 1; i < path.length; i++) {
       const key = segKey(path[i - 1]!, path[i]!);
@@ -4325,7 +4314,7 @@ function drawPatchLines(
   ctx.lineJoin = 'round';
   const ordered = [...lines].sort((p, q) => Number(p.active) - Number(q.active));
   for (const line of ordered) {
-    const path = routes.get(routeKey(line));
+    const path = routes.get(line);
     if (!path || path.length < 2) continue;
     const c = line.color;
     // Offset each leg sideways by its lane; corners take both offsets.

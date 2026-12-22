@@ -153,8 +153,10 @@ import {
 } from '../format/floors.js';
 import { companionPathFor, loadCompanion, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
+import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
 import {
   cablePullLines,
+  patchColor,
   parsePatchList,
   resolvePatches,
   type CablePullLine,
@@ -3081,6 +3083,8 @@ export interface PatchRow {
   stockFt: number | null;
   pullName: string;
   guessed: boolean;
+  /** The run drawn in Cable mode: flat [x0, y0, x1, y1, …] in plan units. */
+  route: number[] | null;
 }
 
 export interface PatchReport {
@@ -3092,7 +3096,96 @@ export interface PatchReport {
   planNames: string[];
   /** Drawn cable runs a cable can take its length from. */
   runs: Array<{ key: string; id: number; name: string; lengthFt: number }>;
+  /** Lengths along the drawn runs ('route', the default) or straight-line estimates. */
+  measure: 'route' | 'direct';
 }
+
+/**
+ * Where Cable mode draws each cable: square runs round gear and seating,
+ * bundled (format/patch-routes.ts). Kept until the plan or the set of
+ * cable pairs changes, since a pass over a big room takes a moment.
+ */
+/**
+ * How much each discipline is in a cable's way, per 2 ft crossed (plain
+ * floor is 1; anything else is 8). Truss and lights hang overhead; cable
+ * runs under drape and under or along a stage; it should not cross the
+ * audience.
+ */
+const PATCH_ROUTE_WEIGHTS: Record<string, number> = {
+  rigging: 0,
+  lighting: 0,
+  // Cable runs under drape and pipe along a wall.
+  drape: 0.5,
+  power: 2,
+  staging: 2,
+  seating: 12,
+};
+
+let patchRouteCache: { scene: unknown; signature: string; routes: Map<string, RoutePath> } | null = null;
+
+function patchRoutes(session: Session, lines: RouteLine[]): Map<string, RoutePath> {
+  const signature = lines.map(routeKey).sort().join(',');
+  if (patchRouteCache && patchRouteCache.scene === session.scene && patchRouteCache.signature === signature) {
+    return patchRouteCache.routes;
+  }
+  const bounds = new Map<number, RouteBounds>();
+  const walls = new Set<number>();
+  const weights = new Map<number, number>();
+  const overhead = new Set<number>();
+  for (const p of session.scene.primitives) {
+    // Labels and dimensions are not in a cable's way.
+    if (p.type === 'text' || p.type === 'dimension' || p.discipline === 'annotation' || p.discipline === 'measurements') continue;
+    if (p.pts.length < 2) continue;
+    let b = bounds.get(p.selectId);
+    for (let i = 0; i + 1 < p.pts.length; i += 2) {
+      const x = p.pts[i]!;
+      const y = p.pts[i + 1]!;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (!b) bounds.set(p.selectId, (b = { minX: x, minY: y, maxX: x, maxY: y }));
+      else {
+        b.minX = Math.min(b.minX, x);
+        b.minY = Math.min(b.minY, y);
+        b.maxX = Math.max(b.maxX, x);
+        b.maxY = Math.max(b.maxY, y);
+      }
+    }
+    if (p.discipline === 'architecture' && (p.type === 'line' || p.type === 'polyline')) walls.add(p.selectId);
+    // Cable runs under a table, not through the rows of chairs.
+    const weight =
+      p.discipline === 'seating' && !/chair|stool|bench|sofa|couch|lounge|seat/i.test(p.owner ?? '')
+        ? PATCH_ROUTE_WEIGHTS.staging
+        : PATCH_ROUTE_WEIGHTS[p.discipline];
+    if (weight != null) weights.set(p.selectId, weight);
+    if (p.discipline === 'lighting' || p.discipline === 'rigging') overhead.add(p.selectId);
+  }
+  // Truss to truss and light to light: the cable runs along the rig, over
+  // everything on the floor, square to the room.
+  const flown = lines.filter((l) => overhead.has(l.fromId) && overhead.has(l.toId));
+  const routes = routePatchLines(
+    lines.filter((l) => !flown.includes(l)),
+    bounds,
+    UNITS_PER_FOOT,
+    walls,
+    weights,
+  );
+  const centre = (id: number) => {
+    const b = bounds.get(id);
+    return b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : null;
+  };
+  for (const l of flown) {
+    const a = centre(l.fromId);
+    const b = centre(l.toId);
+    if (a && b) routes.set(routeKey(l), [a, { x: b.x, y: a.y }, b]);
+  }
+  patchRouteCache = { scene: session.scene, signature, routes };
+  return routes;
+}
+
+const routeFeet = (path: RoutePath): number => {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += Math.abs(path[i]!.x - path[i - 1]!.x) + Math.abs(path[i]!.y - path[i - 1]!.y);
+  return total / UNITS_PER_FOOT;
+};
 
 /** Placed gear and drawn runs, in feet, for the patch resolver. */
 function patchPlanInputs(session: Session): { gear: PlanGear[]; runs: PlanRun[] } {
@@ -3122,31 +3215,58 @@ export function planPatchList(): PatchList {
 export function planPatchReport(session: Session, inventory: StockItem[] = []): PatchReport {
   const list = planPatchList();
   const { gear, runs } = patchPlanInputs(session);
-  const resolved = resolvePatches(list, gear, runs, inventory);
+  // Pass 1 matches the ends; pass 2 measures each pair along its drawn run.
+  const first = resolvePatches(list, gear, runs, inventory);
+  const pairs = new Map<string, RouteLine>();
+  for (const r of first) {
+    if (!r.fromGear || !r.toGear) continue;
+    const line = { fromId: r.fromGear.nodeId, toId: r.toGear.nodeId, color: patchColor(r.cable.type) };
+    pairs.set(routeKey(line), line);
+  }
+  const routes = pairs.size ? patchRoutes(session, [...pairs.values()]) : new Map<string, RoutePath>();
+  const measure = list.measure === 'direct' ? 'direct' : 'route';
+  const resolved =
+    measure === 'route' && routes.size
+      ? resolvePatches(list, gear, runs, inventory, (a, b, type) => {
+          const path = routes.get(routeKey({ fromId: a.nodeId, toId: b.nodeId, color: patchColor(type) }));
+          return path && path.length > 1 ? routeFeet(path) : null;
+        })
+      : first;
   return {
     cables: list.cables,
     devices: list.devices ?? [],
-    rows: resolved.map((r) => ({
-      id: r.cable.id,
-      fromId: r.fromGear?.nodeId ?? null,
-      toId: r.toGear?.nodeId ?? null,
-      fromKey: r.fromGear?.key ?? null,
-      toKey: r.toGear?.key ?? null,
-      needFt: r.needFt,
-      source: r.source,
-      stockFt: r.stockFt,
-      pullName: r.pullName,
-      guessed: r.guessed,
-    })),
+    rows: resolved.map((r) => {
+      const path =
+        r.fromGear && r.toGear
+          ? routes.get(routeKey({ fromId: r.fromGear.nodeId, toId: r.toGear.nodeId, color: patchColor(r.cable.type) }))
+          : undefined;
+      return {
+        id: r.cable.id,
+        fromId: r.fromGear?.nodeId ?? null,
+        toId: r.toGear?.nodeId ?? null,
+        fromKey: r.fromGear?.key ?? null,
+        toKey: r.toGear?.key ?? null,
+        needFt: r.needFt,
+        source: r.source,
+        stockFt: r.stockFt,
+        pullName: r.pullName,
+        guessed: r.guessed,
+        route: path ? path.flatMap((p) => [p.x, p.y]) : null,
+      };
+    }),
     pull: cablePullLines(resolved),
     planNames: [...new Set(gear.map((g) => g.name))].sort((a, b) => a.localeCompare(b)),
     runs: runs.map((r) => ({ key: r.key, id: r.nodeId, name: r.name, lengthFt: r.lengthFt })),
+    measure,
   };
 }
 
 /** Replaces the plan's patch list (the caller runs this inside applyEdit, sidecar only). */
 export function setPatchList(session: Session, value: unknown, units: UnitSystem): ModelEdit & { list?: PatchList } {
-  const next = parsePatchList(value);
+  // Edits that leave measure out keep the plan's choice.
+  const keep = state.companion?.patches?.measure;
+  const given = value && typeof value === 'object' && 'measure' in value;
+  const next = parsePatchList(given || !keep ? value : { ...(value as object), measure: keep });
   if (!state.companion) {
     if (!next) return { ok: true, list: { cables: [] } };
     state.companion = createCompanion(session.loaded.document, units);
