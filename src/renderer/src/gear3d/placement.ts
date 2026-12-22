@@ -365,6 +365,8 @@ function circleCentres(item: RawItem): P[] {
 
 const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium']);
 // Lights light the stage, so they aim at it like cameras and projectors do.
+/** Stage monitors: foldback and floor wedges aim at the stage, not the house. */
+const FOLDBACK = /\bfold\s*-?\s*back\b|\bwedges?\b|\bstage\s*monitor\b/i;
 const FACES_STAGE = new Set<GearKind>(['confidence-monitor', 'camera', 'projector', 'mixer', 'lighting-console', 'moving-light', 'par-light', 'ellipsoidal', 'light-tree']);
 
 export function readRoom(scene: Scene): Room3D {
@@ -475,6 +477,9 @@ export function readRoom(scene: Scene): Room3D {
         target = stage;
         inRow = rowDir.has(s.id);
       }
+    } else if (s.kind === 'speaker' && FOLDBACK.test(s.name)) {
+      // Foldback and wedges are for the people on stage: they point back at it.
+      target = stage ?? roomMid;
     } else if (FACES_AUDIENCE.has(s.kind)) {
       target = audience ?? roomMid;
     } else if (FACES_STAGE.has(s.kind)) {

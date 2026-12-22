@@ -230,6 +230,9 @@ assert.equal(throwRatio('Projector'), 1.5);
   rect('Standard 18"x18"', 300 * IN, 20 * FT - 45 * IN, 18 * IN, 18 * IN);
   rect('Standard 18"x18"', 300 * IN + 45 * IN, 20 * FT, 18 * IN, 18 * IN);
   rect('Stage 24\' x 12\' x 24"', 300 * IN, 52 * FT, 24 * FT, 12 * FT);
+  // A foldback wedge at the stage lip and a front fill on the floor below it.
+  rect('QSC K8.2 Foldback', 300 * IN, 47 * FT, 11 * IN, 10.5 * IN);
+  rect('QSC K8.2 Front Fill', 300 * IN, 44 * FT, 11 * IN, 10.5 * IN);
 
   const scene: Scene = {
     primitives: prims,
@@ -252,6 +255,12 @@ assert.equal(throwRatio('Projector'), 1.5);
 
   const projector = room.items.find((it) => it.kind === 'projector')!;
   assert.ok(Math.abs(Math.sin(projector.facing) + 1) < 1e-6, 'projector faces the stage (up the plan)');
+  // Prince (Dec 22): speakers pointed the right way. Foldback points at the
+  // people on stage; a front fill points at the audience.
+  const foldback = room.items.find((it) => /Foldback/.test(it.name))!;
+  assert.ok(Math.abs(Math.sin(foldback.facing) - 1) < 1e-6, 'foldback faces the stage');
+  const fill = room.items.find((it) => /Front Fill/.test(it.name))!;
+  assert.ok(Math.abs(Math.sin(fill.facing) + 1) < 1e-6, 'front fill faces the audience');
   const chairs = room.items.filter((it) => it.kind === 'chair');
   for (const c of chairs) {
     const want = Math.atan2(20 * FT - c.y, 300 * IN - c.x);
