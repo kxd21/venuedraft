@@ -615,6 +615,10 @@ interface ReconcileRow {
   status: 'match' | 'missing-on-plan' | 'missing-on-list' | 'count';
   listed: number;
   drawn: number;
+  /** How the numbers were reached, in one sentence. */
+  reason?: string;
+  /** Plan item names counted toward this row. */
+  planNames?: string[];
 }
 
 interface ReconcileReport {
@@ -637,6 +641,7 @@ interface ReconcileReport {
   missingOnList: number;
   countMismatch: number;
   ignored: number;
+  ignoredOnPlan?: number;
 }
 
 type ShowLinkState = Awaited<ReturnType<typeof api.showGet>>;
@@ -868,17 +873,22 @@ export function GearSummary({
                     .filter((r) => r.status !== 'match')
                     .slice(0, 12)
                     .map((r) => (
-                      <li key={r.name} className={r.status}>
+                      <li key={`${r.status}:${r.name}`} className={r.status}>
                         <span className="iname">{r.name}</span>
                         <span className="num">
                           {r.listed} / {r.drawn}
                         </span>
+                        {r.reason && <span className="recon-reason">{r.reason}</span>}
                       </li>
                     ))}
                 </ul>
                 <p className="hint">
-                  Listed / drawn. {report.ignored} cable and consumable lines were left out — they never appear
-                  on a plan.
+                  Listed / drawn. Left out: {report.ignored} pull sheet lines nobody draws (cable, consumables,
+                  cases, drape hardware)
+                  {report.ignoredOnPlan
+                    ? ` and ${report.ignoredOnPlan} plan items the shop doesn't ship (walls, labels, house chairs and tables)`
+                    : ''}
+                  .
                 </p>
               </>
             )}
