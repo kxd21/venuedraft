@@ -19,6 +19,7 @@
 
 import { LED_WALL } from './led.js';
 import type { Category } from '../inventory/classify.js';
+import { isFlownPipe, pipeLengthFt, pipeRating, pipeValanceFt, pipeWeight } from '../inventory/flown-pipe.js';
 
 const FOOT = 120;
 const INCH = 10;
@@ -174,6 +175,10 @@ export function ratingFor(name: string, category?: Category): Rating | null {
       basis:
         'Portable stage deck: 150 lb per square foot spread evenly, the building-code minimum for portable stages (Wenger StageTek is rated 200). Heavy point loads need spreading.',
     };
+  }
+  if (isFlownPipe(name)) {
+    const r = pipeRating(pipeLengthFt(name) ?? 10);
+    return { ratedLb: r.ratedLb, basis: r.basis };
   }
   if (category === 'truss' || category === 'truss-base') {
     return { basis: trussCapacity(name, 10).basis };
@@ -337,8 +342,19 @@ export function publishedWeightLb(
   return undefined;
 }
 
+/** A flown pipe's length: its plan length, else the name's. */
+function pipeLengthOf(item: Pick<SpatialItem, 'name' | 'minX' | 'maxX' | 'minY' | 'maxY'>): number {
+  const drawn = Math.max(item.maxX - item.minX, item.maxY - item.minY) / FOOT;
+  return drawn > 0.5 ? drawn : pipeLengthFt(item.name) ?? 10;
+}
+
 export function weightOf(item: SpatialItem): Weighed {
   if (item.weightLb != null && item.weightLb > 0) return { weightLb: item.weightLb, estimated: false };
+  // Schedule 40 pipe from published tables; the valance on it is estimated.
+  if (isFlownPipe(item.name)) {
+    const w = pipeWeight(pipeLengthOf(item), pipeValanceFt(item.name) ?? 0);
+    return { weightLb: w.totalLb, estimated: w.estimated };
+  }
   const published = publishedWeightLb(item);
   if (published != null) return { weightLb: published, estimated: false };
   const typical = typicalWeightLb(item);
@@ -471,6 +487,11 @@ export function supportRelation(upper: SpatialItem, support: SpatialItem): Relat
   if (Math.abs(upper.bottom - support.top) <= tolerance && support.top > INCH) return 'rests-on';
   // A fixture or speaker hung under truss.
   if ((support.category === 'truss' || support.category === 'light-batten') && Math.abs(upper.top - support.bottom) <= tolerance) {
+    return 'hangs-from';
+  }
+  // Under a flown pipe: the valance hangs below it, so lights hang from the
+  // pipe (2 in under its top), not from the valance's hem.
+  if (isFlownPipe(support.name) && Math.abs(upper.top - (support.top - 2 * INCH)) <= tolerance && upper.top < support.top) {
     return 'hangs-from';
   }
   return null;
@@ -632,7 +653,8 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
           Math.max(...members.map((m) => m.maxX)) - Math.min(...members.map((m) => m.minX)),
           Math.max(...members.map((m) => m.maxY)) - Math.min(...members.map((m) => m.minY)),
         ) / FOOT;
-      const capacity = trussCapacity(support.name, span);
+      // A pipe hangs on picks every 10 ft, so its rating goes with its length, not one span.
+      const capacity = isFlownPipe(support.name) ? (() => { const r = pipeRating(span); return { udlLb: r.ratedLb, basis: r.basis }; })() : trussCapacity(support.name, span);
       ratedLb = capacity.udlLb;
       basis = capacity.basis;
       if (members.length > 1) name = `${support.name} (run of ${members.length}, ${Math.round(span)} ft)`;

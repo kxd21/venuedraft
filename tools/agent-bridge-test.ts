@@ -282,6 +282,50 @@ async function main() {
     check('gear the library lacks is listed as missing', (result.missing ?? []).some((m) => m.description.startsWith('Shure Axient')), result.missing);
   }
 
+  // gear_list compare {path}: a pull sheet PDF against the open plan in one call,
+  // read in memory, problems first with a reason each.
+  {
+    const calls: Array<{ channel: string; args: unknown[] }> = [];
+    const comparer = createAgentDispatcher({
+      invoke: async (channel, ...args) => {
+        calls.push({ channel, args });
+        if (channel !== 'gear:reconcile-path') return null;
+        return {
+          identity: { gear: { revision: 0, title: 'Pull', fingerprint: 'g' }, plan: { title: 'Plan', fingerprint: 'p' }, comparedAt: '2026-01-01T00:00:00Z' },
+          rows: [
+            { name: 'Kiva II Passive Speaker', status: 'count', listed: 16, drawn: 4, reason: 'pull sheet 16 Kiva II; plan draws 4 × Kiva II (12 short on the plan)' },
+            { name: 'Acrylic Podium', status: 'match', listed: 1, drawn: 1, reason: 'pull sheet 1 Acrylic Podium; plan draws 1 × Acrylic Podium' },
+          ],
+          matched: 1,
+          missingOnPlan: 0,
+          missingOnList: 0,
+          countMismatch: 1,
+          ignored: 40,
+          ignoredOnPlan: 300,
+        };
+      },
+      session: () => session,
+      capturePng: async () => null,
+      showDoc: () => undefined,
+      openPlan: async () => null,
+      allowFile: (path) => path,
+    });
+    const reply = await comparer('gear_list', { action: 'compare', path: '/tmp/pull.pdf' });
+    const result = (reply.result ?? {}) as { problems?: Array<{ status: string; reason?: string }>; totals?: { planItemsLeftOut?: number } };
+    check(
+      'gear_list compare {path} reads the PDF in memory, not into the Gear tab',
+      calls.some((c) => c.channel === 'gear:reconcile-path' && c.args[0] === '/tmp/pull.pdf') &&
+        !calls.some((c) => c.channel === 'gear:import-path'),
+      calls,
+    );
+    check(
+      'compare puts problems first, each with its reason, then totals',
+      result.problems?.length === 1 && result.problems[0].status === 'count' && /12 short/.test(result.problems[0].reason ?? '') && result.totals?.planItemsLeftOut === 300,
+      result,
+    );
+    check('compare takes a path argument', unknownArguments('gear_list', { action: 'compare', path: '/tmp/pull.pdf' }) === null);
+  }
+
   await dispatch('move_objects', { ids: [5, 6], dxFt: 2.5, dyFt: -1 });
   const moved = invoked.at(-1)!;
   check(

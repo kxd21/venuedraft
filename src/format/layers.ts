@@ -18,6 +18,7 @@
  */
 
 import { classify } from '../inventory/classify.js';
+import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { PlacedItem } from './definition.js';
 import type { Layer as SceneLayer, ScenePrimitive } from './scene.js';
 
@@ -131,6 +132,8 @@ const CATEGORY_LAYER: Partial<Record<ReturnType<typeof classify>['category'], st
 };
 
 export function suggestLayer(name: string): string {
+  // A perimeter or lighting pipe is flown rigging, not pipe and drape.
+  if (isFlownPipe(name)) return 'rigging';
   const byId = new Map(DEFAULT_LAYERS.map((layer) => [layer.id, layer]));
   for (const id of MATCH_PRECEDENCE) {
     if (byId.get(id)?.match?.test(name)) return id;
