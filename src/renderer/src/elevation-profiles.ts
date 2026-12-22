@@ -18,6 +18,7 @@ import { LED_WALL } from '../../format/led.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
+import { isFlownPipe, pipeValanceFt } from '../../inventory/flown-pipe.js';
 
 import { pushModelProfile } from './elevation-models.js';
 import { modelKind } from './gear-models.js';
@@ -400,6 +401,8 @@ export function elevationProfile(input: ProfileInput): Profile {
   const ops: ProfileOp[] = [];
   const mid = span / 2;
   let cat: Profile['category'] = category;
+
+  if (isFlownPipe(name)) return boundsOf('truss', flownPipeProfile(span, across, input.trimHeight ?? 16 * FT, name, input.mounted), span);
 
   if (LED_WALL.test(name)) {
     // LED video wall: cabinets from the base to the named height, seams every
@@ -1099,6 +1102,40 @@ function boundsOf(cat: Profile['category'], ops: ProfileOp[], span: number): Pro
     }
   }
   return { category: cat, ops, minX, maxX, height };
+}
+
+/** Schedule 40 pipe (1.9 in OD) of a flown lighting pipe, drawn 2 in. */
+export const PIPE_OD = 2 * IN;
+
+/**
+ * A flown lighting pipe: a thin line with its top at trim, the valance
+ * hanging below it, and cable picks up every 10 ft. Edge-on it is the pipe's
+ * section with the valance beside it.
+ */
+export function flownPipeProfile(span: number, across: number, trim: number, name: string, mounted = false): ProfileOp[] {
+  const drop = (pipeValanceFt(name) ?? 0) * FT;
+  const ops: ProfileOp[] = [];
+  if (span >= across) {
+    if (drop > 0) {
+      ops.push(rect(0, trim - drop, span, trim, 'sheet'));
+      // Gathers in the tie-on valance.
+      for (let x = 12 * IN; x < span - 6 * IN; x += 12 * IN) ops.push(thin(x, trim - drop + 1 * IN, x, trim - PIPE_OD - 1 * IN));
+    }
+    ops.push(rect(0, trim - PIPE_OD, span, trim, 'ink'));
+    if (!mounted) {
+      const n = Math.max(2, Math.round(span / (10 * FT)) + 1);
+      for (let i = 0; i < n; i++) {
+        const x = 2 * IN + ((span - 4 * IN) * i) / (n - 1);
+        ops.push(thin(x, trim, x, trim + 18 * IN));
+      }
+    }
+  } else {
+    const mid = span / 2;
+    if (drop > 0) ops.push(rect(mid + PIPE_OD / 2, trim - drop, mid + PIPE_OD / 2 + 0.5 * IN, trim, 'sheet'));
+    ops.push(circle(mid, trim - PIPE_OD / 2, PIPE_OD / 2, 'ink'));
+    if (!mounted) ops.push(thin(mid, trim, mid, trim + 18 * IN));
+  }
+  return ops;
 }
 
 /** Box truss seen from the side: two chords with zig-zag webbing. */
