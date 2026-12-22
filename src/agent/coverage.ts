@@ -33,7 +33,7 @@ export const AI_FEATURES: readonly string[] = [
   'Seating: theatre, classroom, banquet, crescent, cabaret and more, with counts and table numbers.',
   'Stages from stock decks with stairs and a build list.',
   'Gear from the library and the user\'s own inventory (search_library), with overlap checks; Genie and scissor lifts, truss, drape.',
-  'Drape and truss runs that join at their uprights; tech drape (3-5 ft) for FOH masking; drape height comes from its name, 8 ft by default, never over 16 ft; screens cut into a drape run get a valance and skirt in 3D.',
+  'Drape and truss runs that join at their uprights; tech drape (3-5 ft) for FOH masking; drape height comes from its name, 8 ft by default, never over 30 ft; screens cut into a drape run get a valance and skirt in 3D.',
   'Perimeter lighting pipes: a pipe along a wall near the ceiling with a white or black valance and lights hung under it, with valance piece count, weight and a planning rating (add_perimeter_pipe).',
   'Heights: set_elevation hangs projectors, speakers and truss; Front/Side elevations and the 3D view show them.',
   'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA and PTZ cameras draw as themselves in Front/Side and 3D (get_object model3d).',
@@ -56,6 +56,11 @@ export const AI_FEATURES: readonly string[] = [
   'Settings: units, snapping, print title block, default colors (get_settings / set_settings).',
   'Stream Deck and Loupedeck: install the plugin, save deck profiles, or read the Loupedeck layout (control_surfaces).',
   'Every menu command by id (run_command "list"): panels, docking reset, layers, tools, calculators.',
+  'Match a site photo to the plan: read real positions off a photo in feet, outline plan items on it and see the 3D view from the same spot (match_photo).',
+  'Locate hung gear, spot and height, from two or more photos (measure_photos).',
+  'Space lights or anything else evenly around the room walls, clear of doors and gear (place_perimeter).',
+  'Stage sets: items that are only there for some sets, shown one set at a time and counted once (stage_sets).',
+  'Mark where each item came from (user, photo, pull sheet, drawing or guess); guesses are listed in show health (evidence).',
 ];
 
 /**

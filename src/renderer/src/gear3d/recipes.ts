@@ -21,7 +21,7 @@ import { buildModel } from './models3d.js';
 
 const DEG = Math.PI / 180;
 
-export type GearKind = Category | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
+export type GearKind = Category | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
 
 
 /** Building columns and posts in old Room Viewer plans (not column speakers). */
@@ -46,10 +46,14 @@ const LOUNGE = /\bsofa\b|\bcouch\b|love\s*seat|\bsettee\b|\blounge\b|\bclub\s*ch
 /** Downstage / confidence monitors: floor wedges that face the stage. */
 /** Decks that are not rectangles: drawn from their plan outline. */
 const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
+/** Floor coverings: they lie flat on the floor or deck, they are not boxes. */
+const FLOOR_COVER = /\b(carpet|rug|runner|marley|turf)\b(?!\s*(kicker|tape|cleaner|covers?)\b)/i;
 /** Hard surrounds and fascia panels (a "White DSM Hardset Surround"). */
 const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
 /** Fills and foldback set straight on the floor or the stage lip, with no tripod. */
 const FLOOR_SPEAKER = /\b(front|lip|center|centre|in)\s*-?\s*fills?\b|\bfold\s*-?\s*back\b|\bwedges?\b|\blip\s*fill/i;
+/** A speaker on a pole over a sub ("K8.2 on Sub Pole"): a bare pole, no tripod legs. */
+export const POLE_SPEAKER = /\b(sub\s*-?\s*)?pole\s*-?\s*mount(ed)?\b|\bon\s+(an?\s+)?(sub\s*-?\s*)?pole\b|\bsub\s*-?\s*pole\b/i;
 const CONFIDENCE = /\bconfidence\b|\bdsm\b|down\s*stage\s*monitor|\bfloor\s*monitor|\bcomfort\s*monitor|\bprompter\s*monitor/i;
 
 export interface RecipeInput {
@@ -83,6 +87,8 @@ export function heightFromName(name: string): number | null {
 }
 
 export function gearKind(name: string): GearKind {
+  // "White Carpet (12' X 32')" is a floor covering, even when it names the stage it covers.
+  if (FLOOR_COVER.test(name) && !/\bshoe\b/i.test(name)) return 'floor-cover';
   if (LED_WALL.test(name)) return 'led-wall';
   // A flown lighting pipe (perimeter pipe, batten), often dressed with a valance.
   if (isFlownPipe(name)) return 'truss';
@@ -132,6 +138,9 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
   switch (kind) {
     case 'door':
       return false;
+    case 'floor-cover':
+      k.box(w, 0.012, d, { at: [0, 0, 0], mat: /\bwhite|ivory|cream\b/i.test(name) ? 'carpet:white' : 'carpet:carpet' });
+      return true;
     case 'chair':
       chair(k, w, d, name);
       return true;
@@ -178,6 +187,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       if (LINE_ARRAY.test(name) && input.mounted && input.mountTop) liftedArray(k, w, d, name, input.mountTop);
       else if (LINE_ARRAY.test(name)) lineArray(k, w, d, name, input.trim ?? 16 * FT);
       else if (COLUMN_SPEAKER.test(name)) columnSpeaker(k, w, d, name);
+      else if (!input.mounted && POLE_SPEAKER.test(name)) poleSpeaker(k, w, d);
       else if (input.mounted || FLOOR_SPEAKER.test(name)) speakerCabinet(k, w, Math.max(Math.min(w, d) * 1.6, 20 * IN), d);
       // Big boxes are ground-stacked on a low dolly, not put on a tripod.
       else if (GROUND_STACK.test(name) || Math.max(w, d) >= 27 * IN) {
@@ -216,7 +226,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       return true;
     case 'truss':
       if (isFlownPipe(name)) pipeBatten(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
-      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted, input.ceiling);
       return true;
     case 'truss-base':
       trussTower(k, w, d, input.trim ?? 16 * FT);
@@ -684,6 +694,18 @@ function speakerCabinet(k: Kit, w: number, h: number, d: number): void {
   k.box(w * 0.62, h * 0.16, 0.01, { at: [0, h * 0.7, d / 2], mat: 'satin:#111', r: 0.004 });
 }
 
+/**
+ * A speaker on a sub pole. Set its height to the sub's top so it sits there;
+ * the pole puts the cabinet's bottom about 3 ft higher, with no tripod legs.
+ */
+function poleSpeaker(k: Kit, w: number, d: number): void {
+  const ch = Math.max(Math.min(w, d) * 1.6, 20 * IN);
+  const pole = 36 * IN;
+  k.cyl(0.06, 0.012, { mat: 'metal:black' });
+  k.cyl(0.018, pole + 0.05, { mat: 'metal:black' });
+  k.group({ at: [0, pole, 0] }, (k) => speakerCabinet(k, w, ch, d));
+}
+
 function speaker(k: Kit, w: number, d: number): void {
   // The plan draws the cabinet, so the cabinet takes the plan size.
   const cw = w;
@@ -1076,7 +1098,7 @@ function pipeBatten(k: Kit, w: number, d: number, trim: number, name: string, mo
 /** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
 export const TRUSS_WRAP = /\bwrap(ped)?\b|\bscrim\b|\bcover(ed)?\b|\bskirt(ed)?\b|\bspandex\b|\bsleeve\b/i;
 
-function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
+function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false, ceiling?: number): void {
   const along = Math.max(w, d);
   const size = trussSize(name, w, d);
   const turn = d > w ? 90 : 0;
@@ -1112,10 +1134,16 @@ function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted
       k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
       k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: chord });
     }
-    // Chain hoists at the ends, up towards the ceiling (none when lifts carry it).
-    if (!mounted) for (const x of [-along / 2 + size, along / 2 - size]) {
-      k.rod([x, size, 0], [x, size + 1.2, 0], 0.005, { mat: 'metal:silver' });
-      k.box(0.18, 0.28, 0.2, { at: [x, size + 1.2, 0], mat: 'matte:black', r: 0.02 });
+    // Chain hoists at the ends (none when lifts carry it): the motor sits just
+    // above the truss and its chain runs up to the ceiling, as at a show. A
+    // motor drawn up in the air with no chain reads as a floating speaker.
+    if (!mounted) {
+      const top = ceiling != null && ceiling > trim + 0.5 ? ceiling - (trim - size) : size + 1.5;
+      for (const x of [-along / 2 + size, along / 2 - size]) {
+        k.rod([x, size, 0], [x, size + 0.12, 0], 0.012, { mat: 'metal:grey' });
+        k.box(0.2, 0.3, 0.22, { at: [x, size + 0.12, 0], mat: 'matte:black', r: 0.02 });
+        k.rod([x, size + 0.42, 0], [x, top, 0], 0.01, { mat: 'metal:grey' });
+      }
     }
   });
 }

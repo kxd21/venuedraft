@@ -11,7 +11,7 @@ import type { Room3D, Item3D } from './placement.js';
 import { isPlanOnlySymbol } from './recipes.js';
 import { LED_DEPTH, arcCentreLine, arcSag, ledCurveFromName } from '../../../format/led.js';
 
-export type HealthCheckId = 'drape' | 'chairs' | 'stacked' | 'models' | 'led';
+export type HealthCheckId = 'drape' | 'chairs' | 'stacked' | 'models' | 'led' | 'steps';
 
 export interface HealthIssue {
   check: HealthCheckId;
@@ -164,6 +164,28 @@ function nearestOnFace(wall: LedWall, p: P): { at: P; dist: number } {
   return best;
 }
 
+/** Steps this far from the deck are not steps to it. */
+const STEPS_NEAR = 6 * FT;
+/** The top step sits against the deck; more than this is a hole to step over. */
+const STEPS_GAP = 9 * IN;
+
+/** Distance from a point to an item's outline, 0 inside it. */
+function distToItem(it: Item3D, p: P): number {
+  const pts = it.outline.map(([x, y]): P => [it.x + x, it.y + y]);
+  if (pts.length < 3) return Math.max(0, Math.hypot(p[0] - it.x, p[1] - it.y) - Math.min(it.w, it.d) / 2);
+  let inside = false;
+  let best = Infinity;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [a, b] = [pts[j]!, pts[i]!];
+    if (a[1] > p[1] !== b[1] > p[1] && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) inside = !inside;
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    const len2 = dx * dx + dy * dy;
+    const t = len2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len2)) : 0;
+    best = Math.min(best, Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy));
+  }
+  return inside ? 0 : best;
+}
+
 export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealth {
   const issues: HealthIssue[] = [];
   const byId = new Map(room.items.map((it) => [it.id, it]));
@@ -310,12 +332,45 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealt
     }
   }
 
+  // Steps: the top step meets the deck it climbs to. Angled steps at a stage
+  // corner were left short of the deck and facing the wrong way more than once
+  // (Bentley Cesium, Dec 2026).
+  let steps = 0;
+  let badSteps = 0;
+  for (const s of room.items) {
+    if (s.kind !== 'stairs') continue;
+    const near = decks.filter((d) => Math.hypot(d.x - s.x, d.y - s.y) < STEPS_NEAR + Math.hypot(d.w, d.d) / 2 + Math.hypot(s.w, s.d) / 2);
+    const gap = (dir: number, half: number): number => {
+      const edge: P = [s.x + Math.cos(dir) * half, s.y + Math.sin(dir) * half];
+      return Math.min(Infinity, ...near.map((d) => distToItem(d, edge)));
+    };
+    const top = gap(s.facing + Math.PI, s.d / 2);
+    const foot = gap(s.facing, s.d / 2);
+    const sides = Math.min(gap(s.facing + Math.PI / 2, s.w / 2), gap(s.facing - Math.PI / 2, s.w / 2));
+    const best = Math.min(top, foot, sides);
+    if (best > STEPS_NEAR) continue;
+    steps++;
+    // Only a turn saved in the plan says which way they climb; a guess does not.
+    const wrongWay = s.turnFromPlan === true && top > STEPS_GAP && foot <= STEPS_GAP;
+    if (best <= STEPS_GAP && !wrongWay) continue;
+    badSteps++;
+    issues.push({
+      check: 'steps',
+      ids: [s.id],
+      name: s.name,
+      x: s.x,
+      y: s.y,
+      note: wrongWay ? 'Steps climb away from the stage: turn them around' : `Steps stop ${Math.round(best / IN)} in short of the stage`,
+    });
+  }
+
   const checks: HealthCheck[] = [
     { id: 'drape', label: 'Drape joined', ok: sections - lone, total: sections },
     { id: 'chairs', label: 'Chairs facing forward', ok: chairs - away, total: chairs },
     { id: 'stacked', label: 'Nothing drawn twice', ok: room.items.length - stacked.length, total: room.items.length },
     { id: 'models', label: 'Gear with a 3D model', ok: modelled, total: looked },
     { id: 'led', label: 'LED walls built right', ok: walls.length - flagged.size, total: walls.length },
+    { id: 'steps', label: 'Steps meet the stage', ok: steps - badSteps, total: steps },
   ];
   const counted = checks.filter((c) => c.total > 0);
   const score = counted.length ? Math.floor((100 * counted.reduce((n, c) => n + c.ok / c.total, 0)) / counted.length) : 100;

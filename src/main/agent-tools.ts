@@ -15,7 +15,7 @@ import { loupedeckLayout } from '../shell/loupedeck-layout.js';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
-import type { RVNode } from '../format/rv.js';
+import { UNITS_PER_FOOT, type RVNode } from '../format/rv.js';
 import type { LedWingRequest } from '../format/led.js';
 import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
@@ -39,8 +39,12 @@ import { classifyFurnitureName, countFurniture } from '../renderer/src/furniture
 import { readRoom } from '../renderer/src/gear3d/placement.js';
 import { showHealth } from '../renderer/src/gear3d/show-health.js';
 import { findDuplicateItems } from '../format/fix-show.js';
-import { SCHEDULE_FIELDS } from '../format/schedule.js';
-import { buildStableSchedule } from './schedule-metadata.js';
+import { ITEM_SOURCES, SCHEDULE_FIELDS, SOURCE_FIELD, type ItemSource, type ScheduleEntry } from '../format/schedule.js';
+import { planPerimeter, SIDES, type Side } from '../format/perimeter.js';
+import { cleanSets, isInSet, neverTogether, setNames } from '../format/sets.js';
+import { focalPxToLens, meetSightLines, mirrorSightLine, photoPointHeight, photoPointToPlan, projectPoint, sightLine, solvePhoto, type PhotoMark, type SightLine } from '../format/photo-match.js';
+import { coverHalfTan, photoSvg, type PhotoLayers, type PlanBox } from './photo-overlay.js';
+import { buildStableSchedule, setItemSources } from './schedule-metadata.js';
 import { toCsv, type GearItem, type GearList } from '../gear/model.js';
 import { GENERIC_ROW_WORDS, isModelToken, KIND_WORDS, matchScore, searchTokens } from '../gear/match.js';
 import { compactReconcile, type ReconcileReport } from '../gear/reconcile.js';
@@ -92,6 +96,17 @@ export interface AgentHostContext {
   runCommand?(id: string): Promise<{ ok: boolean; reason?: string }>;
   /** Lets the handlers read a file the assistant named (they only read files the user picked or allowed). */
   allowFile?(path: string, extensions: string[]): string;
+  /**
+   * Part of a photo, the right way up, as a JPEG data URL. `region` and the
+   * size returned are in the pixels of the whole photo at PHOTO_LONG_SIDE.
+   */
+  photo?(
+    path: string,
+    region: { x1: number; y1: number; x2: number; y2: number } | null,
+    maxPx: number,
+  ): Promise<{ href: string; width: number; height: number; lensMm?: number }>;
+  /** Any picture as a smaller JPEG data URL. */
+  shrinkPicture?(png: Buffer, maxPx: number): { href: string; width: number; height: number };
   /** The open gear list document (Gear tab), or null. */
   gearState?(): { path?: string; dirty: boolean; lists: GearList[] } | null;
   /** Objects that travel with this one (stage and its stairs, stacks). */
@@ -136,6 +151,9 @@ function frameOf(session: Session | null): Frame {
     depthFt: unitsToFeet(extent.maxY - extent.minY),
   };
 }
+
+/** Files match_photo accepts (HEIC gets a reason of its own). */
+const PHOTO_EXTENSIONS = ['.jpg', '.jpeg', '.png', '.dng', '.heic'];
 
 /** Files trace_image accepts. */
 const TRACE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.pdf']);
@@ -588,6 +606,7 @@ export function spatialItems(session: Session): SpatialItem[] {
       top: Math.max(item.top, item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
       corners: node ? turnedCorners(node, box) : undefined,
+      sets: item.sets,
     });
   }
   return out;
@@ -740,6 +759,39 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return renamed.ok ? { ok: true, name: next, doc: renamed.doc } : { ok: false, reason: renamed.reason ?? 'refused', doc: renamed.doc };
   };
 
+  /** Schedule rows of placed items, by object id: the rows have ids of their own. */
+  const scheduleRows = async (session: Session): Promise<Map<number, ScheduleEntry>> => {
+    const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
+    const at = new Map<string, ScheduleEntry[]>();
+    const spot = (i: { name: string; x: number; y: number }) => `${i.name}@${i.x},${i.y}`;
+    for (const entry of schedule.groups.flatMap((group) => group.entries)) at.set(spot(entry), [...(at.get(spot(entry)) ?? []), entry]);
+    const out = new Map<number, ScheduleEntry>();
+    for (const item of placedItems(session.loaded.document)) {
+      const rows = at.get(spot(item));
+      const row = rows?.[Number(/#(\d+)$/.exec(item.key)?.[1] ?? 1) - 1] ?? rows?.[0];
+      if (row) out.set(item.nodeId, row);
+    }
+    return out;
+  };
+
+  /** Notes where items came from. Returns the ids that have no schedule row. */
+  const markSource = async (list: number[], source: ItemSource | 'clear', note: string): Promise<number[]> => {
+    const session = needPlan();
+    const rows = await scheduleRows(session);
+    const keys = list.flatMap((id) => rows.get(id)?.key ?? []);
+    const value = source === 'clear' ? '' : note ? `${source}: ${note}` : source;
+    if (keys.length) await setItemSources(session.loaded.document, session.path, keys, value);
+    return list.filter((id) => !rows.has(id));
+  };
+
+  /** Items by where they came from. */
+  const sources = async (session: Session): Promise<Array<{ id: number; name: string; source: ItemSource; note: string }>> =>
+    [...(await scheduleRows(session))].flatMap(([id, row]) => {
+      const said = row.data?.[SOURCE_FIELD];
+      const source = ITEM_SOURCES.find((s) => said === s || said?.startsWith(`${s}: `));
+      return said && source ? [{ id, name: row.name, source, note: said.slice(source.length + 2) }] : [];
+    });
+
   /** Puts placed items at a height above the floor (null: back to their usual height). */
   const setHeights = async (list: number[], height: number | null): Promise<BridgeCallReply> => {
     const info = (await ctx.invoke('plan:selection-elevations', list)) as Array<{ id: number; key: string }>;
@@ -778,6 +830,32 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return out;
   };
 
+  /** Up to 40 rows of a photo tool's list argument. */
+  const photoRows = (value: unknown, what: string): Array<Record<string, unknown>> => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value) || value.length > 40) throw new Error(`${what} must be a list of at most 40`);
+    return value as Array<Record<string, unknown>>;
+  };
+  const rowName = (row: Record<string, unknown>, i: number) => (typeof row.name === 'string' && row.name.trim() ? row.name.trim() : String(i + 1));
+  const photoMarks = (value: unknown): PhotoMark[] =>
+    photoRows(value, 'marks').map((row, i) => {
+      requireNumbers(row, ['px', 'py', 'xFt', 'yFt']);
+      if (row.heightFt !== undefined && !finite(row.heightFt)) throw new Error('heightFt must be a number of feet');
+      return { name: rowName(row, i), px: Number(row.px), py: Number(row.py), xFt: Number(row.xFt), yFt: Number(row.yFt), heightFt: Number(row.heightFt ?? 0) };
+    });
+  const photoLens = (asked: unknown, fromFile: number | undefined): { lensMm: number; known: boolean } => {
+    if (asked !== undefined && (!finite(asked) || asked < 8 || asked > 600)) throw new Error('lensMm must be a number from 8 to 600');
+    const lens = finite(asked) ? asked : fromFile;
+    return { lensMm: lens ?? PHONE_LENS_MM, known: lens !== undefined };
+  };
+
+  /** Changes which stage sets items are there for, as one undo step. */
+  const changeSets = async (changes: Array<[number, string[]]>): Promise<EditReply> => {
+    const reply = await call('plan:sets-assign', changes);
+    if (reply.doc) ctx.showDoc(reply.doc, false);
+    return reply;
+  };
+
   const needPlan = (): Session => {
     const session = ctx.session();
     if (!session) throw new Error('no plan is open. Use new_plan or open_plan first');
@@ -793,6 +871,9 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     'update_inventory_item',
     'get_plan',
     'get_plan_image',
+    'match_photo',
+    'measure_photos',
+    'evidence',
     'get_object',
     'get_selection',
     'select_objects',
@@ -905,6 +986,246 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           };
         }
 
+        case 'match_photo': {
+          if (!ctx.photo || !ctx.rasterize || !ctx.allowFile) throw new Error('matching photos needs the VenueDraft app');
+          const path = ctx.allowFile(String(args.path ?? ''), PHOTO_EXTENSIONS);
+          const whole = await ctx.photo(path, null, 1600);
+          const [width, height] = [whole.width, whole.height];
+          let region = { x1: 0, y1: 0, x2: width, y2: height };
+          let photo = whole;
+          if (args.region !== undefined) {
+            const ask = (args.region ?? {}) as Record<string, unknown>;
+            requireNumbers(ask, ['x1', 'y1', 'x2', 'y2']);
+            const within = (n: unknown, max: number) => Math.max(0, Math.min(max, Math.round(Number(n))));
+            region = { x1: within(ask.x1, width), y1: within(ask.y1, height), x2: within(ask.x2, width), y2: within(ask.y2, height) };
+            if (region.x2 - region.x1 < 20 || region.y2 - region.y1 < 20) {
+              throw new Error(`region must be at least 20 pixels each way inside the ${width} x ${height} photo, x1 < x2 and y1 < y2`);
+            }
+            photo = await ctx.photo(path, region, 1600);
+          }
+          const picture = { href: photo.href, width, height, region };
+          const size = { photo: { widthPx: width, heightPx: height, lensMm: whole.lensMm } };
+          const marks = photoMarks(args.marks);
+          const measure = photoRows(args.measure, 'measure').map((row, i) => {
+            requireNumbers(row, ['px', 'py']);
+            if (row.heightFt !== undefined && !finite(row.heightFt)) throw new Error('heightFt must be a number of feet');
+            const over = row.xFt !== undefined || row.yFt !== undefined;
+            if (over) requireNumbers(row, ['xFt', 'yFt']);
+            if (over && row.heightFt !== undefined) throw new Error('to measure, give heightFt (to get the spot) or xFt and yFt (to get the height), not both');
+            return {
+              name: rowName(row, i),
+              px: Number(row.px),
+              py: Number(row.py),
+              heightFt: Number(row.heightFt ?? 0),
+              spot: over ? { xFt: Number(row.xFt), yFt: Number(row.yFt) } : null,
+            };
+          });
+          if (!marks.length) {
+            if (measure.length || args.ids !== undefined) throw new Error('give marks first: measuring and outlines need to know where the photographer stood');
+            const png = await ctx.rasterize(photoSvg(picture, {}), 1600);
+            return {
+              ok: true,
+              imagePng: png.toString('base64'),
+              result: { ok: true, ...size, note: 'Read marks off the grid (zoom with region for a finer one), then call again with marks.' },
+            };
+          }
+
+          const session = needPlan();
+          const frame = frameOf(session);
+          const fit = solvePhoto(marks, width, height, photoLens(args.lensMm, whole.lensMm));
+          const camera = fit.camera;
+          const tenth = (n: number) => Math.round(n * 10) / 10;
+
+          const boxes: PlanBox[] = [];
+          if (args.ids !== undefined) {
+            const wanted = new Set(idList(args.ids));
+            for (const item of spatialItems(session)) {
+              if (!wanted.has(item.id)) continue;
+              const corners = item.corners ?? [
+                { x: item.minX, y: item.minY },
+                { x: item.maxX, y: item.minY },
+                { x: item.maxX, y: item.maxY },
+                { x: item.minX, y: item.maxY },
+              ];
+              boxes.push({
+                label: `${item.id} ${item.name.length > 28 ? `${item.name.slice(0, 27)}…` : item.name}`,
+                corners: corners.map((c) => ({ xFt: unitsToFeet(c.x - frame.originX), yFt: unitsToFeet(frame.originY - c.y) })),
+                bottomFt: unitsToFeet(item.bottom),
+                topFt: unitsToFeet(item.top),
+              });
+            }
+          }
+
+          const layers: PhotoLayers = {
+            camera,
+            boxes,
+            marks: marks.map((m, i) => {
+              const lands = projectPoint(camera, m, width, height);
+              return { label: m.name!, px: m.px, py: m.py, landsPx: lands?.px, landsPy: lands?.py, suspect: fit.suspect === i };
+            }),
+            measured: measure.map((m) => ({ label: m.name, px: m.px, py: m.py })),
+          };
+          let noRender: string | undefined;
+          if (args.compare !== false && ctx.shrinkPicture) {
+            const before = await ui('view.set', {});
+            try {
+              if (before.mode !== '3d') {
+                await ui('view.set', { mode: '3d' });
+                await pause(1200);
+              }
+              const halfTan = coverHalfTan(camera, width, height);
+              const eye = at(camera.xFt, camera.yFt);
+              const pose = photoCameraPose({
+                ...eye,
+                heightFt: camera.heightFt,
+                look: { turnDeg: camera.turnDeg, tiltDeg: camera.tiltDeg },
+                fovDeg: (2 * Math.atan(halfTan) * 180) / Math.PI,
+              });
+              await ui('view.camera', { pose, now: true });
+              await pause(300);
+              const shot = await ui('seat.export', { what: 'picture' });
+              layers.render = { ...ctx.shrinkPicture(Buffer.from(String(shot.base64 ?? ''), 'base64'), 1600), halfTan };
+            } catch (error) {
+              // The numbers still stand without the 3D picture.
+              noRender = error instanceof Error ? error.message : String(error);
+            } finally {
+              if (before.mode && before.mode !== '3d') await ui('view.set', { mode: before.mode });
+            }
+          }
+          const png = await ctx.rasterize(photoSvg(picture, layers), layers.render ? 2400 : 1600);
+          const suspect = fit.suspect === null ? undefined : marks[fit.suspect]!;
+          // A pixel is worth this much where the marks are, roughly.
+          const farAway = marks.reduce((sum, m) => sum + Math.hypot(m.xFt - camera.xFt, m.yFt - camera.yFt), 0) / marks.length;
+          return {
+            ok: true,
+            imagePng: png.toString('base64'),
+            result: {
+              ok: true,
+              ...size,
+              camera: {
+                xFt: tenth(camera.xFt),
+                yFt: tenth(camera.yFt),
+                heightFt: tenth(camera.heightFt),
+                turnDeg: tenth(camera.turnDeg),
+                tiltDeg: tenth(camera.tiltDeg),
+                leanDeg: tenth(camera.rollDeg),
+                lensMm: tenth(focalPxToLens(camera.focalPx, width, height)),
+              },
+              averageErrorPx: tenth(fit.rmsPx),
+              averageErrorFt: tenth((fit.rmsPx * farAway) / camera.focalPx),
+              marks: marks.map((m, i) => ({ name: m.name, offPx: tenth(fit.errorsPx[i]!) })),
+              disagrees: suspect && `"${suspect.name}" does not fit the others: either it was marked wrong, or the plan has it in the wrong place. The camera was worked out without it.`,
+              measured: measure.length
+                ? measure.map((m) => {
+                    if (m.spot) {
+                      const up = photoPointHeight(camera, { ...m.spot, px: m.px, py: m.py }, width, height);
+                      return up
+                        ? { name: m.name, ...m.spot, heightFt: tenth(up.heightFt), offPx: tenth(up.offPx) }
+                        : { name: m.name, reason: 'that spot is behind the camera' };
+                    }
+                    const spot = photoPointToPlan(camera, m, width, height);
+                    return spot
+                      ? { name: m.name, xFt: tenth(spot.xFt), yFt: tenth(spot.yFt), heightFt: m.heightFt, feetPerPixel: Math.round(spot.feetPerPixel * 1000) / 1000 }
+                      : { name: m.name, reason: `that point is not on anything ${m.heightFt} ft high` };
+                  })
+                : undefined,
+              no3d: noRender,
+              note:
+                fit.rmsPx > 12
+                  ? 'The marks do not agree well. Zoom in with region and read them again before you trust the measurements.'
+                  : marks.length < 6
+                    ? 'With fewer than 6 marks a wrong one cannot be spotted. Add more.'
+                    : 'Yellow: your marks. Green: measured points. Cyan: plan items. Things that sit apart in the two pictures are in the wrong place on the plan.',
+            },
+          };
+        }
+
+        case 'measure_photos': {
+          if (!ctx.photo || !ctx.allowFile) throw new Error('matching photos needs the VenueDraft app');
+          const shots = photoRows(args.photos, 'photos');
+          if (shots.length < 2 || shots.length > 6) throw new Error('photos must list 2 to 6 photos');
+          const points = photoRows(args.points, 'points');
+          if (!points.length) throw new Error('points must list at least one thing to locate');
+          const tenth = (n: number) => Math.round(n * 10) / 10;
+          const solved: Array<{ width: number; height: number; fit: ReturnType<typeof solvePhoto>; marks: PhotoMark[] }> = [];
+          for (const [i, shot] of shots.entries()) {
+            const marks = photoMarks(shot.marks);
+            const picture = await ctx.photo(ctx.allowFile(String(shot.path ?? ''), PHOTO_EXTENSIONS), null, 1600);
+            try {
+              solved.push({ ...picture, marks, fit: solvePhoto(marks, picture.width, picture.height, photoLens(shot.lensMm, picture.lensMm)) });
+            } catch (error) {
+              throw new Error(`photo ${i + 1}: ${error instanceof Error ? error.message : String(error)}`);
+            }
+          }
+          const { widthFt } = frameOf(ctx.session());
+          if (args.mirrorXFt !== undefined && !finite(args.mirrorXFt)) throw new Error('mirrorXFt must be a number of feet');
+          const middle = finite(args.mirrorXFt) ? args.mirrorXFt : widthFt == null ? null : widthFt / 2;
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              photos: solved.map(({ fit, marks }) => ({
+                camera: { xFt: tenth(fit.camera.xFt), yFt: tenth(fit.camera.yFt), heightFt: tenth(fit.camera.heightFt) },
+                averageErrorPx: tenth(fit.rmsPx),
+                disagrees: fit.suspect === null ? undefined : marks[fit.suspect]!.name,
+              })),
+              points: points.map((point, i) => {
+                const name = rowName(point, i);
+                const seen = photoRows(point.seen, 'seen');
+                if (seen.length < 2) throw new Error(`"${name}" must be seen in at least 2 photos`);
+                const lines = seen.map((row): SightLine => {
+                  requireNumbers(row, ['photo', 'px', 'py']);
+                  const shot = solved[Number(row.photo) - 1];
+                  if (!shot) throw new Error(`"${name}": photo is 1 to ${solved.length}, in the order you listed them`);
+                  const line = sightLine(shot.fit.camera, { px: Number(row.px), py: Number(row.py) }, shot.width, shot.height);
+                  if (row.twin !== true) return line;
+                  if (middle === null) throw new Error('twin needs mirrorXFt, the center line of the show');
+                  return mirrorSightLine(line, middle);
+                });
+                const spot = meetSightLines(lines);
+                if (!spot) return { name, reason: 'the lines of sight do not meet: pick photos taken from further apart, and check the pixels' };
+                const { apartFt, angleDeg } = spot;
+                return {
+                  name,
+                  xFt: tenth(spot.xFt),
+                  yFt: tenth(spot.yFt),
+                  heightFt: tenth(spot.heightFt),
+                  apartFt: tenth(apartFt),
+                  warning:
+                    apartFt > 2
+                      ? 'The photos disagree. Check that it is the same point in each one, and the marks.'
+                      : angleDeg < 10
+                        ? 'The photos look from nearly the same direction, so the distance is weak. Use one from further round.'
+                        : undefined,
+                };
+              }),
+            },
+          };
+        }
+
+        case 'evidence': {
+          const session = needPlan();
+          if (args.ids === undefined) {
+            if (args.source !== undefined) throw new Error('ids is required to set a source');
+            const known = await sources(session);
+            const count = (source: ItemSource) => known.filter((k) => k.source === source).length;
+            return {
+              ok: true,
+              result: {
+                bySource: Object.fromEntries(ITEM_SOURCES.map((s) => [s, count(s)])),
+                unmarked: placedItems(session.loaded.document).length - known.length,
+                guesses: known.filter((k) => k.source === 'guess').map(({ id, name, note }) => ({ id, name, note: note || undefined })),
+              },
+            };
+          }
+          const source = args.source === 'clear' ? 'clear' : ITEM_SOURCES.find((s) => s === args.source);
+          if (!source) throw new Error(`source must be one of ${ITEM_SOURCES.join(', ')}, clear`);
+          const list = idList(args.ids);
+          const missed = await markSource(list, source, typeof args.note === 'string' ? args.note.trim().slice(0, 300) : '');
+          if (missed.length === list.length) return { ok: false, reason: 'none of those are placed items: labels, walls and lines have no source' };
+          return { ok: true, result: { ok: true, marked: list.length - missed.length, notPlacedItems: missed.length ? missed : undefined } };
+        }
+
         case 'get_object': {
           const session = needPlan();
           const frame = frameOf(session);
@@ -912,11 +1233,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const list = idList(args.ids).slice(0, 100);
           const heights = await elevationsOf(list);
           const space = spatialItems(session);
+          const sets = new Map(space.map((item) => [item.id, item.sets]));
           return {
             ok: true,
             result: {
               objects: list.map((id) => ({
                 ...detailObject(session, id, frame, ctx.linked, joints),
+                sets: sets.get(id),
                 ...heights.get(id),
                 ...spaceFacts(space, id),
               })),
@@ -1235,7 +1558,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'check_space': {
           const session = needPlan();
-          const items = spatialItems(session);
+          let items = spatialItems(session);
+          if (args.set !== undefined) {
+            const known = setNames(items);
+            const [set] = cleanSets([args.set]);
+            if (!set || !known.some((k) => k.toLowerCase() === set.toLowerCase())) throw new Error(`set must be one of: ${known.join(', ') || 'none yet, use stage_sets'}`);
+            items = items.filter((item) => isInSet(item, set));
+          }
           const focus = Array.isArray(args.ids) && args.ids.length ? new Set(idList(args.ids)) : undefined;
           const report = spatialCheck(items, focus);
           const problems = report.loads.filter((l) => l.status !== 'ok');
@@ -1528,17 +1857,9 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           if (!(SCHEDULE_FIELDS as readonly string[]).includes(field)) {
             throw new Error(`field must be one of ${SCHEDULE_FIELDS.join(', ')}`);
           }
-          const item = placedItems(session.loaded.document).find((p) => p.nodeId === args.id);
-          if (!item) return { ok: false, reason: 'not a placed item: labels, walls and lines have no schedule row' };
-          // Schedule rows have their own ids; find this one by name and spot (and which copy, if stacked).
-          const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-          const rows = schedule.groups
-            .flatMap((group) => group.entries)
-            .filter((entry) => entry.name === item.name && entry.x === item.x && entry.y === item.y);
-          const copy = Number(/#(\d+)$/.exec(item.key)?.[1] ?? 1);
-          const key = rows[copy - 1]?.key ?? rows[0]?.key;
-          if (!key) return { ok: false, reason: 'that item has no schedule row yet; save the plan first' };
-          const reply = (await ctx.invoke('schedule:set-field', key, field, String(args.value ?? ''))) as EditReply;
+          const row = (await scheduleRows(session)).get(args.id);
+          if (!row) return { ok: false, reason: 'not a placed item: labels, walls and lines have no schedule row' };
+          const reply = (await ctx.invoke('schedule:set-field', row.key, field, String(args.value ?? ''))) as EditReply;
           return reply?.ok === false ? { ok: false, reason: reply.reason ?? 'refused' } : { ok: true, result: { ok: true } };
         }
 
@@ -2470,6 +2791,23 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             results.push({ name, ok: true, id, how: placed.method, ...extra });
           }
           if (lastDoc) ctx.showDoc(lastDoc, false);
+          // Where each spot came from, in as few saves as there are sources.
+          const said = new Map<string, { source: ItemSource; note: string; ids: number[] }>();
+          list.forEach((item, i) => {
+            const id = results[i]?.id;
+            const source = ITEM_SOURCES.find((s) => s === item.source);
+            if (!finite(id) || !source) return;
+            const note = typeof item.sourceNote === 'string' ? item.sourceNote.trim().slice(0, 300) : '';
+            const key = `${source}: ${note}`;
+            said.set(key, { source, note, ids: [...(said.get(key)?.ids ?? []), id] });
+          });
+          for (const { source, note, ids } of said.values()) await markSource(ids, source, note);
+          const inSets = list.flatMap((item, i): Array<[number, string[]]> => {
+            const id = results[i]?.id;
+            const sets = cleanSets(item.sets);
+            return finite(id) && sets.length ? [[id, sets]] : [];
+          });
+          const tagged = inSets.length ? await changeSets(inSets) : null;
           const placedCount = results.filter((r) => r.ok).length;
           // What the new items hit in 3D, and anything now carrying too much.
           const newIds = results.map((r) => r.id).filter((id): id is number => finite(id));
@@ -2483,6 +2821,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               placed: placedCount,
               of: list.length,
               results,
+              setsNote: tagged && !tagged.ok ? tagged.reason : undefined,
               clashes: report?.conflicts.length ? report.conflicts : undefined,
               loadProblems: loadProblems?.length ? loadProblems : undefined,
             },
@@ -2552,6 +2891,161 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             };
           });
           return run('place_items', { items, allowOverlap: args.allowOverlap !== false });
+        }
+
+        case 'place_perimeter': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const name = typeof args.name === 'string' ? args.name.trim() : '';
+          if (!name) throw new Error('name is required (a library name from search_library)');
+          const count = finite(args.count) ? Math.floor(args.count) : undefined;
+          const spacingFt = finite(args.spacingFt) ? args.spacingFt : undefined;
+          if ((count === undefined) === (spacingFt === undefined)) throw new Error('give count (how many) or spacingFt (center to center), not both');
+          if (count !== undefined && (count < 1 || count > 200)) throw new Error('count must be 1 to 200');
+          if (spacingFt !== undefined && spacingFt <= 0) throw new Error('spacingFt must be more than 0');
+          const asked = args.walls === undefined ? [...SIDES] : Array.isArray(args.walls) ? args.walls : [args.walls];
+          const sides = asked.filter((side): side is Side => SIDES.includes(side as Side));
+          if (!sides.length || sides.length !== asked.length) throw new Error('walls must be from top, right, bottom, left');
+          const facing = args.facing ?? 'room';
+          if (facing !== 'room' && facing !== 'wall') throw new Error('facing must be "room" or "wall"');
+          const feet = (key: string, fallback: number): number => {
+            const v = args[key];
+            if (v === undefined) return fallback;
+            if (!finite(v) || v < 0) throw new Error(`${key} must be 0 or more feet`);
+            return v;
+          };
+          const elevationFt = feet('elevationFt', 0);
+          if ((args.widthFt === undefined) !== (args.depthFt === undefined)) throw new Error('give both widthFt and depthFt to size it');
+          // How much floor one takes: the size asked for, else the library's.
+          let widthFt = feet('widthFt', 0);
+          let depthFt = feet('depthFt', 0);
+          if (!widthFt) {
+            const library = (await ctx.invoke('inventory:list', '', null, null)) as { items?: Array<{ name: string; width?: number; height?: number; view?: string }> } | null;
+            const found = (library?.items ?? []).filter((item) => item.name.toLowerCase() === name.toLowerCase());
+            const item = found.find((i) => !i.view || i.view === 'plan' || i.view === 'top') ?? found[0];
+            widthFt = finite(item?.width) ? unitsToFeet(item.width) : 1;
+            depthFt = finite(item?.height) ? unitsToFeet(item.height) : 1;
+          }
+          const sets = cleanSets(args.sets);
+          const [low, high] = [feetToUnits(elevationFt), feetToUnits(elevationFt + 3)];
+          const obstacles = spatialItems(session)
+            // Carpet and marks on the floor are stood on; what hangs higher or belongs to another set is not in the way.
+            .filter((item) => item.top - item.bottom > 12 && item.top > low && item.bottom < high && !neverTogether(item, { sets }))
+            .map((item) => ({
+              id: item.id,
+              name: item.name,
+              corners: (item.corners ?? [
+                { x: item.minX, y: item.minY },
+                { x: item.maxX, y: item.minY },
+                { x: item.maxX, y: item.maxY },
+                { x: item.minX, y: item.maxY },
+              ]).map((c) => ({ x: (c.x - frame.originX) / UNITS_PER_FOOT, y: (frame.originY - c.y) / UNITS_PER_FOOT })),
+            }));
+          const walls = readRoom(session.scene).walls.map((w) => ({
+            x1: (w.x0 - frame.originX) / UNITS_PER_FOOT,
+            y1: (frame.originY - w.y0) / UNITS_PER_FOOT,
+            x2: (w.x1 - frame.originX) / UNITS_PER_FOOT,
+            y2: (frame.originY - w.y1) / UNITS_PER_FOOT,
+            gaps: w.gaps,
+          }));
+          if (!walls.length) throw new Error('the plan has no room walls yet; draw them with set_room');
+          const plan = planPerimeter({
+            walls,
+            obstacles,
+            count,
+            spacingFt,
+            offsetFt: feet('offsetFt', Math.max(1, Math.max(widthFt, depthFt) / 2 + 0.5)),
+            radiusFt: Math.max(widthFt, depthFt) / 2,
+            // Hung above a door, it is not in anyone's way.
+            doorClearFt: elevationFt >= 8 ? -Infinity : 1,
+            sides,
+          });
+          const evenly = {
+            spacingFt: plan.spacingFt,
+            perWall: Object.fromEntries(SIDES.map((side) => [side, plan.spots.filter((s) => s.side === side).length]).filter(([, n]) => n)),
+            moved: plan.spots.filter((s) => s.movedFt).map(({ xFt, yFt, movedFt }) => ({ xFt, yFt, movedFt })),
+            skipped: plan.skipped.length ? plan.skipped : undefined,
+          };
+          if (!plan.spots.length) return { ok: false, reason: `nothing fits along those walls: ${JSON.stringify(plan.skipped.slice(0, 5))}` };
+          if (plan.spots.length > 200) throw new Error('that spacing gives more than 200 items; space them wider or do fewer walls');
+          if (args.preview === true) return { ok: true, result: { ok: true, ...evenly, spots: plan.spots } };
+          const extra = finite(args.rotationOffsetDeg) ? args.rotationOffsetDeg : 0;
+          const reply = await run('place_items', {
+            items: plan.spots.map((spot) => ({
+              name,
+              xFt: spot.xFt,
+              yFt: spot.yFt,
+              rotationDeg: (Math.round((spot.inwardDeg + (facing === 'wall' ? 180 : 0) + extra) * 100) / 100) % 360,
+              ...(args.widthFt !== undefined ? { widthFt, depthFt } : {}),
+              ...(elevationFt ? { elevationFt } : {}),
+              ...(args.source !== undefined ? { source: args.source, sourceNote: args.sourceNote } : {}),
+              ...(sets.length ? { sets } : {}),
+            })),
+            // Already kept clear of gear above; the flat check would also refuse what hangs overhead.
+            allowOverlap: true,
+          });
+          return reply.ok ? { ...reply, result: { ...(reply.result as Record<string, unknown>), ...evenly } } : reply;
+        }
+
+        case 'stage_sets': {
+          const session = needPlan();
+          const items = placedItems(session.loaded.document);
+          const known = setNames(items);
+          const summary = (now: typeof items) => ({
+            sets: setNames(now).map((set) => ({
+              set,
+              items: now.filter((i) => i.sets?.length && isInSet(i, set)).slice(0, 100).map((i) => ({ id: i.nodeId, name: i.name })),
+            })),
+            alwaysThere: now.filter((i) => !i.sets?.length).length,
+          });
+          const named = (value: unknown): string => {
+            const [set] = cleanSets([value]);
+            const match = known.find((k) => k.toLowerCase() === set?.toLowerCase());
+            if (!match) throw new Error(`set must be one of: ${known.join(', ') || 'none yet, use assign first'}`);
+            return match;
+          };
+          const save = async (changes: Array<[number, string[]]>): Promise<BridgeCallReply> => {
+            const reply = await changeSets(changes);
+            if (!reply.ok) return { ok: false, reason: reply.reason };
+            return { ok: true, result: { ok: true, changed: changes.length, ...summary(placedItems(needPlan().loaded.document)) } };
+          };
+          switch (args.action) {
+            case 'list':
+              return { ok: true, result: summary(items) };
+            case 'assign': {
+              const wanted = new Set(idList(args.ids));
+              const picked = items.filter((i) => wanted.has(i.nodeId));
+              if (!picked.length) throw new Error('none of those are placed items: labels, walls and lines are in every set');
+              if (!Array.isArray(args.sets)) throw new Error('sets must be a list of names; [] means always there');
+              // A name already in use keeps its spelling.
+              const sets = cleanSets(args.sets).map((s) => known.find((k) => k.toLowerCase() === s.toLowerCase()) ?? s);
+              return save(picked.map((i) => [i.nodeId, args.add === true ? cleanSets([...(i.sets ?? []), ...sets]) : sets]));
+            }
+            case 'show': {
+              const all = args.set === undefined || args.set === 'all';
+              const set = all ? null : named(args.set);
+              const tagged = items.filter((i) => i.sets?.length);
+              const on = tagged.filter((i) => set === null || isInSet(i, set)).map((i) => i.nodeId);
+              const off = tagged.filter((i) => set !== null && !isInSet(i, set)).map((i) => i.nodeId);
+              if (on.length) await ui('objects.state', { ids: on, hidden: false });
+              if (off.length) await ui('objects.state', { ids: off, hidden: true });
+              return { ok: true, result: { ok: true, showing: set ?? 'all sets', shown: on, hidden: off } };
+            }
+            case 'rename':
+            case 'remove': {
+              const set = named(args.set);
+              const [to] = args.action === 'rename' ? cleanSets([args.to]) : [];
+              if (args.action === 'rename' && !to) throw new Error('to is the new name');
+              const members = items.filter((i) => i.sets?.length && isInSet(i, set));
+              // Items only there for a removed set would turn into always there: say which.
+              const only = args.action === 'remove' ? members.filter((i) => i.sets!.length === 1).map((i) => i.nodeId) : [];
+              const reply = await save(members.map((i) => [i.nodeId, cleanSets(i.sets!.flatMap((s) => (s.toLowerCase() === set.toLowerCase() ? (to ? [to] : []) : [s])))]));
+              if (reply.ok && only.length) (reply.result as Record<string, unknown>).nowAlwaysThere = only;
+              return reply;
+            }
+            default:
+              throw new Error('action must be list, assign, show, rename or remove');
+          }
         }
 
         case 'fill_seating': {
@@ -3024,10 +3518,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const frame = frameOf(session);
           const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene));
           const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
+          const guesses = (await sources(session)).filter((s) => s.source === 'guess');
           return {
             ok: true,
             result: {
               score: health.score,
+              guesses: guesses.length ? guesses.map(({ id, name, note }) => ({ id, name, note: note || undefined })) : undefined,
+              tellTheUser: guesses.length ? 'These were placed on a guess. Say so, and ask.' : undefined,
               checks: health.checks.filter((c) => c.total > 0).map((c) => ({ check: c.id, label: c.label, ok: c.ok, of: c.total })),
               needsALook: health.issues.slice(0, 200).map((i) => ({
                 check: i.check,

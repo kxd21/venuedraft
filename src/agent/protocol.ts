@@ -317,6 +317,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               depthFt: num('Its own size front to back, feet, with widthFt; optional'),
               allowOverlap: { type: 'boolean', description: 'Place even where it overlaps something (e.g. a podium on a stage)' },
               boxes: num('Line array: boxes in this hang (1-24); optional'),
+              source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess'], description: 'Where this spot came from, when rebuilding a real show; "guess" items are listed for the user' },
+              sourceNote: str('Which photo or page (optional)'),
+              sets: { type: 'array', items: { type: 'string' }, description: 'Only there for these stage sets (see stage_sets); optional' },
             },
             required: ['name', 'xFt', 'yFt'],
           },
@@ -359,6 +362,34 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         depthFt: num('Size each copy, with widthFt'),
         elevationFt: num('Height of each copy\'s underside above the floor (a light on a pipe)'),
         allowOverlap: { type: 'boolean', description: 'Default true' },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'place_perimeter',
+    description:
+      'Space copies of one item evenly around the room\'s walls in one call: uplights, stanchions, plants, speakers. Give ' +
+      'count or spacingFt. It follows walls at any angle and curves, turns each one, keeps off doors and gear by sliding ' +
+      'along the wall, and reports what it moved or had to skip. walls limits it to some sides. preview true returns the ' +
+      'spots without placing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str('Library name from search_library'),
+        count: num('How many in all (up to 200)'),
+        spacingFt: num('Center to center, instead of count'),
+        walls: { type: 'array', items: { type: 'string', enum: ['top', 'right', 'bottom', 'left'] }, description: 'Default all four sides' },
+        offsetFt: num('Center of the item to the wall (default just clear of it, at least 1)'),
+        facing: { type: 'string', enum: ['room', 'wall'], description: 'Which way the front points (default room; uplights that wash the wall: wall)' },
+        rotationOffsetDeg: num('Extra clockwise turn for every copy'),
+        widthFt: num('Size each copy, with depthFt'),
+        depthFt: num('Size each copy, with widthFt'),
+        elevationFt: num('Height of the underside above the floor (default 0)'),
+        source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess'], description: 'Where this came from, as in place_items' },
+        sourceNote: str('Which photo or page (optional)'),
+        sets: { type: 'array', items: { type: 'string' }, description: 'Only there for these stage sets (optional)' },
+        preview: { type: 'boolean', description: 'Only return the spots' },
       },
       required: ['name'],
     },
@@ -778,6 +809,135 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
   {
+    name: 'match_photo',
+    description:
+      'Read positions off a site photo instead of judging them by eye. Call it first with only path: the photo comes ' +
+      'back with a pixel grid (region zooms in, same pixel numbers). Then give marks: 6 or more things you can find ' +
+      'both in the photo and on the plan and trust (stage corners at floor and deck height, screen corners, a column ' +
+      'foot), each with its pixel and its plan spot. It works out where the photographer stood, says how far each mark ' +
+      'is off and which one disagrees with the rest (misread, or in the wrong place on the plan), and returns the ' +
+      'photo beside the 3D view from the same spot. measure turns other photo points into plan feet; ids outlines ' +
+      'those plan items on the photo, so a wrong position shows at once. JPEG, PNG or iPhone DNG.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Full path of the photo'),
+        marks: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Things seen in the photo whose plan spot you know. 4 at least, 6 or more to catch a wrong one; spread them out, near and far, low and high',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is, e.g. "stage left front corner, floor"'),
+              px: num('Across the photo, pixels as on the grid'),
+              py: num('Down the photo, pixels as on the grid'),
+              xFt: { type: 'number' },
+              yFt: { type: 'number' },
+              heightFt: num('Height above the floor (default 0)'),
+            },
+            required: ['px', 'py', 'xFt', 'yFt'],
+          },
+        },
+        measure: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Photo points to turn into plan feet. Pick where the thing meets the floor or deck; or give its xFt and yFt to read its height instead',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is'),
+              px: { type: 'number' },
+              py: { type: 'number' },
+              heightFt: num('Height of that point above the floor: 0 for the floor (default), 2 on a 2 ft deck'),
+              xFt: num('With yFt: its known plan spot, to get its height (offPx says how well the spot fits)'),
+              yFt: { type: 'number' },
+            },
+            required: ['px', 'py'],
+          },
+        },
+        ids: { ...ids, description: 'Plan items to outline on the photo' },
+        lensMm: num('35 mm-equivalent lens, only when the photo file does not say (iPhone main 26, wide 13)'),
+        region: {
+          type: 'object',
+          description: 'Zoom in on part of the photo, in grid pixels',
+          properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' } },
+          required: ['x1', 'y1', 'x2', 'y2'],
+        },
+        compare: { type: 'boolean', description: 'false leaves out the 3D view (faster while you adjust marks)' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'measure_photos',
+    description:
+      'Find where something hangs, with its height, from two or more photos taken from different places: speaker hangs, ' +
+      'truss, screen corners, lights. One photo cannot do this. Give each photo the same marks as match_photo (check them ' +
+      'there first), then the same point of the thing in each photo. If the show is symmetric and the second photo only ' +
+      'shows the one on the other side, use that with twin true. apartFt says how closely the photos agree.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        photos: {
+          type: 'array',
+          maxItems: 6,
+          items: {
+            type: 'object',
+            properties: {
+              path: str('Full path of the photo'),
+              marks: { type: 'array', maxItems: 40, items: { type: 'object' }, description: 'As in match_photo: {name, px, py, xFt, yFt, heightFt}' },
+              lensMm: num('35 mm-equivalent lens, only when the file does not say'),
+            },
+            required: ['path', 'marks'],
+          },
+        },
+        points: {
+          type: 'array',
+          maxItems: 40,
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is, e.g. "left hang, bottom front corner"'),
+              seen: {
+                type: 'array',
+                description: 'The point in each photo that shows it',
+                items: {
+                  type: 'object',
+                  properties: {
+                    photo: num('Which photo: 1 is the first'),
+                    px: { type: 'number' },
+                    py: { type: 'number' },
+                    twin: { type: 'boolean', description: 'This is the matching one on the other side of the show' },
+                  },
+                  required: ['photo', 'px', 'py'],
+                },
+              },
+            },
+            required: ['seen'],
+          },
+        },
+        mirrorXFt: num('Center line of a symmetric show, for twin (default the middle of the room)'),
+      },
+      required: ['photos', 'points'],
+    },
+  },
+  {
+    name: 'evidence',
+    description:
+      'Say where placed items came from, so a guess is never passed off as fact: source "user", "photo", "pull sheet", ' +
+      '"drawing" or "guess", with a short note (which photo, what you saw). With no ids it lists the count by source and ' +
+      'every guess. show_health lists the guesses too: tell the user about each one. source "clear" removes the mark.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { ...ids, description: 'Placed items; leave out to list' },
+        source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess', 'clear'] },
+        note: str('Which photo or page, and what it shows'),
+      },
+    },
+  },
+  {
     name: 'get_object',
     description:
       'Everything about one or more objects: name, what it is, layer, center, size including height, height above the ' +
@@ -825,7 +985,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'show_health',
     description:
       'Show health, the score in the status bar: what an old plan still gets wrong, read the way the 3D view reads it. ' +
-      'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, and gear with a 3D model. ' +
+      'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, gear with a 3D model, LED walls, and steps that meet ' +
+      'the stage. guesses lists items placed on a guess (evidence): tell the user about them. ' +
       'needsALook lists each problem with the ids to select (select_objects) and where it is.',
     inputSchema: { type: 'object', properties: {} },
   },
@@ -1404,6 +1565,27 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
   {
+    name: 'stage_sets',
+    description:
+      'Things that come on and off stage between sets: water tables for the panel, a lectern for the keynote. assign says ' +
+      'which sets items are there for (no sets: always there). If a piece waits in the wings when it is off, draw it in ' +
+      'both spots and give each spot its own sets: counts and the pull sheet check take it once. show hides what is not ' +
+      'in a set on the plan and in 3D, to check or picture it ("all" brings everything back). Items never on together do ' +
+      'not count as clashes. rename and remove change a set\'s name or drop it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'assign', 'show', 'rename', 'remove'] },
+        ids: { ...ids, description: 'assign: placed items' },
+        sets: { type: 'array', items: { type: 'string' }, description: 'assign: set names, e.g. ["Panel"]; [] for always there' },
+        add: { type: 'boolean', description: 'assign: add to the sets they already have' },
+        set: str('show, rename, remove: the set; show also takes "all"'),
+        to: str('rename: the new name'),
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'check_space',
     description:
       'Check the plan in 3D: objects that clash (their footprints overlap AND their heights overlap: a speaker inside a ' +
@@ -1416,7 +1598,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'just those. Run it after placing gear in the air or on other gear, and tell the user about anything over.',
     inputSchema: {
       type: 'object',
-      properties: { ids, limit: num('Most clashes to list (default 100)') },
+      properties: { ids, set: str('Only what is there for this stage set (stage_sets)'), limit: num('Most clashes to list (default 100)') },
     },
   },
   {
@@ -1712,6 +1894,8 @@ export const READ_ONLY_TOOLS = new Set([
   'get_inventory_item',
   'get_plan',
   'get_plan_image',
+  'match_photo',
+  'measure_photos',
   'get_object',
   'get_selection',
   'get_report',

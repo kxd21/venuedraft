@@ -28,6 +28,27 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.10',
+    date: '2026-12-22',
+    title: 'Curved LED walls with wings, truer 3D stages, and VenueDraft opens with the AI connector running',
+    changes: [
+      { kind: 'fixed', text: 'VenueDraft opens a window when you click its icon while an AI assistant is connected.' },
+      { kind: 'new', text: 'LED walls curve as one piece, with wings set in front and a walk-on gap behind. A new Build LED wall dialog sets them up.' },
+      { kind: 'improved', text: 'LED walls look lit in 3D and stand on truss towers.' },
+      { kind: 'improved', text: 'LED walls named with their size are that tall.' },
+      { kind: 'fixed', text: 'Chairs in 3D face the way the plan turns them, toward the stage.' },
+      { kind: 'fixed', text: 'Turns made in 2D or 3D stay put in 3D, and steps climb the way they are turned.' },
+      { kind: 'new', text: 'Perimeter lighting pipes with valance, and a pull sheet check.' },
+      { kind: 'new', text: 'Line array hangs show their box count.' },
+      { kind: 'fixed', text: 'Truss motors hang on chains to the ceiling instead of floating.' },
+      { kind: 'fixed', text: 'Triangle decks draw as triangles.' },
+      { kind: 'fixed', text: 'Foldback wedges point at the stage.' },
+      { kind: 'fixed', text: 'Stage carpet lies flat in 3D instead of a 30-inch box.' },
+      { kind: 'improved', text: 'Speakers on a sub pole stand on a bare pole.' },
+      { kind: 'improved', text: 'AI assistants can match a photo\'s camera, measure from photos, draw gear the library lacks, and place stage sets around the room.' },
+    ],
+  },
+  {
     version: '1.4.9',
     date: '2026-12-16',
     title: 'Real LED walls and show gear in 3D, white truss, turns go clockwise',

@@ -351,7 +351,7 @@ export function elevationCategory(name: string): Category {
   if (/\boval\b/i.test(name)) return 'table-round';
   if (/\bscreen\b|fast.?fold/i.test(name)) return 'screen';
   if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name) || LED_WALL.test(name)) return 'flat-panel';
-  if (/\bsub(woofer)?\b/i.test(name)) return 'subwoofer';
+  if (/\bsub(woofer)?\b(?!\s*-?\s*pole)/i.test(name)) return 'subwoofer'; // a "Sub Pole" carries a speaker
   if (LINE_ARRAY.test(name)) return 'speaker'; // "Kiva array x8", as in 3D
   if (/\bspeaker\b|\bpa\b|\bevox\b|\brcf\b|\bjbl\b|\bqsc\b|\bk1[02]\b|line array|\bwedge\b/i.test(name)) return 'speaker';
   if (/\bcamera\b|camcorder|\bptz\b/i.test(name)) return 'camera';

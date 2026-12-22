@@ -102,6 +102,15 @@ export function buildSchedule(doc: RVDocument, data?: Record<string, Record<stri
 export const SCHEDULE_FIELDS = ['purpose', 'channel', 'circuit', 'weight', 'power', 'notes'] as const;
 
 /**
+ * Where a placed item came from, set by the assistant that placed it
+ * (evidence tool): "guess", or "photo: IMG_0586, left of the steps". Kept with
+ * the schedule fields so it follows the item, but it is not a schedule column.
+ */
+export const SOURCE_FIELD = 'source';
+export const ITEM_SOURCES = ['user', 'photo', 'pull sheet', 'drawing', 'guess'] as const;
+export type ItemSource = (typeof ITEM_SOURCES)[number];
+
+/**
  * Renders the schedule as CSV.
  *
  * One row per placed item, positions in feet, so it opens straight into the

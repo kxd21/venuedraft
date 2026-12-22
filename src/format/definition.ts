@@ -214,6 +214,8 @@ export interface InstanceOverride {
   /** A stair or elevator: the floor it reaches. */
   toFloor?: string;
   link?: 'stair' | 'elevator';
+  /** Stage sets this item is there for (sets.ts). Absent: always there. */
+  sets?: string[];
 }
 
 export const normaliseName = (text: string): string =>
@@ -365,6 +367,13 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     if (deck != null) spec.height = deck * IN;
   }
 
+  // An LED wall or screen named with its size says how tall it is:
+  // "Center LED Wall 26.2' W x 14.8' H". The 9 ft default only fills in.
+  if (spec.category === 'screen') {
+    const tall = /(\d+(?:\.\d+)?)\s*(?:'|’|ft)\s*H\b/i.exec(name);
+    if (tall && Number(tall[1]) > 0) spec.height = Number(tall[1]) * FT;
+  }
+
   const seats = inferSeats(name);
   if (seats != null) spec.seats = seats;
   return spec;
@@ -439,6 +448,8 @@ export interface PlacedItem {
   obstruction: Obstruction;
   seats: number;
   aspect?: AspectRatio;
+  /** Stage sets it is there for; absent when it is always there. */
+  sets?: string[];
   /** True when any value above came from inference rather than a definition. */
   estimated: boolean;
 }
@@ -502,7 +513,9 @@ export function resolveInstances(
       obstruction: override?.obstruction ?? spec.obstruction ?? 'partial',
       seats: override?.seats ?? spec.seats ?? 0,
       aspect: override?.aspect ?? spec.aspect,
-      estimated: spec.inferred === true && !override,
+      ...(override?.sets?.length ? { sets: override.sets } : {}),
+      // Being in a set says nothing about its size.
+      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets')),
     });
   }
 

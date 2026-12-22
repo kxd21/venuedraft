@@ -283,6 +283,8 @@ const round = generateSymbol(sized('table-round', 60, 60));
 check('a round table is drawn as a circle, not a box', round.paths[0].points.length > 20);
 check('a round table is closed', round.paths[0].closed);
 
+const triangle = generateSymbol({ ...sized('riser', 48, 48), name: "Staging Dimensions 4' Triangle Deck" });
+check('a triangle deck draws as a triangle, not a square', triangle.paths[0]!.points.length === 6 && triangle.paths[0]!.closed);
 const truss = generateSymbol(sized('truss', 120, 12));
 check('truss is drawn with bracing, not a bare rectangle', truss.paths.length > 3);
 

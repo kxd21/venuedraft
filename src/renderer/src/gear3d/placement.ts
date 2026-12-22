@@ -365,6 +365,8 @@ function circleCentres(item: RawItem): P[] {
 
 const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium']);
 // Lights light the stage, so they aim at it like cameras and projectors do.
+/** Stage monitors: foldback and floor wedges aim at the stage, not the house. */
+const FOLDBACK = /\bfold\s*-?\s*back\b|\bwedges?\b|\bstage\s*monitor\b/i;
 const FACES_STAGE = new Set<GearKind>(['confidence-monitor', 'camera', 'projector', 'mixer', 'lighting-console', 'moving-light', 'par-light', 'ellipsoidal', 'light-tree']);
 
 export function readRoom(scene: Scene): Room3D {
@@ -475,6 +477,9 @@ export function readRoom(scene: Scene): Room3D {
         target = stage;
         inRow = rowDir.has(s.id);
       }
+    } else if (s.kind === 'speaker' && FOLDBACK.test(s.name)) {
+      // Foldback and wedges are for the people on stage: they point back at it.
+      target = stage ?? roomMid;
     } else if (FACES_AUDIENCE.has(s.kind)) {
       target = audience ?? roomMid;
     } else if (FACES_STAGE.has(s.kind)) {
@@ -497,17 +502,25 @@ export function readRoom(scene: Scene): Room3D {
       if (across.length) sides = across;
     }
     let facing = sides[0]!;
-    // A chair's saved turn says where its front is, the same as the 2D plan
-    // draws it. Guess only when there is none, or when it doesn't line up with
-    // the outline (some early AI-built plans saved the turn mirrored).
-    const planFront = s.kind === 'chair' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
+    // A chair's or a step unit's saved turn says where its front is, the same
+    // as the 2D plan draws it (unturned, both face up the page). Guess only
+    // when there is none, or when it doesn't line up with the outline (some
+    // early AI-built plans saved the turn mirrored). Steps set at 45 degrees in
+    // a stage corner otherwise climbed from the side nearest the audience.
+    const planFront = s.kind === 'chair' || s.kind === 'stairs' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
+    // Gear that faces the audience or the stage picks its front as if it were
+    // unturned, then keeps the turn it was given. Picking the side nearest the
+    // target after the turn undid any turn of 45 degrees or more: a speaker
+    // turned 90 degrees in 3D snapped straight back.
+    const turn = scene.turns?.[s.id];
+    const shift = s.kind !== 'chair' && s.kind !== 'stairs' && turn != null && Number.isFinite(turn) ? turn : 0;
     if (planFront != null) {
       facing = planFront;
     } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
       const want = Math.atan2(target[1] - rect.cy, target[0] - rect.cx);
       let bestDiff = Infinity;
       for (const a of sides) {
-        const diff = Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)));
+        const diff = Math.abs(Math.atan2(Math.sin(a - shift - want), Math.cos(a - shift - want)));
         if (diff < bestDiff) {
           bestDiff = diff;
           facing = a;

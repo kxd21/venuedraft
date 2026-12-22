@@ -39,6 +39,7 @@ import { parsePins, parseSavedViews, type SavedPin, type SavedView } from './sav
 import type { SeatingStyle } from './seating-plan.js';
 import type { Rail, Ramp, StageBuild, StageLevel, Stair, StairEdge } from './stage.js';
 import type { UnitSystem } from './units.js';
+import { cleanSets } from './sets.js';
 import { parseFloors, type Floor } from './floors.js';
 
 export const COMPANION_FORMAT = 'groundplan-companion';
@@ -586,6 +587,8 @@ function parseOverride(value: unknown): InstanceOverride | null {
   if (typeof value.floor === 'string' && value.floor) override.floor = value.floor;
   if (typeof value.toFloor === 'string' && value.toFloor) override.toFloor = value.toFloor;
   if (value.link === 'stair' || value.link === 'elevator') override.link = value.link;
+  const sets = cleanSets(value.sets);
+  if (sets.length) override.sets = sets;
   if (Array.isArray(value.rise) && value.rise.every((n) => typeof n === 'number' && Number.isFinite(n))) {
     override.rise = (value.rise as number[]).map((n) => Math.max(0, n));
   }

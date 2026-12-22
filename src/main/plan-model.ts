@@ -54,6 +54,7 @@ import {
   patchShowBrief,
   type ShowBrief,
 } from '../format/show-brief.js';
+import { cleanSets, itemsToBring } from '../format/sets.js';
 import { diffPlans, type PlanDiff } from '../format/versions.js';
 import {
   cableSchedule,
@@ -152,6 +153,7 @@ import {
 } from '../format/floors.js';
 import { companionPathFor, loadCompanion, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
+import type { Scene } from '../format/scene.js';
 
 // ---------------------------------------------------------------------------
 // State that belongs to the open document
@@ -3027,7 +3029,7 @@ export function planAllocation(
   session: Session,
   owned: Array<{ name: string; quantity: number }>,
 ): { lines: Allocation[]; summary: ReturnType<typeof summariseAllocation> } {
-  const items = placedItems(session.loaded.document);
+  const items = itemsToBring(placedItems(session.loaded.document));
   const lines = allocate(items, new Map(owned.map((o) => [o.name, o.quantity])));
   return { lines, summary: summariseAllocation(lines) };
 }
@@ -3192,6 +3194,29 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
 }
 
 /** Puts items on a floor (one undo step). */
+/** Says which stage sets items are there for; none means always there. */
+export function assignSets(session: Session, change: Map<number, string[]>, units: UnitSystem): ModelEdit {
+  const items = placedItems(session.loaded.document).filter((item) => change.has(item.nodeId));
+  if (!items.length) return { ok: false, reason: 'None of those are placed items: labels, walls and lines are in every set.' };
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  for (const item of items) {
+    const sets = cleanSets(change.get(item.nodeId));
+    mergeOverride(item.key, { sets: sets.length ? sets : undefined });
+  }
+  return { ok: true, note: `${items.length} item${items.length === 1 ? '' : 's'} changed` };
+}
+
+/** What the plan draws, less second copies of things that move between sets. */
+export function sceneToBring(session: Session): Scene {
+  const items = placedItems(session.loaded.document);
+  const bring = itemsToBring(items);
+  if (bring.length === items.length) return session.scene;
+  const spare = new Map<string, number>();
+  for (const item of items) spare.set(item.name, (spare.get(item.name) ?? 0) + 1);
+  for (const item of bring) spare.set(item.name, spare.get(item.name)! - 1);
+  return { ...session.scene, inventory: session.scene.inventory.map((row) => ({ ...row, count: row.count - (spare.get(row.name) ?? 0) })) };
+}
+
 export function assignFloor(session: Session, ids: number[], key: unknown, units: UnitSystem): ModelEdit {
   const floors = planFloors();
   const floor = findFloor(floors, key);

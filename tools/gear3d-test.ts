@@ -127,6 +127,12 @@ assert.equal(gearKind('Stage 32\' x 12\' x 24" White Surround'), 'riser');
   const fill = new Kit();
   buildGear(fill, { name: 'QSC K8.2 Front Fill', w: 0.28, d: 0.27 });
   assert.ok(fill.build().box.max.y < 0.8, 'front fill has no tripod');
+  // A fill on a sub pole: cabinet about 3 ft above its base, on a bare pole (no tripod legs).
+  const poled = new Kit();
+  buildGear(poled, { name: 'QSC K8.2 Front Fill on Sub Pole', w: 0.28, d: 0.27 });
+  const pb = poled.build().box;
+  assert.ok(pb.max.y > 1.3 && pb.max.y < 1.6, `pole fill top ${pb.max.y.toFixed(2)} m`);
+  assert.ok(pb.max.x - pb.min.x < 0.35, 'pole fill has no tripod legs');
   assert.equal(drapeFabric("White Drape 30'H x 10'W"), 'fabric:linen');
   assert.equal(drapeFabric("Black Velour 16'"), 'fabric:velour');
 }
@@ -230,6 +236,9 @@ assert.equal(throwRatio('Projector'), 1.5);
   rect('Standard 18"x18"', 300 * IN, 20 * FT - 45 * IN, 18 * IN, 18 * IN);
   rect('Standard 18"x18"', 300 * IN + 45 * IN, 20 * FT, 18 * IN, 18 * IN);
   rect('Stage 24\' x 12\' x 24"', 300 * IN, 52 * FT, 24 * FT, 12 * FT);
+  // A foldback wedge at the stage lip and a front fill on the floor below it.
+  rect('QSC K8.2 Foldback', 300 * IN, 47 * FT, 11 * IN, 10.5 * IN);
+  rect('QSC K8.2 Front Fill', 300 * IN, 44 * FT, 11 * IN, 10.5 * IN);
 
   const scene: Scene = {
     primitives: prims,
@@ -252,6 +261,12 @@ assert.equal(throwRatio('Projector'), 1.5);
 
   const projector = room.items.find((it) => it.kind === 'projector')!;
   assert.ok(Math.abs(Math.sin(projector.facing) + 1) < 1e-6, 'projector faces the stage (up the plan)');
+  // Prince (Dec 22): speakers pointed the right way. Foldback points at the
+  // people on stage; a front fill points at the audience.
+  const foldback = room.items.find((it) => /Foldback/.test(it.name))!;
+  assert.ok(Math.abs(Math.sin(foldback.facing) - 1) < 1e-6, 'foldback faces the stage');
+  const fill = room.items.find((it) => /Front Fill/.test(it.name))!;
+  assert.ok(Math.abs(Math.sin(fill.facing) + 1) < 1e-6, 'front fill faces the audience');
   const chairs = room.items.filter((it) => it.kind === 'chair');
   for (const c of chairs) {
     const want = Math.atan2(20 * FT - c.y, 300 * IN - c.x);
@@ -334,6 +349,14 @@ assert.equal(throwRatio('Projector'), 1.5);
   const plain = new Kit();
   buildGear(plain, { name: 'Black Bar Stool', w: m(18), d: m(18) });
   assert.ok(plain.build().box.max.y > m(36), 'bar stool seat at bar height');
+  // Carpet lies flat: a 12' x 32' stage carpet is not a 30-inch box that buries the stools.
+  for (const name of ["White Carpet (12' X 32')", "Sq. Ft. White Carpet - 12' x 32' Stage", 'Grey Rug 8x10']) {
+    assert.equal(gearKind(name), 'floor-cover', name);
+    const rug = new Kit();
+    buildGear(rug, { name, w: m(32 * 12), d: m(12 * 12) });
+    assert.ok(rug.build().box.max.y < m(1), `${name} lies flat`);
+  }
+  assert.notEqual(gearKind('Carpet Kicker'), 'floor-cover');
   // A white-wrapped truss carries cloth over the top and a skirt below the bottom chords.
   const bare = new Kit();
   buildGear(bare, { name: '12" Box Truss 5 ft', w: m(60), d: m(12), trim: m(240) });
@@ -344,6 +367,11 @@ assert.equal(throwRatio('Projector'), 1.5);
   assert.ok(wb.pieces.some((p) => p.material === 'fabric:linen'), 'wrap is white cloth');
   assert.equal(classify('12" Box Truss 5 ft White Wrap 2\' Skirt').category, 'truss');
   assert.equal(classify('Truss Cover 10\'').category, 'not-drawn');
+  // Hoists sit just above the truss with their chain up to the ceiling, so a
+  // motor never floats in the air on its own.
+  const hung = new Kit();
+  buildGear(hung, { name: '12" Box Truss 5 ft', w: m(60), d: m(12), trim: m(240), ceiling: m(360) });
+  assert.ok(Math.abs(hung.build().box.max.y - m(360)) < m(1), `hoist chain reaches the ceiling (${(hung.build().box.max.y / 0.0254).toFixed(0)} in)`);
 }
 
 // Old Room Viewer rooms drawn as plain lines: a closed outline is walls, a line
@@ -584,6 +612,25 @@ for (const deg of [40, 90, 180]) {
   const backward = chair(60 * FT, 30 * FT, 0); // turned 0: front +y, back to the stage
   // An early AI plan: the outline is turned 162 but the saved turn says 198.
   const mirrored = chair(40 * FT, 40 * FT, (162 * Math.PI) / 180, (198 * Math.PI) / 180);
+  // Steps set at 45 degrees in the stage's left corner, climbing in from the
+  // front-left (Bentley Cesium, Dec 22): the audience is up and to the right
+  // of them, so a guess would make them climb in from the wrong side.
+  const stepTurn = Math.PI / 4;
+  const steps = chair(6 * FT, 12 * FT, stepTurn);
+  (prims[prims.length - 1] as { owner: string }).owner = 'White Steps w/ Acrylic Handrail 24"';
+  {
+    const c = Math.cos(stepTurn);
+    const s = Math.sin(stepTurn);
+    const corner = (u: number, v: number) => [6 * FT + u * c - v * s, 12 * FT + u * s + v * c];
+    (prims[prims.length - 1] as { pts: number[] }).pts = [...corner(-2 * FT, -1.5 * FT), ...corner(2 * FT, -1.5 * FT), ...corner(2 * FT, 1.5 * FT), ...corner(-2 * FT, 1.5 * FT)];
+  }
+  // A speaker turned 90 degrees (as a turn in 3D does) keeps that turn: it
+  // faces sideways, not back at the audience.
+  const turnedSpeaker = id;
+  deck('QSC K12.2 Speaker', 90 * FT, 40 * FT, 1.5 * FT, 2 * FT);
+  turns[turnedSpeaker] = Math.PI / 2;
+  const plainSpeaker = id;
+  deck('QSC K12.2 Speaker', 95 * FT, 40 * FT, 2 * FT, 1.5 * FT);
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -593,11 +640,19 @@ for (const deg of [40, 90, 180]) {
     turns,
   };
   const room = readRoom(scene);
+  {
+    const st = room.items.find((it) => it.id === steps)!;
+    assert.equal(st.kind, 'stairs');
+    const f = st.facing - (stepTurn + Math.PI / 2);
+    assert.ok(Math.abs(Math.atan2(Math.sin(f), Math.cos(f))) < 1e-6, `angled steps climb from their turned front, got ${((st.facing * 180) / Math.PI).toFixed(0)} degrees`);
+  }
   const byId = new Map(room.items.map((it) => [it.id, it]));
   const near = (a: number, b: number) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < 1e-6;
   for (const c of centre) assert.ok(near(byId.get(c)!.facing, -Math.PI / 2) && byId.get(c)!.turnFromPlan, 'centre chairs face the stage, from their turn');
   for (const c of left) assert.ok(near(byId.get(c)!.facing, angled + Math.PI / 2), 'side-section chairs keep their 15 degree angle');
   assert.ok(near(byId.get(backward)!.facing, Math.PI / 2), 'a chair the plan turns backward shows backward');
+  const audienceWay = byId.get(plainSpeaker)!.facing;
+  assert.ok(near(byId.get(turnedSpeaker)!.facing, audienceWay + Math.PI / 2), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
   assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');
   assert.equal(chairFrontFromTurn(undefined, 0), null);
   assert.equal(chairFrontFromTurn(0.3, 0), null, '17 degrees off every side of the outline');
