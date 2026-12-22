@@ -343,6 +343,14 @@ assert.equal(throwRatio('Projector'), 1.5);
   const plain = new Kit();
   buildGear(plain, { name: 'Black Bar Stool', w: m(18), d: m(18) });
   assert.ok(plain.build().box.max.y > m(36), 'bar stool seat at bar height');
+  // Carpet lies flat: a 12' x 32' stage carpet is not a 30-inch box that buries the stools.
+  for (const name of ["White Carpet (12' X 32')", "Sq. Ft. White Carpet - 12' x 32' Stage", 'Grey Rug 8x10']) {
+    assert.equal(gearKind(name), 'floor-cover', name);
+    const rug = new Kit();
+    buildGear(rug, { name, w: m(32 * 12), d: m(12 * 12) });
+    assert.ok(rug.build().box.max.y < m(1), `${name} lies flat`);
+  }
+  assert.notEqual(gearKind('Carpet Kicker'), 'floor-cover');
   // A white-wrapped truss carries cloth over the top and a skirt below the bottom chords.
   const bare = new Kit();
   buildGear(bare, { name: '12" Box Truss 5 ft', w: m(60), d: m(12), trim: m(240) });
