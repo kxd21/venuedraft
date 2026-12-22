@@ -211,3 +211,32 @@ function scene(build: (rect: (owner: string, cx: number, cy: number, w: number, 
 }
 
 console.log('show health tests passed');
+
+// Steps: the top step meets the deck. Straight steps at the front, angled
+// steps on a corner, steps left short, and steps out in the room.
+{
+  const ids: Record<string, number> = {};
+  const plan = scene((rect, poly) => {
+    rect("Stage 32' x 12' x 24\"", 0, 0, 32 * FT, 12 * FT);
+    ids.good = rect('Stage Steps 24"', 0, -6 * FT - 1.5 * FT, 4 * FT, 3 * FT);
+    ids.short = rect('Stage Steps 24"', 10 * FT, -6 * FT - 1.5 * FT - 20 * IN, 4 * FT, 3 * FT);
+    // On the corner at 45 degrees, top edge centred on it.
+    const [cx, cy, c] = [16 * FT, -6 * FT, Math.SQRT1_2];
+    const at = (across: number, out: number) => [cx + c * across + c * out, cy + c * across - c * out];
+    ids.corner = poly('Stage Steps 24"', [...at(-2 * FT, 0), ...at(2 * FT, 0), ...at(2 * FT, 3 * FT), ...at(-2 * FT, 3 * FT)]);
+    ids.away = rect('Stage Steps 24"', 60 * FT, -60 * FT, 4 * FT, 3 * FT);
+  });
+  const room = readRoom(plan);
+  const health = showHealth(room);
+  const steps = health.checks.find((c) => c.id === 'steps')!;
+  assert.equal(steps.total, 3, 'steps out in the room are not steps to the stage');
+  const flagged = health.issues.filter((i) => i.check === 'steps');
+  assert.deepEqual(flagged.map((i) => i.ids[0]), [ids.short]);
+  assert.match(flagged[0]!.note, /20 in short of the stage/);
+  // With a turn saved in the plan, steps that climb away from the deck are caught.
+  const good = room.items.find((it) => it.id === ids.good)!;
+  good.turnFromPlan = true;
+  good.facing = Math.PI / 2;
+  assert.match(showHealth(room).issues.find((i) => i.ids[0] === ids.good)?.note ?? '', /turn them around/);
+}
+console.log('steps meet the stage: ok');

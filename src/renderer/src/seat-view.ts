@@ -789,7 +789,8 @@ export class SeatView {
   }
 
   /** Goes to a saved view: sits in its chair, or glides the overview camera there. */
-  goToView(view: SavedView): void {
+  /** `now` puts the camera there at once (a picture for the AI), with no glide. */
+  goToView(view: SavedView, now = false): void {
     this.clearHover();
     // A view saved with measurements shows them again (and they stay kept).
     if (view.pins?.length) {
@@ -827,6 +828,7 @@ export class SeatView {
       controls.target.copy(target);
       this.restoreControls();
     });
+    if (now && this.glide) this.glide.start = -Infinity;
     this.set({ viewId: view.id });
     this.refreshOverlay();
   }

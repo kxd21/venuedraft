@@ -12,7 +12,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { importGearPdf } from '../src/gear/import-pdf.js';
 import { loadBuffer } from '../src/format/index.js';
 import { buildScene, type Scene } from '../src/format/scene.js';
-import { compactReconcile, reconcile, type ReconcileReport } from '../src/gear/reconcile.js';
+import { compactReconcile, ledTiles, reconcile, type ReconcileReport } from '../src/gear/reconcile.js';
 import { compareNames, pipeLength, unitsPerItem, valanceDrop } from '../src/gear/match.js';
 import type { GearItem, GearList } from '../src/gear/model.js';
 
@@ -114,6 +114,17 @@ function names() {
   check('a case is not the speaker', compareNames('Kiva II Case', 'Kiva II array x8').score === 0);
   check('a 30\' drape is not an 8\' drape', compareNames("White Drape w/Pocket - 30'H x 10'W", "Drape 8'").score === 0);
   check('a 30\' drape is a 30\' drape', compareNames("White Drape w/Pocket - 30'H x 10'W", "Drape 30'").score > 0);
+  check('a mark left off still matches when the size agrees', compareNames('Chroma Q Color Force 72', 'Chroma-Q Color Force II 72').score > 0);
+  check('a Color Force 48 is not a 72', compareNames('Chroma Q Color Force 48', 'Chroma-Q Color Force II 72').score === 0);
+  check('a plain Kiva is not a Kiva II', compareNames('L-Acoustics Kiva', 'Kiva II array x8').score === 0);
+  check('SolaSpot Frame 1500 is a SolaFrame 1500', compareNames('SolaSpot Frame 1500 Fixture', 'High End Systems SolaFrame 1500').score > 0);
+  check('a SolaFrame case is not the light', compareNames('SolaFrame 1500 Case', 'High End Systems SolaFrame 1500').score === 0);
+  check('a monitor is a monitor whoever makes it', compareNames('27" Dell Computer Monitor', '27" Monitor').score > 0);
+  check('a display on a stand is the TV', compareNames('65" Samsung Standard TV', '65" Display on Floor Stand').score > 0);
+  check('a 55" DSM is a down stage monitor', compareNames('55" Down Stage Monitor Package', '55" DSM on Floor Stand').score > 0);
+  check('a 27" monitor is not a 65" TV', compareNames('65" Samsung Standard TV', '27" Monitor').score === 0);
+  check('a stage deck is a deck', compareNames("Intellistage 4' x 4' Stage Deck", 'IntelliStage 4\' x 4\' Deck 24"').score > 0);
+  check('a PTZ with its model left off', compareNames('Data Video 4K PTZ Camera', 'Datavideo PTC-200 PTZ Camera on Pipe Stand').score > 0);
   check('SB15m is not SB18', compareNames('L-Acoustics SB15M Subwoofer', 'SB18 sub').score === 0);
   check('K8.2 matches', compareNames('QSC K8.2 Speaker', 'QSC K8.2').score > 0);
   check('a plain chair is not a director\'s chair', compareNames("Director's Chair", 'Chair').score === 0);
@@ -214,6 +225,46 @@ function wrongShow() {
   check('pipe length from the drawing when the name has none', byWidth?.drawn === 7, byWidth);
 }
 
+/** Bentley Cesium, Dec 2026: a wing lost a column and two lights were drawn twice. */
+function ledAndCounts() {
+  const list: GearList = {
+    id: 'l2',
+    revision: 1,
+    title: 'Cesium',
+    departments: [
+      {
+        id: 'd1',
+        name: 'Video and lights',
+        items: [
+          item(580, 'INFiLED DB Pro 2.3mm LED Tile'),
+          item(6, 'SolaSpot Frame 1500', [item(6, 'SolaFrame 1500 Case'), item(6, 'SolaSpot Frame 1500 Fixture')]),
+          item(1, '(C18) Set of Paired Acrylic Steps w/ Handrail'),
+        ],
+      },
+    ],
+  };
+  const walls = (srColumns: number): Scene['inventory'] => [
+    { name: "SL LED Wall 27.9' W x 14.8' H", count: 1 },
+    { name: "SR LED Wall 27.9' W x 14.8' H", count: 1 },
+    { name: "SL LED Wing 13.1' W x 14.8' H", count: 8 },
+    { name: "SR LED Wing 13.1' W x 14.8' H", count: srColumns },
+    { name: "Center LED Wall 26.2' W x 13.1' H", count: 1 },
+    { name: 'White Steps w/ Acrylic Handrail 24"', count: 2 },
+    { name: 'INFiLED 2.3mm LED Tile Case', count: 10 },
+  ];
+  check('a 27.9 x 14.8 wall is 153 tiles', ledTiles("SL LED Wall 27.9' W x 14.8' H", 1)?.tiles === 153);
+  const good = reconcile(list, scene([...walls(8), { name: 'High End Systems SolaFrame 1500', count: 6 }]));
+  const led = good.rows.find((r) => r.kind === 'led');
+  check('578 tiles of 580 agrees, 2 spare', led?.status === 'match' && led.drawn === 578 && /2 spare/.test(led.reason ?? ''), led);
+  check('a set of paired steps is two', row(good, /Paired Acrylic Steps/)?.status === 'match', row(good, /Steps/));
+  check('nothing else is off', good.missingOnList === 0 && good.countMismatch === 0 && good.missingOnPlan === 0, good.rows);
+  const bad = reconcile(list, scene([...walls(7), { name: 'High End Systems SolaFrame 1500', count: 8 }]));
+  const lost = bad.rows.find((r) => r.kind === 'led');
+  check('a lost wing column is caught', lost?.status === 'count' && /SR LED Wing.* 1 column narrower/.test(lost.reason ?? ''), lost);
+  const sola = row(bad, /Frame 1500 Fixture/);
+  check('8 drawn for 6 pulled is caught', sola?.status === 'count' && /2 more on the plan/.test(sola.reason ?? ''), sola);
+}
+
 async function realJob() {
   const PDF = '/Users/princedavidthompson/Downloads/Spring Gala 2026 - Example City.pdf';
   const PLAN = '/Volumes/Prince/Roomviewer/Data/Riverbend Hall 2026 Main Stage - (Riverbend Convention Center).rv4';
@@ -234,6 +285,7 @@ async function main() {
   names();
   rightShow();
   wrongShow();
+  ledAndCounts();
   await realJob();
   let failed = 0;
   for (const [n, ok, d] of checks) {

@@ -82,6 +82,22 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - White valance on a pull sheet means a dressed pipe or truss line somewhere: find it in the photos (usually perimeter pipes on the side walls).
 - Small dark shapes near the ceiling in photos are usually lights on a pipe, not speakers; check the pull sheet first.
 
+## Rebuilding a real show
+Photos of the built show, a pull sheet and a CAD drawing disagree. Every mistake below was made on a real rebuild.
+1. Trust, in this order: what the user says, photos of the built show, the pull sheet for how many, the drawing for sizes and starting positions. A drawing is what was planned; photos are what was built. Where they disagree, follow the photos and tell the user.
+2. Start from the drawing with read_pdf_plan and place_pdf_blocks, then correct it from the photos.
+3. Never place from a photo by eye. match_photo {path} shows the photo with a pixel grid; give 6 or more marks and measure the spot where each thing meets the floor. ids outlines plan items on the photo: if the outline misses the real thing, the plan is wrong. For hung gear and screen undersides, measure with the item's xFt and yFt: the reply gives its height, and a large offPx means the spot is wrong. Check anything you move in a second photo from another side.
+4. Look at every corner of every photo with region: floor lights beside the steps, wedges, bases under screens, pipes and valance near the ceiling, truss behind the walls. List what you see, then find each one on the pull sheet.
+5. Counts come from the pull sheet. When the count is already met, move the one you have; do not add another. LED walls are counted in 500 mm tiles: gear_list compare adds them up and catches a wall missing a column.
+6. Say where each item came from: source on place_items, or evidence {ids, source, note}. If neither a photo, the pull sheet, the drawing nor the user shows it, leave it out or mark it "guess", and tell the user about every guess.
+7. Shows are usually symmetric. After fixing one side, do the other, then compare the two counts.
+8. Ids shift after edits. Before you delete or move by id, get_object it and check the name and the spot.
+9. Before you say it is done: gear_list compare, show_health and check_space, and fix or explain every line. Then match_photo from at least two photos and compare the pictures. No clashes and a good score do not mean it looks like the show.
+10. When the user corrects something, look for the same mistake elsewhere in the plan before you reply. If you are not sure what they mean ("no truss behind the wall" can mean remove it or it is missing), check the photo, then ask once.
+11. Hung gear (speaker hangs, truss, screens): one photo cannot say how far away it is. measure_photos takes the same point in two photos from different places and gives its spot and height. On a symmetric show the second photo may show the twin on the other side (twin: true).
+12. Uplights and anything else around the room: place_perimeter {name, count} with the pull sheet count. Do not work the spacing out by hand.
+13. Pieces that come and go between sets (water tables, lecterns, panel chairs): stage_sets. Draw a piece that waits in the wings in both spots, each with its own sets, and it is counted once. Then stage_sets show each set, and check_space with set, before you say it is done.
+
 ## Example: a 300-seat banquet with a stage
 1. new_plan {name: "Gala", widthFt: 80, depthFt: 120}
 2. add_stage {xFt: 40, yFt: 114, widthFt: 32, depthFt: 12}   (against the bottom wall, audience above)

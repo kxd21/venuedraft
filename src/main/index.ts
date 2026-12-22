@@ -18,7 +18,8 @@ import {
   renameVersion,
   saveVersion,
 } from './version-store.js';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { cleanSets } from '../format/sets.js';
 import { autoUiScale, parseUiScaleMode, uiZoomFor, type UiScaleMode } from './ui-scale.js';
 import { join, dirname, basename, extname, isAbsolute } from 'node:path';
 import { readdir, readFile, stat, mkdir, unlink } from 'node:fs/promises';
@@ -314,6 +315,8 @@ import {
   type RecoveryEntry,
 } from './recovery.js';
 import { buildStableSchedule, setStableScheduleField } from './schedule-metadata.js';
+import { PHOTO_LONG_SIDE } from '../format/photo-match.js';
+import { readPhotoFile, storedPixel, uprightBitmap, uprightSize } from './photo-file.js';
 import { createBlankPlan, ROOM_PRESETS } from '../format/blank.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
@@ -391,6 +394,8 @@ import {
   editFloors,
   setActiveFloor,
   assignFloor,
+  assignSets,
+  sceneToBring,
   addFloorLink,
   linkFloors,
   placedIdsForFloors,
@@ -2403,6 +2408,7 @@ const RESULT_CHANNELS = new Set([
   'plan:floors-edit',
   'plan:floor-active',
   'plan:floor-assign',
+  'plan:sets-assign',
   'plan:floor-link-add',
   'plan:floor-link',
   'plan:chairs-of-tables',
@@ -2505,6 +2511,22 @@ function agentUiRequest(op: string, args: Record<string, unknown>): Promise<unkn
   });
 }
 
+/** Windows whose page has answered: until then a plan sent to one is lost. */
+const agentReadyWindows = new Set<number>();
+
+/** Waits for a window that is still loading, so a plan opened right at launch shows. */
+async function agentWindowReady(): Promise<void> {
+  const until = Date.now() + 20_000;
+  for (let target = agentTargetWindow(); target && !agentReadyWindows.has(target.webContents.id) && Date.now() < until; target = agentTargetWindow()) {
+    const id = target.webContents.id;
+    const answered = await Promise.race([
+      agentUiRequest('view.set', {}).then(() => true, () => false),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 400)),
+    ]);
+    if (answered) agentReadyWindows.add(id);
+  }
+}
+
 ipcMain.on('agent:ui-reply', (event, id: unknown, reply: unknown) => {
   if (!planContexts.has(event.sender.id) || typeof id !== 'string') return;
   const done = agentUiWaits.get(id);
@@ -2536,11 +2558,63 @@ async function rasterizeSvg(svg: string, width: number): Promise<Buffer> {
       '</body></html>';
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     await new Promise((resolve) => setTimeout(resolve, 120));
-    const image = await win.webContents.capturePage({ x: 0, y: 0, width, height });
-    return image.toPNG();
+    // While the 3D view is drawing hard the first try can fail (UnknownVizError).
+    for (let tries = 1; ; tries++) {
+      try {
+        const image = await win.webContents.capturePage({ x: 0, y: 0, width, height });
+        if (!image.isEmpty() || tries >= 8) return image.toPNG();
+      } catch (error) {
+        if (tries >= 8) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250 * tries));
+    }
   } finally {
     win.destroy();
   }
+}
+
+/**
+ * Part of a picture, the right way up, as a JPEG. `region` is in the pixels
+ * assistants use: the upright picture scaled to PHOTO_LONG_SIDE.
+ */
+function drawPhoto(
+  bytes: Buffer,
+  orientation: number,
+  region: { x1: number; y1: number; x2: number; y2: number } | null,
+  maxPx: number,
+): { href: string; width: number; height: number } {
+  let image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) throw new Error('that picture could not be read; export it as a JPEG');
+  const stored = image.getSize();
+  const upright = uprightSize(stored.width, stored.height, orientation);
+  const scale = PHOTO_LONG_SIDE / Math.max(upright.width, upright.height);
+  const size = { width: Math.round(upright.width * scale), height: Math.round(upright.height * scale) };
+  if (region) {
+    const corner = (x: number, y: number) =>
+      storedPixel(
+        Math.max(0, Math.min(upright.width - 1, Math.round(x / scale))),
+        Math.max(0, Math.min(upright.height - 1, Math.round(y / scale))),
+        stored.width,
+        stored.height,
+        orientation,
+      );
+    const [a, b] = [corner(region.x1, region.y1), corner(region.x2, region.y2)];
+    image = image.crop({
+      x: Math.min(a[0], b[0]),
+      y: Math.min(a[1], b[1]),
+      width: Math.max(1, Math.abs(a[0] - b[0])),
+      height: Math.max(1, Math.abs(a[1] - b[1])),
+    });
+  }
+  const now = image.getSize();
+  const shrink = maxPx / Math.max(now.width, now.height);
+  if (shrink < 1) image = image.resize({ width: Math.round(now.width * shrink), height: Math.round(now.height * shrink), quality: 'best' });
+  if (orientation > 1) {
+    const flat = image.getSize();
+    const turned = uprightBitmap(image.toBitmap(), flat.width, flat.height, orientation);
+    image = nativeImage.createFromBitmap(turned.pixels, { width: turned.width, height: turned.height });
+  }
+  return { href: `data:image/jpeg;base64,${image.toJPEG(82).toString('base64')}`, ...size };
 }
 
 function agentOutputPath(path: unknown, extension: string): string {
@@ -2605,6 +2679,11 @@ const agentToolDispatch = createAgentDispatcher({
     return scheduleToCsv(schedule, placementElevations(session));
   },
   gearState: () => gearState(),
+  photo: async (path, region, maxPx) => {
+    const facts = readPhotoFile(await readFile(path));
+    return { ...drawPhoto(facts.image, facts.orientation, region, maxPx), lensMm: facts.lensMm };
+  },
+  shrinkPicture: (png, maxPx) => drawPhoto(png, 1, null, maxPx),
   allowFile: (path, extensions) => {
     let target = String(path ?? '').trim();
     if (target.startsWith('~/')) target = join(app.getPath('home'), target.slice(2));
@@ -2810,6 +2889,7 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
     };
   }
   if (tool === 'place_pdf_blocks') return placePdfBlocks(args);
+  await agentWindowReady();
   const ctx = agentWindowContext();
   if (!ctx) return agentToolDispatch(tool, args);
   return withPlanContext(ctx, () => agentToolDispatch(tool, args));
@@ -7305,7 +7385,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const list = gear?.lists[listIndex];
     if (!list || !session) return null;
     const show = await showLinkState(session.path, gear?.path);
-    return reconcile(list, session.scene, {
+    return reconcile(list, sceneToBring(session), {
       planId: show.manifest?.id,
       planRevision: session.revision,
       planPath: session.path,
@@ -7325,7 +7405,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
       const list = lists[Number.isSafeInteger(listIndex) && listIndex >= 0 ? listIndex : 0];
       if (!list) return null;
-      return reconcile(list, session.scene, { planRevision: session.revision, planPath: session.path });
+      return reconcile(list, sceneToBring(session), { planRevision: session.revision, planPath: session.path });
     },
   );
 
@@ -9010,6 +9090,30 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
     const r = setActiveFloor(key);
     return r.ok ? { ok: true, active: r.active, note: r.note } : r;
+  });
+
+  /** Which stage sets items are there for: one undo step, sidecar only. */
+  handle('plan:sets-assign', async (_event, changes: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    const change = new Map<number, string[]>();
+    for (const row of Array.isArray(changes) ? changes : []) {
+      if (Array.isArray(row) && Number.isFinite(row[0])) change.set(Number(row[0]), cleanSets(row[1]));
+    }
+    if (!change.size) return { ok: false, reason: 'nothing to change' };
+    let note: string | undefined;
+    const result = applyEdit(
+      () => {
+        const r = assignSets(s, change, unitSystem());
+        note = r.note;
+        return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
+      },
+      { sidecarOnly: true },
+    );
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'sets');
+    return { ok: true, note, doc: describe(s) };
   });
 
   handle('plan:floor-assign', async (_event, ids: number[], key: unknown) => {

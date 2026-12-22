@@ -20,9 +20,10 @@ const UNITS_PER_MM = 10 / 25.4;
 /**
  * Names that mean an LED video wall (not an LED light): "Center LED Wall",
  * "SL LED Wing", "LED video wall", "LED tile". The 3D view and the Front/Side
- * views stand these up at the height their name gives.
+ * views stand these up at the height their name gives. The boxes tiles travel in
+ * ("LED Tile Case") and the racks that feed them are not walls.
  */
-export const LED_WALL = /\bled\s*(video\s*)?(walls?|wings?|tiles?|screens?|columns?|panels?)\b|\bvideo\s*wall\b/i;
+export const LED_WALL = /^(?!.*\b(?:cases?|carts?|crates?|racks?|dolly)\b).*(?:\bled\s*(video\s*)?(walls?|wings?|tiles?|screens?|columns?|panels?)\b|\bvideo\s*wall\b)/i;
 
 /** Plan depth of an LED wall: the cabinets plus their frame, 6in, in file units. */
 export const LED_DEPTH = 6 * 10;
