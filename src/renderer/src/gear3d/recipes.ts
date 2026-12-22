@@ -216,7 +216,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       return true;
     case 'truss':
       if (isFlownPipe(name)) pipeBatten(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
-      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted, input.ceiling);
       return true;
     case 'truss-base':
       trussTower(k, w, d, input.trim ?? 16 * FT);
@@ -1076,7 +1076,7 @@ function pipeBatten(k: Kit, w: number, d: number, trim: number, name: string, mo
 /** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
 export const TRUSS_WRAP = /\bwrap(ped)?\b|\bscrim\b|\bcover(ed)?\b|\bskirt(ed)?\b|\bspandex\b|\bsleeve\b/i;
 
-function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
+function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false, ceiling?: number): void {
   const along = Math.max(w, d);
   const size = trussSize(name, w, d);
   const turn = d > w ? 90 : 0;
@@ -1112,10 +1112,16 @@ function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted
       k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
       k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: chord });
     }
-    // Chain hoists at the ends, up towards the ceiling (none when lifts carry it).
-    if (!mounted) for (const x of [-along / 2 + size, along / 2 - size]) {
-      k.rod([x, size, 0], [x, size + 1.2, 0], 0.005, { mat: 'metal:silver' });
-      k.box(0.18, 0.28, 0.2, { at: [x, size + 1.2, 0], mat: 'matte:black', r: 0.02 });
+    // Chain hoists at the ends (none when lifts carry it): the motor sits just
+    // above the truss and its chain runs up to the ceiling, as at a show. A
+    // motor drawn up in the air with no chain reads as a floating speaker.
+    if (!mounted) {
+      const top = ceiling != null && ceiling > trim + 0.5 ? ceiling - (trim - size) : size + 1.5;
+      for (const x of [-along / 2 + size, along / 2 - size]) {
+        k.rod([x, size, 0], [x, size + 0.12, 0], 0.012, { mat: 'metal:grey' });
+        k.box(0.2, 0.3, 0.22, { at: [x, size + 0.12, 0], mat: 'matte:black', r: 0.02 });
+        k.rod([x, size + 0.42, 0], [x, top, 0], 0.01, { mat: 'metal:grey' });
+      }
     }
   });
 }

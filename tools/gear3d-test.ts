@@ -344,6 +344,11 @@ assert.equal(throwRatio('Projector'), 1.5);
   assert.ok(wb.pieces.some((p) => p.material === 'fabric:linen'), 'wrap is white cloth');
   assert.equal(classify('12" Box Truss 5 ft White Wrap 2\' Skirt').category, 'truss');
   assert.equal(classify('Truss Cover 10\'').category, 'not-drawn');
+  // Hoists sit just above the truss with their chain up to the ceiling, so a
+  // motor never floats in the air on its own.
+  const hung = new Kit();
+  buildGear(hung, { name: '12" Box Truss 5 ft', w: m(60), d: m(12), trim: m(240), ceiling: m(360) });
+  assert.ok(Math.abs(hung.build().box.max.y - m(360)) < m(1), `hoist chain reaches the ceiling (${(hung.build().box.max.y / 0.0254).toFixed(0)} in)`);
 }
 
 // Old Room Viewer rooms drawn as plain lines: a closed outline is walls, a line
