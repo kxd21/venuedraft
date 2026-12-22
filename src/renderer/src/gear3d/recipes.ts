@@ -12,12 +12,16 @@
 
 import { UNITS_PER_INCH } from '../../../format/units.js';
 import type { Category } from '../../../inventory/classify.js';
+import { LED_WALL, arcCentreLine, ledCurveFromName } from '../../../format/led.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
 import { FT, IN, Kit } from './kit.js';
+import { modelKind } from '../gear-models.js';
+import { PIPE_BATTEN, isFlownPipe, pipeValanceFt } from '../../../inventory/flown-pipe.js';
+import { buildModel } from './models3d.js';
 
 const DEG = Math.PI / 180;
 
-export type GearKind = Category | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
+export type GearKind = Category | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
 
 
 /** Building columns and posts in old Room Viewer plans (not column speakers). */
@@ -40,6 +44,16 @@ const MIC_STAND = /\bmic(rophone)?\s*stand|\bboom\s*stand|\bboom\b|^\s*microphon
 const LOUNGE = /\bsofa\b|\bcouch\b|love\s*seat|\bsettee\b|\blounge\b|\bclub\s*chair|\barm\s*chair|\boversize\s*chair/i;
 
 /** Downstage / confidence monitors: floor wedges that face the stage. */
+/** Decks that are not rectangles: drawn from their plan outline. */
+const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
+/** Floor coverings: they lie flat on the floor or deck, they are not boxes. */
+const FLOOR_COVER = /\b(carpet|rug|runner|marley|turf)\b(?!\s*(kicker|tape|cleaner|covers?)\b)/i;
+/** Hard surrounds and fascia panels (a "White DSM Hardset Surround"). */
+const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
+/** Fills and foldback set straight on the floor or the stage lip, with no tripod. */
+const FLOOR_SPEAKER = /\b(front|lip|center|centre|in)\s*-?\s*fills?\b|\bfold\s*-?\s*back\b|\bwedges?\b|\blip\s*fill/i;
+/** A speaker on a pole over a sub ("K8.2 on Sub Pole"): a bare pole, no tripod legs. */
+export const POLE_SPEAKER = /\b(sub\s*-?\s*)?pole\s*-?\s*mount(ed)?\b|\bon\s+(an?\s+)?(sub\s*-?\s*)?pole\b|\bsub\s*-?\s*pole\b/i;
 const CONFIDENCE = /\bconfidence\b|\bdsm\b|down\s*stage\s*monitor|\bfloor\s*monitor|\bcomfort\s*monitor|\bprompter\s*monitor/i;
 
 export interface RecipeInput {
@@ -62,6 +76,8 @@ export interface RecipeInput {
   tilt?: number;
   /** For a line array flown from a lift: the height (m) of the lift's arm. */
   mountTop?: number;
+  /** A curved LED wall's column that carries one of the wall's truss towers. */
+  ledTower?: boolean;
 }
 
 /** Height the name gives, in metres, or null. */
@@ -71,6 +87,16 @@ export function heightFromName(name: string): number | null {
 }
 
 export function gearKind(name: string): GearKind {
+  // "White Carpet (12' X 32')" is a floor covering, even when it names the stage it covers.
+  if (FLOOR_COVER.test(name) && !/\bshoe\b/i.test(name)) return 'floor-cover';
+  if (LED_WALL.test(name)) return 'led-wall';
+  // A flown lighting pipe (perimeter pipe, batten), often dressed with a valance.
+  if (isFlownPipe(name)) return 'truss';
+  // "White Wrap 2' Skirt" reads as a table skirt to the classifier; a truss is still a truss.
+  if (TRUSS_WRAP.test(name) && /\btruss\b/i.test(name) && !/\btower|\bbase\b|\bupright|\btree\b|\bgoal\s*post/i.test(name)) return 'truss';
+  // A DSM surround or stage fascia is the panel that hides the monitors, not
+  // a monitor: drawn as a plain panel in its own colour.
+  if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
   if (CONFIDENCE.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
@@ -80,6 +106,9 @@ export function gearKind(name: string): GearKind {
   if (STAGE_BOX.test(name)) return 'stage-box';
   if (MIC_STAND.test(name)) return 'mic-stand';
   if (RACK.test(name)) return 'rack';
+  // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
+  const model = modelKind(name);
+  if (model) return model;
   const c = elevationCategory(name);
   return c === 'not-drawn' ? 'generic' : c;
 }
@@ -104,9 +133,14 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
   // are elevation drawings placed on the plan, not gear on the floor; windows
   // and outlets are drawn on the walls in plan only.
   if (isPlanOnlySymbol(name)) return false;
+  // Named models with a look of their own (gear-models.ts): SB15m, MAC Aura PXL, QL5, URSA...
+  if (buildModel(k, { name, kind, w, d, hung: input.hung, tilt: input.tilt, mounted: input.mounted })) return true;
   switch (kind) {
     case 'door':
       return false;
+    case 'floor-cover':
+      k.box(w, 0.012, d, { at: [0, 0, 0], mat: /\bwhite|ivory|cream\b/i.test(name) ? 'carpet:white' : 'carpet:carpet' });
+      return true;
     case 'chair':
       chair(k, w, d, name);
       return true;
@@ -120,10 +154,10 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       desk(k, w, d);
       return true;
     case 'riser':
-      riser(k, w, d, heightFromName(name) ?? 24 * IN);
+      riser(k, w, d, heightFromName(name) ?? 24 * IN, /\bwhite\b/i.test(name), TRIANGLE.test(name) ? input.outline : undefined);
       return true;
     case 'stairs':
-      stairs(k, w, d, heightFromName(name) ?? 24 * IN);
+      stairs(k, w, d, heightFromName(name) ?? 24 * IN, /\bwhite\b/i.test(name));
       return true;
     case 'podium':
       podium(k, w, d, name);
@@ -133,6 +167,9 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       return true;
     case 'flat-panel':
       flatPanel(k, w, d);
+      return true;
+    case 'led-wall':
+      ledWall(k, w, d, name, input.ledTower);
       return true;
     case 'confidence-monitor':
       confidenceMonitor(k, w, d);
@@ -150,7 +187,8 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       if (LINE_ARRAY.test(name) && input.mounted && input.mountTop) liftedArray(k, w, d, name, input.mountTop);
       else if (LINE_ARRAY.test(name)) lineArray(k, w, d, name, input.trim ?? 16 * FT);
       else if (COLUMN_SPEAKER.test(name)) columnSpeaker(k, w, d, name);
-      else if (input.mounted) speakerCabinet(k, w, Math.max(Math.min(w, d) * 1.6, 20 * IN), d);
+      else if (!input.mounted && POLE_SPEAKER.test(name)) poleSpeaker(k, w, d);
+      else if (input.mounted || FLOOR_SPEAKER.test(name)) speakerCabinet(k, w, Math.max(Math.min(w, d) * 1.6, 20 * IN), d);
       // Big boxes are ground-stacked on a low dolly, not put on a tripod.
       else if (GROUND_STACK.test(name) || Math.max(w, d) >= 27 * IN) {
         k.box(w * 0.95, 0.1, d * 0.95, { mat: 'matte:#222', r: 0.01 });
@@ -187,7 +225,8 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       lightTree(k, name, w, d, !input.mounted);
       return true;
     case 'truss':
-      truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      if (isFlownPipe(name)) pipeBatten(k, w, d, input.trim ?? 16 * FT, name, input.mounted);
+      else truss(k, w, d, input.trim ?? 16 * FT, name, input.mounted, input.ceiling);
       return true;
     case 'truss-base':
       trussTower(k, w, d, input.trim ?? 16 * FT);
@@ -226,7 +265,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
 
 function chair(k: Kit, w: number, d: number, name: string): void {
   if (LOUNGE.test(name)) return lounge(k, w, d, name);
-  if (/\bstool\b|\bbar\s*chair|\bhigh\s*chair|\bcounter\s*chair/i.test(name)) return stool(k, w, d, name);
+  if (/stools?\b|\bbar\s*chair|\bhigh\s*chair|\bcounter\s*chair/i.test(name)) return stool(k, w, d, name);
   const chiavari = /chiavari/i.test(name);
   const frame = chiavari ? 'metal:gold' : 'metal:chrome';
   const pad = /white/i.test(name) ? 'fabric:ivory' : chiavari ? 'fabric:ivory' : 'fabric:charcoal';
@@ -284,8 +323,13 @@ function lounge(k: Kit, w: number, d: number, name: string): void {
   k.array(n, [cw, 0, 0], (k) => k.cushion(cw - 0.01, 0.13, d - 7 * IN - 0.02, { at: [0, seat - 0.1, 3.5 * IN], mat: pad, puff: 4 }));
 }
 
-/** Bar stool for stage panels: 30″ seat on a chrome frame with a foot ring. */
+/**
+ * Bar stool for stage panels: 30″ seat on a chrome frame with a foot ring.
+ * "Executive", "Highback" or "wood" names get the upholstered high-back stool
+ * on four dark wood legs with footrest rails, as rented for panel stages.
+ */
 function stool(k: Kit, w: number, d: number, name: string): void {
+  if (/\bexecutive\b|high\s*-?\s*back|\bwood(en)?\b|\bwalnut\b|\bespresso\b/i.test(name)) return highbackStool(k, w, d, name);
   const frame = 'metal:chrome';
   const pad = /white/i.test(name) ? 'satin:#efece6' : 'satin:#1d1d1d';
   const seat = 30 * IN;
@@ -297,6 +341,27 @@ function stool(k: Kit, w: number, d: number, name: string): void {
   k.box(r * 1.5, 0.012, 0.012, { at: [0, 0.3, -r * 0.75], mat: frame });
   k.cushion(r * 1.6, 0.07, r * 1.6, { at: [0, seat - 0.05, 0], mat: pad, puff: 5 });
   k.group({ at: [0, seat + 0.05, -r * 0.7], rot: [-10, 0, 0] }, (k) => k.cushion(r * 1.5, 0.28, 0.05, { mat: pad, puff: 5 }));
+}
+
+function highbackStool(k: Kit, w: number, d: number, name: string): void {
+  const pad = /\bblack\b|\bbrown\b/i.test(name) && !/white|ivory|cream/i.test(name) ? 'satin:#2a2523' : 'satin:#efece6';
+  const wood = 'wood:walnut';
+  const seat = 30 * IN;
+  const top = 44 * IN;
+  const leg = 1.75 * IN;
+  const hx = w / 2 - leg / 2 - 0.01;
+  const hz = d / 2 - leg / 2 - 0.01;
+  // Four straight square legs, rails all round at footrest height.
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+    k.box(leg, seat - 0.08, leg, { at: [sx * hx, 0, sz * hz], mat: wood });
+  }
+  k.box(w - 0.04, 0.03, 0.03, { at: [0, 0.3, hz], mat: wood });
+  k.box(w - 0.04, 0.03, 0.03, { at: [0, 0.3, -hz], mat: wood });
+  k.mirrorX((k) => k.box(0.03, 0.03, d - 0.04, { at: [hx, 0.3, 0], mat: wood }));
+  // Seat box and tall upholstered back.
+  k.box(w, 0.06, d, { at: [0, seat - 0.12, 0], mat: wood });
+  k.cushion(w, 0.08, d - 0.02, { at: [0, seat - 0.07, 0.01], mat: pad, puff: 5 });
+  k.cushion(w - 0.02, top - seat - 0.02, 0.07, { at: [0, seat, -d / 2 + 0.04], mat: pad, puff: 4 });
 }
 
 /** Linen to the floor, as most event rounds are dressed. Cocktail rounds stand at 42″. */
@@ -354,7 +419,21 @@ function desk(k: Kit, w: number, d: number): void {
   k.box(w - 0.1, 0.35, 0.015, { at: [0, 29 * IN - 0.38, -d / 2 + 0.04], mat: 'matte:black' });
 }
 
-function riser(k: Kit, w: number, d: number, h: number): void {
+function riser(k: Kit, w: number, d: number, h: number, white = false, shape?: Array<[number, number]>): void {
+  if (shape && shape.length >= 3) {
+    // A triangle (or other cut) deck: its own outline, solid, white or black.
+    k.slab(shape, h, { mat: white ? 'matte:white' : 'matte:ink' });
+    return;
+  }
+  if (white) {
+    // "White" in the name: a white hard surround (framed panels, no pleats)
+    // and a white top, as for a stage with a white surround package and
+    // white carpet, or the white base an LED wall stands on.
+    k.box(w, 0.02, d, { at: [0, h - 0.02, 0], mat: 'carpet:white', r: 0.004 });
+    k.box(w, h - 0.02, d, { mat: 'matte:white', r: 0.003 });
+    k.box(w + 0.004, 0.012, 0.012, { at: [0, h - 0.012, d / 2], mat: 'metal:aluminium', r: 0.002 });
+    return;
+  }
   // Deck, grey carpet top, black pleated skirt on all four sides.
   k.box(w, 0.02, d, { at: [0, h - 0.02, 0], mat: 'carpet:carpet', r: 0.004 });
   k.box(w - 0.02, h - 0.02, d - 0.02, { mat: 'matte:ink', r: 0.002 });
@@ -368,13 +447,14 @@ function riser(k: Kit, w: number, d: number, h: number): void {
   k.box(w + 0.004, 0.012, 0.012, { at: [0, h - 0.012, d / 2], mat: 'metal:aluminium', r: 0.002 });
 }
 
-function stairs(k: Kit, w: number, d: number, h: number): void {
+function stairs(k: Kit, w: number, d: number, h: number, white = false): void {
   const steps = Math.max(1, Math.round(h / (7.5 * IN)));
   const run = d / steps;
   for (let i = 0; i < steps; i++) {
     const top = (h * (i + 1)) / steps;
     // Step i is nearest the front (+z) at the bottom.
-    k.box(w, top, run, { at: [0, 0, d / 2 - run * (i + 0.5)], mat: i === steps - 1 ? 'carpet:carpet' : 'matte:ink', r: 0.004 });
+    const mat = white ? (i === steps - 1 ? 'carpet:white' : 'matte:white') : i === steps - 1 ? 'carpet:carpet' : 'matte:ink';
+    k.box(w, top, run, { at: [0, 0, d / 2 - run * (i + 0.5)], mat, r: 0.004 });
     k.box(w, 0.012, 0.015, { at: [0, top - 0.012, d / 2 - run * i], mat: 'metal:aluminium', r: 0.002 });
   }
   // Handrail on one side: a post at each end and a rail 34″ above the nosings.
@@ -450,6 +530,119 @@ function screen(k: Kit, w: number, _d: number, name: string): void {
   });
 }
 
+/**
+ * An LED video wall (or one column of a curved one): black cabinets standing
+ * from the item's base to the height its name gives, lit content on the front
+ * (+z), seams every 500mm, and ground support behind: silver 12" box-truss
+ * towers on base plates, as LED walls stand at shows (Prince's photos of the
+ * Bentley Cesium walls). A wide wall draws its own towers about every 8 ft; a
+ * narrow column of a curved wall draws one only when `tower` is set (the 3D
+ * view picks every third column), and is drawn a little wider so the faceted
+ * curve reads as one face with no gaps.
+ */
+function ledWall(k: Kit, w: number, d: number, name: string, tower?: boolean): void {
+  const h = heightFromName(name) ?? 9 * FT;
+  const curve = ledCurveFromName(name);
+  if (curve != null) {
+    curvedLedWall(k, w, d, name, h, (curve * Math.PI) / 180);
+    return;
+  }
+  const cab = Math.min(Math.max(d * 0.5, 0.06), 0.12);
+  const front = d / 2;
+  const column = w < 1.2;
+  // Curve columns meet at an angle: a small overlap closes the V-gaps.
+  const fw = column ? w + 0.06 : w;
+  k.box(fw, h, cab, { at: [0, 0, front - cab / 2], mat: 'satin:black', r: 0.004 });
+  k.box(fw - 0.004, h - 0.004, 0.004, { at: [0, 0.002, front + 0.002], mat: 'led:white', r: 0 });
+  // Seams between 500mm cabinets.
+  const tile = 0.5;
+  for (let y = tile; y < h - 0.05; y += tile) k.box(fw, 0.006, 0.003, { at: [0, y - 0.003, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
+  for (let x = -w / 2 + tile; x < w / 2 - 0.05; x += tile) k.box(0.006, h, 0.003, { at: [x, 0, front + 0.005], mat: 'matte:#0b0b0b', r: 0 });
+  // Ground support: 12" box-truss towers behind the cabinets.
+  const size = 12 * IN;
+  const z = front - cab - size / 2 - 0.03;
+  const xs: number[] = [];
+  if (!column) {
+    const span = Math.max(w - 2 * 0.45, 0);
+    const n = Math.max(2, Math.round(span / (8 * FT)) + 1);
+    for (let i = 0; i < n; i++) xs.push(-span / 2 + (span * i) / (n - 1));
+  } else if (tower) xs.push(0);
+  for (const x of xs) k.group({ at: [x, 0, z] }, (k) => trussTower(k, size, size, h));
+}
+
+/** Panel width a name gives ("19.7' W"), in metres, or null. */
+function nameWidth(name: string): number | null {
+  const m = /(\d+(?:\.\d+)?)\s*(['’]|ft|feet|["”]|in|mm|m)\s*w\b/i.exec(name);
+  if (!m) return null;
+  const v = Number(m[1]);
+  if (!(v > 0)) return null;
+  const unit = m[2]!.toLowerCase();
+  return unit === 'mm' ? v / 1000 : unit === 'm' ? v : /in|"|”/.test(unit) ? v * IN : v * FT;
+}
+
+/**
+ * A curved LED wall drawn from one plan item ("SL LED Wing 19.7' W x 13.1' H
+ * Curved 40°"): real 500mm cabinet columns laid along the arc, each turned to
+ * it, so the face reads as one continuous bend, with truss towers behind
+ * turned with it about every 8 ft. The plan item's w is the chord and d the
+ * depth of the bent band (sag plus the cabinets), so the arc is fitted in
+ * that box: for a positive curve the ends touch the front, the middle the
+ * back; a negative curve the other way round. The named width is measured
+ * along the face.
+ */
+function curvedLedWall(k: Kit, w: number, d: number, name: string, h: number, curve: number): void {
+  const half = Math.abs(curve) / 2;
+  // Chord over arc length for this bend.
+  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
+  const named = nameWidth(name);
+  // Trust the name unless it disagrees with the drawn chord (an edited item).
+  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const tile = 0.5;
+  const count = Math.max(1, Math.round(length / tile));
+  const pts = arcCentreLine(length, curve, count);
+  const cab = 0.08;
+  // The face line's frontmost point sits just inside the front of the box
+  // (the face plate and seams stand proud of it).
+  const frontY = Math.max(...pts.map((p) => p.y));
+  const shift = d / 2 - 0.008 - frontY;
+  for (let i = 0; i < count; i++) {
+    const a = pts[i]!;
+    const b = pts[i + 1]!;
+    const seg = Math.hypot(b.x - a.x, b.y - a.y);
+    const turn = Math.atan2(b.y - a.y, b.x - a.x);
+    // Neighbours meet at an angle: a small overlap closes the V-gaps.
+    const cw = seg + 0.012;
+    // Plan +y (the audience) is the recipe's +z; turning by -turn about y
+    // lays the column's x along the arc.
+    k.group({ at: [(a.x + b.x) / 2, 0, (a.y + b.y) / 2 + shift], ry: (-turn * 180) / Math.PI }, (k) => {
+      k.box(cw, h, cab, { at: [0, 0, -cab / 2], mat: 'satin:black', r: 0.004 });
+      k.box(cw - 0.004, h - 0.004, 0.004, { at: [0, 0.002, 0.002], mat: 'led:white', r: 0 });
+      for (let y = tile; y < h - 0.05; y += tile) k.box(cw, 0.006, 0.003, { at: [0, y - 0.003, 0.005], mat: 'matte:#0b0b0b', r: 0 });
+      if (i > 0) k.box(0.006, h, 0.003, { at: [-seg / 2, 0, 0.005], mat: 'matte:#0b0b0b', r: 0 });
+    });
+  }
+  // Ground support: 12" box-truss towers behind the cabinets, turned with the
+  // arc, about every 8 ft along it, both ends included.
+  const size = 12 * IN;
+  const back = cab + size / 2 + 0.03;
+  const inset = Math.min(0.45, length / 4);
+  const run = Math.max(length - 2 * inset, 0);
+  const n = Math.max(2, Math.round(run / (8 * FT)) + 1);
+  const radius = half > 1e-6 ? length / Math.abs(curve) : 0;
+  const sign = Math.sign(curve);
+  for (let i = 0; i < n; i++) {
+    const t = inset + (run * i) / (n - 1);
+    const phi = -half + (2 * half * t) / length;
+    const x = radius * Math.sin(phi);
+    const y = -sign * (radius * Math.cos(phi) - radius * Math.cos(half));
+    const turn = sign * phi;
+    // Straight back from the face: the face's audience side is (-sin, cos).
+    const tx = x + Math.sin(turn) * back;
+    const ty = y - Math.cos(turn) * back;
+    k.group({ at: [tx, 0, ty + shift], ry: (-turn * 180) / Math.PI }, (k) => trussTower(k, size, size, h));
+  }
+}
+
 function flatPanel(k: Kit, w: number, d: number): void {
   const pw = Math.max(w, 0.6);
   const ph = (pw * 9) / 16;
@@ -499,6 +692,18 @@ function speakerCabinet(k: Kit, w: number, h: number, d: number): void {
     k.cyl(woofer * 0.3, 0.01, { mat: 'satin:#222' });
   });
   k.box(w * 0.62, h * 0.16, 0.01, { at: [0, h * 0.7, d / 2], mat: 'satin:#111', r: 0.004 });
+}
+
+/**
+ * A speaker on a sub pole. Set its height to the sub's top so it sits there;
+ * the pole puts the cabinet's bottom about 3 ft higher, with no tripod legs.
+ */
+function poleSpeaker(k: Kit, w: number, d: number): void {
+  const ch = Math.max(Math.min(w, d) * 1.6, 20 * IN);
+  const pole = 36 * IN;
+  k.cyl(0.06, 0.012, { mat: 'metal:black' });
+  k.cyl(0.018, pole + 0.05, { mat: 'metal:black' });
+  k.group({ at: [0, pole, 0] }, (k) => speakerCabinet(k, w, ch, d));
 }
 
 function speaker(k: Kit, w: number, d: number): void {
@@ -838,40 +1043,117 @@ function lightTree(k: Kit, name: string, w: number, d: number, heads = true): vo
 /** Box truss: four chords with zig-zag webbing, flown along its long side. */
 /** Box truss section size (m): 12, 16 or 20.5 in. */
 export function trussSize(name: string, w: number, d: number): number {
+  if (isFlownPipe(name)) return 2 * IN;
   const across = Math.max(Math.min(w, d), 12 * IN);
   return /20\.5/.test(name) ? 20.5 * IN : /16/.test(name) ? 16 * IN : Math.min(across, 20.5 * IN);
 }
 
-function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
+/**
+ * A flown pipe for lights: "Perimeter Pipe 10' White Valance 3'", "Lighting
+ * Pipe", "Pipe Batten", "Hanging Pipe" (names in inventory/flown-pipe.ts).
+ * Drawn as schedule 40 pipe at trim on cable picks, with a valance hanging
+ * off it when the name has one ("Valence" too); lights drawn over it hang
+ * under it like truss.
+ */
+export { PIPE_BATTEN };
+
+/** Radius of 1-1/2 in schedule 40 pipe (1.9 in OD), metres. */
+export const PIPE_R = 0.024;
+
+/** Valance drop from the name ("Valance 3'", "3' Valence"), in metres; 3 ft by default. */
+export function nameValance(name: string): number | undefined {
+  const ft = pipeValanceFt(name);
+  return ft == null ? undefined : ft * FT;
+}
+
+/** How far a pipe's underside (valance bottom, or the pipe) sits under its trim, metres. */
+export function pipeUnderside(name: string): number {
+  return Math.max(nameValance(name) ?? 0, 2 * PIPE_R);
+}
+
+function pipeBatten(k: Kit, w: number, d: number, trim: number, name: string, mounted = false): void {
+  const along = Math.max(w, d);
+  const turn = d > w ? 90 : 0;
+  const r = PIPE_R;
+  k.group({ at: [0, trim - 2 * r, 0], ry: turn }, (k) => {
+    k.rod([-along / 2, r, 0], [along / 2, r, 0], r, { mat: /\bblack\b/i.test(name) && !/\bval[ae]nce\b/i.test(name) ? 'metal:black' : 'metal:silver' });
+    const drop = nameValance(name);
+    if (drop) {
+      const cloth = /\bblack\s+val[ae]nce\b/i.test(name) ? 'fabric:velour' : 'fabric:linen';
+      // Tied on to the pipe and gathered, hanging just behind the lights (wall
+      // side), so the lights read dark against a lit white band as in photos.
+      k.drape(along, drop, { at: [0, 2 * r - drop, -0.16], mat: cloth, folds: Math.max(2, Math.round(along / 0.3)), depth: 0.05 });
+    }
+    // Cable picks up to the ceiling every 10 ft (none on a lift).
+    if (!mounted) {
+      const n = Math.max(2, Math.round(along / (10 * FT)) + 1);
+      for (let i = 0; i < n; i++) {
+        const x = -along / 2 + 0.15 + ((along - 0.3) * i) / (n - 1);
+        k.rod([x, 2 * r, 0], [x, 2 * r + 1.5, 0], 0.003, { mat: 'metal:silver' });
+      }
+    }
+  });
+}
+
+/** Truss dressed in cloth: "White Wrap", "Scrim", "Cover" or "Skirt" in the name. */
+export const TRUSS_WRAP = /\bwrap(ped)?\b|\bscrim\b|\bcover(ed)?\b|\bskirt(ed)?\b|\bspandex\b|\bsleeve\b/i;
+
+function truss(k: Kit, w: number, d: number, trim: number, name: string, mounted = false, ceiling?: number): void {
   const along = Math.max(w, d);
   const size = trussSize(name, w, d);
   const turn = d > w ? 90 : 0;
   const half = size / 2 - 0.025;
+  const chord = /\bblack\b/i.test(name) ? 'metal:black' : /\bwhite\b/i.test(name) && !TRUSS_WRAP.test(name) ? 'satin:#f2f1ee' : 'metal:aluminium';
   k.group({ at: [0, trim - size, 0], ry: turn }, (k) => {
+    if (TRUSS_WRAP.test(name)) {
+      // Cloth laid over the top chords and hanging down both faces, a soft
+      // skirt below the bottom chords (as a white-dressed truss reads from the floor).
+      const cloth = /\bblack\s+(wrap|scrim|cover|skirt|spandex|sleeve)/i.test(name) ? 'fabric:velour' : /\b(ivory|cream|champagne|gr[ae]y|silver)\b/i.test(name) ? drapeFabric(name) : 'fabric:linen';
+      const skirt = Math.min(Math.max(nameSkirt(name) ?? 1.5 * FT, 0), 6 * FT);
+      const fall = size + skirt;
+      k.box(along + 0.02, 0.01, size + 0.05, { at: [0, size + 0.005, 0], mat: cloth });
+      for (const z of [size / 2 + 0.03, -size / 2 - 0.03]) {
+        k.box(along + 0.02, fall, 0.008, { at: [0, size - fall, z], mat: cloth });
+      }
+    }
     const chords: Array<[number, number]> = [
       [half, half],
       [-half, half],
       [half, -half],
       [-half, -half],
     ];
-    for (const [y, z] of chords) k.rod([-along / 2, size / 2 + y, z], [along / 2, size / 2 + y, z], 0.024, { mat: 'metal:aluminium' });
+    for (const [y, z] of chords) k.rod([-along / 2, size / 2 + y, z], [along / 2, size / 2 + y, z], 0.024, { mat: chord });
     const bays = Math.max(1, Math.round(along / (size * 1.0)));
     const step = along / bays;
     for (let i = 0; i < bays; i++) {
       const x0 = -along / 2 + i * step;
       const x1 = x0 + step;
       // Webs on all four faces.
-      k.rod([x0, size / 2 - half, half], [x1, size / 2 + half, half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 - half, -half], [x1, size / 2 + half, -half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: 'metal:aluminium' });
-      k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: 'metal:aluminium' });
+      k.rod([x0, size / 2 - half, half], [x1, size / 2 + half, half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 - half, -half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 + half, half], [x1, size / 2 + half, -half], 0.01, { mat: chord });
+      k.rod([x0, size / 2 - half, -half], [x1, size / 2 - half, half], 0.01, { mat: chord });
     }
-    // Chain hoists at the ends, up towards the ceiling (none when lifts carry it).
-    if (!mounted) for (const x of [-along / 2 + size, along / 2 - size]) {
-      k.rod([x, size, 0], [x, size + 1.2, 0], 0.005, { mat: 'metal:silver' });
-      k.box(0.18, 0.28, 0.2, { at: [x, size + 1.2, 0], mat: 'matte:black', r: 0.02 });
+    // Chain hoists at the ends (none when lifts carry it): the motor sits just
+    // above the truss and its chain runs up to the ceiling, as at a show. A
+    // motor drawn up in the air with no chain reads as a floating speaker.
+    if (!mounted) {
+      const top = ceiling != null && ceiling > trim + 0.5 ? ceiling - (trim - size) : size + 1.5;
+      for (const x of [-along / 2 + size, along / 2 - size]) {
+        k.rod([x, size, 0], [x, size + 0.12, 0], 0.012, { mat: 'metal:grey' });
+        k.box(0.2, 0.3, 0.22, { at: [x, size + 0.12, 0], mat: 'matte:black', r: 0.02 });
+        k.rod([x, size + 0.42, 0], [x, top, 0], 0.01, { mat: 'metal:grey' });
+      }
     }
   });
+}
+
+/** Skirt drop under a wrapped truss from the name ("2' skirt", "18in skirt"), in metres. */
+function nameSkirt(name: string): number | undefined {
+  const m = /(\d+(?:\.\d+)?)\s*(ft|'|’|in|"|″)\s*(?:white\s*|black\s*)?skirt/i.exec(name);
+  if (!m) return undefined;
+  const v = Number(m[1]);
+  return /in|"|″/.test(m[2]!) ? v * IN : v * FT;
 }
 
 function trussTower(k: Kit, w: number, d: number, trim: number): void {
@@ -1099,8 +1381,18 @@ function airwall(k: Kit, w: number, d: number, name: string): void {
 function generic(k: Kit, input: RecipeInput): void {
   const h = heightFromName(input.name) ?? 30 * IN;
   const outline = input.outline && input.outline.length >= 3 ? input.outline : null;
-  if (outline) k.slab(outline, h, { mat: 'matte:#c9ccd1' });
-  else k.box(input.w, h, input.d, { mat: 'matte:#c9ccd1' });
+  // A colour in the name ("White DSM Hardset Surround") is the colour it is.
+  const mat = /\bwhite\b/i.test(input.name) ? 'matte:white' : /\bblack\b/i.test(input.name) ? 'matte:black' : 'matte:#c9ccd1';
+  if (outline) k.slab(outline, h, { mat });
+  else k.box(input.w, h, input.d, { mat });
+}
+
+/** The cloth a drape section is named for: white, ivory or grey drape, else black velour. */
+export function drapeFabric(name: string): string {
+  if (/\b(white|snow)\b/i.test(name)) return 'fabric:linen';
+  if (/\b(ivory|cream|champagne)\b/i.test(name)) return 'fabric:ivory';
+  if (/\b(gr[ae]y|silver)\b/i.test(name)) return 'fabric:grey';
+  return 'fabric:velour';
 }
 
 /**
@@ -1118,6 +1410,7 @@ export function drapeSection(
   h: number,
   cuts: Array<{ x0: number; x1: number; bottom: number; top: number }>,
   ends: { start: boolean; end: boolean },
+  fabric = 'fabric:velour',
 ): void {
   const behind = -0.1; // hardware sits this far behind the cloth
   const hardware = (x: number) =>
@@ -1135,7 +1428,7 @@ export function drapeSection(
     // Valances and skirts are gathered tighter and hang just proud of the drape.
     const folds = Math.max(1, Math.round(w / (dress ? 0.12 : 0.25)));
     k.group({ at: [(x0 + x1) / 2, y0, dress ? 0.04 : 0] }, (k) =>
-      k.drape(w, y1 - y0, { mat: 'fabric:velour', depth: dress ? 0.05 : 0.07, folds }),
+      k.drape(w, y1 - y0, { mat: fabric, depth: dress ? 0.05 : 0.07, folds }),
     );
   };
   const lap = 2 * IN; // valance and skirt overlap the drape either side

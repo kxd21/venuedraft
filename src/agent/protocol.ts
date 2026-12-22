@@ -116,7 +116,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         nearXFt: num('With nearYFt: only list objects within radiusFt of this point'),
         nearYFt: num('With nearXFt: only list objects within radiusFt of this point'),
         radiusFt: num('Search radius for nearXFt/nearYFt (default 5)'),
-        limit: num('Most objects to list (default 150)'),
+        limit: num('Most objects to list (default 150, at most 1000)'),
+        offset: num('Skip this many matching objects first, to page through a big plan (the reply says when there are more)'),
       },
     },
   },
@@ -312,7 +313,13 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               rotationDeg: num('Clockwise; optional'),
               elevationFt: num('Height of its underside above the floor, e.g. 14 for a flown projector (optional)'),
               onTopOf: num('Id of what it stands on (a stage, a lift, a table): it is raised to that object\'s top (optional)'),
+              widthFt: num('Its own size across, feet, with depthFt (e.g. a 30 ft drape panel); optional'),
+              depthFt: num('Its own size front to back, feet, with widthFt; optional'),
               allowOverlap: { type: 'boolean', description: 'Place even where it overlaps something (e.g. a podium on a stage)' },
+              boxes: num('Line array: boxes in this hang (1-24); optional'),
+              source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess'], description: 'Where this spot came from, when rebuilding a real show; "guess" items are listed for the user' },
+              sourceNote: str('Which photo or page (optional)'),
+              sets: { type: 'array', items: { type: 'string' }, description: 'Only there for these stage sets (see stage_sets); optional' },
             },
             required: ['name', 'xFt', 'yFt'],
           },
@@ -320,6 +327,71 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         allowOverlap: { type: 'boolean', description: 'Let every item overlap what is already there' },
       },
       required: ['items'],
+    },
+  },
+  {
+    name: 'place_along',
+    description:
+      'Place copies of one library item along a straight line or an arc in one call, turned to follow it: chairs on a ' +
+      'curved row, drape or LED down a wall, uplights along a truss, lights on a pipe. Give count (ends included) or ' +
+      'spacingFt. On a line, 0° items lie along it; on an arc, they face away from the center (rotationOffsetDeg 180 ' +
+      'faces them in). Arc angles are degrees clockwise from the right (+x), so 90 is straight down on screen. Copies may ' +
+      'touch (allowOverlap false refuses overlaps). At most 200 per call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str('Library name from search_library'),
+        from: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+        to: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+        arc: {
+          type: 'object',
+          properties: {
+            centerXFt: { type: 'number' },
+            centerYFt: { type: 'number' },
+            radiusFt: { type: 'number' },
+            startDeg: { type: 'number' },
+            endDeg: { type: 'number' },
+          },
+          required: ['centerXFt', 'centerYFt', 'radiusFt', 'startDeg', 'endDeg'],
+        },
+        count: num('How many, ends included'),
+        spacingFt: num('Center to center, instead of count'),
+        turnWithPath: { type: 'boolean', description: 'Turn each copy to follow the line or arc (default true)' },
+        rotationOffsetDeg: num('Extra clockwise turn for every copy'),
+        widthFt: num('Size each copy, with depthFt'),
+        depthFt: num('Size each copy, with widthFt'),
+        elevationFt: num('Height of each copy\'s underside above the floor (a light on a pipe)'),
+        allowOverlap: { type: 'boolean', description: 'Default true' },
+      },
+      required: ['name'],
+    },
+  },
+  {
+    name: 'place_perimeter',
+    description:
+      'Space copies of one item evenly around the room\'s walls in one call: uplights, stanchions, plants, speakers. Give ' +
+      'count or spacingFt. It follows walls at any angle and curves, turns each one, keeps off doors and gear by sliding ' +
+      'along the wall, and reports what it moved or had to skip. walls limits it to some sides. preview true returns the ' +
+      'spots without placing.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str('Library name from search_library'),
+        count: num('How many in all (up to 200)'),
+        spacingFt: num('Center to center, instead of count'),
+        walls: { type: 'array', items: { type: 'string', enum: ['top', 'right', 'bottom', 'left'] }, description: 'Default all four sides' },
+        offsetFt: num('Center of the item to the wall (default just clear of it, at least 1)'),
+        facing: { type: 'string', enum: ['room', 'wall'], description: 'Which way the front points (default room; uplights that wash the wall: wall)' },
+        rotationOffsetDeg: num('Extra clockwise turn for every copy'),
+        widthFt: num('Size each copy, with depthFt'),
+        depthFt: num('Size each copy, with widthFt'),
+        elevationFt: num('Height of the underside above the floor (default 0)'),
+        source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess'], description: 'Where this came from, as in place_items' },
+        sourceNote: str('Which photo or page (optional)'),
+        sets: { type: 'array', items: { type: 'string' }, description: 'Only there for these stage sets (optional)' },
+        preview: { type: 'boolean', description: 'Only return the spots' },
+      },
+      required: ['name'],
     },
   },
   {
@@ -353,6 +425,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         faceYFt: num('With faceXFt'),
         stagger: { type: 'boolean', description: 'Offset alternate rows of tables (banquet/crescent)' },
         tablesAcross: num('Tables per row across the room'),
+        tableDiameterFt: num('Round table size, feet, when the table name does not give it'),
+        crescent: { type: 'boolean', description: 'Leave the front of each round open (same as style "crescent")' },
       },
       required: ['style', 'chair'],
     },
@@ -425,7 +499,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'set_object',
     description:
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
-      '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt) or its name. Give only what should change.',
+      '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
+      'Give only what should change.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -436,6 +511,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         widthFt: num('New width in feet (give depthFt too)'),
         depthFt: num('New depth in feet (give widthFt too)'),
         name: str('New name for a shape'),
+        boxes: num('Line array: boxes in this hang (1-24); the 3D, Front/Side views and weight follow'),
       },
       required: ['id'],
     },
@@ -592,14 +668,17 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'redo',
     description: 'Redo the last change that undo took back, exactly like pressing Redo.',
-    inputSchema: { type: 'object', properties: {} },
+    inputSchema: { type: 'object', properties: { steps: num('Default 1, at most 50') } },
   },
   {
     name: 'read_pdf_plan',
     description:
       'Read a venue floor plan PDF without changing anything: page count, whether the page is drawn lines or only a picture, ' +
-      'and, for drawn plans, the room size, scale (from its dimension labels), airwalls, round tables with seat counts, stages ' +
-      'and screens, in feet. A picture page needs roomPoints (where the room is) and roomWidthFt (one real length) to be read.',
+      'and, for drawn plans, the room size, scale (from its dimension labels, a scale note, or guessed from repeated chair ' +
+      'symbols), airwalls, round tables with seat counts, stages and screens, in feet. It also lists repeatedBlocks: symbols ' +
+      'a CAD drawing (Vectorworks, AutoCAD) repeats, such as chairs, speakers and lights, with how many copies and their size; ' +
+      'place_pdf_blocks puts library items on them. A picture page needs roomPoints (where the room is) and roomWidthFt ' +
+      '(one real length) to be read.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -617,6 +696,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           },
         },
         roomWidthFt: num('The room’s real width, left to right on the page; sets the scale when the page has no dimension labels'),
+        scale: str('The drawing scale when you know it, e.g. 1/4" = 1\' or 1:48 (title blocks say it); wins over the page'),
       },
       required: ['path'],
     },
@@ -641,6 +721,16 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           },
         },
         roomWidthFt: { type: 'number' },
+        scale: str('Drawing scale, e.g. 1/4" = 1\' or 1:48'),
+        blocks: {
+          type: 'array',
+          description: 'Also place library items on repeated blocks, as place_pdf_blocks does: [{id: "B1", name: "Banquet Chair..."}]',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'string' }, name: { type: 'string' }, rotationOffsetDeg: { type: 'number' } },
+            required: ['id', 'name'],
+          },
+        },
         name: str('Plan name (default: the room name on the page, or the file name)'),
         intoOpenPlan: { type: 'boolean', description: 'Replace the open plan’s room instead of starting a new plan' },
         underlay: { type: 'boolean', description: 'Place the PDF underneath (default true)' },
@@ -651,6 +741,202 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
 
+  {
+    name: 'place_pdf_blocks',
+    description:
+      'Place a library item on every copy of a repeated block on a CAD drawing PDF (read_pdf_plan lists them as ' +
+      'repeatedBlocks B1, B2...), at the true spot and turn, in one call: 444 chairs off a Vectorworks seating plan, every ' +
+      'speaker or light. Chair blocks are turned to face away from their backs; other blocks keep the drawing\'s turn ' +
+      'plus rotationOffsetDeg. Positions are in the room read off the same page, so build the room from that page first ' +
+      '(build_from_pdf), or give offsetXFt/offsetYFt to line it up with a room you drew. They may touch; nothing is refused ' +
+      'for overlapping. Each item is one Undo step.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Absolute path to the .pdf on this computer'),
+        page: num('Page number, from 1 (default 1)'),
+        scale: str('Drawing scale, e.g. 1/4" = 1\' or 1:48 (default: as read_pdf_plan found it)'),
+        roomWidthFt: num('The room’s real width, when the page needed it for read_pdf_plan'),
+        blocks: {
+          type: 'array',
+          description: 'Which blocks get which library item',
+          items: {
+            type: 'object',
+            properties: {
+              id: str('Block id from read_pdf_plan, e.g. "B1"'),
+              name: str('Library name from search_library'),
+              rotationOffsetDeg: num('Extra clockwise turn for every copy, e.g. 180 if they came out backwards'),
+            },
+            required: ['id', 'name'],
+          },
+        },
+        offsetXFt: num('Shift every copy right by this much, feet'),
+        offsetYFt: num('Shift every copy down by this much, feet'),
+      },
+      required: ['path', 'blocks'],
+    },
+  },
+  {
+    name: 'trace_image',
+    description:
+      'Put a floor plan picture or PDF (page 1) under the drawing to trace over, the same as New plan → Trace over a floor ' +
+      'plan image. It sits faded (opacity 0.4) and locked. With no position it fits the room. Scale it with widthFt (the ' +
+      'image\'s real width) or with scale: two points on the image and the real length between them. Call again without ' +
+      'path to move, rescale, fade or hide it; remove: true takes it off. Then trace the walls with set_room_outline.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Absolute path to a .png, .jpg, .webp, .svg or .pdf on this computer (leave out to change the current image)'),
+        widthFt: num('Real width of the whole image, in feet'),
+        xFt: num('Where the image\'s top-left corner goes, feet from the room\'s top-left (give yFt too)'),
+        yFt: num('Feet down from the room\'s top-left'),
+        scale: {
+          type: 'object',
+          description: 'Two points on the image as it sits now (plan feet) and their real distance apart',
+          properties: {
+            from: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+            to: { type: 'object', properties: { xFt: { type: 'number' }, yFt: { type: 'number' } }, required: ['xFt', 'yFt'] },
+            lengthFt: num('The real length between the two points'),
+          },
+          required: ['from', 'to', 'lengthFt'],
+        },
+        opacity: num('0.05 to 1 (default 0.4)'),
+        locked: { type: 'boolean', description: 'Locked so clicks pass through to the drawing (default true)' },
+        visible: { type: 'boolean', description: 'Show or hide it' },
+        includeInExport: { type: 'boolean', description: 'Print and export it with the plan (default false)' },
+        remove: { type: 'boolean', description: 'Take the image off the plan' },
+      },
+    },
+  },
+  {
+    name: 'match_photo',
+    description:
+      'Read positions off a site photo instead of judging them by eye. Call it first with only path: the photo comes ' +
+      'back with a pixel grid (region zooms in, same pixel numbers). Then give marks: 6 or more things you can find ' +
+      'both in the photo and on the plan and trust (stage corners at floor and deck height, screen corners, a column ' +
+      'foot), each with its pixel and its plan spot. It works out where the photographer stood, says how far each mark ' +
+      'is off and which one disagrees with the rest (misread, or in the wrong place on the plan), and returns the ' +
+      'photo beside the 3D view from the same spot. measure turns other photo points into plan feet; ids outlines ' +
+      'those plan items on the photo, so a wrong position shows at once. JPEG, PNG or iPhone DNG.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Full path of the photo'),
+        marks: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Things seen in the photo whose plan spot you know. 4 at least, 6 or more to catch a wrong one; spread them out, near and far, low and high',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is, e.g. "stage left front corner, floor"'),
+              px: num('Across the photo, pixels as on the grid'),
+              py: num('Down the photo, pixels as on the grid'),
+              xFt: { type: 'number' },
+              yFt: { type: 'number' },
+              heightFt: num('Height above the floor (default 0)'),
+            },
+            required: ['px', 'py', 'xFt', 'yFt'],
+          },
+        },
+        measure: {
+          type: 'array',
+          maxItems: 40,
+          description: 'Photo points to turn into plan feet. Pick where the thing meets the floor or deck; or give its xFt and yFt to read its height instead',
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is'),
+              px: { type: 'number' },
+              py: { type: 'number' },
+              heightFt: num('Height of that point above the floor: 0 for the floor (default), 2 on a 2 ft deck'),
+              xFt: num('With yFt: its known plan spot, to get its height (offPx says how well the spot fits)'),
+              yFt: { type: 'number' },
+            },
+            required: ['px', 'py'],
+          },
+        },
+        ids: { ...ids, description: 'Plan items to outline on the photo' },
+        lensMm: num('35 mm-equivalent lens, only when the photo file does not say (iPhone main 26, wide 13)'),
+        region: {
+          type: 'object',
+          description: 'Zoom in on part of the photo, in grid pixels',
+          properties: { x1: { type: 'number' }, y1: { type: 'number' }, x2: { type: 'number' }, y2: { type: 'number' } },
+          required: ['x1', 'y1', 'x2', 'y2'],
+        },
+        compare: { type: 'boolean', description: 'false leaves out the 3D view (faster while you adjust marks)' },
+      },
+      required: ['path'],
+    },
+  },
+  {
+    name: 'measure_photos',
+    description:
+      'Find where something hangs, with its height, from two or more photos taken from different places: speaker hangs, ' +
+      'truss, screen corners, lights. One photo cannot do this. Give each photo the same marks as match_photo (check them ' +
+      'there first), then the same point of the thing in each photo. If the show is symmetric and the second photo only ' +
+      'shows the one on the other side, use that with twin true. apartFt says how closely the photos agree.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        photos: {
+          type: 'array',
+          maxItems: 6,
+          items: {
+            type: 'object',
+            properties: {
+              path: str('Full path of the photo'),
+              marks: { type: 'array', maxItems: 40, items: { type: 'object' }, description: 'As in match_photo: {name, px, py, xFt, yFt, heightFt}' },
+              lensMm: num('35 mm-equivalent lens, only when the file does not say'),
+            },
+            required: ['path', 'marks'],
+          },
+        },
+        points: {
+          type: 'array',
+          maxItems: 40,
+          items: {
+            type: 'object',
+            properties: {
+              name: str('What it is, e.g. "left hang, bottom front corner"'),
+              seen: {
+                type: 'array',
+                description: 'The point in each photo that shows it',
+                items: {
+                  type: 'object',
+                  properties: {
+                    photo: num('Which photo: 1 is the first'),
+                    px: { type: 'number' },
+                    py: { type: 'number' },
+                    twin: { type: 'boolean', description: 'This is the matching one on the other side of the show' },
+                  },
+                  required: ['photo', 'px', 'py'],
+                },
+              },
+            },
+            required: ['seen'],
+          },
+        },
+        mirrorXFt: num('Center line of a symmetric show, for twin (default the middle of the room)'),
+      },
+      required: ['photos', 'points'],
+    },
+  },
+  {
+    name: 'evidence',
+    description:
+      'Say where placed items came from, so a guess is never passed off as fact: source "user", "photo", "pull sheet", ' +
+      '"drawing" or "guess", with a short note (which photo, what you saw). With no ids it lists the count by source and ' +
+      'every guess. show_health lists the guesses too: tell the user about each one. source "clear" removes the mark.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        ids: { ...ids, description: 'Placed items; leave out to list' },
+        source: { type: 'string', enum: ['user', 'photo', 'pull sheet', 'drawing', 'guess', 'clear'] },
+        note: str('Which photo or page, and what it shows'),
+      },
+    },
+  },
   {
     name: 'get_object',
     description:
@@ -671,10 +957,14 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'select_objects',
     description:
       'Select objects in the window so the user sees which ones you mean (an empty list clears the selection). ' +
-      'zoom: true also frames them on screen.',
+      'zoom: true also takes the user to them, the same as clicking an item in the Layers list: the plan, Front/Side ' +
+      'or 3D view glides over and frames them, and a ring pulses round them. Use it to point things out.',
     inputSchema: {
       type: 'object',
-      properties: { ids: { ...ids, description: 'Object ids; [] clears' }, zoom: { type: 'boolean' } },
+      properties: {
+        ids: { ...ids, description: 'Object ids; [] clears' },
+        zoom: { type: 'boolean', description: 'Also take the user to them (center and frame in the current view)' },
+      },
       required: ['ids'],
     },
   },
@@ -695,7 +985,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'show_health',
     description:
       'Show health, the score in the status bar: what an old plan still gets wrong, read the way the 3D view reads it. ' +
-      'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, and gear with a 3D model. ' +
+      'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, gear with a 3D model, LED walls, and steps that meet ' +
+      'the stage. guesses lists items placed on a guess (evidence): tell the user about them. ' +
       'needsALook lists each problem with the ids to select (select_objects) and where it is.',
     inputSchema: { type: 'object', properties: {} },
   },
@@ -770,7 +1061,15 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '(walls3d: auto drops the walls between you and the room, up, low), and turn Present mode on or off (present: ' +
       'plan only, no toolbars, for showing a client). Your coordinates stay the same in every view. Use ' +
       'get_plan_image with view to look at the result. interfaceSize sets how big text and buttons are, like Settings → ' +
-      'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks.',
+      'Interface size: "auto" fits the display, or 90, 100, 110, 125, 140 percent. Change it only when the user asks. ' +
+      'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs) with lighter ' +
+      'models for gear repeated many times, such as a room of chairs; "high" is ' +
+      'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
+      'when the user says the app or 3D is slow or laggy. To match a site photo, place the camera where the ' +
+      'photographer stood: xFt/yFt (feet from the top-left of the room), heightFt (eye height: standing 5.5, a lift ' +
+      '20-30), what they aimed at (lookAtXFt/lookAtYFt/lookAtHeightFt, or turnDeg clockwise from the top of the plan ' +
+      'and tiltDeg up; neither: the stage) and the lens (lensMm, 35 mm-equivalent: iPhone main 26, the default; or ' +
+      'fovDeg). The reply\'s photoCamera reads the spot back.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -778,14 +1077,24 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rotationDeg: num('Top view turn, clockwise: 0, 90, 180 or 270'),
         mode: { type: 'string', enum: ['top', 'front', 'side', '3d'], description: 'Which view the window shows' },
         camera: { type: 'string', enum: ['fit', 'front', 'top', 'left', 'right'], description: '3D only: where the camera looks from' },
-        turnDeg: num('3D only: orbit the camera this many degrees (positive turns left)'),
+        turnDeg: num('3D only: orbit the camera this many degrees (positive turns left). With xFt/yFt: the way the camera faces, clockwise (0 = top of the plan, 90 = right)'),
         zoom: num('3D only: move closer (2 = twice as close) or further away (0.5)'),
         walls3d: { type: 'string', enum: ['auto', 'up', 'low'], description: '3D only: how walls are drawn' },
+        xFt: num('Photo camera: where it stands, feet from the left of the room'),
+        yFt: num('Photo camera: where it stands, feet from the top of the room'),
+        heightFt: num('Photo camera: eye height in feet (default 5.5; lift 20-30)'),
+        lookAtXFt: num('Photo camera: point it looks at, feet from the left'),
+        lookAtYFt: num('Photo camera: point it looks at, feet from the top'),
+        lookAtHeightFt: num('Photo camera: height of that point in feet (default 4)'),
+        tiltDeg: num('Photo camera: tilt up from level, degrees (negative looks down), with turnDeg'),
+        lensMm: num('Photo camera: lens, 35 mm-equivalent focal length (default 26, iPhone main)'),
+        fovDeg: num('Photo camera: vertical field of view in degrees, instead of lensMm'),
         present: { type: 'boolean', description: 'true for Present mode (no toolbars), false to leave it' },
         interfaceSize: {
           description: 'Interface size: "auto" or a percent (90, 100, 110, 125, 140)',
           anyOf: [{ type: 'string', enum: ['auto'] }, { type: 'number', enum: [90, 100, 110, 125, 140] }],
         },
+        graphics: { type: 'string', enum: ['auto', 'high', 'fast'], description: 'Graphics quality, like Settings → Graphics' },
       },
     },
   },
@@ -803,12 +1112,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'between the selected objects in turn. show picks which of those. turnRightDeg/turnUpDeg turn the eye. "rate" ' +
       'colors every chair good/fair/poor by its view of the screens (distance in picture heights, angle off the screen, ' +
       'gear in the way; with no screens, the stage) and returns the counts, the current seat\'s rating and the worst ' +
-      'seats with reasons; "worst" sits in the worst one. ratings: false turns the colors off.',
+      'seats with reasons; "worst" sits in the worst one. ratings: false turns the colors off. edit: true turns on ' +
+      'Move so the user can drag selected items from the seat (a click on a chair then selects it; double-click sits); ' +
+      'you move items with move_objects as usual and the seat stays (the eye follows if its own chair moves). ' +
+      'textTool: true lets the user click a spot and type a label; add_label adds one yourself, and plan labels inside ' +
+      'the room show as tags in 3D.',
     inputSchema: {
       type: 'object',
       properties: {
         action: { type: 'string', enum: ['sit', 'next', 'previous', 'pick', 'exit', 'status', 'measure', 'clear', 'rate', 'worst'] },
         ratings: { type: 'boolean', description: 'Turn seat ratings on or off' },
+        edit: { type: 'boolean', description: 'Turn Move on or off: the user drags selected items from the seat' },
+        textTool: { type: 'boolean', description: 'Turn the Text tool on or off: the user clicks a spot and types' },
         ids: { type: 'array', items: { type: 'number' }, description: 'measure: two object ids' },
         points: {
           type: 'array',
@@ -825,6 +1140,72 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         xFt: num('Sit in the chair nearest this point (feet from the top-left of the room)'),
         yFt: num('Sit in the chair nearest this point (feet from the top-left of the room)'),
         distances: { type: 'boolean', description: 'Show distances (and return them)' },
+        turnRightDeg: num('Turn the eye right (negative: left), degrees'),
+        turnUpDeg: num('Tilt the eye up (negative: down), degrees'),
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'floors',
+    description:
+      'Floors (levels) for multi-level venues: a balcony, a mezzanine, a raised or sunken area, or a whole second ' +
+      'storey. A plan starts with one floor. "list" returns the floors (heightFt above the main floor, ceilingFt, ' +
+      'area), the active one, and every item on another floor or linking two. "add" makes a floor (name, heightFt; ' +
+      'the first add also makes "Floor 1" at 0) and switches to it; new items land on the active floor. "update" ' +
+      'renames or moves one (floor, name, heightFt, ceilingFt, area: part of the room only, wholeRoom: true resets ' +
+      'it). "remove" deletes a floor (its items move to the main floor). "switch" shows and edits a floor; the ' +
+      'others fade. "move_items" puts ids on a floor. "add_stairs" / "add_elevator" draw a staircase (7 in risers, ' +
+      '11 in treads, length from the height difference) or elevator linking from and to, at xFt/yFt, turned ' +
+      'rotationDeg like set_object (0: stairs climb toward +x, the right of the plan). "link" makes an item already drawn (id) a ' +
+      'stair or elevator between from and to; unlink: true undoes that. Floors are named or numbered from 1, lowest first.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'add', 'update', 'remove', 'switch', 'move_items', 'add_stairs', 'add_elevator', 'link'],
+        },
+        floor: { type: 'string', description: 'Floor name, id or number ("1" = lowest)' },
+        name: { type: 'string', description: 'add/update: floor name' },
+        heightFt: num('add/update: floor height above the main floor, feet (negative for a sunken area)'),
+        ceilingFt: num('update: clear height from this floor to its ceiling, feet'),
+        area: {
+          type: 'object',
+          description: 'add/update: the floor covers only this part of the room (feet from the top-left)',
+          properties: { xFt: { type: 'number' }, yFt: { type: 'number' }, widthFt: { type: 'number' }, depthFt: { type: 'number' } },
+        },
+        wholeRoom: { type: 'boolean', description: 'update: the floor covers the whole room again' },
+        ids: { type: 'array', items: { type: 'number' }, description: 'move_items: object ids' },
+        id: num('link: the object to link'),
+        kind: { type: 'string', enum: ['stair', 'elevator'], description: 'link: what the object is' },
+        from: { type: 'string', description: 'Lower floor for stairs/elevators (default: the main floor)' },
+        to: { type: 'string', description: 'Upper floor (default: the next floor up)' },
+        unlink: { type: 'boolean', description: 'link: make the object a plain item again' },
+        xFt: num('add_stairs/add_elevator: center, feet from the top-left of the room'),
+        yFt: num('add_stairs/add_elevator: center, feet from the top-left of the room'),
+        widthFt: num('Stair width (default 4) or elevator width (default 7), feet'),
+        lengthFt: num('Elevator depth (default 7), feet'),
+        rotationDeg: num('Turn, degrees, as set_object turns'),
+      },
+      required: ['action'],
+    },
+  },
+  {
+    name: 'walk_3d',
+    description:
+      'Walk through the plan in the 3D view at standing eye height, for showing how guests get between floors. ' +
+      '"start" stands on floor (default: the active one), at xFt/yFt when given. "walk_to" walks a straight line to ' +
+      'xFt/yFt, climbing any stairs on the way; arrived: false means a wall, a drop or a floor edge stopped it. ' +
+      '"ride" takes the elevator you stand in to floor. turnRightDeg/turnUpDeg turn the eye. "status" reports the ' +
+      'floor, position, headingDeg clockwise from plan top, pitchDeg, elevator stops and stair and elevator waypoints in feet; "stop" goes back to the overview on the floor you reached.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['start', 'walk_to', 'ride', 'status', 'stop'] },
+        floor: { type: 'string', description: 'start/ride: floor name, id or number' },
+        xFt: num('Feet from the top-left of the room'),
+        yFt: num('Feet from the top-left of the room'),
         turnRightDeg: num('Turn the eye right (negative: left), degrees'),
         turnUpDeg: num('Tilt the eye up (negative: down), degrees'),
       },
@@ -1081,19 +1462,71 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'add_led_wall',
     description:
-      'Build an LED wall from panels, columns × rows, centered at xFt/yFt, with its build list and power. ' +
-      'panel is a panel name from search_library (e.g. "ROE CB5").',
+      'Build an LED video wall from panels, columns × rows, centered at xFt/yFt (the middle of the line between its ends), ' +
+      'with its build list, pixels and power. It stands up: the plan shows a thin band with a tick at each column, and 3D ' +
+      'and Front/Side show its real height, a lit face and 12in silver box-truss towers behind it (about every 8 ft). ' +
+      'rotationDeg turns it (clockwise; 0 runs left to right, facing the top of the plan). curveDeg bends it end to end as ' +
+      'ONE continuous piece (positive wraps the ends toward the audience; the name gets "Curved 40°"). wings adds SL and SR ' +
+      'wings that stand IN FRONT of this wall\'s edges, overlapping them (overlapFt, default 1) with a walk-on gap behind ' +
+      '(walkGapFt, default 3) so people can walk onto the stage; never butt LED walls side by side. ' +
+      'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
+      'p3.9-500, p3.9-500x1000, p4.8-500x1000 or p6-500x1000 (or just the pitch, e.g. "2.6mm").',
     inputSchema: {
       type: 'object',
       properties: {
-        xFt: { type: 'number' },
-        yFt: { type: 'number' },
+        xFt: num('Center of the wall (the middle of the line between its two ends)'),
+        yFt: num('Center of the wall'),
         panel: { type: 'string' },
         columns: { type: 'number' },
         rows: { type: 'number' },
-        name: str('Label for the wall'),
+        name: str('Label for the wall, e.g. "Center LED Wall"'),
+        rotationDeg: num('Clockwise turn (optional)'),
+        curveDeg: num('Bend end to end in degrees, one continuous piece (optional)'),
+        wings: {
+          type: 'object',
+          description: 'SL and SR wings in front of this wall\'s edges (optional)',
+          properties: {
+            columns: num('Panels across each wing'),
+            rows: num('Panels down (default: same as this wall)'),
+            curveDeg: num('Bend of each wing in degrees (default 0; positive wraps toward the audience)'),
+            overlapFt: num('How far each wing runs past this wall\'s edge, in front of it (default 1)'),
+            walkGapFt: num('Gap behind each wing to walk onto the stage (default 3)'),
+            angleDeg: num('Toe each wing in toward the audience by this much (default 0)'),
+          },
+          required: ['columns'],
+        },
+        elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
       required: ['xFt', 'yFt', 'panel', 'columns', 'rows'],
+    },
+  },
+  {
+    name: 'add_perimeter_pipe',
+    description:
+      'Fly a perimeter (side-wall) lighting pipe: schedule 40 pipe along a wall near the ceiling, dressed with a tie-on ' +
+      'valance, with lights hung evenly under it. Give wall (it runs along that wall, offsetFt in from it, centered, ' +
+      'the wall\'s length less a little clearance unless lengthFt/startFt say) or the ends x1Ft, y1Ft, x2Ft, y2Ft. ' +
+      'heightFt is the pipe\'s trim (default 1.5 ft under the ceiling, 16 ft when the ceiling is unknown). The run is one ' +
+      'item; the reply gives its id, the 10 ft valance pieces it needs, the cable picks, the weight and a planning rating.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wall: { type: 'string', enum: ['left', 'right', 'top', 'bottom'], description: 'Run along this wall of the room' },
+        x1Ft: num('Instead of wall: one end of the pipe'),
+        y1Ft: num('Instead of wall: one end of the pipe'),
+        x2Ft: num('Instead of wall: the other end'),
+        y2Ft: num('Instead of wall: the other end'),
+        offsetFt: num('How far in from the wall (default 1.5)'),
+        lengthFt: num('Length of the run (default: the wall\'s length less clearance at each end)'),
+        startFt: num('Where the run starts along the wall: from the top for left/right, from the left for top/bottom (default: centered)'),
+        heightFt: num('Trim: height of the pipe above the floor'),
+        valanceFt: num('Valance drop in feet, usually 3 or 1 (default 3; 0 for none)'),
+        valanceColor: { type: 'string', enum: ['white', 'black'], description: 'Default white' },
+        fixture: str('Light to hang under it: a library name from search_library (optional)'),
+        fixtureCount: num('How many lights, spread evenly'),
+        fixtureSpacingFt: num('Or center to center spacing (default 10)'),
+        name: str('Name for the pipe (default "Perimeter Pipe 40\' White Valance 3\'")'),
+      },
     },
   },
   {
@@ -1132,6 +1565,27 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
   {
+    name: 'stage_sets',
+    description:
+      'Things that come on and off stage between sets: water tables for the panel, a lectern for the keynote. assign says ' +
+      'which sets items are there for (no sets: always there). If a piece waits in the wings when it is off, draw it in ' +
+      'both spots and give each spot its own sets: counts and the pull sheet check take it once. show hides what is not ' +
+      'in a set on the plan and in 3D, to check or picture it ("all" brings everything back). Items never on together do ' +
+      'not count as clashes. rename and remove change a set\'s name or drop it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['list', 'assign', 'show', 'rename', 'remove'] },
+        ids: { ...ids, description: 'assign: placed items' },
+        sets: { type: 'array', items: { type: 'string' }, description: 'assign: set names, e.g. ["Panel"]; [] for always there' },
+        add: { type: 'boolean', description: 'assign: add to the sets they already have' },
+        set: str('show, rename, remove: the set; show also takes "all"'),
+        to: str('rename: the new name'),
+      },
+      required: ['action'],
+    },
+  },
+  {
     name: 'check_space',
     description:
       'Check the plan in 3D: objects that clash (their footprints overlap AND their heights overlap: a speaker inside a ' +
@@ -1144,7 +1598,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'just those. Run it after placing gear in the air or on other gear, and tell the user about anything over.',
     inputSchema: {
       type: 'object',
-      properties: { ids, limit: num('Most clashes to list (default 100)') },
+      properties: { ids, set: str('Only what is there for this stage set (stage_sets)'), limit: num('Most clashes to list (default 100)') },
     },
   },
   {
@@ -1246,14 +1700,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'list (.json); "import" {path} reads a pull sheet PDF into a list; "restore" brings back the last removed ' +
       'row; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
       '{department, description, quantity, parentId for a package piece}; "update" {itemId, quantity, description, ' +
-      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan; "save" saves it; ' +
+      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan (problems first, each with ' +
+      'its reason: extra on plan, count differs, missing on plan; hangs × boxes count, so "Kiva II array x8" is 8 ' +
+      'boxes); "compare" {path} checks a pull sheet PDF against the open plan in one call without opening it in the ' +
+      'Gear tab; "match" sorts every row into ' +
+      'gear the library has (with the name to place), close guesses, and gear it is missing; "save" saves it; ' +
       '"export-csv" {path} writes a CSV without a dialog.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'compare', 'link', 'save', 'export-csv'],
+          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'compare', 'match', 'link', 'save', 'export-csv'],
         },
         listIndex: num('Which list in the document (default 0)'),
         department: str('Department name or id, for add'),
@@ -1264,7 +1722,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         itemId: str('Row id from status'),
         checked: { type: 'boolean', description: 'update: ticked off in prep' },
         remove: { type: 'boolean', description: 'update: delete the row (ask the user first)' },
-        path: str('open: a gear list .json; import: a pull sheet .pdf; export-csv: the CSV to write'),
+        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv: the CSV to write'),
       },
       required: ['action'],
     },
@@ -1499,6 +1957,8 @@ export const READ_ONLY_TOOLS = new Set([
   'get_inventory_item',
   'get_plan',
   'get_plan_image',
+  'match_photo',
+  'measure_photos',
   'get_object',
   'get_selection',
   'get_report',
@@ -1522,6 +1982,21 @@ for (const tool of AGENT_TOOLS) {
     readOnlyHint: READ_ONLY_TOOLS.has(tool.name),
     destructiveHint: DESTRUCTIVE_TOOLS.has(tool.name),
   };
+}
+
+/**
+ * Arguments a tool does not take. An assistant that sends set_height
+ * {elevationFt} instead of {heightFt} used to get a silent no-op; now it is
+ * told which names the tool takes. "id" is fine where the tool takes "ids".
+ */
+export function unknownArguments(name: string, args: Record<string, unknown>): { unknown: string[]; takes: string[] } | null {
+  const tool = AGENT_TOOLS.find((t) => t.name === name);
+  const schema = tool?.inputSchema as { properties?: Record<string, unknown>; additionalProperties?: unknown } | undefined;
+  if (!schema?.properties || schema.additionalProperties === true) return null;
+  const takes = Object.keys(schema.properties);
+  if (!takes.length && !Object.keys(args).length) return null;
+  const unknown = Object.keys(args).filter((key) => !(key in schema.properties!) && !(key === 'id' && 'ids' in schema.properties!));
+  return unknown.length ? { unknown, takes } : null;
 }
 
 export function isAgentTool(name: string): boolean {

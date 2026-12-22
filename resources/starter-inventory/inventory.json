@@ -14908,6 +14908,43 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_d0llja",
+      "name": "2 Tier Acrylic Side Table",
+      "department": "Staging",
+      "category": "table-rect",
+      "view": "plan",
+      "width": 180,
+      "height": 180,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 2 tier acrylic side table. Weight: 15 lb Dimensions: Nominal size; typical side table",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -90,
+              -90,
+              90,
+              -90,
+              90,
+              90,
+              -90,
+              90
+            ],
+            "closed": true
+          }
+        ],
+        "width": 180,
+        "height": 180
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_11vfst9",
       "name": "20.5\" Box Truss 10 ft",
       "department": "Rigging",
@@ -28705,6 +28742,214 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_uxas75",
+      "name": "65\" Display on Chief Stand",
+      "department": "Video",
+      "category": "flat-panel",
+      "view": "plan",
+      "width": 571,
+      "height": 300,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Samsung 65in 4K TV on Chief PRSU stand. Stand: Chief PRSU mobile stand Weight: 120 lb Dimensions: Nominal 65in panel width, 30in stand base",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              273.5,
+              90,
+              278.1,
+              90.9,
+              282,
+              93.5,
+              284.6,
+              97.4,
+              285.5,
+              102,
+              285.5,
+              138,
+              284.6,
+              142.6,
+              282,
+              146.5,
+              278.1,
+              149.1,
+              273.5,
+              150,
+              -273.5,
+              150,
+              -278.1,
+              149.1,
+              -282,
+              146.5,
+              -284.6,
+              142.6,
+              -285.5,
+              138,
+              -285.5,
+              102,
+              -284.6,
+              97.4,
+              -282,
+              93.5,
+              -278.1,
+              90.9,
+              -273.5,
+              90
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -51.4,
+              60,
+              51.4,
+              60,
+              51.4,
+              90,
+              -51.4,
+              90
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -99.9,
+              -150,
+              99.9,
+              -150,
+              99.9,
+              -90,
+              -99.9,
+              -90
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              -90,
+              0,
+              60
+            ],
+            "closed": false
+          }
+        ],
+        "width": 571,
+        "height": 300
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1ppkd7y",
+      "name": "65\" Display on Floor Stand",
+      "department": "Video",
+      "category": "flat-panel",
+      "view": "plan",
+      "width": 571,
+      "height": 240,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Samsung 65in 4K TV on wooden floor stand. Use: Downstage confidence monitor Panel width: 1451 mm (65in class) Weight: 90 lb Dimensions: Nominal 65in panel width, 24in stand footprint",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              273.5,
+              60,
+              278.1,
+              60.9,
+              282,
+              63.5,
+              284.6,
+              67.4,
+              285.5,
+              72,
+              285.5,
+              108,
+              284.6,
+              112.6,
+              282,
+              116.5,
+              278.1,
+              119.1,
+              273.5,
+              120,
+              -273.5,
+              120,
+              -278.1,
+              119.1,
+              -282,
+              116.5,
+              -284.6,
+              112.6,
+              -285.5,
+              108,
+              -285.5,
+              72,
+              -284.6,
+              67.4,
+              -282,
+              63.5,
+              -278.1,
+              60.9,
+              -273.5,
+              60
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -51.4,
+              30,
+              51.4,
+              30,
+              51.4,
+              60,
+              -51.4,
+              60
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -99.9,
+              -120,
+              99.9,
+              -120,
+              99.9,
+              -60,
+              -99.9,
+              -60
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              -60,
+              0,
+              30
+            ],
+            "closed": false
+          }
+        ],
+        "width": 571,
+        "height": 240
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_96a79dda5373",
       "name": "6ft Table (FV)",
       "department": "Table Elevations",
@@ -28817,6 +29062,70 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_149x78h",
+      "name": "Acrylic Steps with Handrail",
+      "department": "Staging",
+      "category": "stairs",
+      "view": "plan",
+      "width": 480,
+      "height": 360,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Acrylic steps with handrail. Treads: 3 at 8in rise to a 24in deck Weight: 60 lb Dimensions: Nominal size; no published size for this item",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -240,
+              -180,
+              240,
+              -180,
+              240,
+              180,
+              -240,
+              180
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -240,
+              -90,
+              240,
+              -90
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -240,
+              0,
+              240,
+              0
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -240,
+              90,
+              240,
+              90
+            ],
+            "closed": false
+          }
+        ],
+        "width": 480,
+        "height": 360
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -29814,6 +30123,43 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_pxcdhw",
+      "name": "Amp Rack 14RU (LA4X)",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 240,
+      "height": 300,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 14RU amp rack (2 x L-Acoustics LA4X). Type: Gray ATA shock rack, 14RU, two LA4X amplified controllers Source: Estimated: 24 x 30 x 33 in; LA4X is 12 kg each Weight: 180 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -120,
+              -150,
+              120,
+              -150,
+              120,
+              150,
+              -120,
+              150
+            ],
+            "closed": true
+          }
+        ],
+        "width": 240,
+        "height": 300
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -35203,6 +35549,252 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_1wf6390",
+      "name": "Blackmagic URSA Broadcast G2 Camera on Tripod",
+      "department": "Video",
+      "category": "camera",
+      "view": "plan",
+      "width": 420,
+      "height": 420,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Blackmagic Design URSA Broadcast G2 on Sirui BCT-3003. Plan footprint: about 42in tripod leg spread Camera: URSA Broadcast G2 with Fujinon XA20sx8.5 lens and 7in viewfinder Weight: 35 lb Dimensions: Nominal tripod spread; no published plan footprint",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              14.7,
+              0,
+              13.6,
+              5.6,
+              10.4,
+              10.4,
+              5.6,
+              13.6,
+              0,
+              14.7,
+              -5.6,
+              13.6,
+              -10.4,
+              10.4,
+              -13.6,
+              5.6,
+              -14.7,
+              0,
+              -13.6,
+              -5.6,
+              -10.4,
+              -10.4,
+              -5.6,
+              -13.6,
+              0,
+              -14.7,
+              5.6,
+              -13.6,
+              10.4,
+              -10.4,
+              13.6,
+              -5.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              0,
+              0,
+              -210
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              7.4,
+              -210,
+              5.9,
+              -205.7,
+              2.3,
+              -203,
+              -2.3,
+              -203,
+              -5.9,
+              -205.7,
+              -7.3,
+              -210,
+              -5.9,
+              -214.3,
+              -2.3,
+              -217,
+              2.3,
+              -217,
+              5.9,
+              -214.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              0,
+              -181.9,
+              105
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -174.5,
+              105,
+              -175.9,
+              109.3,
+              -179.6,
+              112,
+              -184.1,
+              112,
+              -187.8,
+              109.3,
+              -189.2,
+              105,
+              -187.8,
+              100.7,
+              -184.1,
+              98,
+              -179.6,
+              98,
+              -175.9,
+              100.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              0,
+              181.9,
+              105
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              189.2,
+              105,
+              187.8,
+              109.3,
+              184.1,
+              112,
+              179.6,
+              112,
+              175.9,
+              109.3,
+              174.5,
+              105,
+              175.9,
+              100.7,
+              179.6,
+              98,
+              184.1,
+              98,
+              187.8,
+              100.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -8.7,
+              -9.4,
+              8.7,
+              -9.4,
+              8.7,
+              9.4,
+              -8.7,
+              9.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -3.1,
+              9.4,
+              3.1,
+              9.4,
+              3.1,
+              11.8,
+              -3.1,
+              11.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -3.9,
+              11.8,
+              3.9,
+              11.8,
+              3.9,
+              12.8,
+              -3.9,
+              12.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -8.7,
+              -10.8,
+              -7.3,
+              -10.8,
+              -7.3,
+              -9.4,
+              -8.7,
+              -9.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              7.3,
+              -10.8,
+              8.7,
+              -10.8,
+              8.7,
+              -9.4,
+              7.3,
+              -9.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              -9.4,
+              0,
+              -11.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -8.7,
+              7.7,
+              8.7,
+              7.7
+            ],
+            "closed": false
+          }
+        ],
+        "width": 420,
+        "height": 420
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_cbf64346e6cf",
       "name": "Boom Stand",
       "department": "Microphones",
@@ -40436,6 +41028,204 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_1mjzu48",
+      "name": "Chauvet Maverick MK3 Wash",
+      "department": "Lighting",
+      "category": "moving-light",
+      "view": "plan",
+      "width": 187,
+      "height": 114.9,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Chauvet Professional Maverick MK3 Wash. Type: LED wash moving head Weight: 68.2 lb Dimensions: https://chauvetprofessional.com/wp-content/uploads/pdf/en/MAVERICKMK3WASH.pdf (459 x 292 x 583 mm, 31 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -67.3,
+              -57.4,
+              67.3,
+              -57.4,
+              67.3,
+              57.5,
+              -67.3,
+              57.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -93.5,
+              -31.6,
+              -78.5,
+              -31.6,
+              -78.5,
+              31.6,
+              -93.5,
+              31.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              78.5,
+              -31.6,
+              93.5,
+              -31.6,
+              93.5,
+              31.6,
+              78.5,
+              31.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -74.8,
+              -47.1,
+              74.8,
+              -47.1,
+              74.8,
+              47.1,
+              -74.8,
+              47.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              35.6,
+              0,
+              34.9,
+              6.9,
+              32.9,
+              13.6,
+              29.6,
+              19.8,
+              25.2,
+              25.2,
+              19.8,
+              29.6,
+              13.6,
+              32.9,
+              6.9,
+              34.9,
+              0,
+              35.6,
+              -6.9,
+              34.9,
+              -13.6,
+              32.9,
+              -19.8,
+              29.6,
+              -25.2,
+              25.2,
+              -29.6,
+              19.8,
+              -32.9,
+              13.6,
+              -34.9,
+              6.9,
+              -35.6,
+              0,
+              -34.9,
+              -6.9,
+              -32.9,
+              -13.6,
+              -29.6,
+              -19.8,
+              -25.2,
+              -25.2,
+              -19.8,
+              -29.6,
+              -13.6,
+              -32.9,
+              -6.9,
+              -34.9,
+              0,
+              -35.6,
+              6.9,
+              -34.9,
+              13.6,
+              -32.9,
+              19.8,
+              -29.6,
+              25.2,
+              -25.2,
+              29.6,
+              -19.8,
+              32.9,
+              -13.6,
+              34.9,
+              -6.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              21.8,
+              0,
+              21.1,
+              5.7,
+              18.9,
+              10.9,
+              15.4,
+              15.4,
+              10.9,
+              18.9,
+              5.7,
+              21.1,
+              0,
+              21.8,
+              -5.7,
+              21.1,
+              -10.9,
+              18.9,
+              -15.4,
+              15.4,
+              -18.9,
+              10.9,
+              -21.1,
+              5.7,
+              -21.8,
+              0,
+              -21.1,
+              -5.7,
+              -18.9,
+              -10.9,
+              -15.4,
+              -15.4,
+              -10.9,
+              -18.9,
+              -5.7,
+              -21.1,
+              0,
+              -21.8,
+              5.7,
+              -21.1,
+              10.9,
+              -18.9,
+              15.4,
+              -15.4,
+              18.9,
+              -10.9,
+              21.1,
+              -5.7
+            ],
+            "closed": true
+          }
+        ],
+        "width": 187,
+        "height": 114.9
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_hosp_vh4c7d",
       "name": "Chiavari Chair",
       "department": "Furniture",
@@ -40529,6 +41319,142 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library Catering.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_4450vc",
+      "name": "Chroma-Q Color Force II 72",
+      "department": "Lighting",
+      "category": "light-batten",
+      "view": "plan",
+      "width": 692.5,
+      "height": 65,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Chroma-Q Color Force II 72. Type: 6ft RGBA LED batten Weight: 53 lb Dimensions: https://nationwidevideo.com/gear/chroma-q-color-force-ii-72/ (69.25 x 6.5 x 7.5 in, 53 lb)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -346.2,
+              -32.5,
+              346.3,
+              -32.5,
+              346.3,
+              32.5,
+              -346.2,
+              32.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -288.5,
+              -32.5,
+              -288.5,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -230.8,
+              -32.5,
+              -230.8,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -173.1,
+              -32.5,
+              -173.1,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -115.4,
+              -32.5,
+              -115.4,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -57.7,
+              -32.5,
+              -57.7,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              0,
+              -32.5,
+              0,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              57.7,
+              -32.5,
+              57.7,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              115.4,
+              -32.5,
+              115.4,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              173.1,
+              -32.5,
+              173.1,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              230.8,
+              -32.5,
+              230.8,
+              32.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              288.5,
+              -32.5,
+              288.5,
+              32.5
+            ],
+            "closed": false
+          }
+        ],
+        "width": 692.5,
+        "height": 65
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -42003,6 +42929,145 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1xlhd9t",
+      "name": "Datavideo PTC-200 PTZ Camera on Pipe Stand",
+      "department": "Video",
+      "category": "camera",
+      "view": "plan",
+      "width": 180,
+      "height": 180,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Datavideo PTC-200 on Schedule 40 pipe stand. Mount: Manfrotto C-clamp on 2ft + 8ft Schedule 40 pipe in a 50 lb B50 base Weight: 75 lb Dimensions: Nominal: 18in base, 10ft of pipe",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              38.7,
+              -90,
+              42.8,
+              -89.2,
+              46.3,
+              -86.8,
+              48.7,
+              -83.3,
+              49.5,
+              -79.2,
+              49.5,
+              11.7,
+              48.7,
+              15.8,
+              46.3,
+              19.3,
+              42.8,
+              21.7,
+              38.7,
+              22.5,
+              -38.7,
+              22.5,
+              -42.8,
+              21.7,
+              -46.3,
+              19.3,
+              -48.7,
+              15.8,
+              -49.5,
+              11.7,
+              -49.5,
+              -79.2,
+              -48.7,
+              -83.3,
+              -46.3,
+              -86.8,
+              -42.8,
+              -89.2,
+              -38.7,
+              -90
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -90,
+              -58.5,
+              -49.5,
+              -58.5,
+              -49.5,
+              -18,
+              -90,
+              -18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -18,
+              -72,
+              18,
+              -72,
+              18,
+              -4.5,
+              -18,
+              -4.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -18,
+              22.5,
+              18,
+              22.5,
+              18,
+              72,
+              -18,
+              72
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -18,
+              40.5,
+              18,
+              40.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -18,
+              55.8,
+              18,
+              55.8
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -18,
+              72,
+              18,
+              72,
+              24.3,
+              90,
+              -24.3,
+              90
+            ],
+            "closed": true
+          }
+        ],
+        "width": 180,
+        "height": 180
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -44226,6 +45291,204 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library Catering.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1nxikhy",
+      "name": "Director's Chair",
+      "department": "Video",
+      "category": "chair",
+      "view": "plan",
+      "width": 220,
+      "height": 210,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Director's chair 929-351. Use: Camera operator chair Weight: 15 lb Dimensions: Nominal size; typical tall director's chair",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              72.8,
+              -105,
+              82.8,
+              -103,
+              91.3,
+              -97.3,
+              97,
+              -88.8,
+              99,
+              -78.7,
+              99,
+              36.8,
+              97,
+              46.8,
+              91.3,
+              55.3,
+              82.8,
+              61,
+              72.8,
+              63,
+              -72.7,
+              63,
+              -82.8,
+              61,
+              -91.3,
+              55.3,
+              -97,
+              46.8,
+              -99,
+              36.8,
+              -99,
+              -78.7,
+              -97,
+              -88.8,
+              -91.3,
+              -97.3,
+              -82.8,
+              -103,
+              -72.7,
+              -105
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              97.4,
+              63,
+              102.2,
+              64,
+              106.3,
+              66.7,
+              109,
+              70.8,
+              110,
+              75.6,
+              110,
+              92.4,
+              109,
+              97.2,
+              106.3,
+              101.3,
+              102.2,
+              104,
+              97.4,
+              105,
+              -97.4,
+              105,
+              -102.2,
+              104,
+              -106.3,
+              101.3,
+              -109,
+              97.2,
+              -110,
+              92.4,
+              -110,
+              75.6,
+              -109,
+              70.8,
+              -106.3,
+              66.7,
+              -102.2,
+              64,
+              -97.4,
+              63
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -75.1,
+              -89.2,
+              -77.3,
+              -84.1,
+              -82.5,
+              -81.9,
+              -87.7,
+              -84.1,
+              -89.8,
+              -89.2,
+              -87.7,
+              -94.4,
+              -82.5,
+              -96.6,
+              -77.3,
+              -94.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              89.9,
+              -89.2,
+              87.7,
+              -84.1,
+              82.5,
+              -81.9,
+              77.3,
+              -84.1,
+              75.2,
+              -89.2,
+              77.3,
+              -94.4,
+              82.5,
+              -96.6,
+              87.7,
+              -94.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -75.1,
+              52.5,
+              -77.3,
+              57.7,
+              -82.5,
+              59.9,
+              -87.7,
+              57.7,
+              -89.8,
+              52.5,
+              -87.7,
+              47.3,
+              -82.5,
+              45.2,
+              -77.3,
+              47.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              89.9,
+              52.5,
+              87.7,
+              57.7,
+              82.5,
+              59.9,
+              77.3,
+              57.7,
+              75.2,
+              52.5,
+              77.3,
+              47.3,
+              82.5,
+              45.2,
+              87.7,
+              47.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 220,
+        "height": 210
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -50891,6 +52154,241 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_134jme6",
+      "name": "Genie GS-1930 Scissor Lift",
+      "department": "Rigging",
+      "category": "lift",
+      "view": "plan",
+      "width": 320,
+      "height": 720,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Genie GS-1930. Working height: 25ft (19ft platform) Weight: 2630 lb Dimensions: https://www.genielift.com/en/scissor-lifts/slab-scissor-lifts/gs-1930 (0.81 x 1.83 m stowed, 1,193 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -160,
+              -360,
+              160,
+              -360,
+              160,
+              360,
+              -160,
+              360
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -96,
+              -216,
+              96,
+              -216,
+              96,
+              216,
+              -96,
+              216
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -83.2,
+              -187.2,
+              83.2,
+              -187.2,
+              83.2,
+              187.2,
+              -83.2,
+              187.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -108.8,
+              -222.4,
+              -83.2,
+              -222.4,
+              -83.2,
+              -209.6,
+              -108.8,
+              -209.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              83.2,
+              -222.4,
+              108.8,
+              -222.4,
+              108.8,
+              -209.6,
+              83.2,
+              -209.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -108.8,
+              209.6,
+              -83.2,
+              209.6,
+              -83.2,
+              222.4,
+              -108.8,
+              222.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              83.2,
+              209.6,
+              108.8,
+              209.6,
+              108.8,
+              222.4,
+              83.2,
+              222.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -96,
+              -216,
+              -160,
+              -360
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -142.7,
+              -338.4,
+              -145,
+              -333,
+              -150.4,
+              -330.7,
+              -155.8,
+              -333,
+              -158.1,
+              -338.4,
+              -155.8,
+              -343.8,
+              -150.4,
+              -346.1,
+              -145,
+              -343.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              96,
+              -216,
+              160,
+              -360
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              158.1,
+              -338.4,
+              155.8,
+              -333,
+              150.4,
+              -330.7,
+              145,
+              -333,
+              142.7,
+              -338.4,
+              145,
+              -343.8,
+              150.4,
+              -346.1,
+              155.8,
+              -343.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -96,
+              216,
+              -160,
+              360
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -142.7,
+              338.4,
+              -145,
+              343.8,
+              -150.4,
+              346.1,
+              -155.8,
+              343.8,
+              -158.1,
+              338.4,
+              -155.8,
+              333,
+              -150.4,
+              330.7,
+              -145,
+              333
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              96,
+              216,
+              160,
+              360
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              158.1,
+              338.4,
+              155.8,
+              343.8,
+              150.4,
+              346.1,
+              145,
+              343.8,
+              142.7,
+              338.4,
+              145,
+              333,
+              150.4,
+              330.7,
+              155.8,
+              333
+            ],
+            "closed": true
+          }
+        ],
+        "width": 320,
+        "height": 720
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_1fae480250aa",
       "name": "Genie Lift",
       "department": "Truss",
@@ -52124,6 +53622,1555 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_ucbvh2",
+      "name": "High End Systems Road Hog 4",
+      "department": "Lighting",
+      "category": "lighting-console",
+      "view": "plan",
+      "width": 267,
+      "height": 276.1,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "High End Systems Road Hog 4. Type: Lighting console Weight: 38.6 lb Dimensions: https://www.etcconnect.com/webdocs/Controls/HOG/HTML/en/sect-RH4_tech_spec.htm (678 x 701 x 206 mm, 17.5 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              125.5,
+              -138,
+              128.6,
+              -137.4,
+              131.2,
+              -135.7,
+              132.9,
+              -133.1,
+              133.5,
+              -130,
+              133.5,
+              130,
+              132.9,
+              133.1,
+              131.2,
+              135.7,
+              128.6,
+              137.4,
+              125.5,
+              138.1,
+              -125.5,
+              138.1,
+              -128.6,
+              137.4,
+              -131.2,
+              135.7,
+              -132.9,
+              133.1,
+              -133.5,
+              130,
+              -133.5,
+              -130,
+              -132.9,
+              -133.1,
+              -131.2,
+              -135.7,
+              -128.6,
+              -137.4,
+              -125.5,
+              -138
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -133.5,
+              -77.3,
+              133.5,
+              -77.3
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -63.4,
+              -127,
+              -3.3,
+              -127,
+              -3.3,
+              -85.6,
+              -63.4,
+              -85.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              3.3,
+              -127,
+              63.4,
+              -127,
+              63.4,
+              -85.6,
+              3.3,
+              -85.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -111.3,
+              -57.1,
+              -112.5,
+              -54,
+              -115.6,
+              -52.7,
+              -118.7,
+              -54,
+              -119.9,
+              -57.1,
+              -118.7,
+              -60.1,
+              -115.6,
+              -61.4,
+              -112.5,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -111.3,
+              -27.6,
+              -112.5,
+              -24.5,
+              -115.6,
+              -23.3,
+              -118.7,
+              -24.5,
+              -119.9,
+              -27.6,
+              -118.7,
+              -30.7,
+              -115.6,
+              -31.9,
+              -112.5,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -111.3,
+              1.8,
+              -112.5,
+              4.9,
+              -115.6,
+              6.2,
+              -118.7,
+              4.9,
+              -119.9,
+              1.8,
+              -118.7,
+              -1.2,
+              -115.6,
+              -2.5,
+              -112.5,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -115.6,
+              27.6,
+              -115.6,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -119.9,
+              38,
+              -111.3,
+              38,
+              -111.3,
+              49.1,
+              -119.9,
+              49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -96.8,
+              -57.1,
+              -98.1,
+              -54,
+              -101.1,
+              -52.7,
+              -104.2,
+              -54,
+              -105.5,
+              -57.1,
+              -104.2,
+              -60.1,
+              -101.1,
+              -61.4,
+              -98.1,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -96.8,
+              -27.6,
+              -98.1,
+              -24.5,
+              -101.1,
+              -23.3,
+              -104.2,
+              -24.5,
+              -105.5,
+              -27.6,
+              -104.2,
+              -30.7,
+              -101.1,
+              -31.9,
+              -98.1,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -96.8,
+              1.8,
+              -98.1,
+              4.9,
+              -101.1,
+              6.2,
+              -104.2,
+              4.9,
+              -105.5,
+              1.8,
+              -104.2,
+              -1.2,
+              -101.1,
+              -2.5,
+              -98.1,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -101.1,
+              27.6,
+              -101.1,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -105.5,
+              38.7,
+              -96.8,
+              38.7,
+              -96.8,
+              49.7,
+              -105.5,
+              49.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -82.4,
+              -57.1,
+              -83.6,
+              -54,
+              -86.7,
+              -52.7,
+              -89.8,
+              -54,
+              -91,
+              -57.1,
+              -89.8,
+              -60.1,
+              -86.7,
+              -61.4,
+              -83.6,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -82.4,
+              -27.6,
+              -83.6,
+              -24.5,
+              -86.7,
+              -23.3,
+              -89.8,
+              -24.5,
+              -91,
+              -27.6,
+              -89.8,
+              -30.7,
+              -86.7,
+              -31.9,
+              -83.6,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -82.4,
+              1.8,
+              -83.6,
+              4.9,
+              -86.7,
+              6.2,
+              -89.8,
+              4.9,
+              -91,
+              1.8,
+              -89.8,
+              -1.2,
+              -86.7,
+              -2.5,
+              -83.6,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -86.7,
+              27.6,
+              -86.7,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -91,
+              81.8,
+              -82.4,
+              81.8,
+              -82.4,
+              92.9,
+              -91,
+              92.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -67.9,
+              -57.1,
+              -69.2,
+              -54,
+              -72.2,
+              -52.7,
+              -75.3,
+              -54,
+              -76.6,
+              -57.1,
+              -75.3,
+              -60.1,
+              -72.2,
+              -61.4,
+              -69.2,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -67.9,
+              -27.6,
+              -69.2,
+              -24.5,
+              -72.2,
+              -23.3,
+              -75.3,
+              -24.5,
+              -76.6,
+              -27.6,
+              -75.3,
+              -30.7,
+              -72.2,
+              -31.9,
+              -69.2,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -67.9,
+              1.8,
+              -69.2,
+              4.9,
+              -72.2,
+              6.2,
+              -75.3,
+              4.9,
+              -76.6,
+              1.8,
+              -75.3,
+              -1.2,
+              -72.2,
+              -2.5,
+              -69.2,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -72.2,
+              27.6,
+              -72.2,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -76.6,
+              54.7,
+              -67.9,
+              54.7,
+              -67.9,
+              65.7,
+              -76.6,
+              65.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -53.5,
+              -57.1,
+              -54.7,
+              -54,
+              -57.8,
+              -52.7,
+              -60.9,
+              -54,
+              -62.1,
+              -57.1,
+              -60.9,
+              -60.1,
+              -57.8,
+              -61.4,
+              -54.7,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -53.5,
+              -27.6,
+              -54.7,
+              -24.5,
+              -57.8,
+              -23.3,
+              -60.9,
+              -24.5,
+              -62.1,
+              -27.6,
+              -60.9,
+              -30.7,
+              -57.8,
+              -31.9,
+              -54.7,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -53.5,
+              1.8,
+              -54.7,
+              4.9,
+              -57.8,
+              6.2,
+              -60.9,
+              4.9,
+              -62.1,
+              1.8,
+              -60.9,
+              -1.2,
+              -57.8,
+              -2.5,
+              -54.7,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -57.8,
+              27.6,
+              -57.8,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -62.1,
+              28.2,
+              -53.5,
+              28.2,
+              -53.5,
+              39.3,
+              -62.1,
+              39.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -39,
+              -57.1,
+              -40.3,
+              -54,
+              -43.3,
+              -52.7,
+              -46.4,
+              -54,
+              -47.7,
+              -57.1,
+              -46.4,
+              -60.1,
+              -43.3,
+              -61.4,
+              -40.3,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -39,
+              -27.6,
+              -40.3,
+              -24.5,
+              -43.3,
+              -23.3,
+              -46.4,
+              -24.5,
+              -47.7,
+              -27.6,
+              -46.4,
+              -30.7,
+              -43.3,
+              -31.9,
+              -40.3,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -39,
+              1.8,
+              -40.3,
+              4.9,
+              -43.3,
+              6.2,
+              -46.4,
+              4.9,
+              -47.7,
+              1.8,
+              -46.4,
+              -1.2,
+              -43.3,
+              -2.5,
+              -40.3,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -43.3,
+              27.6,
+              -43.3,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -47.7,
+              71.6,
+              -39,
+              71.6,
+              -39,
+              82.7,
+              -47.7,
+              82.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -24.6,
+              -57.1,
+              -25.8,
+              -54,
+              -28.9,
+              -52.7,
+              -32,
+              -54,
+              -33.2,
+              -57.1,
+              -32,
+              -60.1,
+              -28.9,
+              -61.4,
+              -25.8,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -24.6,
+              -27.6,
+              -25.8,
+              -24.5,
+              -28.9,
+              -23.3,
+              -32,
+              -24.5,
+              -33.2,
+              -27.6,
+              -32,
+              -30.7,
+              -28.9,
+              -31.9,
+              -25.8,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -24.6,
+              1.8,
+              -25.8,
+              4.9,
+              -28.9,
+              6.2,
+              -32,
+              4.9,
+              -33.2,
+              1.8,
+              -32,
+              -1.2,
+              -28.9,
+              -2.5,
+              -25.8,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -28.9,
+              27.6,
+              -28.9,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -33.2,
+              71.4,
+              -24.6,
+              71.4,
+              -24.6,
+              82.5,
+              -33.2,
+              82.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -10.1,
+              -57.1,
+              -11.4,
+              -54,
+              -14.4,
+              -52.7,
+              -17.5,
+              -54,
+              -18.8,
+              -57.1,
+              -17.5,
+              -60.1,
+              -14.4,
+              -61.4,
+              -11.4,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -10.1,
+              -27.6,
+              -11.4,
+              -24.5,
+              -14.4,
+              -23.3,
+              -17.5,
+              -24.5,
+              -18.8,
+              -27.6,
+              -17.5,
+              -30.7,
+              -14.4,
+              -31.9,
+              -11.4,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -10.1,
+              1.8,
+              -11.4,
+              4.9,
+              -14.4,
+              6.2,
+              -17.5,
+              4.9,
+              -18.8,
+              1.8,
+              -17.5,
+              -1.2,
+              -14.4,
+              -2.5,
+              -11.4,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -14.4,
+              27.6,
+              -14.4,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -18.8,
+              28.1,
+              -10.1,
+              28.1,
+              -10.1,
+              39.2,
+              -18.8,
+              39.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              4.3,
+              -57.1,
+              3.1,
+              -54,
+              0,
+              -52.7,
+              -3.1,
+              -54,
+              -4.3,
+              -57.1,
+              -3.1,
+              -60.1,
+              0,
+              -61.4,
+              3.1,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              4.3,
+              -27.6,
+              3.1,
+              -24.5,
+              0,
+              -23.3,
+              -3.1,
+              -24.5,
+              -4.3,
+              -27.6,
+              -3.1,
+              -30.7,
+              0,
+              -31.9,
+              3.1,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              4.3,
+              1.8,
+              3.1,
+              4.9,
+              0,
+              6.2,
+              -3.1,
+              4.9,
+              -4.3,
+              1.8,
+              -3.1,
+              -1.2,
+              0,
+              -2.5,
+              3.1,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0,
+              27.6,
+              0,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -4.3,
+              54.9,
+              4.3,
+              54.9,
+              4.3,
+              66,
+              -4.3,
+              66
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              18.8,
+              -57.1,
+              17.5,
+              -54,
+              14.4,
+              -52.7,
+              11.4,
+              -54,
+              10.1,
+              -57.1,
+              11.4,
+              -60.1,
+              14.4,
+              -61.4,
+              17.5,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              18.8,
+              -27.6,
+              17.5,
+              -24.5,
+              14.4,
+              -23.3,
+              11.4,
+              -24.5,
+              10.1,
+              -27.6,
+              11.4,
+              -30.7,
+              14.4,
+              -31.9,
+              17.5,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              18.8,
+              1.8,
+              17.5,
+              4.9,
+              14.4,
+              6.2,
+              11.4,
+              4.9,
+              10.1,
+              1.8,
+              11.4,
+              -1.2,
+              14.4,
+              -2.5,
+              17.5,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              14.4,
+              27.6,
+              14.4,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              10.1,
+              81.7,
+              18.8,
+              81.7,
+              18.8,
+              92.8,
+              10.1,
+              92.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.2,
+              -57.1,
+              32,
+              -54,
+              28.9,
+              -52.7,
+              25.8,
+              -54,
+              24.6,
+              -57.1,
+              25.8,
+              -60.1,
+              28.9,
+              -61.4,
+              32,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.2,
+              -27.6,
+              32,
+              -24.5,
+              28.9,
+              -23.3,
+              25.8,
+              -24.5,
+              24.6,
+              -27.6,
+              25.8,
+              -30.7,
+              28.9,
+              -31.9,
+              32,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.2,
+              1.8,
+              32,
+              4.9,
+              28.9,
+              6.2,
+              25.8,
+              4.9,
+              24.6,
+              1.8,
+              25.8,
+              -1.2,
+              28.9,
+              -2.5,
+              32,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              28.9,
+              27.6,
+              28.9,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              24.6,
+              38.5,
+              33.2,
+              38.5,
+              33.2,
+              49.5,
+              24.6,
+              49.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              47.7,
+              -57.1,
+              46.4,
+              -54,
+              43.3,
+              -52.7,
+              40.3,
+              -54,
+              39,
+              -57.1,
+              40.3,
+              -60.1,
+              43.3,
+              -61.4,
+              46.4,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              47.7,
+              -27.6,
+              46.4,
+              -24.5,
+              43.3,
+              -23.3,
+              40.3,
+              -24.5,
+              39,
+              -27.6,
+              40.3,
+              -30.7,
+              43.3,
+              -31.9,
+              46.4,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              47.7,
+              1.8,
+              46.4,
+              4.9,
+              43.3,
+              6.2,
+              40.3,
+              4.9,
+              39,
+              1.8,
+              40.3,
+              -1.2,
+              43.3,
+              -2.5,
+              46.4,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              43.3,
+              27.6,
+              43.3,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              39,
+              38.3,
+              47.7,
+              38.3,
+              47.7,
+              49.3,
+              39,
+              49.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              62.1,
+              -57.1,
+              60.9,
+              -54,
+              57.8,
+              -52.7,
+              54.7,
+              -54,
+              53.5,
+              -57.1,
+              54.7,
+              -60.1,
+              57.8,
+              -61.4,
+              60.9,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              62.1,
+              -27.6,
+              60.9,
+              -24.5,
+              57.8,
+              -23.3,
+              54.7,
+              -24.5,
+              53.5,
+              -27.6,
+              54.7,
+              -30.7,
+              57.8,
+              -31.9,
+              60.9,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              62.1,
+              1.8,
+              60.9,
+              4.9,
+              57.8,
+              6.2,
+              54.7,
+              4.9,
+              53.5,
+              1.8,
+              54.7,
+              -1.2,
+              57.8,
+              -2.5,
+              60.9,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              57.8,
+              27.6,
+              57.8,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              53.5,
+              81.7,
+              62.1,
+              81.7,
+              62.1,
+              92.7,
+              53.5,
+              92.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              76.6,
+              -57.1,
+              75.3,
+              -54,
+              72.2,
+              -52.7,
+              69.2,
+              -54,
+              67.9,
+              -57.1,
+              69.2,
+              -60.1,
+              72.2,
+              -61.4,
+              75.3,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              76.6,
+              -27.6,
+              75.3,
+              -24.5,
+              72.2,
+              -23.3,
+              69.2,
+              -24.5,
+              67.9,
+              -27.6,
+              69.2,
+              -30.7,
+              72.2,
+              -31.9,
+              75.3,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              76.6,
+              1.8,
+              75.3,
+              4.9,
+              72.2,
+              6.2,
+              69.2,
+              4.9,
+              67.9,
+              1.8,
+              69.2,
+              -1.2,
+              72.2,
+              -2.5,
+              75.3,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              72.2,
+              27.6,
+              72.2,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              67.9,
+              55.2,
+              76.6,
+              55.2,
+              76.6,
+              66.3,
+              67.9,
+              66.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              91,
+              -57.1,
+              89.8,
+              -54,
+              86.7,
+              -52.7,
+              83.6,
+              -54,
+              82.4,
+              -57.1,
+              83.6,
+              -60.1,
+              86.7,
+              -61.4,
+              89.8,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              91,
+              -27.6,
+              89.8,
+              -24.5,
+              86.7,
+              -23.3,
+              83.6,
+              -24.5,
+              82.4,
+              -27.6,
+              83.6,
+              -30.7,
+              86.7,
+              -31.9,
+              89.8,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              91,
+              1.8,
+              89.8,
+              4.9,
+              86.7,
+              6.2,
+              83.6,
+              4.9,
+              82.4,
+              1.8,
+              83.6,
+              -1.2,
+              86.7,
+              -2.5,
+              89.8,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              86.7,
+              27.6,
+              86.7,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              82.4,
+              28.1,
+              91,
+              28.1,
+              91,
+              39.1,
+              82.4,
+              39.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              105.5,
+              -57.1,
+              104.2,
+              -54,
+              101.1,
+              -52.7,
+              98.1,
+              -54,
+              96.8,
+              -57.1,
+              98.1,
+              -60.1,
+              101.1,
+              -61.4,
+              104.2,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              105.5,
+              -27.6,
+              104.2,
+              -24.5,
+              101.1,
+              -23.3,
+              98.1,
+              -24.5,
+              96.8,
+              -27.6,
+              98.1,
+              -30.7,
+              101.1,
+              -31.9,
+              104.2,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              105.5,
+              1.8,
+              104.2,
+              4.9,
+              101.1,
+              6.2,
+              98.1,
+              4.9,
+              96.8,
+              1.8,
+              98.1,
+              -1.2,
+              101.1,
+              -2.5,
+              104.2,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              101.1,
+              27.6,
+              101.1,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              96.8,
+              71.2,
+              105.5,
+              71.2,
+              105.5,
+              82.2,
+              96.8,
+              82.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              119.9,
+              -57.1,
+              118.7,
+              -54,
+              115.6,
+              -52.7,
+              112.5,
+              -54,
+              111.3,
+              -57.1,
+              112.5,
+              -60.1,
+              115.6,
+              -61.4,
+              118.7,
+              -60.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              119.9,
+              -27.6,
+              118.7,
+              -24.5,
+              115.6,
+              -23.3,
+              112.5,
+              -24.5,
+              111.3,
+              -27.6,
+              112.5,
+              -30.7,
+              115.6,
+              -31.9,
+              118.7,
+              -30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              119.9,
+              1.8,
+              118.7,
+              4.9,
+              115.6,
+              6.2,
+              112.5,
+              4.9,
+              111.3,
+              1.8,
+              112.5,
+              -1.2,
+              115.6,
+              -2.5,
+              118.7,
+              -1.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              115.6,
+              27.6,
+              115.6,
+              121.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              111.3,
+              71.8,
+              119.9,
+              71.8,
+              119.9,
+              82.9,
+              111.3,
+              82.9
+            ],
+            "closed": true
+          }
+        ],
+        "width": 267,
+        "height": 276.1
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_qqtncb",
       "name": "High End Systems SolaFrame 1000",
       "department": "Lighting",
@@ -52316,6 +55363,204 @@
         ],
         "width": 181.1,
         "height": 127.6
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_85q6ng",
+      "name": "High End Systems SolaFrame 1500",
+      "department": "Lighting",
+      "category": "moving-light",
+      "view": "plan",
+      "width": 153.1,
+      "height": 126,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "High End Systems SolaFrame 1500 (SolaSpot Frame 1500). Type: LED moving head with framing shutters Weight: 87.1 lb Dimensions: 389 x 320 x 838.5 mm, 39.5 kg (https://preworks.at/produkte/high-end-systems/ausgelaufene-modelle/solaframe-1500/)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -55.1,
+              -63,
+              55.1,
+              -63,
+              55.1,
+              63,
+              -55.1,
+              63
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -76.5,
+              -34.7,
+              -64.3,
+              -34.7,
+              -64.3,
+              34.7,
+              -76.5,
+              34.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              64.3,
+              -34.7,
+              76.6,
+              -34.7,
+              76.6,
+              34.7,
+              64.3,
+              34.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -61.2,
+              -51.7,
+              61.2,
+              -51.7,
+              61.2,
+              51.7,
+              -61.2,
+              51.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              38.3,
+              0,
+              37.5,
+              7.5,
+              35.4,
+              14.6,
+              31.8,
+              21.3,
+              27.1,
+              27.1,
+              21.3,
+              31.8,
+              14.6,
+              35.4,
+              7.5,
+              37.5,
+              0,
+              38.3,
+              -7.5,
+              37.5,
+              -14.6,
+              35.4,
+              -21.3,
+              31.8,
+              -27.1,
+              27.1,
+              -31.8,
+              21.3,
+              -35.4,
+              14.6,
+              -37.5,
+              7.5,
+              -38.3,
+              0,
+              -37.5,
+              -7.5,
+              -35.4,
+              -14.6,
+              -31.8,
+              -21.3,
+              -27.1,
+              -27.1,
+              -21.3,
+              -31.8,
+              -14.6,
+              -35.4,
+              -7.5,
+              -37.5,
+              0,
+              -38.3,
+              7.5,
+              -37.5,
+              14.6,
+              -35.4,
+              21.3,
+              -31.8,
+              27.1,
+              -27.1,
+              31.8,
+              -21.3,
+              35.4,
+              -14.6,
+              37.5,
+              -7.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              23,
+              0,
+              22.2,
+              5.9,
+              19.9,
+              11.5,
+              16.2,
+              16.2,
+              11.5,
+              19.9,
+              5.9,
+              22.2,
+              0,
+              23,
+              -5.9,
+              22.2,
+              -11.5,
+              19.9,
+              -16.2,
+              16.2,
+              -19.9,
+              11.5,
+              -22.2,
+              5.9,
+              -23,
+              0,
+              -22.2,
+              -5.9,
+              -19.9,
+              -11.5,
+              -16.2,
+              -16.2,
+              -11.5,
+              -19.9,
+              -5.9,
+              -22.2,
+              0,
+              -23,
+              5.9,
+              -22.2,
+              11.5,
+              -19.9,
+              16.2,
+              -16.2,
+              19.9,
+              -11.5,
+              22.2,
+              -5.9
+            ],
+            "closed": true
+          }
+        ],
+        "width": 153.1,
+        "height": 126
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -53135,6 +56380,154 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_18cj666",
+      "name": "IntelliStage 4' x 1' Step",
+      "department": "Staging",
+      "category": "stairs",
+      "view": "plan",
+      "width": 480,
+      "height": 120,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "IntelliStage 4' x 1' step. Weight: 25 lb Dimensions: Size from the item description",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -240,
+              -60,
+              240,
+              -60,
+              240,
+              60,
+              -240,
+              60
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -240,
+              0,
+              240,
+              0
+            ],
+            "closed": false
+          }
+        ],
+        "width": 480,
+        "height": 120
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_a3ow58",
+      "name": "IntelliStage 4' x 4' Deck 24\"",
+      "department": "Staging",
+      "category": "riser",
+      "view": "plan",
+      "width": 480,
+      "height": 480,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "IntelliStage 4' x 4' deck at 24in. Use: Camera riser Weight: 60 lb Dimensions: Size from the item description",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -240,
+              -240,
+              240,
+              -240,
+              240,
+              240,
+              -240,
+              240
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -220.8,
+              -220.8,
+              220.8,
+              -220.8,
+              220.8,
+              220.8,
+              -220.8,
+              220.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -208.8,
+              -208.8,
+              -184.8,
+              -208.8,
+              -184.8,
+              -184.8,
+              -208.8,
+              -184.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              184.8,
+              -208.8,
+              208.8,
+              -208.8,
+              208.8,
+              -184.8,
+              184.8,
+              -184.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -208.8,
+              184.8,
+              -184.8,
+              184.8,
+              -184.8,
+              208.8,
+              -208.8,
+              208.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              184.8,
+              184.8,
+              208.8,
+              184.8,
+              208.8,
+              208.8,
+              184.8,
+              208.8
+            ],
+            "closed": true
+          }
+        ],
+        "width": 480,
+        "height": 480
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_8e58fc069502",
       "name": "Jockey Box",
       "department": "Bar Miscellaneous",
@@ -53899,6 +57292,425 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_ylcn1n",
+      "name": "L-Acoustics Kiva II Case",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 300,
+      "height": 240,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Kiva II road case (4 cabinets). Type: ATA road case on casters, holds four Kiva II Source: Estimated: 30 x 24 x 40 in, 4 x 30.9 lb cabinets plus case Weight: 175 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              140.4,
+              -120,
+              144.1,
+              -119.3,
+              147.2,
+              -117.2,
+              149.3,
+              -114.1,
+              150,
+              -110.4,
+              150,
+              110.4,
+              149.3,
+              114.1,
+              147.2,
+              117.2,
+              144.1,
+              119.3,
+              140.4,
+              120,
+              -140.4,
+              120,
+              -144.1,
+              119.3,
+              -147.2,
+              117.2,
+              -149.3,
+              114.1,
+              -150,
+              110.4,
+              -150,
+              -110.4,
+              -149.3,
+              -114.1,
+              -147.2,
+              -117.2,
+              -144.1,
+              -119.3,
+              -140.4,
+              -120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -140.4,
+              -110.4,
+              140.4,
+              -110.4,
+              140.4,
+              110.4,
+              -140.4,
+              110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -54,
+              110.4,
+              -36,
+              110.4,
+              -36,
+              120,
+              -54,
+              120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -54,
+              -120,
+              -36,
+              -120,
+              -36,
+              -110.4,
+              -54,
+              -110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              36,
+              110.4,
+              54,
+              110.4,
+              54,
+              120,
+              36,
+              120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              36,
+              -120,
+              54,
+              -120,
+              54,
+              -110.4,
+              36,
+              -110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -150,
+              -18,
+              -140.4,
+              -18,
+              -140.4,
+              18,
+              -150,
+              18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              140.4,
+              -18,
+              150,
+              -18,
+              150,
+              18,
+              140.4,
+              18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123.1,
+              -100.8,
+              -124.6,
+              -96.3,
+              -128.4,
+              -93.5,
+              -133.2,
+              -93.5,
+              -137,
+              -96.3,
+              -138.5,
+              -100.8,
+              -137,
+              -105.3,
+              -133.2,
+              -108.1,
+              -128.4,
+              -108.1,
+              -124.6,
+              -105.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              138.5,
+              -100.8,
+              137,
+              -96.3,
+              133.2,
+              -93.5,
+              128.4,
+              -93.5,
+              124.6,
+              -96.3,
+              123.1,
+              -100.8,
+              124.6,
+              -105.3,
+              128.4,
+              -108.1,
+              133.2,
+              -108.1,
+              137,
+              -105.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123.1,
+              100.8,
+              -124.6,
+              105.3,
+              -128.4,
+              108.1,
+              -133.2,
+              108.1,
+              -137,
+              105.3,
+              -138.5,
+              100.8,
+              -137,
+              96.3,
+              -133.2,
+              93.5,
+              -128.4,
+              93.5,
+              -124.6,
+              96.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              138.5,
+              100.8,
+              137,
+              105.3,
+              133.2,
+              108.1,
+              128.4,
+              108.1,
+              124.6,
+              105.3,
+              123.1,
+              100.8,
+              124.6,
+              96.3,
+              128.4,
+              93.5,
+              133.2,
+              93.5,
+              137,
+              96.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 300,
+        "height": 240
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_6mobb5",
+      "name": "L-Acoustics Kiva II Flown Array x4",
+      "department": "Audio",
+      "category": "speaker",
+      "view": "plan",
+      "width": 204.7,
+      "height": 157.5,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "L-Acoustics Kiva II flown array (4 boxes on Kibu-SB). Type: Four Kiva II line-array cabinets hung from a Kibu-SB bumper Source: L-Acoustics Kiva II spec sheet - 520 x 168 x 400 mm, 14 kg each; bumper weight estimated Mounting: Flown from a chain hoist or the house rigging Weight: 139 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -79.8,
+              -78.7,
+              79.8,
+              -78.7,
+              102.4,
+              78.8,
+              -102.3,
+              78.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -97.2,
+              67.7,
+              97.2,
+              67.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -78.2,
+              -78.7,
+              -71.8,
+              -78.7,
+              -94.2,
+              63,
+              -101.3,
+              63
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -28.7,
+              35.4,
+              -30.4,
+              44.1,
+              -35.3,
+              51.4,
+              -42.6,
+              56.2,
+              -51.2,
+              58,
+              -59.8,
+              56.2,
+              -67.1,
+              51.4,
+              -72,
+              44.1,
+              -73.7,
+              35.4,
+              -72,
+              26.8,
+              -67.1,
+              19.5,
+              -59.8,
+              14.6,
+              -51.2,
+              12.9,
+              -42.6,
+              14.6,
+              -35.3,
+              19.5,
+              -30.4,
+              26.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              78.2,
+              -78.7,
+              71.8,
+              -78.7,
+              94.2,
+              63,
+              101.3,
+              63
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              73.7,
+              35.4,
+              72,
+              44.1,
+              67.1,
+              51.4,
+              59.8,
+              56.2,
+              51.2,
+              58,
+              42.6,
+              56.2,
+              35.3,
+              51.4,
+              30.4,
+              44.1,
+              28.7,
+              35.4,
+              30.4,
+              26.8,
+              35.3,
+              19.5,
+              42.6,
+              14.6,
+              51.2,
+              12.9,
+              59.8,
+              14.6,
+              67.1,
+              19.5,
+              72,
+              26.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -8.2,
+              -15.7,
+              8.2,
+              -15.7,
+              8.2,
+              67.7,
+              -8.2,
+              67.7
+            ],
+            "closed": true
+          }
+        ],
+        "width": 204.7,
+        "height": 157.5
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_12yvgme",
       "name": "L-Acoustics Kiva II Ground Stack",
       "department": "Audio",
@@ -54052,6 +57864,411 @@
         ],
         "width": 204.7,
         "height": 157.5
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_74klzd",
+      "name": "L-Acoustics SB15m",
+      "department": "Audio",
+      "category": "subwoofer",
+      "view": "plan",
+      "width": 228,
+      "height": 205,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "L-Acoustics SB15m. Type: Compact 1 x 15in subwoofer Weight: 79 lb Dimensions: https://l-acoustics.com/products/sb15m (580 x 429 x 520 mm, 36 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              107.9,
+              -102.5,
+              110.2,
+              -102,
+              112.2,
+              -100.7,
+              113.5,
+              -98.7,
+              114,
+              -96.3,
+              114,
+              96.4,
+              113.5,
+              98.7,
+              112.2,
+              100.7,
+              110.2,
+              102,
+              107.9,
+              102.5,
+              -107.8,
+              102.5,
+              -110.2,
+              102,
+              -112.2,
+              100.7,
+              -113.5,
+              98.7,
+              -114,
+              96.4,
+              -114,
+              -96.3,
+              -113.5,
+              -98.7,
+              -112.2,
+              -100.7,
+              -110.2,
+              -102,
+              -107.8,
+              -102.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -103.7,
+              -92.2,
+              103.8,
+              -92.2,
+              103.8,
+              92.3,
+              -103.7,
+              92.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -85.5,
+              80,
+              -51.3,
+              80,
+              -51.3,
+              92.3,
+              -85.5,
+              92.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              51.3,
+              80,
+              85.5,
+              80,
+              85.5,
+              92.3,
+              51.3,
+              92.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              12.3,
+              0,
+              11.4,
+              4.7,
+              8.7,
+              8.7,
+              4.7,
+              11.4,
+              0,
+              12.3,
+              -4.7,
+              11.4,
+              -8.7,
+              8.7,
+              -11.4,
+              4.7,
+              -12.3,
+              0,
+              -11.4,
+              -4.7,
+              -8.7,
+              -8.7,
+              -4.7,
+              -11.4,
+              0,
+              -12.3,
+              4.7,
+              -11.4,
+              8.7,
+              -8.7,
+              11.4,
+              -4.7
+            ],
+            "closed": true
+          }
+        ],
+        "width": 228,
+        "height": 205
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_zhkbzj",
+      "name": "L-Acoustics SB15m Case",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 280,
+      "height": 250,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic SB15m road case. Type: ATA road case on casters for one SB15m Source: Estimated: 28 x 25 x 26 in around a 580 x 429 x 520 mm cabinet Weight: 120 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              130,
+              -125,
+              133.8,
+              -124.2,
+              137.1,
+              -122.1,
+              139.2,
+              -118.8,
+              140,
+              -115,
+              140,
+              115,
+              139.2,
+              118.8,
+              137.1,
+              122.1,
+              133.8,
+              124.2,
+              130,
+              125,
+              -130,
+              125,
+              -133.8,
+              124.2,
+              -137.1,
+              122.1,
+              -139.2,
+              118.8,
+              -140,
+              115,
+              -140,
+              -115,
+              -139.2,
+              -118.8,
+              -137.1,
+              -122.1,
+              -133.8,
+              -124.2,
+              -130,
+              -125
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -130,
+              -115,
+              130,
+              -115,
+              130,
+              115,
+              -130,
+              115
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -50.4,
+              115,
+              -33.6,
+              115,
+              -33.6,
+              125,
+              -50.4,
+              125
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -50.4,
+              -125,
+              -33.6,
+              -125,
+              -33.6,
+              -115,
+              -50.4,
+              -115
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.6,
+              115,
+              50.4,
+              115,
+              50.4,
+              125,
+              33.6,
+              125
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              33.6,
+              -125,
+              50.4,
+              -125,
+              50.4,
+              -115,
+              33.6,
+              -115
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -140,
+              -18.7,
+              -130,
+              -18.7,
+              -130,
+              18.8,
+              -140,
+              18.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              130,
+              -18.7,
+              140,
+              -18.7,
+              140,
+              18.8,
+              130,
+              18.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -112,
+              -105,
+              -113.5,
+              -100.3,
+              -117.5,
+              -97.4,
+              -122.5,
+              -97.4,
+              -126.5,
+              -100.3,
+              -128,
+              -105,
+              -126.5,
+              -109.7,
+              -122.5,
+              -112.6,
+              -117.5,
+              -112.6,
+              -113.5,
+              -109.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              128,
+              -105,
+              126.5,
+              -100.3,
+              122.5,
+              -97.4,
+              117.5,
+              -97.4,
+              113.5,
+              -100.3,
+              112,
+              -105,
+              113.5,
+              -109.7,
+              117.5,
+              -112.6,
+              122.5,
+              -112.6,
+              126.5,
+              -109.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -112,
+              105,
+              -113.5,
+              109.7,
+              -117.5,
+              112.6,
+              -122.5,
+              112.6,
+              -126.5,
+              109.7,
+              -128,
+              105,
+              -126.5,
+              100.3,
+              -122.5,
+              97.4,
+              -117.5,
+              97.4,
+              -113.5,
+              100.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              128,
+              105,
+              126.5,
+              109.7,
+              122.5,
+              112.6,
+              117.5,
+              112.6,
+              113.5,
+              109.7,
+              112,
+              105,
+              113.5,
+              100.3,
+              117.5,
+              97.4,
+              122.5,
+              97.4,
+              126.5,
+              100.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 280,
+        "height": 250
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -55111,6 +59328,43 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1pnm9sw",
+      "name": "LED Processing Rack 8U",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 240,
+      "height": 300,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 4K all-in-one LED processing rack (Brompton SX40 + Tessera XD). Type: Shock-mount rack: LED processor, fiber distribution, switch Source: Estimated: typical 8U shock rack, 24 x 30 x 22 in Weight: 120 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -120,
+              -150,
+              120,
+              -150,
+              120,
+              150,
+              -120,
+              150
+            ],
+            "closed": true
+          }
+        ],
+        "width": 240,
+        "height": 300
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -58739,6 +62993,204 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_187mgff",
+      "name": "Martin MAC Aura PXL",
+      "department": "Lighting",
+      "category": "moving-light",
+      "view": "plan",
+      "width": 161,
+      "height": 91,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Martin MAC Aura PXL. Type: LED wash with pixel-mapped aura Weight: 34.4 lb Dimensions: https://www.fullcompass.com/common/files/86974-MACAuraPXLDatasheet.pdf (410 x 232 x 516 mm, 15.6 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -58,
+              -45.5,
+              58,
+              -45.5,
+              58,
+              45.5,
+              -58,
+              45.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -80.5,
+              -25,
+              -67.6,
+              -25,
+              -67.6,
+              25,
+              -80.5,
+              25
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              67.6,
+              -25,
+              80.5,
+              -25,
+              80.5,
+              25,
+              67.6,
+              25
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -64.4,
+              -37.3,
+              64.4,
+              -37.3,
+              64.4,
+              37.3,
+              -64.4,
+              37.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              28.2,
+              0,
+              27.7,
+              5.5,
+              26.1,
+              10.8,
+              23.5,
+              15.7,
+              19.9,
+              19.9,
+              15.7,
+              23.5,
+              10.8,
+              26.1,
+              5.5,
+              27.7,
+              0,
+              28.2,
+              -5.5,
+              27.7,
+              -10.8,
+              26.1,
+              -15.7,
+              23.5,
+              -19.9,
+              19.9,
+              -23.5,
+              15.7,
+              -26.1,
+              10.8,
+              -27.7,
+              5.5,
+              -28.2,
+              0,
+              -27.7,
+              -5.5,
+              -26.1,
+              -10.8,
+              -23.5,
+              -15.7,
+              -19.9,
+              -19.9,
+              -15.7,
+              -23.5,
+              -10.8,
+              -26.1,
+              -5.5,
+              -27.7,
+              0,
+              -28.2,
+              5.5,
+              -27.7,
+              10.8,
+              -26.1,
+              15.7,
+              -23.5,
+              19.9,
+              -19.9,
+              23.5,
+              -15.7,
+              26.1,
+              -10.8,
+              27.7,
+              -5.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              17.3,
+              0,
+              16.7,
+              4.5,
+              15,
+              8.6,
+              12.2,
+              12.2,
+              8.6,
+              15,
+              4.5,
+              16.7,
+              0,
+              17.3,
+              -4.5,
+              16.7,
+              -8.6,
+              15,
+              -12.2,
+              12.2,
+              -15,
+              8.6,
+              -16.7,
+              4.5,
+              -17.3,
+              0,
+              -16.7,
+              -4.5,
+              -15,
+              -8.6,
+              -12.2,
+              -12.2,
+              -8.6,
+              -15,
+              -4.5,
+              -16.7,
+              0,
+              -17.3,
+              4.5,
+              -16.7,
+              8.6,
+              -15,
+              12.2,
+              -12.2,
+              15,
+              -8.6,
+              16.7,
+              -4.5
+            ],
+            "closed": true
+          }
+        ],
+        "width": 161,
+        "height": 91
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_aourdb",
       "name": "Martin MAC Aura XB",
       "department": "Lighting",
@@ -58931,6 +63383,204 @@
         ],
         "width": 118.9,
         "height": 64.2
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_sc1a2n",
+      "name": "Martin MAC ERA 800 Performance",
+      "department": "Lighting",
+      "category": "moving-light",
+      "view": "plan",
+      "width": 170,
+      "height": 114,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Martin MAC ERA 800 Performance. Type: LED profile with framing Weight: 87.1 lb Dimensions: https://www.soundtech.co.uk/professional-lighting/martin/era-series/era-performance/era-performance-800 (431 x 290 mm, 31.5 in high, 39.5 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -61.2,
+              -57,
+              61.2,
+              -57,
+              61.2,
+              57,
+              -61.2,
+              57
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -85,
+              -31.3,
+              -71.4,
+              -31.3,
+              -71.4,
+              31.4,
+              -85,
+              31.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              71.4,
+              -31.3,
+              85,
+              -31.3,
+              85,
+              31.4,
+              71.4,
+              31.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -68,
+              -46.7,
+              68,
+              -46.7,
+              68,
+              46.7,
+              -68,
+              46.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              35.3,
+              0,
+              34.7,
+              6.9,
+              32.6,
+              13.5,
+              29.4,
+              19.6,
+              25,
+              25,
+              19.6,
+              29.4,
+              13.5,
+              32.6,
+              6.9,
+              34.7,
+              0,
+              35.3,
+              -6.9,
+              34.7,
+              -13.5,
+              32.6,
+              -19.6,
+              29.4,
+              -25,
+              25,
+              -29.4,
+              19.6,
+              -32.6,
+              13.5,
+              -34.7,
+              6.9,
+              -35.3,
+              0,
+              -34.7,
+              -6.9,
+              -32.6,
+              -13.5,
+              -29.4,
+              -19.6,
+              -25,
+              -25,
+              -19.6,
+              -29.4,
+              -13.5,
+              -32.6,
+              -6.9,
+              -34.7,
+              0,
+              -35.3,
+              6.9,
+              -34.7,
+              13.5,
+              -32.6,
+              19.6,
+              -29.4,
+              25,
+              -25,
+              29.4,
+              -19.6,
+              32.6,
+              -13.5,
+              34.7,
+              -6.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              21.7,
+              0,
+              20.9,
+              5.6,
+              18.8,
+              10.8,
+              15.3,
+              15.3,
+              10.8,
+              18.8,
+              5.6,
+              20.9,
+              0,
+              21.7,
+              -5.6,
+              20.9,
+              -10.8,
+              18.8,
+              -15.3,
+              15.3,
+              -18.8,
+              10.8,
+              -20.9,
+              5.6,
+              -21.7,
+              0,
+              -20.9,
+              -5.6,
+              -18.8,
+              -10.8,
+              -15.3,
+              -15.3,
+              -10.8,
+              -18.8,
+              -5.6,
+              -20.9,
+              0,
+              -21.7,
+              5.6,
+              -20.9,
+              10.8,
+              -18.8,
+              15.3,
+              -15.3,
+              18.8,
+              -10.8,
+              20.9,
+              -5.6
+            ],
+            "closed": true
+          }
+        ],
+        "width": 170,
+        "height": 114
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -70969,6 +75619,91 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_1h8z3us",
+      "name": "Staging Dimensions 4' Triangle Deck",
+      "department": "Staging",
+      "category": "riser",
+      "view": "plan",
+      "width": 480,
+      "height": 480,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Staging Dimensions 4' triangle deck. Shape: right triangle, 4ft legs Weight: 35 lb Dimensions: Size from the item description",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -240,
+              -240,
+              240,
+              -240,
+              -240,
+              240
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -220.8,
+              -220.8,
+              193.6,
+              -220.8,
+              -220.8,
+              193.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -208.8,
+              -208.8,
+              -184.8,
+              -208.8,
+              -184.8,
+              -184.8,
+              -208.8,
+              -184.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              115.7,
+              -208.8,
+              139.7,
+              -208.8,
+              139.7,
+              -184.8,
+              115.7,
+              -184.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -208.8,
+              115.7,
+              -184.8,
+              115.7,
+              -184.8,
+              139.7,
+              -208.8,
+              139.7
+            ],
+            "closed": true
+          }
+        ],
+        "width": 480,
+        "height": 480
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_989c37fb1c1b",
       "name": "Stanchion",
       "department": "Other Miscellaneous",
@@ -71634,6 +76369,99 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_ba5rkc",
+      "name": "Triple Upright 10'-25' on 24\" Base",
+      "department": "Drape",
+      "category": "drape-upright",
+      "view": "plan",
+      "width": 240,
+      "height": 240,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Triple upright 10'-25' on 24in base. Height: 10ft to 25ft telescoping, castle top Base plate: 24in x 24in heavy duty with 30 lb weight Weight: 95 lb Dimensions: Size from the item description",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              120,
+              0,
+              117.7,
+              23.4,
+              110.9,
+              45.9,
+              99.8,
+              66.7,
+              84.9,
+              84.9,
+              66.7,
+              99.8,
+              45.9,
+              110.9,
+              23.4,
+              117.7,
+              0,
+              120,
+              -23.4,
+              117.7,
+              -45.9,
+              110.9,
+              -66.7,
+              99.8,
+              -84.9,
+              84.9,
+              -99.8,
+              66.7,
+              -110.9,
+              45.9,
+              -117.7,
+              23.4,
+              -120,
+              0,
+              -117.7,
+              -23.4,
+              -110.9,
+              -45.9,
+              -99.8,
+              -66.7,
+              -84.9,
+              -84.9,
+              -66.7,
+              -99.8,
+              -45.9,
+              -110.9,
+              -23.4,
+              -117.7,
+              0,
+              -120,
+              23.4,
+              -117.7,
+              45.9,
+              -110.9,
+              66.7,
+              -99.8,
+              84.9,
+              -84.9,
+              99.8,
+              -66.7,
+              110.9,
+              -45.9,
+              117.7,
+              -23.4
+            ],
+            "closed": true
+          }
+        ],
+        "width": 240,
+        "height": 240
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -72669,6 +77497,167 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_1nh45x1",
+      "name": "White Carpet (12' X 32')",
+      "department": "Stage & Scenic",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 1440,
+      "height": 3840,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Carpet 12' x 32'. Dimensions: Size from the item description (384 sq ft)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -720,
+              -1920,
+              720,
+              -1920,
+              720,
+              1920,
+              -720,
+              1920
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -700,
+              -1900,
+              700,
+              -1900,
+              700,
+              1900,
+              -700,
+              1900
+            ],
+            "closed": true
+          }
+        ],
+        "width": 1440,
+        "height": 3840
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1q4ffe0",
+      "name": "White Drape 30'H x 10'W",
+      "department": "Drape",
+      "category": "drape",
+      "view": "plan",
+      "width": 1200,
+      "height": 20,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic White drape with pocket 30'H x 10'W. Height: 30ft Weight: 22 lb Dimensions: Size from the item description",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -600,
+              0,
+              -570,
+              10,
+              -540,
+              0,
+              -510,
+              -10,
+              -480,
+              0,
+              -450,
+              10,
+              -420,
+              0,
+              -390,
+              -10,
+              -360,
+              0,
+              -330,
+              10,
+              -300,
+              0,
+              -270,
+              -10,
+              -240,
+              0,
+              -210,
+              10,
+              -180,
+              0,
+              -150,
+              -10,
+              -120,
+              0,
+              -90,
+              10,
+              -60,
+              0,
+              -30,
+              -10,
+              0,
+              0,
+              30,
+              10,
+              60,
+              0,
+              90,
+              -10,
+              120,
+              0,
+              150,
+              10,
+              180,
+              0,
+              210,
+              -10,
+              240,
+              0,
+              270,
+              10,
+              300,
+              0,
+              330,
+              -10,
+              360,
+              0,
+              390,
+              10,
+              420,
+              0,
+              450,
+              -10,
+              480,
+              0,
+              510,
+              10,
+              540,
+              0,
+              570,
+              -10,
+              600,
+              0
+            ],
+            "closed": false
+          }
+        ],
+        "width": 1200,
+        "height": 20
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_jmgmlp",
       "name": "White Executive Chair",
       "department": "Furniture",
@@ -72861,6 +77850,204 @@
         ],
         "width": 260,
         "height": 260
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_19earie",
+      "name": "White Executive Highback Barstool",
+      "department": "Staging",
+      "category": "chair",
+      "view": "plan",
+      "width": 210,
+      "height": 220,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic White executive highback barstool. Seat height: about 30in Weight: 30 lb Dimensions: Nominal size; typical highback barstool",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              68.3,
+              -110,
+              78.3,
+              -108,
+              86.8,
+              -102.3,
+              92.5,
+              -93.8,
+              94.5,
+              -83.7,
+              94.5,
+              39.8,
+              92.5,
+              49.8,
+              86.8,
+              58.3,
+              78.3,
+              64,
+              68.3,
+              66,
+              -68.2,
+              66,
+              -78.3,
+              64,
+              -86.8,
+              58.3,
+              -92.5,
+              49.8,
+              -94.5,
+              39.8,
+              -94.5,
+              -83.7,
+              -92.5,
+              -93.8,
+              -86.8,
+              -102.3,
+              -78.3,
+              -108,
+              -68.2,
+              -110
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              92.4,
+              66,
+              97.2,
+              67,
+              101.3,
+              69.7,
+              104,
+              73.8,
+              105,
+              78.6,
+              105,
+              97.4,
+              104,
+              102.2,
+              101.3,
+              106.3,
+              97.2,
+              109,
+              92.4,
+              110,
+              -92.4,
+              110,
+              -97.2,
+              109,
+              -101.3,
+              106.3,
+              -104,
+              102.2,
+              -105,
+              97.4,
+              -105,
+              78.6,
+              -104,
+              73.8,
+              -101.3,
+              69.7,
+              -97.2,
+              67,
+              -92.4,
+              66
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -71.4,
+              -93.5,
+              -73.6,
+              -88.3,
+              -78.7,
+              -86.1,
+              -83.9,
+              -88.3,
+              -86.1,
+              -93.5,
+              -83.9,
+              -98.7,
+              -78.7,
+              -100.8,
+              -73.6,
+              -98.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              86.1,
+              -93.5,
+              83.9,
+              -88.3,
+              78.8,
+              -86.1,
+              73.6,
+              -88.3,
+              71.4,
+              -93.5,
+              73.6,
+              -98.7,
+              78.8,
+              -100.8,
+              83.9,
+              -98.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -71.4,
+              55,
+              -73.6,
+              60.2,
+              -78.7,
+              62.4,
+              -83.9,
+              60.2,
+              -86.1,
+              55,
+              -83.9,
+              49.8,
+              -78.7,
+              47.7,
+              -73.6,
+              49.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              86.1,
+              55,
+              83.9,
+              60.2,
+              78.8,
+              62.4,
+              73.6,
+              60.2,
+              71.4,
+              55,
+              73.6,
+              49.8,
+              78.8,
+              47.7,
+              83.9,
+              49.8
+            ],
+            "closed": true
+          }
+        ],
+        "width": 210,
+        "height": 220
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -74391,6 +79578,1797 @@
         ],
         "width": 184.3,
         "height": 221.3
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_15zcoe3",
+      "name": "Yamaha QL5",
+      "department": "Audio",
+      "category": "mixer",
+      "view": "plan",
+      "width": 326,
+      "height": 222,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Yamaha QL5. Type: Digital mixing console, 64 mono + 8 stereo Weight: 48.1 lb Dimensions: https://www.manualslib.com/manual/899626/Yamaha-Ql5.html?page=51 (828.4 x 272 x 563 mm, 21.8 kg)",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              156.3,
+              -111,
+              158.9,
+              -110.5,
+              161,
+              -109,
+              162.5,
+              -106.9,
+              163,
+              -104.3,
+              163,
+              104.3,
+              162.5,
+              106.9,
+              161,
+              109,
+              158.9,
+              110.5,
+              156.3,
+              111,
+              -156.3,
+              111,
+              -158.9,
+              110.5,
+              -161,
+              109,
+              -162.5,
+              106.9,
+              -163,
+              104.3,
+              -163,
+              -104.3,
+              -162.5,
+              -106.9,
+              -161,
+              -109,
+              -158.9,
+              -110.5,
+              -156.3,
+              -111
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -163,
+              -62.2,
+              163,
+              -62.2
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -73.4,
+              -102.1,
+              73.4,
+              -102.1,
+              73.4,
+              -68.8,
+              -73.4,
+              -68.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -138,
+              -45.9,
+              -139.3,
+              -42.7,
+              -142.5,
+              -41.4,
+              -145.6,
+              -42.7,
+              -147,
+              -45.9,
+              -145.6,
+              -49.1,
+              -142.5,
+              -50.4,
+              -139.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -138,
+              -22.2,
+              -139.3,
+              -19,
+              -142.5,
+              -17.7,
+              -145.6,
+              -19,
+              -147,
+              -22.2,
+              -145.6,
+              -25.4,
+              -142.5,
+              -26.7,
+              -139.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -138,
+              1.5,
+              -139.3,
+              4.7,
+              -142.5,
+              6,
+              -145.6,
+              4.7,
+              -147,
+              1.5,
+              -145.6,
+              -1.7,
+              -142.5,
+              -3,
+              -139.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -142.5,
+              22.2,
+              -142.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -147,
+              64.3,
+              -138,
+              64.3,
+              -138,
+              73.1,
+              -147,
+              73.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123,
+              -45.9,
+              -124.3,
+              -42.7,
+              -127.5,
+              -41.4,
+              -130.6,
+              -42.7,
+              -132,
+              -45.9,
+              -130.6,
+              -49.1,
+              -127.5,
+              -50.4,
+              -124.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123,
+              -22.2,
+              -124.3,
+              -19,
+              -127.5,
+              -17.7,
+              -130.6,
+              -19,
+              -132,
+              -22.2,
+              -130.6,
+              -25.4,
+              -127.5,
+              -26.7,
+              -124.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -123,
+              1.5,
+              -124.3,
+              4.7,
+              -127.5,
+              6,
+              -130.6,
+              4.7,
+              -132,
+              1.5,
+              -130.6,
+              -1.7,
+              -127.5,
+              -3,
+              -124.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -127.5,
+              22.2,
+              -127.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -132,
+              22.1,
+              -123,
+              22.1,
+              -123,
+              31,
+              -132,
+              31
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -108,
+              -45.9,
+              -109.3,
+              -42.7,
+              -112.5,
+              -41.4,
+              -115.7,
+              -42.7,
+              -117,
+              -45.9,
+              -115.7,
+              -49.1,
+              -112.5,
+              -50.4,
+              -109.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -108,
+              -22.2,
+              -109.3,
+              -19,
+              -112.5,
+              -17.7,
+              -115.7,
+              -19,
+              -117,
+              -22.2,
+              -115.7,
+              -25.4,
+              -112.5,
+              -26.7,
+              -109.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -108,
+              1.5,
+              -109.3,
+              4.7,
+              -112.5,
+              6,
+              -115.7,
+              4.7,
+              -117,
+              1.5,
+              -115.7,
+              -1.7,
+              -112.5,
+              -3,
+              -109.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -112.5,
+              22.2,
+              -112.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -117,
+              57.5,
+              -108,
+              57.5,
+              -108,
+              66.3,
+              -117,
+              66.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -93,
+              -45.9,
+              -94.3,
+              -42.7,
+              -97.5,
+              -41.4,
+              -100.7,
+              -42.7,
+              -102,
+              -45.9,
+              -100.7,
+              -49.1,
+              -97.5,
+              -50.4,
+              -94.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -93,
+              -22.2,
+              -94.3,
+              -19,
+              -97.5,
+              -17.7,
+              -100.7,
+              -19,
+              -102,
+              -22.2,
+              -100.7,
+              -25.4,
+              -97.5,
+              -26.7,
+              -94.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -93,
+              1.5,
+              -94.3,
+              4.7,
+              -97.5,
+              6,
+              -100.7,
+              4.7,
+              -102,
+              1.5,
+              -100.7,
+              -1.7,
+              -97.5,
+              -3,
+              -94.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -97.5,
+              22.2,
+              -97.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -102,
+              46.1,
+              -93,
+              46.1,
+              -93,
+              55,
+              -102,
+              55
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -78,
+              -45.9,
+              -79.3,
+              -42.7,
+              -82.5,
+              -41.4,
+              -85.7,
+              -42.7,
+              -87,
+              -45.9,
+              -85.7,
+              -49.1,
+              -82.5,
+              -50.4,
+              -79.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -78,
+              -22.2,
+              -79.3,
+              -19,
+              -82.5,
+              -17.7,
+              -85.7,
+              -19,
+              -87,
+              -22.2,
+              -85.7,
+              -25.4,
+              -82.5,
+              -26.7,
+              -79.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -78,
+              1.5,
+              -79.3,
+              4.7,
+              -82.5,
+              6,
+              -85.7,
+              4.7,
+              -87,
+              1.5,
+              -85.7,
+              -1.7,
+              -82.5,
+              -3,
+              -79.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -82.5,
+              22.2,
+              -82.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -87,
+              28,
+              -78,
+              28,
+              -78,
+              36.9,
+              -87,
+              36.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -63,
+              -45.9,
+              -64.3,
+              -42.7,
+              -67.5,
+              -41.4,
+              -70.7,
+              -42.7,
+              -72,
+              -45.9,
+              -70.7,
+              -49.1,
+              -67.5,
+              -50.4,
+              -64.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -63,
+              -22.2,
+              -64.3,
+              -19,
+              -67.5,
+              -17.7,
+              -70.7,
+              -19,
+              -72,
+              -22.2,
+              -70.7,
+              -25.4,
+              -67.5,
+              -26.7,
+              -64.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -63,
+              1.5,
+              -64.3,
+              4.7,
+              -67.5,
+              6,
+              -70.7,
+              4.7,
+              -72,
+              1.5,
+              -70.7,
+              -1.7,
+              -67.5,
+              -3,
+              -64.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -67.5,
+              22.2,
+              -67.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -72,
+              66.8,
+              -63,
+              66.8,
+              -63,
+              75.7,
+              -72,
+              75.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -48,
+              -45.9,
+              -49.3,
+              -42.7,
+              -52.5,
+              -41.4,
+              -55.7,
+              -42.7,
+              -57,
+              -45.9,
+              -55.7,
+              -49.1,
+              -52.5,
+              -50.4,
+              -49.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -48,
+              -22.2,
+              -49.3,
+              -19,
+              -52.5,
+              -17.7,
+              -55.7,
+              -19,
+              -57,
+              -22.2,
+              -55.7,
+              -25.4,
+              -52.5,
+              -26.7,
+              -49.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -48,
+              1.5,
+              -49.3,
+              4.7,
+              -52.5,
+              6,
+              -55.7,
+              4.7,
+              -57,
+              1.5,
+              -55.7,
+              -1.7,
+              -52.5,
+              -3,
+              -49.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -52.5,
+              22.2,
+              -52.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -57,
+              26.1,
+              -48,
+              26.1,
+              -48,
+              35,
+              -57,
+              35
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33,
+              -45.9,
+              -34.3,
+              -42.7,
+              -37.5,
+              -41.4,
+              -40.7,
+              -42.7,
+              -42,
+              -45.9,
+              -40.7,
+              -49.1,
+              -37.5,
+              -50.4,
+              -34.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33,
+              -22.2,
+              -34.3,
+              -19,
+              -37.5,
+              -17.7,
+              -40.7,
+              -19,
+              -42,
+              -22.2,
+              -40.7,
+              -25.4,
+              -37.5,
+              -26.7,
+              -34.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33,
+              1.5,
+              -34.3,
+              4.7,
+              -37.5,
+              6,
+              -40.7,
+              4.7,
+              -42,
+              1.5,
+              -40.7,
+              -1.7,
+              -37.5,
+              -3,
+              -34.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -37.5,
+              22.2,
+              -37.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -42,
+              48.9,
+              -33,
+              48.9,
+              -33,
+              57.8,
+              -42,
+              57.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -18,
+              -45.9,
+              -19.3,
+              -42.7,
+              -22.5,
+              -41.4,
+              -25.7,
+              -42.7,
+              -27,
+              -45.9,
+              -25.7,
+              -49.1,
+              -22.5,
+              -50.4,
+              -19.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -18,
+              -22.2,
+              -19.3,
+              -19,
+              -22.5,
+              -17.7,
+              -25.7,
+              -19,
+              -27,
+              -22.2,
+              -25.7,
+              -25.4,
+              -22.5,
+              -26.7,
+              -19.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -18,
+              1.5,
+              -19.3,
+              4.7,
+              -22.5,
+              6,
+              -25.7,
+              4.7,
+              -27,
+              1.5,
+              -25.7,
+              -1.7,
+              -22.5,
+              -3,
+              -19.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -22.5,
+              22.2,
+              -22.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -27,
+              55.1,
+              -18,
+              55.1,
+              -18,
+              64,
+              -27,
+              64
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -3,
+              -45.9,
+              -4.3,
+              -42.7,
+              -7.5,
+              -41.4,
+              -10.7,
+              -42.7,
+              -12,
+              -45.9,
+              -10.7,
+              -49.1,
+              -7.5,
+              -50.4,
+              -4.3,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -3,
+              -22.2,
+              -4.3,
+              -19,
+              -7.5,
+              -17.7,
+              -10.7,
+              -19,
+              -12,
+              -22.2,
+              -10.7,
+              -25.4,
+              -7.5,
+              -26.7,
+              -4.3,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -3,
+              1.5,
+              -4.3,
+              4.7,
+              -7.5,
+              6,
+              -10.7,
+              4.7,
+              -12,
+              1.5,
+              -10.7,
+              -1.7,
+              -7.5,
+              -3,
+              -4.3,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -7.5,
+              22.2,
+              -7.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -12,
+              23,
+              -3,
+              23,
+              -3,
+              31.8,
+              -12,
+              31.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              12,
+              -45.9,
+              10.7,
+              -42.7,
+              7.5,
+              -41.4,
+              4.3,
+              -42.7,
+              3,
+              -45.9,
+              4.3,
+              -49.1,
+              7.5,
+              -50.4,
+              10.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              12,
+              -22.2,
+              10.7,
+              -19,
+              7.5,
+              -17.7,
+              4.3,
+              -19,
+              3,
+              -22.2,
+              4.3,
+              -25.4,
+              7.5,
+              -26.7,
+              10.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              12,
+              1.5,
+              10.7,
+              4.7,
+              7.5,
+              6,
+              4.3,
+              4.7,
+              3,
+              1.5,
+              4.3,
+              -1.7,
+              7.5,
+              -3,
+              10.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              7.5,
+              22.2,
+              7.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              3,
+              65.4,
+              12,
+              65.4,
+              12,
+              74.3,
+              3,
+              74.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              27,
+              -45.9,
+              25.7,
+              -42.7,
+              22.5,
+              -41.4,
+              19.3,
+              -42.7,
+              18,
+              -45.9,
+              19.3,
+              -49.1,
+              22.5,
+              -50.4,
+              25.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              27,
+              -22.2,
+              25.7,
+              -19,
+              22.5,
+              -17.7,
+              19.3,
+              -19,
+              18,
+              -22.2,
+              19.3,
+              -25.4,
+              22.5,
+              -26.7,
+              25.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              27,
+              1.5,
+              25.7,
+              4.7,
+              22.5,
+              6,
+              19.3,
+              4.7,
+              18,
+              1.5,
+              19.3,
+              -1.7,
+              22.5,
+              -3,
+              25.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              22.5,
+              22.2,
+              22.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              18,
+              33.3,
+              27,
+              33.3,
+              27,
+              42.1,
+              18,
+              42.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              42,
+              -45.9,
+              40.7,
+              -42.7,
+              37.5,
+              -41.4,
+              34.3,
+              -42.7,
+              33,
+              -45.9,
+              34.3,
+              -49.1,
+              37.5,
+              -50.4,
+              40.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              42,
+              -22.2,
+              40.7,
+              -19,
+              37.5,
+              -17.7,
+              34.3,
+              -19,
+              33,
+              -22.2,
+              34.3,
+              -25.4,
+              37.5,
+              -26.7,
+              40.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              42,
+              1.5,
+              40.7,
+              4.7,
+              37.5,
+              6,
+              34.3,
+              4.7,
+              33,
+              1.5,
+              34.3,
+              -1.7,
+              37.5,
+              -3,
+              40.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              37.5,
+              22.2,
+              37.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              33,
+              39.5,
+              42,
+              39.5,
+              42,
+              48.4,
+              33,
+              48.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              57,
+              -45.9,
+              55.7,
+              -42.7,
+              52.5,
+              -41.4,
+              49.3,
+              -42.7,
+              48,
+              -45.9,
+              49.3,
+              -49.1,
+              52.5,
+              -50.4,
+              55.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              57,
+              -22.2,
+              55.7,
+              -19,
+              52.5,
+              -17.7,
+              49.3,
+              -19,
+              48,
+              -22.2,
+              49.3,
+              -25.4,
+              52.5,
+              -26.7,
+              55.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              57,
+              1.5,
+              55.7,
+              4.7,
+              52.5,
+              6,
+              49.3,
+              4.7,
+              48,
+              1.5,
+              49.3,
+              -1.7,
+              52.5,
+              -3,
+              55.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              52.5,
+              22.2,
+              52.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              48,
+              62.2,
+              57,
+              62.2,
+              57,
+              71.1,
+              48,
+              71.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              72,
+              -45.9,
+              70.7,
+              -42.7,
+              67.5,
+              -41.4,
+              64.3,
+              -42.7,
+              63,
+              -45.9,
+              64.3,
+              -49.1,
+              67.5,
+              -50.4,
+              70.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              72,
+              -22.2,
+              70.7,
+              -19,
+              67.5,
+              -17.7,
+              64.3,
+              -19,
+              63,
+              -22.2,
+              64.3,
+              -25.4,
+              67.5,
+              -26.7,
+              70.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              72,
+              1.5,
+              70.7,
+              4.7,
+              67.5,
+              6,
+              64.3,
+              4.7,
+              63,
+              1.5,
+              64.3,
+              -1.7,
+              67.5,
+              -3,
+              70.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              67.5,
+              22.2,
+              67.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              63,
+              21.6,
+              72,
+              21.6,
+              72,
+              30.5,
+              63,
+              30.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              87,
+              -45.9,
+              85.7,
+              -42.7,
+              82.5,
+              -41.4,
+              79.3,
+              -42.7,
+              78,
+              -45.9,
+              79.3,
+              -49.1,
+              82.5,
+              -50.4,
+              85.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              87,
+              -22.2,
+              85.7,
+              -19,
+              82.5,
+              -17.7,
+              79.3,
+              -19,
+              78,
+              -22.2,
+              79.3,
+              -25.4,
+              82.5,
+              -26.7,
+              85.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              87,
+              1.5,
+              85.7,
+              4.7,
+              82.5,
+              6,
+              79.3,
+              4.7,
+              78,
+              1.5,
+              79.3,
+              -1.7,
+              82.5,
+              -3,
+              85.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              82.5,
+              22.2,
+              82.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              78,
+              60.4,
+              87,
+              60.4,
+              87,
+              69.2,
+              78,
+              69.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              102,
+              -45.9,
+              100.7,
+              -42.7,
+              97.5,
+              -41.4,
+              94.3,
+              -42.7,
+              93,
+              -45.9,
+              94.3,
+              -49.1,
+              97.5,
+              -50.4,
+              100.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              102,
+              -22.2,
+              100.7,
+              -19,
+              97.5,
+              -17.7,
+              94.3,
+              -19,
+              93,
+              -22.2,
+              94.3,
+              -25.4,
+              97.5,
+              -26.7,
+              100.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              102,
+              1.5,
+              100.7,
+              4.7,
+              97.5,
+              6,
+              94.3,
+              4.7,
+              93,
+              1.5,
+              94.3,
+              -1.7,
+              97.5,
+              -3,
+              100.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              97.5,
+              22.2,
+              97.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              93,
+              42.3,
+              102,
+              42.3,
+              102,
+              51.1,
+              93,
+              51.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              117,
+              -45.9,
+              115.7,
+              -42.7,
+              112.5,
+              -41.4,
+              109.3,
+              -42.7,
+              108,
+              -45.9,
+              109.3,
+              -49.1,
+              112.5,
+              -50.4,
+              115.7,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              117,
+              -22.2,
+              115.7,
+              -19,
+              112.5,
+              -17.7,
+              109.3,
+              -19,
+              108,
+              -22.2,
+              109.3,
+              -25.4,
+              112.5,
+              -26.7,
+              115.7,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              117,
+              1.5,
+              115.7,
+              4.7,
+              112.5,
+              6,
+              109.3,
+              4.7,
+              108,
+              1.5,
+              109.3,
+              -1.7,
+              112.5,
+              -3,
+              115.7,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              112.5,
+              22.2,
+              112.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              108,
+              30.9,
+              117,
+              30.9,
+              117,
+              39.8,
+              108,
+              39.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              132,
+              -45.9,
+              130.6,
+              -42.7,
+              127.5,
+              -41.4,
+              124.3,
+              -42.7,
+              123,
+              -45.9,
+              124.3,
+              -49.1,
+              127.5,
+              -50.4,
+              130.6,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              132,
+              -22.2,
+              130.6,
+              -19,
+              127.5,
+              -17.7,
+              124.3,
+              -19,
+              123,
+              -22.2,
+              124.3,
+              -25.4,
+              127.5,
+              -26.7,
+              130.6,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              132,
+              1.5,
+              130.6,
+              4.7,
+              127.5,
+              6,
+              124.3,
+              4.7,
+              123,
+              1.5,
+              124.3,
+              -1.7,
+              127.5,
+              -3,
+              130.6,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              127.5,
+              22.2,
+              127.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              123,
+              66.2,
+              132,
+              66.2,
+              132,
+              75.1,
+              123,
+              75.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              147,
+              -45.9,
+              145.6,
+              -42.7,
+              142.5,
+              -41.4,
+              139.3,
+              -42.7,
+              138,
+              -45.9,
+              139.3,
+              -49.1,
+              142.5,
+              -50.4,
+              145.6,
+              -49.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              147,
+              -22.2,
+              145.6,
+              -19,
+              142.5,
+              -17.7,
+              139.3,
+              -19,
+              138,
+              -22.2,
+              139.3,
+              -25.4,
+              142.5,
+              -26.7,
+              145.6,
+              -25.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              147,
+              1.5,
+              145.6,
+              4.7,
+              142.5,
+              6,
+              139.3,
+              4.7,
+              138,
+              1.5,
+              139.3,
+              -1.7,
+              142.5,
+              -3,
+              145.6,
+              -1.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              142.5,
+              22.2,
+              142.5,
+              97.7
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              138,
+              24.1,
+              147,
+              24.1,
+              147,
+              33,
+              138,
+              33
+            ],
+            "closed": true
+          }
+        ],
+        "width": 326,
+        "height": 222
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",

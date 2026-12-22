@@ -4452,5 +4452,574 @@
       "Plan": "tracks dashed overhead, running back about the door height plus 18in",
       "Dimensions source": "Standard sectional door track layout (door height + 18in back-room)"
     }
+  },
+  {
+    "id": "gp:speaker:l-acoustics-sb15m",
+    "manufacturer": "L-Acoustics",
+    "model": "SB15m",
+    "name": "L-Acoustics SB15m",
+    "category": "subwoofer",
+    "dimensions": {
+      "width": 228.0,
+      "depth": 205.0,
+      "height": 173.0
+    },
+    "weightLb": 79,
+    "specifications": {
+      "Type": "Compact 1 x 15in subwoofer",
+      "Dimensions source": "https://l-acoustics.com/products/sb15m (580 x 429 x 520 mm, 36 kg)"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:moving-light:martin-mac-aura-pxl",
+    "manufacturer": "Martin",
+    "model": "MAC Aura PXL",
+    "name": "Martin MAC Aura PXL",
+    "category": "moving-light",
+    "dimensions": {
+      "width": 161.0,
+      "depth": 91.0,
+      "height": 203.0
+    },
+    "weightLb": 34.4,
+    "specifications": {
+      "Type": "LED wash with pixel-mapped aura",
+      "Dimensions source": "https://www.fullcompass.com/common/files/86974-MACAuraPXLDatasheet.pdf (410 x 232 x 516 mm, 15.6 kg)"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:moving-light:martin-mac-era-800-performance",
+    "manufacturer": "Martin",
+    "model": "MAC ERA 800 Performance",
+    "name": "Martin MAC ERA 800 Performance",
+    "category": "moving-light",
+    "dimensions": {
+      "width": 170,
+      "depth": 114.0,
+      "height": 315.0
+    },
+    "weightLb": 87.1,
+    "specifications": {
+      "Type": "LED profile with framing",
+      "Dimensions source": "https://www.soundtech.co.uk/professional-lighting/martin/era-series/era-performance/era-performance-800 (431 x 290 mm, 31.5 in high, 39.5 kg)"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:light-batten:chroma-q-color-force-ii-72",
+    "manufacturer": "Chroma-Q",
+    "model": "Color Force II 72",
+    "name": "Chroma-Q Color Force II 72",
+    "category": "light-batten",
+    "dimensions": {
+      "width": 692.5,
+      "depth": 65.0,
+      "height": 75.0
+    },
+    "weightLb": 53,
+    "specifications": {
+      "Type": "6ft RGBA LED batten",
+      "Dimensions source": "https://nationwidevideo.com/gear/chroma-q-color-force-ii-72/ (69.25 x 6.5 x 7.5 in, 53 lb)"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:moving-light:chauvet-maverick-mk3-wash",
+    "manufacturer": "Chauvet Professional",
+    "model": "Maverick MK3 Wash",
+    "name": "Chauvet Maverick MK3 Wash",
+    "category": "moving-light",
+    "dimensions": {
+      "width": 187.0,
+      "depth": 114.9,
+      "height": 229.3
+    },
+    "weightLb": 68.2,
+    "specifications": {
+      "Type": "LED wash moving head",
+      "Dimensions source": "https://chauvetprofessional.com/wp-content/uploads/pdf/en/MAVERICKMK3WASH.pdf (459 x 292 x 583 mm, 31 kg)"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:moving-light:high-end-systems-solaframe-1500",
+    "manufacturer": "High End Systems",
+    "model": "SolaFrame 1500 (SolaSpot Frame 1500)",
+    "name": "High End Systems SolaFrame 1500",
+    "category": "moving-light",
+    "dimensions": {
+      "width": 153.1,
+      "depth": 126.0,
+      "height": 330.1
+    },
+    "weightLb": 87.1,
+    "specifications": {
+      "Type": "LED moving head with framing shutters",
+      "Dimensions source": "389 x 320 x 838.5 mm, 39.5 kg (https://preworks.at/produkte/high-end-systems/ausgelaufene-modelle/solaframe-1500/)"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:mixer:yamaha-ql5",
+    "manufacturer": "Yamaha",
+    "model": "QL5",
+    "name": "Yamaha QL5",
+    "category": "mixer",
+    "dimensions": {
+      "width": 326.0,
+      "depth": 222.0,
+      "height": 107.0
+    },
+    "weightLb": 48.1,
+    "specifications": {
+      "Type": "Digital mixing console, 64 mono + 8 stereo",
+      "Dimensions source": "https://www.manualslib.com/manual/899626/Yamaha-Ql5.html?page=51 (828.4 x 272 x 563 mm, 21.8 kg)"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:lighting-console:road-hog-4",
+    "manufacturer": "High End Systems",
+    "model": "Road Hog 4",
+    "name": "High End Systems Road Hog 4",
+    "category": "lighting-console",
+    "dimensions": {
+      "width": 267.0,
+      "depth": 276.1,
+      "height": 81.0
+    },
+    "weightLb": 38.6,
+    "specifications": {
+      "Type": "Lighting console",
+      "Dimensions source": "https://www.etcconnect.com/webdocs/Controls/HOG/HTML/en/sect-RH4_tech_spec.htm (678 x 701 x 206 mm, 17.5 kg)"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:camera:blackmagic-ursa-broadcast-g2-tripod",
+    "manufacturer": "Blackmagic Design",
+    "model": "URSA Broadcast G2 on Sirui BCT-3003",
+    "name": "Blackmagic URSA Broadcast G2 Camera on Tripod",
+    "category": "camera",
+    "dimensions": {
+      "width": 420,
+      "depth": 420,
+      "height": 620
+    },
+    "weightLb": 35,
+    "specifications": {
+      "Plan footprint": "about 42in tripod leg spread",
+      "Camera": "URSA Broadcast G2 with Fujinon XA20sx8.5 lens and 7in viewfinder",
+      "Dimensions source": "Nominal tripod spread; no published plan footprint"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Video"
+  },
+  {
+    "id": "gp:camera:datavideo-ptc-200-pipe-stand",
+    "manufacturer": "Datavideo",
+    "model": "PTC-200 on Schedule 40 pipe stand",
+    "name": "Datavideo PTC-200 PTZ Camera on Pipe Stand",
+    "category": "camera",
+    "dimensions": {
+      "width": 180,
+      "depth": 180,
+      "height": 1200
+    },
+    "weightLb": 75,
+    "specifications": {
+      "Mount": "Manfrotto C-clamp on 2ft + 8ft Schedule 40 pipe in a 50 lb B50 base",
+      "Dimensions source": "Nominal: 18in base, 10ft of pipe"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Video"
+  },
+  {
+    "id": "gp:flat-panel:65in-floor-stand",
+    "manufacturer": "Samsung",
+    "model": "65in 4K TV on wooden floor stand",
+    "name": "65\" Display on Floor Stand",
+    "category": "flat-panel",
+    "dimensions": {
+      "width": 571.0,
+      "depth": 240,
+      "height": 460
+    },
+    "weightLb": 90,
+    "specifications": {
+      "Use": "Downstage confidence monitor",
+      "Panel width": "1451 mm (65in class)",
+      "Dimensions source": "Nominal 65in panel width, 24in stand footprint"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Video"
+  },
+  {
+    "id": "gp:flat-panel:65in-chief-stand",
+    "manufacturer": "Samsung",
+    "model": "65in 4K TV on Chief PRSU stand",
+    "name": "65\" Display on Chief Stand",
+    "category": "flat-panel",
+    "dimensions": {
+      "width": 571.0,
+      "depth": 300,
+      "height": 720
+    },
+    "weightLb": 120,
+    "specifications": {
+      "Stand": "Chief PRSU mobile stand",
+      "Dimensions source": "Nominal 65in panel width, 30in stand base"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Video"
+  },
+  {
+    "id": "gp:riser:intellistage-4x4-24",
+    "manufacturer": "IntelliStage",
+    "model": "4' x 4' deck at 24in",
+    "name": "IntelliStage 4' x 4' Deck 24\"",
+    "category": "riser",
+    "dimensions": {
+      "width": 480,
+      "depth": 480,
+      "height": 240
+    },
+    "weightLb": 60,
+    "specifications": {
+      "Use": "Camera riser",
+      "Dimensions source": "Size from the item description"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Staging"
+  },
+  {
+    "id": "gp:stairs:intellistage-4x1-step",
+    "manufacturer": "IntelliStage",
+    "model": "4' x 1' step",
+    "name": "IntelliStage 4' x 1' Step",
+    "category": "stairs",
+    "dimensions": {
+      "width": 480,
+      "depth": 120,
+      "height": 160
+    },
+    "weightLb": 25,
+    "specifications": {
+      "Dimensions source": "Size from the item description"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Staging"
+  },
+  {
+    "id": "gp:riser:staging-dimensions-4-triangle",
+    "manufacturer": "Staging Dimensions",
+    "model": "4' triangle deck",
+    "name": "Staging Dimensions 4' Triangle Deck",
+    "category": "riser",
+    "dimensions": {
+      "width": 480,
+      "depth": 480,
+      "height": 240
+    },
+    "weightLb": 35,
+    "specifications": {
+      "Shape": "right triangle, 4ft legs",
+      "Dimensions source": "Size from the item description"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Staging",
+    "icon": {
+      "paths": [
+        {
+          "points": [
+            -240,
+            -240,
+            240,
+            -240,
+            -240,
+            240
+          ],
+          "closed": true
+        },
+        {
+          "points": [
+            -240,
+            -240,
+            240,
+            240
+          ],
+          "closed": false
+        }
+      ],
+      "width": 480,
+      "height": 480
+    }
+  },
+  {
+    "id": "gp:stairs:acrylic-steps-handrail",
+    "manufacturer": "Generic",
+    "model": "Acrylic steps with handrail",
+    "name": "Acrylic Steps with Handrail",
+    "category": "stairs",
+    "dimensions": {
+      "width": 480,
+      "depth": 360,
+      "height": 240
+    },
+    "weightLb": 60,
+    "specifications": {
+      "Treads": "3 at 8in rise to a 24in deck",
+      "Dimensions source": "Nominal size; no published size for this item"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Staging"
+  },
+  {
+    "id": "gp:chair:white-executive-highback-barstool",
+    "manufacturer": "Generic",
+    "model": "White executive highback barstool",
+    "name": "White Executive Highback Barstool",
+    "category": "chair",
+    "dimensions": {
+      "width": 210,
+      "depth": 220,
+      "height": 460
+    },
+    "weightLb": 30,
+    "specifications": {
+      "Seat height": "about 30in",
+      "Dimensions source": "Nominal size; typical highback barstool"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Staging"
+  },
+  {
+    "id": "gp:table:two-tier-acrylic-side-table",
+    "manufacturer": "Generic",
+    "model": "2 tier acrylic side table",
+    "name": "2 Tier Acrylic Side Table",
+    "category": "table-rect",
+    "dimensions": {
+      "width": 180,
+      "depth": 180,
+      "height": 240
+    },
+    "weightLb": 15,
+    "specifications": {
+      "Dimensions source": "Nominal size; typical side table"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Staging"
+  },
+  {
+    "id": "gp:lift:genie-gs-1930",
+    "manufacturer": "Genie",
+    "model": "GS-1930",
+    "name": "Genie GS-1930 Scissor Lift",
+    "category": "lift",
+    "dimensions": {
+      "width": 320,
+      "depth": 720,
+      "height": 787.5
+    },
+    "weightLb": 2630,
+    "specifications": {
+      "Working height": "25ft (19ft platform)",
+      "Dimensions source": "https://www.genielift.com/en/scissor-lifts/slab-scissor-lifts/gs-1930 (0.81 x 1.83 m stowed, 1,193 kg)"
+    },
+    "department": "Rigging"
+  },
+  {
+    "id": "gp:chair:directors-chair",
+    "manufacturer": "Generic",
+    "model": "Director's chair 929-351",
+    "name": "Director's Chair",
+    "category": "chair",
+    "dimensions": {
+      "width": 220,
+      "depth": 210,
+      "height": 460
+    },
+    "weightLb": 15,
+    "specifications": {
+      "Use": "Camera operator chair",
+      "Dimensions source": "Nominal size; typical tall director's chair"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Video"
+  },
+  {
+    "id": "gp:carpet:white-12x32",
+    "manufacturer": "Generic",
+    "model": "Carpet 12' x 32'",
+    "name": "White Carpet (12' X 32')",
+    "category": "carpet",
+    "dimensions": {
+      "width": 1440,
+      "depth": 3840,
+      "height": 5.0
+    },
+    "specifications": {
+      "Dimensions source": "Size from the item description (384 sq ft)"
+    },
+    "department": "Stage & Scenic"
+  },
+  {
+    "id": "gp:drape:white-30x10",
+    "manufacturer": "Generic",
+    "model": "White drape with pocket 30'H x 10'W",
+    "name": "White Drape 30'H x 10'W",
+    "category": "drape",
+    "dimensions": {
+      "width": 1200,
+      "depth": 20,
+      "height": 3600
+    },
+    "weightLb": 22,
+    "specifications": {
+      "Height": "30ft",
+      "Dimensions source": "Size from the item description"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Drape"
+  },
+  {
+    "id": "gp:drape-upright:triple-10-25",
+    "manufacturer": "Generic",
+    "model": "Triple upright 10'-25' on 24in base",
+    "name": "Triple Upright 10'-25' on 24\" Base",
+    "category": "drape-upright",
+    "dimensions": {
+      "width": 240,
+      "depth": 240,
+      "height": 3000
+    },
+    "weightLb": 95,
+    "specifications": {
+      "Height": "10ft to 25ft telescoping, castle top",
+      "Base plate": "24in x 24in heavy duty with 30 lb weight",
+      "Dimensions source": "Size from the item description"
+    },
+    "tags": [
+      "estimated"
+    ],
+    "department": "Drape"
+  },
+  {
+    "id": "gp:speaker:l-acoustics-kiva-ii-flown-array-x4",
+    "manufacturer": "L-Acoustics",
+    "model": "Kiva II flown array (4 boxes on Kibu-SB)",
+    "name": "L-Acoustics Kiva II Flown Array x4",
+    "category": "speaker",
+    "dimensions": {
+      "width": 204.7,
+      "depth": 157.5,
+      "height": 290.0
+    },
+    "weightLb": 139,
+    "specifications": {
+      "Type": "Four Kiva II line-array cabinets hung from a Kibu-SB bumper",
+      "Source": "L-Acoustics Kiva II spec sheet - 520 x 168 x 400 mm, 14 kg each; bumper weight estimated",
+      "Mounting": "Flown from a chain hoist or the house rigging"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:video:led-processing-rack-8u",
+    "manufacturer": "Generic",
+    "model": "4K all-in-one LED processing rack (Brompton SX40 + Tessera XD)",
+    "name": "LED Processing Rack 8U",
+    "category": "rack",
+    "dimensions": {
+      "width": 240.0,
+      "depth": 300.0,
+      "height": 220.0
+    },
+    "weightLb": 120,
+    "specifications": {
+      "Type": "Shock-mount rack: LED processor, fiber distribution, switch",
+      "Source": "Estimated: typical 8U shock rack, 24 x 30 x 22 in"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:case:l-acoustics-kiva-ii-case",
+    "manufacturer": "Generic",
+    "model": "Kiva II road case (4 cabinets)",
+    "name": "L-Acoustics Kiva II Case",
+    "category": "case",
+    "dimensions": {
+      "width": 300.0,
+      "depth": 240.0,
+      "height": 400.0
+    },
+    "weightLb": 175,
+    "specifications": {
+      "Type": "ATA road case on casters, holds four Kiva II",
+      "Source": "Estimated: 30 x 24 x 40 in, 4 x 30.9 lb cabinets plus case"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:case:l-acoustics-sb15m-case",
+    "manufacturer": "Generic",
+    "model": "SB15m road case",
+    "name": "L-Acoustics SB15m Case",
+    "category": "case",
+    "dimensions": {
+      "width": 280.0,
+      "depth": 250.0,
+      "height": 260.0
+    },
+    "weightLb": 120,
+    "specifications": {
+      "Type": "ATA road case on casters for one SB15m",
+      "Source": "Estimated: 28 x 25 x 26 in around a 580 x 429 x 520 mm cabinet"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:rack:amp-rack-14ru",
+    "manufacturer": "Generic",
+    "model": "14RU amp rack (2 x L-Acoustics LA4X)",
+    "name": "Amp Rack 14RU (LA4X)",
+    "category": "rack",
+    "dimensions": {
+      "width": 240.0,
+      "depth": 300.0,
+      "height": 330.0
+    },
+    "weightLb": 180,
+    "specifications": {
+      "Type": "Gray ATA shock rack, 14RU, two LA4X amplified controllers",
+      "Source": "Estimated: 24 x 30 x 33 in; LA4X is 12 kg each"
+    },
+    "department": "Audio"
   }
 ]

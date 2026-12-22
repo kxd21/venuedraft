@@ -130,6 +130,9 @@ export function hangAt(hangers: readonly Hanger[], x: number, y: number): { hang
   return best && { hanger: best.hanger, x: best.x, y: best.y };
 }
 
+/** A move drag's plane keeps at least this far (metres) above or below the eye. */
+const EYE_CLEAR = 0.6;
+
 export interface EditHost {
   canvas: HTMLCanvasElement;
   camera: THREE.PerspectiveCamera;
@@ -139,6 +142,13 @@ export interface EditHost {
   built: () => EditableBuilt | null;
   /** Another mode (seat view) has the pointer. */
   busy?: () => boolean;
+  /**
+   * Seated in seat view: drags still move items, but the eye is seat view's,
+   * so the orbit controls stay off and arrow keys look around.
+   */
+  seated?: () => boolean;
+  /** Height of the floor being edited, metres (multi-floor plans); the ground floor is 0. */
+  floorLevel?: () => number;
 }
 
 export interface EditActions {
@@ -289,11 +299,16 @@ export interface PlanEdit {
 }
 
 const TURN_SNAP_DEG = 15;
+/** Camera pointing within about 20° of straight down: no lift arrow. */
+const STEEP_VIEW = 0.94;
 const HANDLE_COLOR = '#0a84ff';
 
 export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLElement): PlanEdit {
   const { canvas, camera, controls } = host;
   const M = actions.M;
+  // Plan y runs the other way to world z (see gear3d/frame.ts).
+  const wz = (y: number): number => -y * M;
+  const py = (z: number): number => -z / M;
   let drawn = new Map<number, Drawn[]>();
   let bounds = new Map<number, Bounds>();
   let features: SnapFeatures = { segments: [] };
@@ -441,13 +456,13 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     const lift = y + 0.01;
     const line: number[] = [];
     for (const l of g.lines ?? []) {
-      if (l.axis === 'x') line.push(l.at * M, lift, l.from * M, l.at * M, lift, l.to * M);
-      else line.push(l.from * M, lift, l.at * M, l.to * M, lift, l.at * M);
+      if (l.axis === 'x') line.push(l.at * M, lift, wz(l.from), l.at * M, lift, wz(l.to));
+      else line.push(l.from * M, lift, wz(l.at), l.to * M, lift, wz(l.at));
     }
     for (const j of [...(g.joints ?? []), ...(g.points ?? [])]) {
       // A small cross marks a point that caught.
       const r = 0.12;
-      line.push(j.x * M - r, lift, j.y * M, j.x * M + r, lift, j.y * M, j.x * M, lift, j.y * M - r, j.x * M, lift, j.y * M + r);
+      line.push(j.x * M - r, lift, wz(j.y), j.x * M + r, lift, wz(j.y), j.x * M, lift, wz(j.y) - r, j.x * M, lift, wz(j.y) + r);
     }
     guideGeo.setAttribute('position', new THREE.Float32BufferAttribute(line, 3));
     guideLines.visible = line.length > 0;
@@ -456,8 +471,8 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     const units = actions.snap().units;
     for (const gm of g.gaps ?? []) {
       if (!(gm.distance > 0.5)) continue;
-      const a = gm.axis === 'x' ? new THREE.Vector3(gm.from * M, lift, gm.across * M) : new THREE.Vector3(gm.across * M, lift, gm.from * M);
-      const b = gm.axis === 'x' ? new THREE.Vector3(gm.to * M, lift, gm.across * M) : new THREE.Vector3(gm.across * M, lift, gm.to * M);
+      const a = gm.axis === 'x' ? new THREE.Vector3(gm.from * M, lift, wz(gm.across)) : new THREE.Vector3(gm.across * M, lift, wz(gm.from));
+      const b = gm.axis === 'x' ? new THREE.Vector3(gm.to * M, lift, wz(gm.across)) : new THREE.Vector3(gm.across * M, lift, wz(gm.to));
       gaps.push(a.x, a.y, a.z, b.x, b.y, b.z);
       tags.push({ at: a.clone().add(b).multiplyScalar(0.5), text: formatLength(gm.distance, units) });
     }
@@ -504,8 +519,8 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
 
   /** The floor point under the pointer, in plan units. */
   const planAt = (ray: THREE.Raycaster): { x: number; y: number } => {
-    const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
-    return at ? { x: at.x / M, y: at.z / M } : { x: 0, y: 0 };
+    const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(host.floorLevel?.() ?? 0)), new THREE.Vector3());
+    return at ? { x: at.x / M, y: py(at.z) } : { x: 0, y: 0 };
   };
 
   const openMenu = (e: { clientX: number; clientY: number }) => {
@@ -622,7 +637,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     window.clearTimeout(sightTimer);
     sightTimer = window.setTimeout(() => {
       if (drag?.kind !== 'move' && drag?.kind !== 'lift') return;
-      const r = actions.sightlines?.(ids, { dx: dx * M, dz: dy * M, dy: rise });
+      const r = actions.sightlines?.(ids, { dx: dx * M, dz: wz(dy), dy: rise });
       for (const c of [...sightGroup.children]) {
         sightGroup.remove(c);
         (c as THREE.Box3Helper).geometry.dispose();
@@ -643,8 +658,9 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       } else sightGroup.removeFromParent();
       if (drag.kind === 'lift') {
         const { units } = actions.snap();
-        const h = drag.elevation > 0.5 ? formatLength(drag.elevation, units) : '0 (floor)';
-        actions.readout(sight.seats.length ? { text: `Height ${h} · ${sightText(sight.seats, sight.blocker)}` } : { elevation: drag.elevation });
+        const relative = drag.elevation - (host.floorLevel?.() ?? 0) / M;
+        const h = relative > 0.5 ? formatLength(relative, units) : '0 (floor)';
+        actions.readout(sight.seats.length ? { text: `Height ${h} · ${sightText(sight.seats, sight.blocker)}` } : { elevation: relative });
       } else if (!moveNote) actions.readout(sight.seats.length ? { text: sightText(sight.seats, sight.blocker) } : null);
       host.request();
     }, 140);
@@ -669,7 +685,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     for (const id of shown) {
       if (built.noClash?.has(id)) continue;
       const b = built.footprints.get(id);
-      if (b) moved.push(b.clone().translate(new THREE.Vector3(dx * M, rise, dy * M)).expandByScalar(-0.03));
+      if (b) moved.push(b.clone().translate(new THREE.Vector3(dx * M, rise, wz(dy))).expandByScalar(-0.03));
     }
     if (!moved.length) return null;
     const hits: Array<{ id: number; box: THREE.Box3 }> = [];
@@ -686,7 +702,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     let exit: number | null = null;
     for (const z of built.exits ?? []) {
       if (moving.has(z.id)) continue;
-      if (moved.some((m) => m.min.y < 2 && boxHitsRect({ x0: m.min.x / M, y0: m.min.z / M, x1: m.max.x / M, y1: m.max.z / M }, z))) {
+      if (moved.some((m) => m.min.y < (host.floorLevel?.() ?? 0) + 2 && boxHitsRect({ x0: m.min.x / M, y0: py(m.max.z), x1: m.max.x / M, y1: py(m.min.z) }, z))) {
         exit = z.id;
         break;
       }
@@ -711,7 +727,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       d.dy = Math.round(Math.sin(a) * length * 10) / 10;
     }
     clearGuides();
-    setPreview(d.shown, new THREE.Matrix4().makeTranslation(d.dx * M, 0, d.dy * M));
+    setPreview(d.shown, new THREE.Matrix4().makeTranslation(d.dx * M, 0, wz(d.dy)));
     const clash = checkClash(d.copy ? d.ids : d.shown, d.dx, d.dy, 0);
     actions.readout({ text: `${d.typed || '…'} · Enter to place${clash ? ` · ⚠ ${clash}` : ''}` });
   };
@@ -731,7 +747,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     if (!box) return null;
     const c = box.getCenter(new THREE.Vector3());
     const x0 = c.x / M;
-    const y0 = c.z / M;
+    const y0 = py(c.z);
     const was = hangAt(built.hangers, x0, y0);
     // Pointing at the truss itself counts, not only the floor below it: from a
     // raised camera the floor under the pointer lies well past the truss.
@@ -741,7 +757,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       for (const h of built.hangers) {
         const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -h.bar), new THREE.Vector3());
         if (!at) continue;
-        const caught = hangAt([h], at.x / M, at.z / M);
+        const caught = hangAt([h], at.x / M, py(at.z));
         const d = at.distanceTo(ray.ray.origin);
         if (caught && d < best) {
           best = d;
@@ -758,15 +774,15 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         text: now.hanger.kind === 'tree' ? 'On the light tree' : 'Hangs on the truss',
       };
     }
-    if (was && box.min.y > 0.3) return { snap: null, rise: -box.min.y, text: was.hanger.kind === 'tree' ? 'Off the tree · stands on the floor' : 'Off the truss · stands on the floor' };
+    if (was && box.min.y > (host.floorLevel?.() ?? 0) + 0.3) return { snap: null, rise: (host.floorLevel?.() ?? 0) - box.min.y, text: was.hanger.kind === 'tree' ? 'Off the tree · stands on the floor' : 'Off the truss · stands on the floor' };
     return null;
   };
 
-  const baseOf = (id: number): number => Math.max(0, host.built()?.footprints.get(id)?.min.y ?? 0);
+  const baseOf = (id: number): number => host.built()?.footprints.get(id)?.min.y ?? 0;
 
-  /** Turn about a world pivot by plan degrees (plan +x towards +y is world +x towards +z). */
+  /** Turn about a world pivot by plan degrees (plan +x towards +y is a world yaw of +degrees). */
   const turnMatrix = (pivot: THREE.Vector3, degrees: number): THREE.Matrix4 => {
-    const a = (-degrees * Math.PI) / 180;
+    const a = (degrees * Math.PI) / 180;
     return new THREE.Matrix4()
       .makeTranslation(pivot.x, 0, pivot.z)
       .multiply(new THREE.Matrix4().makeRotationY(a))
@@ -776,7 +792,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
   /** A light's aim point in the world: its saved aim, or the floor 2 m out from under it toward the room's middle. */
   const aimWorld = (id: number, from: THREE.Vector3): THREE.Vector3 => {
     const a = actions.aimOf?.(id);
-    if (a) return new THREE.Vector3(a.x * M, a.z * M, a.y * M);
+    if (a) return new THREE.Vector3(a.x * M, a.z * M, wz(a.y));
     const built = host.built();
     const mid = new THREE.Vector3();
     if (built) {
@@ -822,14 +838,19 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     // Float well clear of the item so a press on the item moves it, not lifts it.
     lift.position.set(c.x, box.max.y + 0.45 * k, c.z);
     lift.scale.setScalar(k);
+    // Looking almost straight down, the arrow sits right over the item and a
+    // height can't be read: a press there meant to move the item lifted it
+    // tens of feet instead. Heights are set from a side-on view (or the field).
+    lift.visible = Math.abs(camera.getWorldDirection(new THREE.Vector3()).y) < STEEP_VIEW;
     // Size handles for one item with a known frame, following any preview.
     const f = ids.length === 1 ? actions.frame?.() : null;
     sizeGroup.visible = !!f && f.id === ids[0] && !!actions.resize;
     if (f && sizeGroup.visible) {
       const a = (f.angle * Math.PI) / 180;
-      const u = new THREE.Vector3(Math.cos(a), 0, Math.sin(a));
-      const v = new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
-      const fc = new THREE.Vector3(f.x * M, box.min.y + 0.03, f.y * M);
+      // The plan's width and depth axes, in the world.
+      const u = new THREE.Vector3(Math.cos(a), 0, -Math.sin(a));
+      const v = new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a));
+      const fc = new THREE.Vector3(f.x * M, box.min.y + 0.03, wz(f.y));
       const m = preview && preview.ids.includes(f.id) ? preview.matrix : null;
       sizeKnobs.forEach((knobMesh, i) => {
         const { which, sign } = knobMesh.userData.side as { which: 'w' | 'h'; sign: number };
@@ -837,7 +858,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         const p = fc.clone().addScaledVector(which === 'w' ? u : v, sign * (((which === 'w' ? f.width : f.height) * M) / 2 + 0.12 * k));
         if (m) p.applyMatrix4(m);
         knobMesh.position.copy(p).sub(sizeGroup.position);
-        knobMesh.rotation.set(0, -a, 0);
+        knobMesh.rotation.set(0, a, 0);
         knobMesh.scale.setScalar(k);
         sizeHits[i]!.position.copy(knobMesh.position);
         sizeHits[i]!.rotation.copy(knobMesh.rotation);
@@ -878,7 +899,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
   const handleAt = (ray: THREE.Raycaster): 'turn' | 'lift' | 'size' | 'aim' | null => {
     if (!handles.visible) return null;
     const hit = ray.intersectObjects(
-      handleHits.filter((h) => h.parent !== sizeGroup || sizeGroup.visible),
+      handleHits.filter((h) => (h.parent !== sizeGroup || sizeGroup.visible) && (h.parent !== lift || lift.visible)),
       false,
     )[0];
     // Handles draw on top of everything, but one that sits behind the
@@ -1018,7 +1039,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       if (long > 2.5 && box.max.y < 1.5) return { p: hit.point.clone().setY(box.max.y), name, on: 'deck' };
       if (long <= 2.5 && !NOT_GEAR.test(name ?? '')) return { p: new THREE.Vector3(centre.x, box.min.y > 0.3 ? box.min.y : 0, centre.z), name, on: 'gear' };
     }
-    const floor = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+    const floor = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(host.floorLevel?.() ?? 0)), new THREE.Vector3());
     if (!floor) return null;
     const last = cable?.pts[cable.pts.length - 1];
     return { p: last && !free ? snapDirection(last.p, floor, !!e.shiftKey) : floor };
@@ -1119,7 +1140,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       const to = c.pts[c.pts.length - 1]!.name;
       await actions.cable(
         c.kind,
-        c.pts.map((q) => ({ x: q.p.x / M, y: q.p.z / M, z: Math.max(0, q.p.y / M) })),
+        c.pts.map((q) => ({ x: q.p.x / M, y: py(q.p.z), z: Math.max(0, q.p.y / M) })),
         { from, to },
       );
     }
@@ -1222,9 +1243,9 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         if (!f || !sizeSide) return;
         const a = (f.angle * Math.PI) / 180;
         const axis =
-          sizeSide.which === 'w' ? new THREE.Vector3(Math.cos(a), 0, Math.sin(a)) : new THREE.Vector3(-Math.sin(a), 0, Math.cos(a));
+          sizeSide.which === 'w' ? new THREE.Vector3(Math.cos(a), 0, -Math.sin(a)) : new THREE.Vector3(-Math.sin(a), 0, -Math.cos(a));
         const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -(box.min.y + 0.03));
-        const centre = new THREE.Vector3(f.x * M, 0, f.y * M);
+        const centre = new THREE.Vector3(f.x * M, 0, wz(f.y));
         const hitAt = ray.ray.intersectPlane(plane, new THREE.Vector3());
         const edge = ((sizeSide.which === 'w' ? f.width : f.height) * M) / 2;
         const grab = hitAt ? new THREE.Vector3().subVectors(hitAt, centre).setY(0).dot(axis) * sizeSide.sign - edge : 0;
@@ -1248,14 +1269,15 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         const at = ray.ray.intersectPlane(plane, new THREE.Vector3());
         if (!at) return;
         // One drape section joined at an end swings about that joint, as on the plan.
-        const swing = ids.length === 1 && !e.altKey ? drapePivot(joints, ids[0]!, { x: at.x / M, y: at.z / M }) : null;
-        const pivot = swing ? new THREE.Vector3(swing.pivot.x * M, 0, swing.pivot.y * M) : new THREE.Vector3(c.x, 0, c.z);
+        const swing = ids.length === 1 && !e.altKey ? drapePivot(joints, ids[0]!, { x: at.x / M, y: py(at.z) }) : null;
+        const pivot = swing ? new THREE.Vector3(swing.pivot.x * M, 0, wz(swing.pivot.y)) : new THREE.Vector3(c.x, 0, c.z);
         drag = {
           kind: 'turn',
           ids,
           plane,
           pivot,
-          startAngle: Math.atan2(at.z - pivot.z, at.x - pivot.x),
+          // Plan angle (counter-clockwise on the page): world z runs the other way.
+          startAngle: Math.atan2(pivot.z - at.z, at.x - pivot.x),
           degrees: 0,
           moved: false,
           ...(swing ? { joint: swing } : {}),
@@ -1289,7 +1311,17 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         moving = toggle ? [...ids, hit.id] : [hit.id];
         actions.select(moving);
       }
-      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -hit.point.y);
+      // Drag along a level plane through the grab. From a seat the eye is
+      // about that high, and a plane at eye height sends the item flying at
+      // the slightest move: drag along its foot, or a little below the eye.
+      const eyeY = camera.position.y;
+      let level = hit.point.y;
+      if (Math.abs(level - eyeY) < EYE_CLEAR) {
+        const foot = baseOf(hit.id);
+        level = Math.abs(foot - eyeY) >= EYE_CLEAR ? foot : eyeY - EYE_CLEAR;
+      }
+      const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -level);
+      const start = level === hit.point.y ? hit.point.clone() : (ray.ray.intersectPlane(plane, new THREE.Vector3()) ?? hit.point.clone());
       const followers = actions.follow?.() ?? [];
       const targets = followers.length ? new Map([...bounds].filter(([id]) => !followers.includes(id))) : bounds;
       drag = {
@@ -1298,7 +1330,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         shown: [...new Set([...moving, ...followers])],
         targets,
         plane,
-        start: hit.point.clone(),
+        start,
         dx: 0,
         dy: 0,
         moved: false,
@@ -1360,7 +1392,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       const built = host.built();
       const id = drag.id;
       const hit = built ? stackAt(ray, built.pick).find((h) => h.id !== id) : undefined;
-      const onFloor = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), new THREE.Vector3());
+      const onFloor = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -(host.floorLevel?.() ?? 0)), new THREE.Vector3());
       const p = hit?.point ?? onFloor;
       if (!p) return;
       drag.target.copy(p).setY(p.y + 0.01);
@@ -1386,7 +1418,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       // A far-off hit at a grazing angle would throw the item across the room.
       const reach = Math.max(50, camera.position.distanceTo(drag.start) * 4);
       if (at.distanceTo(drag.start) > reach) return;
-      const raw = { dx: (at.x - drag.start.x) / M, dy: (at.z - drag.start.z) / M };
+      const raw = { dx: (at.x - drag.start.x) / M, dy: py(at.z - drag.start.z) };
       const scale = viewScaleAt(drag.start);
       const free = e.metaKey || e.ctrlKey;
       // Alt starts a copy-drag, so it doesn't also turn the grid off then.
@@ -1409,7 +1441,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         drag.dx = hang.snap.dx;
         drag.dy = hang.snap.dy;
       }
-      setPreview(drag.shown, new THREE.Matrix4().makeTranslation(drag.dx * M, hang?.rise ?? 0, drag.dy * M));
+      setPreview(drag.shown, new THREE.Matrix4().makeTranslation(drag.dx * M, hang?.rise ?? 0, wz(drag.dy)));
       const clash = drag.copy ? checkClash(drag.ids, drag.dx, drag.dy, hang?.rise ?? 0) : checkClash(drag.shown, drag.dx, drag.dy, hang?.rise ?? 0);
       if (hang?.snap) clearGuides();
       else showGuides(snapped.guides, Math.max(0, Math.min(...drag.ids.map(baseOf))));
@@ -1444,7 +1476,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       const sx = drag.width / drag.start.width;
       const sz = drag.height / drag.start.height;
       // Scale on the item's own axes about its middle.
-      const r = new THREE.Matrix4().makeRotationY(-drag.angle);
+      const r = new THREE.Matrix4().makeRotationY(drag.angle);
       const m = new THREE.Matrix4()
         .makeTranslation(drag.centre.x, 0, drag.centre.z)
         .multiply(r)
@@ -1454,7 +1486,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       setPreview([drag.id], m);
       actions.readout({ text: `${formatLength(drag.width, units)} × ${formatLength(drag.height, units)}` });
     } else if (drag.kind === 'turn') {
-      let deg = ((Math.atan2(at.z - drag.pivot.z, at.x - drag.pivot.x) - drag.startAngle) * 180) / Math.PI;
+      let deg = ((Math.atan2(drag.pivot.z - at.z, at.x - drag.pivot.x) - drag.startAngle) * 180) / Math.PI;
       while (deg > 180) deg -= 360;
       while (deg < -180) deg += 360;
       if (!e.altKey) deg = snapScalar(deg, e.shiftKey ? 1 : TURN_SNAP_DEG);
@@ -1473,7 +1505,8 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     } else {
       const rise = (at.y - drag.startY) / M;
       const stepUnits = editSnapStep(step, units, { shift: e.shiftKey, alt: e.altKey });
-      const elevation = Math.max(0, snapScalar(drag.base / M + rise, stepUnits));
+      const datum = (host.floorLevel?.() ?? 0) / M;
+      const elevation = datum + Math.max(0, snapScalar(drag.base / M - datum + rise, stepUnits));
       drag.elevation = elevation;
       drag.moved = drag.moved || Math.abs(elevation - drag.base / M) > 0.01;
       // Each item rises by the same amount it would end at.
@@ -1495,7 +1528,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     clearSight();
     e.preventDefault();
     e.stopImmediatePropagation();
-    controls.enabled = true;
+    controls.enabled = !host.seated?.();
     canvas.style.cursor = '';
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     if (d.kind === 'menu') {
@@ -1548,7 +1581,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     const before = host.built();
     try {
       if (d.kind === 'aim') {
-        await actions.aim?.([d.id], { x: d.target.x / M, y: d.target.z / M, z: Math.max(0, d.target.y / M) });
+        await actions.aim?.([d.id], { x: d.target.x / M, y: py(d.target.z), z: Math.max(0, d.target.y / M) });
       } else if (d.kind === 'size') {
         await actions.resize?.(d.id, d.width, d.height);
       } else if (d.kind === 'move') {
@@ -1639,7 +1672,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       clearGuides();
       clearClash();
       clearSight();
-      controls.enabled = true;
+      controls.enabled = !host.seated?.();
       setPreview([], null);
       actions.readout(null);
     }
@@ -1653,7 +1686,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
   const onArrow = (e: KeyboardEvent) => {
     const dir = ({ ArrowUp: [0, 1], ArrowDown: [0, -1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] } as Record<string, [number, number]>)[e.key];
     if (!dir || e.metaKey || e.ctrlKey) return;
-    if (!actions.enabled() || !actions.selection().length || host.busy?.()) return;
+    if (!actions.enabled() || !actions.selection().length || host.busy?.() || host.seated?.()) return;
     if (e.target !== canvas) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -1669,7 +1702,8 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     fwd.normalize();
     const right = new THREE.Vector3(-fwd.z, 0, fwd.x);
     const v = right.multiplyScalar(dir[0]).add(fwd.multiplyScalar(dir[1]));
-    const [dx, dy] = Math.abs(v.x) >= Math.abs(v.z) ? [Math.sign(v.x), 0] : [0, Math.sign(v.z)];
+    // World +z is plan −y.
+    const [dx, dy] = Math.abs(v.x) >= Math.abs(v.z) ? [Math.sign(v.x), 0] : [0, -Math.sign(v.z)];
     void actions.move(dx * size, dy * size);
   };
 
@@ -1706,7 +1740,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       hoverId = null;
       hoverBox.visible = false;
       preview = null;
-      controls.enabled = true;
+      controls.enabled = !host.seated?.();
       const built = host.built();
       builtRef = built;
       drawn = new Map();

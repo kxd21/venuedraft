@@ -46,7 +46,9 @@ function describe(column: ColumnView, units: UnitSystem): string {
       : column.shape === 'polygon'
         ? `${formatLength(column.width, units)} ${column.sides}-sided`
         : `${formatLength(column.width, units)} × ${formatLength(column.depth, units)}`;
-  const turn = column.rotation && column.shape !== 'round' ? ` · ${round(column.rotation)}°` : '';
+  // Column rotations are plan degrees (counterclockwise on screen); people
+  // read and type them clockwise, as in Properties.
+  const turn = column.rotation && column.shape !== 'round' ? ` · ${round(-column.rotation)}°` : '';
   return `${size}${turn}`;
 }
 
@@ -154,7 +156,7 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
       setEditName(column.name);
       setEditShape(column.shape === 'custom' ? 'rect' : column.shape);
       setEditSides(String(column.sides ?? 8));
-      setEditRotation(String(round(column.rotation, 4)));
+      setEditRotation(String(round(-column.rotation, 4) || 0));
       editWidth.setValue(column.width);
       editDepth.setValue(column.depth);
       editX.setValue(fromLeft(column.x));
@@ -218,7 +220,7 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
       sides: editShape === 'polygon' ? sides : undefined,
       x: toX(editX.value),
       y: toY(editY.value),
-      rotation: editShape === 'round' ? 0 : rotation,
+      rotation: editShape === 'round' ? 0 : -rotation,
     };
   };
 
@@ -302,7 +304,7 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
       sides: addShape === 'polygon' ? sides : undefined,
       x: toX(addX.value),
       y: toY(addY.value),
-      rotation: addShape === 'round' ? 0 : rotation,
+      rotation: addShape === 'round' ? 0 : -rotation,
     };
   };
 

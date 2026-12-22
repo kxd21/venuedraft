@@ -39,6 +39,12 @@ interface ColumnLayout {
   nestMinX: number;
   /** Ignore part-number / PO columns to the right of this. */
   descriptionMaxX: number;
+  /**
+   * LEMG prints a second quantity column, S-QTY (sub-rented from another
+   * shop), between QTY and the name. The job needs QTY + S-QTY: a row with
+   * QTY 0 and S-QTY 20 is twenty mics, all of them sub-rented.
+   */
+  subQuantity?: boolean;
 }
 
 /** Classic rental “GEAR LIST” print. */
@@ -60,6 +66,7 @@ const LEMG_LAYOUT: ColumnLayout = {
   descriptionMinX: 80,
   nestMinX: 100,
   descriptionMaxX: 400,
+  subQuantity: true,
 };
 
 function detectLayout(pages: TextSpan[][]): ColumnLayout {
@@ -146,7 +153,7 @@ export async function importGearPdf(data: Uint8Array, sourcePath?: string): Prom
   if (pages.length === 0) throw new GearImportError('the PDF has no pages');
 
   const layout = detectLayout(pages);
-  const { headingMaxX, quantityMaxX, descriptionMinX, nestMinX, descriptionMaxX } = layout;
+  const { headingMaxX, quantityMaxX, descriptionMinX, nestMinX, descriptionMaxX, subQuantity } = layout;
 
   const lists: GearList[] = [];
   let list: GearList | null = null;
@@ -248,22 +255,34 @@ export async function importGearPdf(data: Uint8Array, sourcePath?: string): Prom
       const quantitySpan = line.find(
         (s) => s.x < quantityMaxX && /^\d[\d,]*$/.test(s.text.trim()),
       );
+      const subQuantitySpan = subQuantity
+        ? line.find(
+            (s) => s !== quantitySpan && s.x >= quantityMaxX && s.x < descriptionMinX && /^\d[\d,]*$/.test(s.text.trim()),
+          )
+        : undefined;
       const descriptionSpans = line.filter(
         (s) =>
           s !== quantitySpan &&
+          s !== subQuantitySpan &&
           s.x >= descriptionMinX &&
           s.x < descriptionMaxX &&
           !/^\d[\d,]*$/.test(s.text.trim()),
       );
-      const looksLikeItem = Boolean(quantitySpan && descriptionSpans.length);
+      const hasQuantity = Boolean(quantitySpan || subQuantitySpan);
+      const looksLikeItem = Boolean(hasQuantity && descriptionSpans.length);
 
       // A department heading sits at the far left with no quantity column.
       // LEMG puts QTY in that same left band, so skip lines that are clearly items.
       if (first.x < headingMaxX && !looksLikeItem) {
+        const continued = /\s+Continued$/i.test(joined);
         const name = joined.replace(/\s+Continued$/i, '').trim();
         if (!name) continue;
         if (/^(QTY|S-QTY|Product Name|Part Number|PO#)$/i.test(name)) continue;
         const existing = byName.get(name.toLowerCase());
+        // "Audio Continued" at the top of a page carries on the department, and
+        // the pieces under it may still belong to the package the last page
+        // ended on ("Yamaha QL5 Package", then its console on the next page).
+        if (continued && existing && existing === department) continue;
         if (existing) {
           department = existing;
         } else {
@@ -285,7 +304,8 @@ export async function importGearPdf(data: Uint8Array, sourcePath?: string): Prom
         .trim();
       if (!description) continue;
 
-      const quantity = quantitySpan ? Number(quantitySpan.text.replace(/,/g, '')) : 0;
+      const count = (span: TextSpan | undefined) => (span ? Number(span.text.replace(/,/g, '')) : 0);
+      const quantity = count(quantitySpan) + count(subQuantitySpan);
       const nested = descriptionSpans[0].x >= nestMinX;
 
       const item: GearItem = {
@@ -298,7 +318,7 @@ export async function importGearPdf(data: Uint8Array, sourcePath?: string): Prom
         // kept as a zero-count item (parse glitch) so reconcile still sees it.
         // LEMG also prints italic/plain warehouse notes under packages.
         note:
-          !quantitySpan &&
+          !hasQuantity &&
           (descriptionSpans.some((span) => span.bold) ||
             /^\(/.test(description) ||
             /^(To go with|For |PLEASE |Please |\*\*\*)/i.test(description))

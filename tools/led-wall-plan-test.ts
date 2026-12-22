@@ -1,0 +1,110 @@
+/**
+ * add_led_wall on a real plan: a curved wall is ONE continuous piece, and
+ * wings stand in front of the centre wall's edges with a walk-on gap behind
+ * (Prince's Bentley Cesium review, Dec 19).
+ *
+ *   npx tsx tools/led-wall-plan-test.ts
+ */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Session } from '../src/main/session.js';
+import { addLedWall, openPlanModel, placedItems, resetPlanModel } from '../src/main/plan-model.js';
+import { walk, UNITS_PER_FOOT, type RVNode } from '../src/format/rv.js';
+import { arcChord, arcSag, ledCurveFromName } from '../src/format/led.js';
+import { fixturePlanBuffer } from './test-fixture.js';
+
+let passed = 0;
+let failed = 0;
+function check(name: string, ok: boolean, detail?: string): void {
+  if (ok) passed++;
+  else failed++;
+  console.log(`  ${ok ? 'pass' : 'FAIL'}  ${name}${!ok && detail ? `\n          ${detail}` : ''}`);
+}
+
+const F = UNITS_PER_FOOT;
+const dir = mkdtempSync(join(tmpdir(), 'vd-led-'));
+
+async function open(): Promise<Session> {
+  resetPlanModel();
+  const path = join(dir, `LED ${Math.random().toString(36).slice(2)}.rv4`);
+  writeFileSync(path, fixturePlanBuffer({ walls: false }));
+  const session = new Session(path, readFileSync(path));
+  await openPlanModel(path, session.loaded.document, 'imperial');
+  return session;
+}
+
+function nameOf(session: Session, id: number): string {
+  return placedItems(session.loaded.document).find((it) => it.nodeId === id)?.name ?? '';
+}
+
+function nodes(session: Session, ids: number[]): RVNode[] {
+  const out = [...walk(session.loaded.document)].filter((n) => ids.includes(n.id));
+  return ids.map((id) => out.find((n) => n.id === id)!);
+}
+
+const box = (n: RVNode) => ({
+  minX: Math.min(n.bounds.left, n.bounds.right),
+  maxX: Math.max(n.bounds.left, n.bounds.right),
+  minY: Math.min(n.bounds.top, n.bounds.bottom),
+  maxY: Math.max(n.bounds.top, n.bounds.bottom),
+});
+
+async function main(): Promise<void> {
+  console.log('curved wall is one piece');
+  {
+    const s = await open();
+    s.checkpoint();
+    const r = addLedWall(s, 0, 0, { panel: 'p2.6-500', columns: 12, rows: 8, name: 'SL LED Wing', curveDeg: 40 });
+    s.refresh();
+    check('builds', r.ok, (r as { reason?: string }).reason);
+    check('one piece, not one per column', r.created?.length === 1, `${r.created?.length}`);
+    const [n] = nodes(s, r.created ?? []);
+    check('name carries the curve', ledCurveFromName(nameOf(s, n!.id)) === 40, nameOf(s, n!.id));
+    const b = box(n!);
+    const length = (12 * 500 * 10) / 25.4;
+    const rad = (40 * Math.PI) / 180;
+    check('spans the chord', Math.abs(b.maxX - b.minX - arcChord(length, rad)) < 1 * F, `${(b.maxX - b.minX) / F} ft`);
+    check('as deep as its sag plus the cabinets', Math.abs(b.maxY - b.minY - arcSag(length, rad) - 6 * 10) < 0.5 * F, `${(b.maxY - b.minY) / F} ft`);
+    const item = placedItems(s.loaded.document).find((it) => it.nodeId === n!.id);
+    check('weight is the whole wall', !!item && Math.abs((item.spec.weightLb ?? 0) - 96 * 17) < 1, `${item?.spec.weightLb}`);
+  }
+
+  console.log('wings stand in front of the centre wall with a walk-on gap');
+  {
+    const s = await open();
+    s.checkpoint();
+    const r = addLedWall(s, 0, 0, {
+      panel: 'p2.6-500',
+      columns: 24,
+      rows: 14,
+      name: 'Center LED Wall',
+      wings: { columns: 12, overlapFt: 1, walkGapFt: 3 },
+    });
+    s.refresh();
+    check('builds', r.ok, (r as { reason?: string }).reason);
+    check('centre and two wings', r.created?.length === 3, `${r.created?.length}`);
+    const [c, sl, sr] = nodes(s, r.created ?? []).map(box);
+    check('SL wing on the left', sl!.maxX < 0 && /SL LED Wing/.test(nameOf(s, r.created![1]!)));
+    check('SR wing overlaps the centre edge by 1 ft', Math.abs(c!.maxX - sr!.minX - 1 * F) < 2, `${(c!.maxX - sr!.minX) / F}`);
+    check('SL wing overlaps the centre edge by 1 ft', Math.abs(sl!.maxX - c!.minX - 1 * F) < 2, `${(sl!.maxX - c!.minX) / F}`);
+    check('3 ft walk-on gap behind the wings', Math.abs(sr!.minY - c!.maxY - 3 * F) < 2, `${(sr!.minY - c!.maxY) / F}`);
+    check('build list counts the wings', (r.buildList?.[0]?.quantity ?? 0) === 24 * 14 + 2 * 12 * 14, `${r.buildList?.[0]?.quantity}`);
+
+    const curved = addLedWall(s, 0, 60 * F, {
+      panel: 'p2.6-500',
+      columns: 24,
+      rows: 14,
+      curveDeg: 20,
+      wings: { columns: 12, curveDeg: 30, walkGapFt: 1 },
+    });
+    check('curved wings build as one piece each', curved.created?.length === 3);
+    check('a tight gap warns', (curved.warnings ?? []).some((w) => /walk-on gap/.test(w)), JSON.stringify(curved.warnings));
+  }
+
+  console.log(`\n${passed}/${passed + failed} checks passed`);
+  if (failed) process.exit(1);
+}
+
+void main();

@@ -11,10 +11,12 @@ import type {
   RecentFile,
   ReloadShapesResult,
 } from '../main/index.js';
+import type { LedWallRequest } from '../format/led.js';
 import type { ShowBrief as ShowBriefView } from '../format/show-brief.js';
 import type { SavedPin, SavedView } from '../format/saved-views.js';
 import type { PatchList } from '../format/patch.js';
 import type { PatchReport } from '../main/plan-model.js';
+import type { Floor, FloorsInfo } from '../format/floors.js';
 import type { ShowLinkState } from '../main/show-project.js';
 import type { RecoveryEntry } from '../main/recovery.js';
 import type {
@@ -874,7 +876,7 @@ const api = {
   ledWall: (
     x: number,
     y: number,
-    request: { panel: string; columns: number; rows: number; name?: string },
+    request: LedWallRequest,
   ): Promise<
     EditReply & {
       note?: string;
@@ -1017,6 +1019,34 @@ const api = {
   /** Hand-set heights by item id, for the 3D view. */
   elevationOverrides: (): Promise<Array<{ id: number; elevation: number }>> =>
     ipcRenderer.invoke('plan:elevation-overrides'),
+  /** Floors of a multi-level plan, the one being edited, and which floor each item is on. */
+  floors: (): Promise<FloorsInfo> => ipcRenderer.invoke('plan:floors'),
+  /** Add, change or remove a floor (plan units). One undo step. */
+  editFloors: (edit: {
+    op: 'add' | 'update' | 'remove';
+    floor?: string | number;
+    name?: string;
+    elevation?: number;
+    height?: number;
+    area?: { x: number; y: number; width: number; height: number } | null;
+  }): Promise<EditReply & { note?: string; floor?: Floor }> => ipcRenderer.invoke('plan:floors-edit', edit),
+  setActiveFloor: (floor: string | number): Promise<{ ok: boolean; reason?: string; active?: string; note?: string }> =>
+    ipcRenderer.invoke('plan:floor-active', floor),
+  assignFloor: (ids: number[], floor: string | number): Promise<EditReply & { note?: string }> =>
+    ipcRenderer.invoke('plan:floor-assign', ids, floor),
+  /** Draw stairs or an elevator joining two floors (plan units; rotation clockwise on screen). */
+  addFloorLink: (spec: {
+    kind: 'stair' | 'elevator';
+    from?: string | number;
+    to?: string | number;
+    x: number;
+    y: number;
+    width?: number;
+    length?: number;
+    rotationDeg?: number;
+  }): Promise<EditReply & { note?: string; created?: number[] }> => ipcRenderer.invoke('plan:floor-link-add', spec),
+  linkFloors: (id: number, kind: 'stair' | 'elevator', from: string | number, to: string | number | null): Promise<EditReply & { note?: string }> =>
+    ipcRenderer.invoke('plan:floor-link', id, kind, from, to),
   /** Where lights are pointed (plan units; z above the floor). */
   aims: (): Promise<Array<{ id: number; x: number; y: number; z: number }>> => ipcRenderer.invoke('plan:aims'),
   cableRises: (): Promise<Array<{ id: number; z: number[] }>> => ipcRenderer.invoke('plan:cable-rises'),

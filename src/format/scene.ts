@@ -97,12 +97,18 @@ export interface Scene {
    * Names of placed catalogue items with how many of each appear. `category`
    * is filled in from the installation's shape catalogue when one is found.
    */
-  inventory: Array<{ name: string; count: number; category?: string }>;
+  inventory: Array<{ name: string; count: number; category?: string; widthsFt?: number[] }>;
   /**
    * Library shapes no catalogue defines, with how many of each. Each is drawn
    * as a dashed box of its recorded size so it can still be seen and selected.
    */
   unresolved?: Array<{ name: string; count: number }>;
+  /**
+   * Each placed item's saved turn, by its select id, in plan radians
+   * (counterclockwise on screen, the same sense as `shapeFacing`). The 3D and
+   * Front/Side views read a chair's front from it instead of guessing.
+   */
+  turns?: Record<number, number>;
   title?: string;
 }
 
@@ -206,6 +212,13 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
   const counts: Record<string, number> = {};
   const inventory = new Map<string, number>();
   const inventoryRole = new Map<string, 'table' | 'chair'>();
+  const turns: Record<number, number> = {};
+  /**
+   * Drawn lengths of pipes dressed with valance, so the gear check can count
+   * the panels a pipe needs when its name gives no length. Only these: every
+   * other item is counted by name alone.
+   */
+  const inventoryWidths = new Map<string, number[]>();
   const setRole = tableSetRoles(doc);
   let extent: Extent | null = null;
   let roomExtent: Extent | null = null;
@@ -242,6 +255,9 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
 
     if (node.cls === 'RVShape') {
       childSelectId = node.id;
+      // Room Viewer's angle counts clockwise on screen; plan radians count the
+      // other way (see shapeFacing in edit.ts, which this file can't import).
+      if (node.angle != null && Number.isFinite(node.angle)) turns[node.id] = -node.angle;
       // Children are stored around the origin; move them to the insertion point.
       const at = node.points[0];
       childDx = at ? at.x : (node.bounds.left + node.bounds.right) / 2;
@@ -252,6 +268,15 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
         inventory.set(name, (inventory.get(name) ?? 0) + 1);
         const role = setRole.get(node.id);
         if (role && !inventoryRole.has(name)) inventoryRole.set(name, role);
+        if (/valen?ce|valance/i.test(name)) {
+          const b = node.bounds;
+          const long = Math.max(Math.abs(b.right - b.left), Math.abs(b.bottom - b.top)) / UNITS_PER_FOOT;
+          if (Number.isFinite(long) && long > 0) {
+            const widths = inventoryWidths.get(name) ?? [];
+            widths.push(Math.round(long * 100) / 100);
+            inventoryWidths.set(name, widths);
+          }
+        }
       }
     }
 
@@ -454,12 +479,14 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
     inventory: [...inventory.entries()]
       .map(([name, count]) => {
         const category = inventoryRole.get(name);
-        return category ? { name, count, category } : { name, count };
+        const widthsFt = inventoryWidths.get(name);
+        return { name, count, ...(category ? { category } : {}), ...(widthsFt ? { widthsFt } : {}) };
       })
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     unresolved: [...unresolved.entries()]
       .map(([name, count]) => ({ name, count }))
       .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    turns,
     title,
   };
 }

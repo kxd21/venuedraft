@@ -8,7 +8,9 @@
  */
 
 import { isBrokenPipe } from './ignore-epipe.js';
+import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
+import type { LedWallRequest } from '../format/led.js';
 import {
   deleteVersion,
   listVersions,
@@ -16,7 +18,8 @@ import {
   renameVersion,
   saveVersion,
 } from './version-store.js';
-import { app, BrowserWindow, dialog, ipcMain, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { cleanSets } from '../format/sets.js';
 import { autoUiScale, parseUiScaleMode, uiZoomFor, type UiScaleMode } from './ui-scale.js';
 import { join, dirname, basename, extname, isAbsolute } from 'node:path';
 import { readdir, readFile, stat, mkdir, unlink } from 'node:fs/promises';
@@ -149,6 +152,8 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
+  clockwiseToPlanRadians,
+  planRadiansToClockwise,
   nodeCentre,
   resizeNode,
   measureNode,
@@ -310,6 +315,8 @@ import {
   type RecoveryEntry,
 } from './recovery.js';
 import { buildStableSchedule, setStableScheduleField } from './schedule-metadata.js';
+import { PHOTO_LONG_SIDE } from '../format/photo-match.js';
+import { readPhotoFile, storedPixel, uprightBitmap, uprightSize } from './photo-file.js';
 import { createBlankPlan, ROOM_PRESETS } from '../format/blank.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
@@ -382,6 +389,17 @@ import {
   setElevations,
   elevationOverrides,
   aimOverrides,
+  floorsInfo,
+  floorMembership,
+  editFloors,
+  setActiveFloor,
+  assignFloor,
+  assignSets,
+  sceneToBring,
+  addFloorLink,
+  linkFloors,
+  placedIdsForFloors,
+  tagNewItemsWithFloor,
   cableRises,
   setAim,
   overrideKeysById,
@@ -446,8 +464,10 @@ import {
 } from './plan-folders.js';
 import { agentBridgeStatus, startAgentBridge, stopAgentBridge, type AgentDispatch } from './agent-bridge.js';
 import { createAgentDispatcher, spatialItems } from './agent-tools.js';
-import { isAgentTool, type BridgeCallReply } from '../agent/protocol.js';
+import { isAgentTool, unknownArguments, type BridgeCallReply } from '../agent/protocol.js';
 import { runMcpStdio } from '../agent/mcp-stdio.js';
+import { bundlePathFromExec, handoffOpenArgs, makeHandoffGate } from './mcp-handoff.js';
+import { spawn as spawnProcess } from 'node:child_process';
 import { installShapeCatalog } from './shape-libraries.js';
 import {
   unavailableMessage,
@@ -472,6 +492,29 @@ if (MCP_MODE) {
   console.info = console.error;
   app.dock?.hide();
   void runMcpStdio({ version: app.getVersion() }).then(() => app.exit(0));
+  // macOS sends a click on the VenueDraft icon (or a double-clicked plan) to
+  // this hidden copy when it is the one running; start a real copy instead.
+  if (process.platform === 'darwin') {
+    const bundle = bundlePathFromExec(process.execPath);
+    const gate = makeHandoffGate();
+    const handOff = (target?: { file?: string; url?: string }): void => {
+      if (!bundle || !gate()) return;
+      try {
+        spawnProcess('/usr/bin/open', handoffOpenArgs(bundle, target), { detached: true, stdio: 'ignore' }).unref();
+      } catch (err) {
+        console.error('[mcp] could not open VenueDraft:', err);
+      }
+    };
+    app.on('activate', () => handOff());
+    app.on('open-file', (event, file) => {
+      event.preventDefault();
+      handOff({ file });
+    });
+    app.on('open-url', (event, url) => {
+      event.preventDefault();
+      handOff({ url });
+    });
+  }
 }
 
 /**
@@ -1070,6 +1113,23 @@ function catalogFor(planPath: string): Catalog | null {
 
 /** The document currently active. Other open plans are represented by renderer tabs. */
 let session: Session | null = null;
+
+/**
+ * Keeps only the candidates that share a floor with `ids` (or, for new items,
+ * the floor being edited). Every candidate passes on a one-floor plan.
+ */
+function onSameFloor<T extends { id: number }>(candidates: T[], ids: Iterable<number> | null): T[] {
+  const membership = session ? floorMembership(session) : null;
+  if (!membership) return candidates;
+  const mine = new Set<string>();
+  if (ids) for (const id of ids) for (const f of membership.floors.get(id) ?? []) mine.add(f);
+  if (!mine.size && membership.active) mine.add(membership.active);
+  if (!mine.size) return candidates;
+  return candidates.filter((c) => {
+    const theirs = membership.floors.get(c.id);
+    return !theirs || [...theirs].some((f) => mine.has(f));
+  });
+}
 /**
  * True when the plan file reached disk but a VenueDraft sidecar (companion,
  * dimensions, object links, or schedule) did not. Treated as dirty for
@@ -1206,12 +1266,15 @@ function findDocNode(doc: RVDocument, id: number): RVNode | null {
  * After a successful place inside applyEdit: block, nudge, or allow overlap.
  * Returning ok:false rolls the place back via applyEdit.
  */
-/** The "turn while placing" angle from place options, in radians (0 when unset). */
+/**
+ * The "turn while placing" angle from place options (degrees clockwise on
+ * screen), as plan radians for `rotateNode` (0 when unset).
+ */
 function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
   const degrees = options?.rotate;
   if (typeof degrees !== 'number' || !Number.isFinite(degrees)) return 0;
   const wrapped = ((degrees % 360) + 360) % 360;
-  return wrapped === 0 ? 0 : (wrapped * Math.PI) / 180;
+  return wrapped === 0 ? 0 : clockwiseToPlanRadians(wrapped);
 }
 
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
@@ -1232,7 +1295,7 @@ function settlePlacedOverlap(
   for (const id of created) {
     for (const partner of expandLinkedIds([id])) exclude.add(partner);
   }
-  let others = overlapCandidatesFromDocument(doc, { excludeIds: exclude });
+  let others = onSameFloor(overlapCandidatesFromDocument(doc, { excludeIds: exclude }), null);
   others = excludeStackOnPairs(created, others, objectLinkKinds);
 
   for (const id of created) {
@@ -1281,7 +1344,7 @@ function resolveMoveDelta(
   if (!primary) return { ok: true, dx, dy };
 
   const subject = translateBox(primary, dx, dy);
-  let others = overlapCandidatesFromDocument(doc, { excludeIds: movers });
+  let others = onSameFloor(overlapCandidatesFromDocument(doc, { excludeIds: movers }), [nodeId]);
   others = excludeStackOnPairs([nodeId], others, objectLinkKinds);
   const centre = {
     x: (primary.minX + primary.maxX) / 2 + dx,
@@ -2353,6 +2416,12 @@ const RESULT_CHANNELS = new Set([
   'plan:aims',
   'plan:cable-rises',
   'plan:set-aim',
+  'plan:floors-edit',
+  'plan:floor-active',
+  'plan:floor-assign',
+  'plan:sets-assign',
+  'plan:floor-link-add',
+  'plan:floor-link',
   'plan:chairs-of-tables',
   'plan:check-clearance',
   'plan:linked-set',
@@ -2442,7 +2511,7 @@ function agentUiRequest(op: string, args: Record<string, unknown>): Promise<unkn
       agentUiWaits.delete(id);
       reject(new Error('the window did not answer in time'));
       // A tour video plays through every saved view in real time.
-    }, op === 'seat.export' ? 10 * 60_000 : 20_000);
+    }, op === 'seat.export' ? 10 * 60_000 : op === 'trace.set' ? 60_000 : 20_000);
     agentUiWaits.set(id, (reply) => {
       clearTimeout(timer);
       agentUiWaits.delete(id);
@@ -2451,6 +2520,22 @@ function agentUiRequest(op: string, args: Record<string, unknown>): Promise<unkn
     });
     target.webContents.send('agent:ui-request', { id, op, args });
   });
+}
+
+/** Windows whose page has answered: until then a plan sent to one is lost. */
+const agentReadyWindows = new Set<number>();
+
+/** Waits for a window that is still loading, so a plan opened right at launch shows. */
+async function agentWindowReady(): Promise<void> {
+  const until = Date.now() + 20_000;
+  for (let target = agentTargetWindow(); target && !agentReadyWindows.has(target.webContents.id) && Date.now() < until; target = agentTargetWindow()) {
+    const id = target.webContents.id;
+    const answered = await Promise.race([
+      agentUiRequest('view.set', {}).then(() => true, () => false),
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 400)),
+    ]);
+    if (answered) agentReadyWindows.add(id);
+  }
 }
 
 ipcMain.on('agent:ui-reply', (event, id: unknown, reply: unknown) => {
@@ -2484,11 +2569,63 @@ async function rasterizeSvg(svg: string, width: number): Promise<Buffer> {
       '</body></html>';
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
     await new Promise((resolve) => setTimeout(resolve, 120));
-    const image = await win.webContents.capturePage({ x: 0, y: 0, width, height });
-    return image.toPNG();
+    // While the 3D view is drawing hard the first try can fail (UnknownVizError).
+    for (let tries = 1; ; tries++) {
+      try {
+        const image = await win.webContents.capturePage({ x: 0, y: 0, width, height });
+        if (!image.isEmpty() || tries >= 8) return image.toPNG();
+      } catch (error) {
+        if (tries >= 8) throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250 * tries));
+    }
   } finally {
     win.destroy();
   }
+}
+
+/**
+ * Part of a picture, the right way up, as a JPEG. `region` is in the pixels
+ * assistants use: the upright picture scaled to PHOTO_LONG_SIDE.
+ */
+function drawPhoto(
+  bytes: Buffer,
+  orientation: number,
+  region: { x1: number; y1: number; x2: number; y2: number } | null,
+  maxPx: number,
+): { href: string; width: number; height: number } {
+  let image = nativeImage.createFromBuffer(bytes);
+  if (image.isEmpty()) throw new Error('that picture could not be read; export it as a JPEG');
+  const stored = image.getSize();
+  const upright = uprightSize(stored.width, stored.height, orientation);
+  const scale = PHOTO_LONG_SIDE / Math.max(upright.width, upright.height);
+  const size = { width: Math.round(upright.width * scale), height: Math.round(upright.height * scale) };
+  if (region) {
+    const corner = (x: number, y: number) =>
+      storedPixel(
+        Math.max(0, Math.min(upright.width - 1, Math.round(x / scale))),
+        Math.max(0, Math.min(upright.height - 1, Math.round(y / scale))),
+        stored.width,
+        stored.height,
+        orientation,
+      );
+    const [a, b] = [corner(region.x1, region.y1), corner(region.x2, region.y2)];
+    image = image.crop({
+      x: Math.min(a[0], b[0]),
+      y: Math.min(a[1], b[1]),
+      width: Math.max(1, Math.abs(a[0] - b[0])),
+      height: Math.max(1, Math.abs(a[1] - b[1])),
+    });
+  }
+  const now = image.getSize();
+  const shrink = maxPx / Math.max(now.width, now.height);
+  if (shrink < 1) image = image.resize({ width: Math.round(now.width * shrink), height: Math.round(now.height * shrink), quality: 'best' });
+  if (orientation > 1) {
+    const flat = image.getSize();
+    const turned = uprightBitmap(image.toBitmap(), flat.width, flat.height, orientation);
+    image = nativeImage.createFromBitmap(turned.pixels, { width: turned.width, height: turned.height });
+  }
+  return { href: `data:image/jpeg;base64,${image.toJPEG(82).toString('base64')}`, ...size };
 }
 
 function agentOutputPath(path: unknown, extension: string): string {
@@ -2553,6 +2690,11 @@ const agentToolDispatch = createAgentDispatcher({
     return scheduleToCsv(schedule, placementElevations(session));
   },
   gearState: () => gearState(),
+  photo: async (path, region, maxPx) => {
+    const facts = readPhotoFile(await readFile(path));
+    return { ...drawPhoto(facts.image, facts.orientation, region, maxPx), lensMm: facts.lensMm };
+  },
+  shrinkPicture: (png, maxPx) => drawPhoto(png, 1, null, maxPx),
   allowFile: (path, extensions) => {
     let target = String(path ?? '').trim();
     if (target.startsWith('~/')) target = join(app.getPath('home'), target.slice(2));
@@ -2654,6 +2796,15 @@ function describePlanWindows(): Array<Record<string, unknown>> {
  * front.
  */
 const agentDispatch: AgentDispatch = async (tool, args) => {
+  const stray = unknownArguments(tool, args ?? {});
+  if (stray) {
+    return {
+      ok: false,
+      reason:
+        `${tool} does not take ${stray.unknown.join(', ')}; nothing was changed. ` +
+        `It takes: ${stray.takes.join(', ') || 'no arguments'}.`,
+    };
+  }
   if (tool === 'run_steps') {
     const steps = Array.isArray(args.steps) ? (args.steps as Array<{ tool?: unknown; args?: unknown }>) : [];
     if (!steps.length) return { ok: false, reason: 'steps must list at least one {tool, args}' };
@@ -2737,11 +2888,82 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
       },
     };
   }
-  if (tool === 'read_pdf_plan' || tool === 'build_from_pdf') return pdfAgentRequest(tool, args);
+  if (tool === 'read_pdf_plan') return pdfAgentRequest(tool, args);
+  if (tool === 'build_from_pdf') {
+    const built = await pdfAgentRequest(tool, args);
+    if (!built.ok || !Array.isArray(args.blocks) || !args.blocks.length) return built;
+    const placed = await placePdfBlocks(args);
+    return {
+      ...placed,
+      ok: built.ok && placed.ok,
+      reason: placed.ok ? undefined : `the plan was built, but the blocks were not placed: ${placed.reason}`,
+      result: { ...(built.result as Record<string, unknown>), blocks: placed.ok ? placed.result : undefined },
+    };
+  }
+  if (tool === 'place_pdf_blocks') return placePdfBlocks(args);
+  await agentWindowReady();
   const ctx = agentWindowContext();
   if (!ctx) return agentToolDispatch(tool, args);
   return withPlanContext(ctx, () => agentToolDispatch(tool, args));
 };
+
+/**
+ * Puts a library item on every copy of a repeated block on a CAD drawing
+ * (place_pdf_blocks): the window works out where the copies are, then they go
+ * in through place_items, 200 at a time. The drawing already spaced them, so
+ * they may touch.
+ */
+async function placePdfBlocks(args: Record<string, unknown>): Promise<BridgeCallReply> {
+  const picks = Array.isArray(args.blocks) ? (args.blocks as Array<Record<string, unknown>>) : [];
+  if (!picks.length) return { ok: false, reason: 'blocks must list at least one {id, name}; read_pdf_plan lists the ids' };
+  for (const pick of picks) {
+    if (typeof pick?.id !== 'string' || typeof pick?.name !== 'string' || !pick.name.trim()) {
+      return { ok: false, reason: 'each block needs id (e.g. "B1" from read_pdf_plan) and name (a library name from search_library)' };
+    }
+  }
+  const read = await pdfAgentRequest('pdf_block_positions', args);
+  if (!read.ok) return read;
+  const found = read.result as { items: Array<Record<string, unknown>>; unknown: string[] };
+  if (found.unknown.length) {
+    return { ok: false, reason: `no block ${found.unknown.join(', ')} on that page; read_pdf_plan lists the ids (B1, B2...)` };
+  }
+  if (!found.items.length) return { ok: false, reason: 'those blocks have no copies inside the room' };
+  const created: unknown[] = [];
+  const problems: unknown[] = [];
+  for (let i = 0; i < found.items.length; i += 200) {
+    const chunk = found.items.slice(i, i + 200);
+    const reply = await agentDispatch('place_items', { items: chunk, allowOverlap: true });
+    if (!reply.ok) {
+      return {
+        ok: false,
+        reason: `placed ${i} of ${found.items.length}, then place_items refused: ${reply.reason}. Undo takes back what was placed.`,
+      };
+    }
+    const result = (reply.result ?? {}) as Record<string, unknown>;
+    if (Array.isArray(result.results)) {
+      for (const r of result.results as Array<Record<string, unknown>>) {
+        if (r.ok && r.id != null) created.push(r.id);
+        else if (!r.ok) problems.push(r);
+      }
+    }
+    for (const key of ['clashes', 'loadProblems']) {
+      if (Array.isArray(result[key]) && (result[key] as unknown[]).length) problems.push(...(result[key] as unknown[]));
+    }
+  }
+  const byName: Record<string, number> = {};
+  for (const item of found.items) byName[String(item.name)] = (byName[String(item.name)] ?? 0) + 1;
+  return {
+    ok: true,
+    result: {
+      placed: created.length,
+      of: found.items.length,
+      byName,
+      ids: created.length <= 60 ? created : `${created.length} ids (first ${String(created[0])}, last ${String(created.at(-1))})`,
+      problems: problems.length ? problems.slice(0, 20) : undefined,
+      next: 'Check with get_plan_image. Chairs face away from their backs on the drawing; if a block came out turned, undo and give rotationOffsetDeg.',
+    },
+  };
+}
 
 /**
  * PDF floor plans are read in the window, not here: picking a room off a
@@ -2855,6 +3077,18 @@ function agentConnectionInfo() {
   };
 }
 
+/** Writes the sidecar straight away after a sidecar-only edit (heights, floors), like the height setters do. */
+async function saveSidecarNow(s: Session, what: string): Promise<void> {
+  try {
+    await savePlanModel(s.path, s.savedArchiveBody());
+    planSidecarPending = false;
+  } catch (error) {
+    planSidecarPending = true;
+    schedulePlanRecovery(s);
+    console.error(`[groundplan] could not save ${what}:`, error);
+  }
+}
+
 function applyEdit(
   run: (s: Session) => EditRunResult,
   options?: {
@@ -2883,8 +3117,11 @@ function applyEdit(
   try {
     // Heights, aims and labels follow an item that moves (they are keyed by position).
     const keyed = options?.sidecarOnly ? null : overrideKeysById(s);
+    // On a multi-floor plan, what this edit creates goes on the floor being edited.
+    const beforeFloors = options?.sidecarOnly ? null : placedIdsForFloors(s);
     result = run(s);
     if (result.ok && keyed) rekeyOverrides(s, keyed);
+    if (result.ok && beforeFloors) tagNewItemsWithFloor(s, beforeFloors);
     if (!result.ok) {
       // Nothing changed; drop both halves of the transaction. The rollback
       // puts the side state (links, room model, dimension links) back too.
@@ -7160,12 +7397,29 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const list = gear?.lists[listIndex];
     if (!list || !session) return null;
     const show = await showLinkState(session.path, gear?.path);
-    return reconcile(list, session.scene, {
+    return reconcile(list, sceneToBring(session), {
       planId: show.manifest?.id,
       planRevision: session.revision,
       planPath: session.path,
     });
   });
+
+  /**
+   * Compares a pull sheet PDF with the open plan without opening it in the
+   * Gear tab: the PDF is read in memory and the open gear list is untouched.
+   */
+  handle(
+    'gear:reconcile-path',
+    async (_event, source: string, listIndex: number): Promise<ReconcileReport | null> => {
+      if (!session) return null;
+      source = requireGrantedPath(source, ['.pdf']);
+      await enforceFileSize(source, MAX_IMPORT_BYTES);
+      const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
+      const list = lists[Number.isSafeInteger(listIndex) && listIndex >= 0 ? listIndex : 0];
+      if (!list) return null;
+      return reconcile(list, sceneToBring(session), { planRevision: session.revision, planPath: session.path });
+    },
+  );
 
   handle('gear:export-csv', async (_event, listIndex: number) => {
     const list = gear?.lists[listIndex];
@@ -7414,7 +7668,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
     // Exact name miss — still try a classified symbol so gear lines like
     // "Panasonic PT-RZ21KU" can place as the shop's LCD projector silhouette.
-    const choice = chooseSymbol(inventory, desc);
+    // A flown lighting pipe draws as the thin strip its name sizes, never a truss symbol.
+    const choice = isFlownPipe(desc) ? null : chooseSymbol(inventory, desc);
     if (choice?.symbolPath && existsSync(choice.symbolPath)) {
       try {
         let source = symbolCache.get(choice.symbolPath);
@@ -7450,7 +7705,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return rotateNode(s.loaded.document, node, (degrees * Math.PI) / 180);
+      // Degrees clockwise on screen, as place_items' rotationDeg gives them.
+      return rotateNode(s.loaded.document, node, clockwiseToPlanRadians(degrees));
     }),
   );
 
@@ -7985,7 +8241,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle(
     'plan:led-wall',
-    (_event, x: number, y: number, request: { panel: string; columns: number; rows: number; name?: string }) => {
+    (
+      _event,
+      x: number,
+      y: number,
+      request: LedWallRequest,
+    ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {
         const result = addLedWall(s, x, y, request);
@@ -8887,6 +9148,140 @@ function seedSeatingTemplate(
     return { ok: true, note, doc: describe(s) };
   });
 
+  /* ── Floors ───────────────────────────────────────────────────────────── */
+
+  handle('plan:floors', () => (session ? floorsInfo(session) : { floors: [], active: null, items: [] }));
+
+  /** Add, change or remove a floor: one undo step, sidecar only. */
+  handle('plan:floors-edit', async (_event, edit: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    const e = (edit ?? {}) as Record<string, unknown>;
+    if (e.op !== 'add' && e.op !== 'update' && e.op !== 'remove') return { ok: false, reason: 'op must be add, update or remove' };
+    let note: string | undefined;
+    let floor: unknown;
+    const result = applyEdit(
+      () => {
+        const r = editFloors(
+          s,
+          {
+            op: e.op as 'add' | 'update' | 'remove',
+            floor: typeof e.floor === 'string' || typeof e.floor === 'number' ? e.floor : undefined,
+            name: typeof e.name === 'string' ? e.name : undefined,
+            elevation: typeof e.elevation === 'number' ? e.elevation : undefined,
+            height: typeof e.height === 'number' ? e.height : undefined,
+            area: e.area,
+          },
+          unitSystem(),
+        );
+        note = r.note;
+        floor = r.floor;
+        return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
+      },
+      { sidecarOnly: true },
+    );
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'floors');
+    return { ok: true, note, floor, doc: describe(s) };
+  });
+
+  /** Which floor the plan edits and shows in full. A view choice, not an undo step. */
+  handle('plan:floor-active', (_event, key: unknown) => {
+    if (!session) return { ok: false, reason: 'no plan is open' };
+    const r = setActiveFloor(key);
+    return r.ok ? { ok: true, active: r.active, note: r.note } : r;
+  });
+
+  /** Which stage sets items are there for: one undo step, sidecar only. */
+  handle('plan:sets-assign', async (_event, changes: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    const change = new Map<number, string[]>();
+    for (const row of Array.isArray(changes) ? changes : []) {
+      if (Array.isArray(row) && Number.isFinite(row[0])) change.set(Number(row[0]), cleanSets(row[1]));
+    }
+    if (!change.size) return { ok: false, reason: 'nothing to change' };
+    let note: string | undefined;
+    const result = applyEdit(
+      () => {
+        const r = assignSets(s, change, unitSystem());
+        note = r.note;
+        return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
+      },
+      { sidecarOnly: true },
+    );
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'sets');
+    return { ok: true, note, doc: describe(s) };
+  });
+
+  handle('plan:floor-assign', async (_event, ids: number[], key: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    if (!Array.isArray(ids) || !ids.length) return { ok: false, reason: 'nothing selected' };
+    let note: string | undefined;
+    const result = applyEdit(
+      () => {
+        const r = assignFloor(s, ids.map(Number).filter(Number.isFinite), key, unitSystem());
+        note = r.note;
+        return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
+      },
+      { sidecarOnly: true },
+    );
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'floor');
+    return { ok: true, note, doc: describe(s) };
+  });
+
+  /** Draw a stair or an elevator joining two floors (a plan edit: it is drawn in the .rv4 too). */
+  handle('plan:floor-link-add', async (_event, spec: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    const v = (spec ?? {}) as Record<string, unknown>;
+    if (v.kind !== 'stair' && v.kind !== 'elevator') return { ok: false, reason: 'kind must be stair or elevator' };
+    const num = (n: unknown) => (typeof n === 'number' && Number.isFinite(n) ? n : undefined);
+    const x = num(v.x);
+    const y = num(v.y);
+    if (x == null || y == null) return { ok: false, reason: 'x and y are required' };
+    let note: string | undefined;
+    let created: number[] = [];
+    const result = applyEdit((ss) => {
+      const r = addFloorLink(
+        ss,
+        { kind: v.kind as 'stair' | 'elevator', from: v.from, to: v.to, x, y, width: num(v.width), length: num(v.length), rotationDeg: num(v.rotationDeg) },
+        unitSystem(),
+      );
+      note = r.note;
+      created = r.created ?? [];
+      return r.ok ? { ok: true, text: r.note, created: r.created } : { ok: false, reason: r.reason };
+    });
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'stair');
+    return { ...result, ok: true, note, created };
+  });
+
+  /** Join an item already drawn to two floors as a stair or elevator, or unlink it (to: null). */
+  handle('plan:floor-link', async (_event, id: number, kind: unknown, from: unknown, to: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    let note: string | undefined;
+    const result = applyEdit(
+      () => {
+        const r = linkFloors(s, Number(id), kind === 'elevator' ? 'elevator' : 'stair', from, to, unitSystem());
+        note = r.note;
+        return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
+      },
+      { sidecarOnly: true },
+    );
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'floor link');
+    return { ok: true, note, doc: describe(s) };
+  });
+
   /** Chairs that follow the selected tables when they move or turn (for live previews). */
   handle('plan:chairs-of-tables', (_event, ids: number[]) =>
     session && Array.isArray(ids) ? chairsOfTables(session, ids.map(Number).filter(Number.isFinite)) : [],
@@ -8894,7 +9289,7 @@ function seedSeatingTemplate(
 
   /** Items that overlap other gear or block a door's clear space (all items, or just these ids). */
   handle('plan:check-clearance', (_event, ids?: number[]) =>
-    session ? clearanceIssues(session.loaded.document, Array.isArray(ids) && ids.length ? ids.map(Number) : undefined) : [],
+    session ? clearanceIssues(session.loaded.document, Array.isArray(ids) && ids.length ? ids.map(Number) : undefined, floorMembership(session)?.floors) : [],
   );
 
   handle('plan:selection-elevation', (_event, nodeId: number) =>
@@ -9346,7 +9741,9 @@ function seedSeatingTemplate(
               result = moveNode(s.loaded.document, node, moveDx, moveDy);
               break;
             case 'rotate': {
-              const radians = (a * Math.PI) / 180;
+              // Every caller gives degrees clockwise on screen: the Turn
+              // buttons, ] and [, Properties, the grip, 3D and the AI bridge.
+              const radians = clockwiseToPlanRadians(a);
               result = options?.pivot
                 ? rotateNodeAboutPoint(s.loaded.document, node, radians, options.pivot)
                 : rotatePivot
@@ -9355,12 +9752,13 @@ function seedSeatingTemplate(
               break;
             }
             case 'rotate-each': {
-              result = rotateNode(s.loaded.document, node, (a * Math.PI) / 180);
+              result = rotateNode(s.loaded.document, node, clockwiseToPlanRadians(a));
               break;
             }
             case 'orient': {
-              // Absolute facing in degrees — spin each piece in place to that angle.
-              const target = (a * Math.PI) / 180;
+              // Absolute facing in degrees clockwise on screen — spin each
+              // piece in place to that angle.
+              const target = clockwiseToPlanRadians(a);
               const current = shapeFacing(node) ?? 0;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
@@ -9702,10 +10100,12 @@ function seedSeatingTemplate(
     /** Degrees clockwise, normalised to [-180, 180) so nothing shows "512". */
     const normalise = (degrees: number): number =>
       Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    // Both angles are plan radians (counterclockwise on screen); Properties
+    // shows and takes degrees clockwise on screen.
     const facing = own
-      ? normalise((own.angleRadians * 180) / Math.PI)
+      ? normalise(planRadiansToClockwise(own.angleRadians))
       : shapeFacing(node) != null
-        ? normalise((shapeFacing(node)! * 180) / Math.PI)
+        ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;
     const chairsAround = isTableNode(node)
       ? (() => {
@@ -10849,6 +11249,7 @@ app.on('open-url', (event, url) => {
 // Opening a plan by double-click / "Open With" on macOS.
 app.on('open-file', (event, path) => {
   event.preventDefault();
+  if (MCP_MODE) return; // handed to a real copy above
   dispatchOpenPath(path);
   // Before startup has made the window, the path waits in pendingOpenPath and
   // that window shows it. Only a later request (all windows closed on macOS)

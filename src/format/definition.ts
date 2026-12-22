@@ -18,6 +18,8 @@
  * when a sightline study depends on it.
  */
 
+import { catalogSpec } from './catalog-specs.js';
+import { isFlownPipe, pipeUndersideFt } from '../inventory/flown-pipe.js';
 import { measureNode } from './edit.js';
 import { walk, UNITS_PER_FOOT, UNITS_PER_INCH, type RVDocument, type RVNode } from './rv.js';
 
@@ -207,6 +209,13 @@ export interface InstanceOverride {
   aim?: { x: number; y: number; z: number };
   /** A cable run's height above the floor at each of its points (plan units), when it climbs a truss or drops from gear. */
   rise?: number[];
+  /** Multi-floor plans: the floor this item stands on (floors.ts). Absent: the first floor. */
+  floor?: string;
+  /** A stair or elevator: the floor it reaches. */
+  toFloor?: string;
+  link?: 'stair' | 'elevator';
+  /** Stage sets this item is there for (sets.ts). Absent: always there. */
+  sets?: string[];
 }
 
 export const normaliseName = (text: string): string =>
@@ -254,6 +263,7 @@ const INFERENCE: Array<{
   { test: /\bpodium\b|\blectern\b/i, category: 'furniture', height: 46 * IN, obstruction: 'full' },
   // Seating before tables: "Banquet Chair" and "Schoolroom Chair" name both,
   // and the chair is the thing being described.
+  { test: /\b(?:bar|counter)\s*stools?\b|\bbarstools?\b/i, category: 'chair', height: 44 * IN, obstruction: 'partial', seats: 1 },
   { test: /\bchair\b|\bstool\b|\bbench\b/i, category: 'chair', height: 34 * IN, obstruction: 'partial', seats: 1 },
   { test: /\bcocktail\b|\bhigh ?top\b|\bbar table\b/i, category: 'table', height: 42 * IN, obstruction: 'partial', seats: 4 },
   { test: /\bround\b/i, category: 'table', height: 30 * IN, obstruction: 'partial' },
@@ -326,6 +336,18 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     spec.obstruction = 'full';
   }
 
+  // A flown lighting pipe hangs at the usual truss trim (16 ft to the pipe);
+  // its height is the valance hanging under it, and a set height is where
+  // that underside goes, as for everything else.
+  if (isFlownPipe(name)) {
+    const drop = pipeUndersideFt(name) * FT;
+    spec.category = 'rigging';
+    spec.height = drop;
+    spec.elevation = 16 * FT - drop;
+    spec.obstruction = 'none';
+    return spec;
+  }
+
   for (const rule of INFERENCE) {
     if (!rule.test.test(name)) continue;
     spec.category = rule.category;
@@ -335,6 +357,21 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     if (rule.seats != null) spec.seats = rule.seats;
     if (rule.aspect) spec.aspect = rule.aspect;
     break;
+  }
+
+  // A stage or deck says its height in inches: "Stage 14' x 11' x 12\"",
+  // "IntelliStage 4' x 4' Deck 24\"". The 24in default only fills in.
+  if (spec.category === 'stage') {
+    const inches = [...name.matchAll(/(\d+(?:\.\d+)?)\s*(?:"|”|in\b)/gi)].map((m) => Number(m[1]));
+    const deck = inches.reverse().find((n) => n >= 4 && n <= 72);
+    if (deck != null) spec.height = deck * IN;
+  }
+
+  // An LED wall or screen named with its size says how tall it is:
+  // "Center LED Wall 26.2' W x 14.8' H". The 9 ft default only fills in.
+  if (spec.category === 'screen') {
+    const tall = /(\d+(?:\.\d+)?)\s*(?:'|’|ft)\s*H\b/i.exec(name);
+    if (tall && Number(tall[1]) > 0) spec.height = Number(tall[1]) * FT;
   }
 
   const seats = inferSeats(name);
@@ -360,7 +397,15 @@ export class SpecLibrary {
 
   /** The definition for a name, inferring one when the library has none. */
   resolve(name: string): ItemSpec {
-    return this.byName.get(normaliseName(name)) ?? inferSpec(name);
+    const known = this.byName.get(normaliseName(name));
+    if (known) return known;
+    // VenueDraft's own modern gear knows its real height and weight.
+    const spec = inferSpec(name);
+    const real = catalogSpec(name);
+    if (real?.height) spec.height = real.height;
+    if (real?.weightLb) spec.weightLb = real.weightLb;
+    if (real?.height && real.weightLb) spec.inferred = false;
+    return spec;
   }
 
   /** Only the definitions someone actually entered. */
@@ -403,6 +448,8 @@ export interface PlacedItem {
   obstruction: Obstruction;
   seats: number;
   aspect?: AspectRatio;
+  /** Stage sets it is there for; absent when it is always there. */
+  sets?: string[];
   /** True when any value above came from inference rather than a definition. */
   estimated: boolean;
 }
@@ -466,7 +513,9 @@ export function resolveInstances(
       obstruction: override?.obstruction ?? spec.obstruction ?? 'partial',
       seats: override?.seats ?? spec.seats ?? 0,
       aspect: override?.aspect ?? spec.aspect,
-      estimated: spec.inferred === true && !override,
+      ...(override?.sets?.length ? { sets: override.sets } : {}),
+      // Being in a set says nothing about its size.
+      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets')),
     });
   }
 

@@ -1,3 +1,4 @@
+import { graphicsQuality, isGraphicsSetting, type GraphicsSetting } from './graphics-quality.js';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -99,6 +100,8 @@ export interface SettingsAppPreferences {
   toolDockSide: 'left' | 'right' | 'floating';
   /** Interface size: 'auto' fits the display; a number is a fixed percentage. */
   uiScale: 'auto' | 90 | 100 | 110 | 125 | 140;
+  /** Graphics: Auto picks Fast on built-in Intel graphics. */
+  graphics?: GraphicsSetting;
 }
 
 const SCALES = [
@@ -863,6 +866,18 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                     <option value="110" data-description="A little larger">110%</option>
                     <option value="125" data-description="Easier to read across a desk">125%</option>
                     <option value="140" data-description="Large monitors and TVs">140%</option>
+                  </Select>
+                </div>
+                <div className="setting" data-setting-id="graphics">
+                  <FieldLabel id="graphics" htmlFor="s-graphics" />
+                  <Select
+                    id="s-graphics"
+                    value={appPreferences.graphics ?? 'auto'}
+                    onChange={(event) => patchApp({ graphics: isGraphicsSetting(event.target.value) ? event.target.value : 'auto' })}
+                  >
+                    <option value="auto" data-description={`Picks for this computer: ${graphicsQuality('auto') === 'fast' ? 'Fast' : 'High'}`}>Auto</option>
+                    <option value="high" data-description="Sharpest 3D">High</option>
+                    <option value="fast" data-description="Smooth on older Intel Macs">Fast</option>
                   </Select>
                 </div>
                 <div className="setting" data-setting-id="density">

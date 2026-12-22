@@ -34,6 +34,7 @@ export type MaterialKind =
   | 'rubber'
   | 'glass'
   | 'screen' // projection surfaces, a touch self-lit
+  | 'led' // LED video wall face: lit show content in world space, so joined panels read as one picture
   | 'glow'; // lamps and LEDs
 
 /** "kind:colour", for example "fabric:#f4f1ea" or "metal:silver". */
@@ -95,6 +96,22 @@ function placementMatrix(p: Placement = {}): THREE.Matrix4 {
 
 export class Kit {
   readonly parts: Part[] = [];
+  /**
+   * Fewer triangles per piece: square edges, fewer sides on round parts,
+   * shallower pleats. Used for gear repeated many times (a ballroom of
+   * chairs) when Settings → Graphics is Fast, so built-in graphics is not
+   * drawing millions of triangles. The shape and size stay the same.
+   */
+  readonly lite: boolean;
+
+  constructor(opts: { lite?: boolean } = {}) {
+    this.lite = !!opts.lite;
+  }
+
+  /** Sides for a round part: half as many in lite detail, never under 6. */
+  private sides(n: number): number {
+    return this.lite ? Math.max(6, Math.round(n / 2)) : n;
+  }
   private stack: THREE.Matrix4[] = [new THREE.Matrix4()];
   private material: MaterialName = 'matte:grey';
 
@@ -165,14 +182,14 @@ export class Kit {
   box(w: number, h: number, d: number, p: Placement & { r?: number } = {}): this {
     const small = Math.min(w, h, d);
     const r = Math.min(p.r ?? Math.min(0.012, Math.max(0.002, small * 0.15)), small / 2 - 1e-4);
-    const g = r > 0.0008 && small > 0.008 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
+    const g = !this.lite && r > 0.0008 && small > 0.008 ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d);
     g.translate(0, h / 2, 0);
     return this.add(g, p);
   }
 
   /** Upright cylinder standing on y = 0; `r2` makes the top a different radius. */
   cyl(r: number, h: number, p: Placement & { r2?: number; seg?: number; open?: boolean } = {}): this {
-    const seg = p.seg ?? segmentsFor(Math.max(r, p.r2 ?? r));
+    const seg = this.sides(p.seg ?? segmentsFor(Math.max(r, p.r2 ?? r)));
     const g = new THREE.CylinderGeometry(p.r2 ?? r, r, h, seg, 1, !!p.open);
     g.translate(0, h / 2, 0);
     return this.add(g, p);
@@ -184,7 +201,7 @@ export class Kit {
     const vb = new THREE.Vector3(...b);
     const len = va.distanceTo(vb);
     if (len < 1e-5) return this;
-    const g = new THREE.CylinderGeometry(r, r, len, r < 0.01 ? 6 : 10, 1, false);
+    const g = new THREE.CylinderGeometry(r, r, len, this.lite || r < 0.01 ? 6 : 10, 1, false);
     const dir = vb.clone().sub(va).normalize();
     const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
     g.applyQuaternion(q);
@@ -200,7 +217,8 @@ export class Kit {
   }
 
   sphere(r: number, p: Placement & { squash?: number } = {}): this {
-    const g = new THREE.SphereGeometry(r, segmentsFor(r), Math.max(6, Math.ceil(segmentsFor(r) * 0.6)));
+    const seg = this.sides(segmentsFor(r));
+    const g = new THREE.SphereGeometry(r, seg, Math.max(4, Math.ceil(seg * 0.6)));
     g.scale(1, p.squash ?? 1, 1);
     g.translate(0, r * (p.squash ?? 1), 0);
     return this.add(g, p);
@@ -212,7 +230,7 @@ export class Kit {
    */
   cushion(w: number, h: number, d: number, p: Placement & { puff?: number } = {}): this {
     const n = p.puff ?? 4;
-    const g = new THREE.BoxGeometry(2, 2, 2, 8, 4, 8);
+    const g = this.lite ? new THREE.BoxGeometry(2, 2, 2, 3, 2, 3) : new THREE.BoxGeometry(2, 2, 2, 8, 4, 8);
     const pos = g.attributes.position!;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i);
@@ -233,7 +251,7 @@ export class Kit {
   slab(outline: Array<[number, number]>, h: number, p: Placement & { holes?: Array<Array<[number, number]>> } = {}): this {
     const shape = new THREE.Shape(outline.map(([x, z]) => new THREE.Vector2(x, -z)));
     for (const hole of p.holes ?? []) shape.holes.push(new THREE.Path(hole.map(([x, z]) => new THREE.Vector2(x, -z))));
-    const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: 12 });
+    const g = new THREE.ExtrudeGeometry(shape, { depth: h, bevelEnabled: false, curveSegments: this.lite ? 6 : 12 });
     g.rotateX(-Math.PI / 2);
     return this.add(g, p);
   }
@@ -242,7 +260,7 @@ export class Kit {
   lathe(profile: Array<[number, number]>, p: Placement & { seg?: number } = {}): this {
     const g = new THREE.LatheGeometry(
       profile.map(([r, y]) => new THREE.Vector2(Math.max(1e-4, r), y)),
-      p.seg ?? segmentsFor(Math.max(...profile.map(([r]) => r))),
+      this.sides(p.seg ?? segmentsFor(Math.max(...profile.map(([r]) => r)))),
     );
     return this.add(g, p);
   }
@@ -254,7 +272,7 @@ export class Kit {
   drape(w: number, h: number, p: Placement & { folds?: number; depth?: number } = {}): this {
     const folds = p.folds ?? Math.max(2, Math.round(w / 0.25));
     const depth = p.depth ?? 0.05;
-    const cols = folds * 8;
+    const cols = folds * (this.lite ? 3 : 8);
     const g = new THREE.PlaneGeometry(w, h, cols, 2);
     const pos = g.attributes.position!;
     for (let i = 0; i < pos.count; i++) {
@@ -275,8 +293,8 @@ export class Kit {
     const folds = p.folds ?? Math.max(12, Math.round((Math.PI * 2 * r) / 0.22));
     const depth = p.depth ?? 0.018;
     const flare = p.flare ?? 0.03;
-    const seg = folds * 6;
-    const rows = 10;
+    const seg = folds * (this.lite ? 2 : 6);
+    const rows = this.lite ? 3 : 10;
     const pos: number[] = [];
     const idx: number[] = [];
     for (let j = 0; j <= rows; j++) {
@@ -450,6 +468,45 @@ function withDetail(m: THREE.MeshStandardMaterial, kind: MaterialKind): THREE.Me
   return m;
 }
 
+/**
+ * An LED wall showing generic show content: a bright sky over a warm horizon
+ * and a city band, with a faint pixel pitch. Self-lit (it is the brightest
+ * thing in the room, as LED is) and drawn in world space, so curved and
+ * joined panels carry one continuous picture with no seam in the content.
+ */
+function ledMaterial(): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false });
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vGearPos;')
+      .replace(
+        '#include <worldpos_vertex>',
+        '#include <worldpos_vertex>\nvGearPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#ifdef USE_INSTANCING\nvGearPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#endif',
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <common>', `#include <common>\n${NOISE_GLSL}`)
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        float hgt = clamp((vGearPos.y - 1.0) / 4.4, 0.0, 1.0);
+        float along = vGearPos.x + vGearPos.z;
+        vec3 sky = mix(vec3(0.33, 0.52, 0.86), vec3(0.55, 0.72, 0.95), hgt);
+        float clouds = gearNoise(vec3(along * 0.35, vGearPos.y * 1.4, 0.0)) * gearNoise(vec3(along * 0.9, vGearPos.y * 3.0, 1.0));
+        vec3 warm = vec3(0.98, 0.74, 0.55);
+        vec3 col = mix(sky, warm, smoothstep(0.3, 0.7, clouds) * smoothstep(0.25, 0.55, hgt) * (1.0 - smoothstep(0.75, 0.95, hgt)));
+        float city = gearNoise(vec3(floor(along * 2.2), 0.0, 2.0));
+        float skyline = 0.18 + 0.22 * city;
+        vec3 town = mix(vec3(0.2, 0.27, 0.4), vec3(0.62, 0.56, 0.5), gearNoise(vGearPos * 6.0));
+        col = mix(col, town, step(hgt, skyline));
+        vec2 px = abs(fract(vec2(along, vGearPos.y) * 160.0) - 0.5);
+        col *= 0.9 + 0.1 * step(max(px.x, px.y), 0.32);
+        diffuseColor.rgb = col;`,
+      );
+  };
+  m.customProgramCacheKey = () => 'gear-led';
+  return m;
+}
+
 const cache = new Map<MaterialName, THREE.Material>();
 
 /** The shared material for "kind:colour". */
@@ -492,6 +549,9 @@ export function materialFor(name: MaterialName): THREE.Material {
       break;
     case 'screen':
       m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0, emissive: color, emissiveIntensity: 0.12 });
+      break;
+    case 'led':
+      m = ledMaterial();
       break;
     case 'glow':
       m = new THREE.MeshBasicMaterial({ color: color.clone().multiplyScalar(1.3), toneMapped: false });
