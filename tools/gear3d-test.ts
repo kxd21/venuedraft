@@ -127,6 +127,12 @@ assert.equal(gearKind('Stage 32\' x 12\' x 24" White Surround'), 'riser');
   const fill = new Kit();
   buildGear(fill, { name: 'QSC K8.2 Front Fill', w: 0.28, d: 0.27 });
   assert.ok(fill.build().box.max.y < 0.8, 'front fill has no tripod');
+  // A fill on a sub pole: cabinet about 3 ft above its base, on a bare pole (no tripod legs).
+  const poled = new Kit();
+  buildGear(poled, { name: 'QSC K8.2 Front Fill on Sub Pole', w: 0.28, d: 0.27 });
+  const pb = poled.build().box;
+  assert.ok(pb.max.y > 1.3 && pb.max.y < 1.6, `pole fill top ${pb.max.y.toFixed(2)} m`);
+  assert.ok(pb.max.x - pb.min.x < 0.35, 'pole fill has no tripod legs');
   assert.equal(drapeFabric("White Drape 30'H x 10'W"), 'fabric:linen');
   assert.equal(drapeFabric("Black Velour 16'"), 'fabric:velour');
 }

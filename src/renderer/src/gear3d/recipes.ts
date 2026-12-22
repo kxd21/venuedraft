@@ -50,6 +50,8 @@ const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
 const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
 /** Fills and foldback set straight on the floor or the stage lip, with no tripod. */
 const FLOOR_SPEAKER = /\b(front|lip|center|centre|in)\s*-?\s*fills?\b|\bfold\s*-?\s*back\b|\bwedges?\b|\blip\s*fill/i;
+/** A speaker on a pole over a sub ("K8.2 on Sub Pole"): a bare pole, no tripod legs. */
+export const POLE_SPEAKER = /\b(sub\s*-?\s*)?pole\s*-?\s*mount(ed)?\b|\bon\s+(an?\s+)?(sub\s*-?\s*)?pole\b|\bsub\s*-?\s*pole\b/i;
 const CONFIDENCE = /\bconfidence\b|\bdsm\b|down\s*stage\s*monitor|\bfloor\s*monitor|\bcomfort\s*monitor|\bprompter\s*monitor/i;
 
 export interface RecipeInput {
@@ -178,6 +180,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       if (LINE_ARRAY.test(name) && input.mounted && input.mountTop) liftedArray(k, w, d, name, input.mountTop);
       else if (LINE_ARRAY.test(name)) lineArray(k, w, d, name, input.trim ?? 16 * FT);
       else if (COLUMN_SPEAKER.test(name)) columnSpeaker(k, w, d, name);
+      else if (!input.mounted && POLE_SPEAKER.test(name)) poleSpeaker(k, w, d);
       else if (input.mounted || FLOOR_SPEAKER.test(name)) speakerCabinet(k, w, Math.max(Math.min(w, d) * 1.6, 20 * IN), d);
       // Big boxes are ground-stacked on a low dolly, not put on a tripod.
       else if (GROUND_STACK.test(name) || Math.max(w, d) >= 27 * IN) {
@@ -682,6 +685,18 @@ function speakerCabinet(k: Kit, w: number, h: number, d: number): void {
     k.cyl(woofer * 0.3, 0.01, { mat: 'satin:#222' });
   });
   k.box(w * 0.62, h * 0.16, 0.01, { at: [0, h * 0.7, d / 2], mat: 'satin:#111', r: 0.004 });
+}
+
+/**
+ * A speaker on a sub pole. Set its height to the sub's top so it sits there;
+ * the pole puts the cabinet's bottom about 3 ft higher, with no tripod legs.
+ */
+function poleSpeaker(k: Kit, w: number, d: number): void {
+  const ch = Math.max(Math.min(w, d) * 1.6, 20 * IN);
+  const pole = 36 * IN;
+  k.cyl(0.06, 0.012, { mat: 'metal:black' });
+  k.cyl(0.018, pole + 0.05, { mat: 'metal:black' });
+  k.group({ at: [0, pole, 0] }, (k) => speakerCabinet(k, w, ch, d));
 }
 
 function speaker(k: Kit, w: number, d: number): void {
