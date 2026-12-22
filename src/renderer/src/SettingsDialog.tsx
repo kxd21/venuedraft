@@ -680,7 +680,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                     void patch({ drawing: { ...drawing, wheelPrimary: event.target.value === 'zoom' ? 'zoom' : 'pan' } })
                   }
                 >
-                  <option value="pan" data-description="Two-finger scroll moves the plan; pinch or ⌘ zooms">Pan the plan (trackpad default)</option>
+                  <option value="pan" data-description={`Two-finger scroll moves the plan; pinch or ${window.groundplan?.platform === 'darwin' ? '⌘' : 'Ctrl'} zooms`}>Pan the plan (trackpad default)</option>
                   <option value="zoom" data-description="The wheel zooms at the pointer, like CAD apps">Zoom in and out (CAD / mouse default)</option>
                 </Select>
               </div>

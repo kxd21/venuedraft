@@ -9488,11 +9488,11 @@ export function App() {
                 {tool.tool.kind === 'span'
                   ? tool.tool.span.what === 'draw'
                     ? tool.tool.span.shape === 'line'
-                      ? 'Shift locks to 45° · ⌘/Ctrl ignores snaps · Esc stops'
-                      : 'Shift keeps it square · ⌘/Ctrl ignores snaps · Esc stops'
+                      ? `Shift locks to 45° · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+                      : `Shift keeps it square · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
                     : tool.tool.span.what === 'measure'
                       ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
-                      : '⌘/Ctrl ignores snaps · Esc stops'
+                      : `${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
                   : tool.tool.kind === 'path'
                     ? 'Enter finishes · Backspace removes the last point · Esc stops'
                     : tool.tool.kind === 'hand'
@@ -10189,7 +10189,7 @@ export function App() {
               type="button"
               onClick={() => void openPlanBeside('open')}
               disabled={busy}
-              title="Open a plan beside this one, in its own window (⌥⌘O)"
+              title={`Open a plan beside this one, in its own window (${api.platform === 'darwin' ? '⌥⌘O' : 'Ctrl+Alt+O'})`}
               aria-label="Open plan beside"
             >
               <IconSideBySide size={14} />
@@ -14031,7 +14031,7 @@ export function App() {
                         type="button"
                         onClick={duplicateSelection}
                         disabled={!doc.editable}
-                        title="Duplicate (⌘D)"
+                        title={`Duplicate (${api.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`}
                         aria-label="Duplicate"
                       >
                         <IconDuplicate size={15} />

@@ -195,7 +195,7 @@ select.vd-select.is-open + .vd-select-face .vd-select-chevron {
 .vd-picker-heading {
   padding: 8px 10px 4px;
   color: var(--vd-pick-ink-2);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -278,7 +278,7 @@ select.vd-select.is-open + .vd-select-face .vd-select-chevron {
   margin-top: 1px;
   overflow: hidden;
   color: var(--vd-pick-ink-2);
-  font-size: 11.5px;
+  font-size: 12px;
   white-space: nowrap;
   text-overflow: ellipsis;
 }

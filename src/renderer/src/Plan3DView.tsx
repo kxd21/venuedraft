@@ -2351,7 +2351,7 @@ export function Plan3DView(props: Props) {
                   Clear aim
                 </button>
               )}
-              <button type="button" title="Duplicate (⌘D / Ctrl+D)" onClick={() => props.onDuplicate?.()}>
+              <button type="button" title={`Duplicate (${window.groundplan?.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`} onClick={() => props.onDuplicate?.()}>
                 Duplicate
               </button>
               <button type="button" className="plan-3d-delete" title="Delete (Delete key)" aria-label="Delete selection" onClick={() => props.onDelete?.()}>

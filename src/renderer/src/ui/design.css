@@ -55,7 +55,7 @@
   --ds-font-title: 15px;
   /* Type and control scale (see "Size scale" at the end): four text sizes and
      three control heights. Interface size (Settings) zooms all of them. */
-  --ds-font-xs: 11px;
+  --ds-font-xs: 12px;
   --ds-h-xs: 24px;
   --ds-rail-w: 164px;
 }
@@ -515,7 +515,7 @@
   background: transparent;
   border: 1px solid currentColor;
   border-radius: 999px;
-  font-size: 10px;
+  font-size: 12px;
   opacity: 0.7;
 }
 

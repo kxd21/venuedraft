@@ -112,7 +112,7 @@
   border-radius: 999px;
   background: var(--sh-fill, rgba(255, 255, 255, 0.04));
   color: var(--sh-ink-3, #adadad);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 

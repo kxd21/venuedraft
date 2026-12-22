@@ -1,0 +1,96 @@
+/*
+ * Accessibility sweep (usability audit, package F). Loaded last.
+ *
+ * Nothing here is truncated: a label a user cannot read in full is a label
+ * they have to guess. Text is 12 px or larger everywhere (the sizes
+ * themselves were raised in each stylesheet).
+ */
+
+/* Two fields side by side in the inspector are about 97 px each. The label
+   used to share that row with the value ("Chairs per t", and no room left for
+   the number). Now the label sits above its value. */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field:has(> label) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  row-gap: 0;
+  min-height: 46px;
+  padding-top: 5px;
+  padding-bottom: 3px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field > label {
+  overflow: visible;
+  color: var(--ds-muted-fg);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field > :is(input, select) {
+  height: 22px !important;
+  min-height: 0 !important;
+  text-align: left;
+  text-align-last: left;
+}
+
+/* Gear names wrap to a second line instead of ending in "…": three rows that
+   all read "L-Acoustics Kiv…" cannot be told apart. */
+:is(.app, :root)[data-theme]:not(#vd) .add-item-row .add-item-copy > .fname {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.25;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .add-item-row .palette-place {
+  height: auto;
+  min-height: 34px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* A search result names its group in words beside the color dot. */
+.add-item-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ds-muted-fg);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.add-item-group .palette-group-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+/* Helper lines wrap rather than clip. */
+:is(.app, :root)[data-theme]:not(#vd) .background-layer-title small {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+/* Both pills in a pair stay the same height when one label wraps. */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row:has(> .field) {
+  align-items: stretch;
+}
+
+/* A dropdown needs the full row to show its choice ("Left → right"). */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field:has(.vd-select-face) {
+  grid-column: 1 / -1;
+}
+
+/* Layer names show in full. */
+:is(.app, :root)[data-theme]:not(#vd) .layer-copy strong {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
