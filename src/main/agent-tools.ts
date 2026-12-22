@@ -16,11 +16,12 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import type { RVNode } from '../format/rv.js';
+import type { LedWingRequest } from '../format/led.js';
 import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
-import { mountingOf } from '../inventory/mounting.js';
+import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, mountingOf, withLineArrayBoxes } from '../inventory/mounting.js';
 import { AGENT_GUIDE } from '../agent/guide.js';
 import { JOINT_FAMILIES, collectJointItems, connectedRun, nextSectionOffset, joinedJoints } from '../renderer/src/item-joints.js';
 import {
@@ -41,9 +42,12 @@ import { findDuplicateItems } from '../format/fix-show.js';
 import { SCHEDULE_FIELDS } from '../format/schedule.js';
 import { buildStableSchedule } from './schedule-metadata.js';
 import { toCsv, type GearItem, type GearList } from '../gear/model.js';
+import { GENERIC_ROW_WORDS, isModelToken, KIND_WORDS, matchScore, searchTokens } from '../gear/match.js';
+import { compactReconcile, type ReconcileReport } from '../gear/reconcile.js';
 import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
-import { floorMembership, placedItems } from './plan-model.js';
+import { floorMembership, placedItems, planCeiling } from './plan-model.js';
+import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
 import { kindOf, ratingFor, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
@@ -51,6 +55,7 @@ import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
 import { gearModel } from '../renderer/src/gear-models.js';
+import { PHONE_LENS_MM, STANDING_EYE_FT, describePose, lensFovDeg, photoCameraPose, type PhotoLook } from '../renderer/src/photo-camera.js';
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 const VIEW_MODES = new Set(['top', 'front', 'side', '3d']);
@@ -135,11 +140,34 @@ function frameOf(session: Session | null): Frame {
 /** Files trace_image accepts. */
 const TRACE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.webp', '.svg', '.pdf']);
 
+/** set_view arguments that place the photo-match camera. */
+const PHOTO_KEYS = ['xFt', 'yFt', 'heightFt', 'lookAtXFt', 'lookAtYFt', 'lookAtHeightFt', 'tiltDeg', 'lensMm', 'fovDeg'];
+
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 
 function requireNumbers(args: Record<string, unknown>, keys: string[]): void {
   const missing = keys.filter((key) => !finite(args[key]));
   if (missing.length) throw new Error(`${missing.join(', ')} must be numbers (feet)`);
+}
+
+/** add_led_wall's wings, checked: columns is the one thing they need. */
+function wingsOf(raw: unknown): LedWingRequest | undefined {
+  if (raw == null || raw === false) return undefined;
+  if (typeof raw !== 'object') throw new Error('wings must be an object, e.g. {"columns": 12, "curveDeg": 20}');
+  const w = raw as Record<string, unknown>;
+  const known = ['columns', 'rows', 'curveDeg', 'overlapFt', 'walkGapFt', 'angleDeg'];
+  const extra = Object.keys(w).filter((key) => !known.includes(key));
+  if (extra.length) throw new Error(`wings does not take ${extra.join(', ')} (it takes ${known.join(', ')})`);
+  if (!finite(w.columns) || w.columns < 1) throw new Error('wings.columns must be a number of panels across each wing');
+  for (const key of known) if (w[key] != null && !finite(w[key])) throw new Error(`wings.${key} must be a number`);
+  return {
+    columns: Math.floor(w.columns),
+    rows: finite(w.rows) ? Math.max(1, Math.floor(w.rows)) : undefined,
+    curveDeg: finite(w.curveDeg) ? Math.max(-180, Math.min(180, w.curveDeg)) : undefined,
+    overlapFt: finite(w.overlapFt) ? w.overlapFt : undefined,
+    walkGapFt: finite(w.walkGapFt) ? Math.max(0, w.walkGapFt) : undefined,
+    angleDeg: finite(w.angleDeg) ? Math.max(-90, Math.min(90, w.angleDeg)) : undefined,
+  };
 }
 
 function idList(raw: unknown): number[] {
@@ -262,6 +290,8 @@ function describeObject(node: RVNode, frame: Frame, layer?: string): Record<stri
     depthFt: unitsToFeet(size.height),
     // Clockwise on screen, the same sense place_items and set_object take.
     rotationDeg: facingDegrees(node),
+    // One line-array hang: the boxes its name gives (set_object boxes sets them).
+    boxes: name ? (lineArrayBoxes(name) ?? undefined) : undefined,
   };
 }
 
@@ -492,46 +522,6 @@ function frameSvg(
 }
 
 /**
- * Words of a library search, with sizes spelled one way: 60in, 60 inch, 60″
- * and 60" are all `60"`; 6ft, 6 foot and 6′ are all `6'`.
- */
-function searchTokens(text: string): string[] {
-  return text
-    .toLowerCase()
-    .replace(/[″”“]/g, '"')
-    .replace(/[′’‘]/g, "'")
-    .replace(/(\d+(?:\.\d+)?)\s*(?:inches|inch|in)\b/g, '$1"')
-    .replace(/(\d+(?:\.\d+)?)\s*(?:feet|foot|ft)\b/g, "$1'")
-    .replace(/(\d)\s*[x×]\s*(\d)/g, '$1 $2')
-    .replace(/[^a-z0-9'".]+/g, ' ')
-    .split(' ')
-    .map((t) => t.replace(/^\.+|\.+$/g, ''))
-    .filter((t) => t && !['a', 'an', 'the', 'of', 'with', 'and', 'for'].includes(t))
-    .map((t) => (t.length > 3 && t.endsWith('s') && !/\d/.test(t) ? t.slice(0, -1) : t));
-}
-
-/** Pull sheet rows that say nothing on their own ("Package", "Case"). */
-const GENERIC_ROW_WORDS = new Set(['package', 'case', 'bag', 'kit', 'box', 'each', 'contain', 'item', 'misc']);
-/** Words that make two otherwise alike items different gear. */
-const KIND_WORDS = new Set(['wash', 'spot', 'beam', 'profile', 'case', 'cart', 'cable', 'adapter', 'amplifier', 'sub', 'subwoofer', 'barrel', 'clamp', 'bracket', 'cover']);
-
-/** How many query words a name holds; a bare number matches that size in inches or feet. */
-function matchScore(query: string[], name: string[]): number {
-  let score = 0;
-  for (const q of query) {
-    const bare = /^\d+(\.\d+)?$/.test(q);
-    if (
-      name.some(
-        (n) => n === q || (bare && (n === `${q}"` || n === `${q}'`)) || (!/\d/.test(q) && q.length >= 3 && n.startsWith(q)),
-      )
-    ) {
-      score++;
-    }
-  }
-  return score;
-}
-
-/**
  * The seating solver counts a crescent or cabaret table by the chairs a full
  * round would hold and then leaves the stage side open (about 60% / 70% of the
  * ring). People say "crescent rounds of 6", meaning six chairs, so convert.
@@ -653,6 +643,62 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return { x: frame.originX + feetToUnits(xFt), y: frame.originY - feetToUnits(yFt) };
   };
 
+  /**
+   * set_view's photo-match camera: the eye where the photographer stood (plan
+   * feet, eye height), what they aimed at (a point, or clockwise turn and
+   * tilt; by default the stage) and their lens.
+   */
+  const photoCamera = (args: Record<string, unknown>) => {
+    if (!finite(args.xFt) || !finite(args.yFt)) {
+      throw new Error('give xFt and yFt (where the photographer stood, feet from the top-left of the room)');
+    }
+    if (args.camera !== undefined || args.zoom !== undefined) throw new Error('camera and zoom do not mix with xFt/yFt; use lensMm or fovDeg');
+    const range = (key: string, min: number, max: number, fallback: number): number => {
+      const v = args[key];
+      if (v === undefined) return fallback;
+      if (!finite(v) || v < min || v > max) throw new Error(`${key} must be a number from ${min} to ${max}`);
+      return v;
+    };
+    const heightFt = range('heightFt', 0.5, 300, STANDING_EYE_FT);
+    if (args.lensMm !== undefined && args.fovDeg !== undefined) throw new Error('give lensMm or fovDeg, not both');
+    const lensMm = range('lensMm', 8, 600, PHONE_LENS_MM);
+    const fovDeg = args.fovDeg !== undefined ? range('fovDeg', 3, 120, 0) : lensFovDeg(lensMm);
+    const eye = at(args.xFt, args.yFt);
+    let look: PhotoLook;
+    if (args.lookAtXFt !== undefined || args.lookAtYFt !== undefined) {
+      if (!finite(args.lookAtXFt) || !finite(args.lookAtYFt)) throw new Error('give both lookAtXFt and lookAtYFt');
+      if (args.turnDeg !== undefined || args.tiltDeg !== undefined) throw new Error('give lookAtXFt/lookAtYFt or turnDeg/tiltDeg, not both');
+      const p = at(args.lookAtXFt, args.lookAtYFt);
+      look = { x: p.x, y: p.y, heightFt: range('lookAtHeightFt', -50, 300, 4) };
+    } else if (args.turnDeg !== undefined || args.tiltDeg !== undefined) {
+      if (args.turnDeg !== undefined && !finite(args.turnDeg)) throw new Error('turnDeg must be a number');
+      look = { turnDeg: finite(args.turnDeg) ? args.turnDeg : 0, tiltDeg: range('tiltDeg', -89, 89, 0) };
+    } else {
+      // Nothing to aim at: the stage (or the middle of the room), 4 ft up.
+      const session = ctx.session();
+      const room = session ? readRoom(session.scene) : null;
+      const [x, y] = room?.stage ?? (room ? [(room.minX + room.maxX) / 2, (room.minY + room.maxY) / 2] : [eye.x, eye.y + 1]);
+      look = { x, y, heightFt: range('lookAtHeightFt', -50, 300, 4) };
+    }
+    if ('x' in look && Math.hypot(look.x - eye.x, look.y - eye.y) < 1 && Math.abs(look.heightFt - heightFt) < 0.1) {
+      throw new Error('the camera and the point it looks at are the same spot');
+    }
+    const pose = photoCameraPose({ x: eye.x, y: eye.y, heightFt, look, fovDeg });
+    const seen = describePose(pose);
+    return {
+      pose,
+      report: {
+        xFt: args.xFt,
+        yFt: args.yFt,
+        heightFt: seen.heightFt,
+        turnDeg: seen.turnDeg,
+        tiltDeg: seen.tiltDeg,
+        fovDeg: seen.fovDeg,
+        ...(args.fovDeg === undefined ? { lensMm } : {}),
+      },
+    };
+  };
+
   const finish = (reply: EditReply, extra?: Record<string, unknown>): BridgeCallReply => {
     if (reply.doc) ctx.showDoc(reply.doc, false);
     if (!reply.ok) return { ok: false, reason: reply.reason ?? (reply.cancelled ? 'the user cancelled' : 'refused') };
@@ -678,6 +724,20 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     return (state?.items ?? [])
       .filter((item) => typeof item.quantityOwned === 'number')
       .map((item) => ({ name: item.name, quantity: item.quantityOwned as number }));
+  };
+
+  /** Sets a placed line array's box count through its name ("Kiva array x4" → "x8"). The caller shows `doc`. */
+  const setBoxes = async (id: number, boxes: unknown): Promise<{ ok: boolean; reason?: string; name?: string; doc?: unknown }> => {
+    if (!finite(boxes) || !Number.isInteger(boxes) || boxes < 1 || boxes > MAX_LINE_ARRAY_BOXES) {
+      return { ok: false, reason: `boxes must be a whole number from 1 to ${MAX_LINE_ARRAY_BOXES}` };
+    }
+    const node = ctx.session()?.index.byId.get(id);
+    const name = node ? nameOf(node) : undefined;
+    if (!name || !LINE_ARRAY.test(name)) return { ok: false, reason: `${name ?? `object ${id}`} is not a line array` };
+    const next = withLineArrayBoxes(name, boxes);
+    if (next === name) return { ok: true, name };
+    const renamed = await call('edit:relabel', id, next);
+    return renamed.ok ? { ok: true, name: next, doc: renamed.doc } : { ok: false, reason: renamed.reason ?? 'refused', doc: renamed.doc };
   };
 
   /** Puts placed items at a height above the floor (null: back to their usual height). */
@@ -998,23 +1058,27 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         }
 
         case 'set_view': {
-          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined;
+          const sizeOnly = (args.interfaceSize != null || args.graphics != null) && args.fit !== true && !finite(args.rotationDeg) && args.mode === undefined && args.present === undefined && !PHOTO_KEYS.some((key) => args[key] !== undefined);
           if (!sizeOnly) needPlan();
-          const camera = ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
+          const photo = PHOTO_KEYS.some((key) => args[key] !== undefined) ? photoCamera(args) : null;
+          const camera = photo != null || ['camera', 'turnDeg', 'zoom', 'walls3d'].some((key) => args[key] !== undefined);
           const any = args.fit === true || finite(args.rotationDeg) || typeof args.mode === 'string' || typeof args.present === 'boolean' || args.interfaceSize != null || args.graphics != null || camera;
-          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present');
+          if (!any) throw new Error('give at least one of fit, rotationDeg, interfaceSize, graphics, mode, camera, turnDeg, zoom, walls3d, present, xFt/yFt');
           if (args.graphics != null && !['auto', 'high', 'fast'].includes(String(args.graphics))) throw new Error('graphics must be auto, high or fast');
           if (typeof args.mode === 'string' && !VIEW_MODES.has(args.mode)) throw new Error('mode must be top, front, side or 3d');
           const { camera: cam, turnDeg, zoom, walls3d, ...rest } = args;
+          for (const key of PHOTO_KEYS) delete rest[key];
           let view = await ui('view.set', rest);
           if (camera) {
             if (view.mode !== '3d') {
               view = await ui('view.set', { mode: '3d' });
               await pause(1200);
             }
-            view = await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
+            view = photo
+              ? await ui('view.camera', { pose: photo.pose, walls3d })
+              : await ui('view.camera', { camera: cam, turnDeg, zoom, walls3d });
           }
-          return { ok: true, result: { ok: true, ...view } };
+          return { ok: true, result: { ok: true, ...view, ...(photo ? { photoCamera: photo.report } : {}) } };
         }
 
         case 'trace_image': {
@@ -1314,9 +1378,29 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               const reply = (await ctx.invoke('show:link-current', listIndex)) as { ok?: boolean; reason?: string } | null;
               return reply?.ok === false ? { ok: false, reason: reply.reason ?? 'refused' } : { ok: true, result: { ok: true, linked: true } };
             }
-            case 'compare':
+            case 'compare': {
+              // With a path, the pull sheet is read in memory and checked
+              // against the open plan; the Gear tab's own list is untouched.
               needPlan();
-              return { ok: true, result: { report: (await ctx.invoke('gear:reconcile', listIndex)) ?? null } };
+              const fromPdf = typeof args.path === 'string' && args.path.trim() !== '';
+              let report: ReconcileReport | null;
+              if (fromPdf) {
+                if (!ctx.allowFile) throw new Error('reading a pull sheet needs the VenueDraft app');
+                const path = ctx.allowFile(String(args.path), ['.pdf']);
+                report = ((await ctx.invoke('gear:reconcile-path', path, listIndex)) as ReconcileReport | null) ?? null;
+              } else {
+                report = ((await ctx.invoke('gear:reconcile', listIndex)) as ReconcileReport | null) ?? null;
+              }
+              if (!report) {
+                return {
+                  ok: false,
+                  reason: fromPdf
+                    ? 'that pull sheet has no list at that listIndex'
+                    : 'no gear list is open: pass path (a pull sheet PDF) or import one first',
+                };
+              }
+              return { ok: true, result: compactReconcile(report) };
+            }
             case 'match': {
               // Each pull sheet row against the library, so an assistant knows
               // at once which gear it can place by name and which is missing,
@@ -1340,8 +1424,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               for (const d of list.departments) walk(d.name, d.items);
               // A model number ("SB15m", "ULXD2", "PXL") says more than "speaker".
               // Not "4k", "1080p", "60hz", "12ru" or "nl4": those are specs any number of products share.
-              const isModel = (t: string) =>
-                t.length >= 3 && /\d/.test(t) && /[a-z]/.test(t) && !/^\d+(k|p|hz|w|v|a|u|ru|ch|mm|cm|m)$/.test(t) && !/^(nl|xlr|cat|dmx|sdi|hdmi)\d+$/.test(t);
+              const isModel = isModelToken;
               const weight = (t: string) => (isModel(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
               const matched: unknown[] = [];
               const unsure: unknown[] = [];
@@ -1832,13 +1915,182 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             name: typeof args.name === 'string' ? args.name : undefined,
             rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
             curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
+            wings: wingsOf(args.wings),
           })) as EditReply & { wall?: unknown };
           if (!reply.ok) return finish(reply);
+          // One piece per wall, curved or not; wings are their own walls.
           const made = Array.isArray(reply.created) ? (reply.created as number[]) : [];
-          // A curved wall is one piece per column: keep them together.
-          if (made.length > 1) await call('edit:group', made);
           if (finite(args.elevationFt) && args.elevationFt > 0 && made.length) await setHeights(made, args.elevationFt);
-          return finish(reply, { wall: reply.wall, buildList: reply.buildList, pieces: made.length });
+          return finish(reply, {
+            wall: reply.wall,
+            buildList: reply.buildList,
+            ids: made,
+            ...(made.length > 1 ? { wingIds: { stageLeft: made[1], stageRight: made[2] } } : {}),
+          });
+        }
+
+        case 'add_perimeter_pipe': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const round = (v: number, step = 100) => Math.round(v * step) / step;
+          const ends = ['x1Ft', 'y1Ft', 'x2Ft', 'y2Ft'] as const;
+          const given = ends.filter((k) => args[k] !== undefined);
+          let x1: number;
+          let y1: number;
+          let x2: number;
+          let y2: number;
+          if (given.length) {
+            if (args.wall !== undefined) throw new Error('give wall or the ends x1Ft, y1Ft, x2Ft, y2Ft, not both');
+            requireNumbers(args, [...ends]);
+            [x1, y1, x2, y2] = ends.map((k) => Number(args[k])) as [number, number, number, number];
+          } else {
+            const wall = args.wall;
+            if (wall !== 'left' && wall !== 'right' && wall !== 'top' && wall !== 'bottom') {
+              throw new Error('give wall ("left", "right", "top" or "bottom") or the ends x1Ft, y1Ft, x2Ft, y2Ft');
+            }
+            if (frame.widthFt == null || frame.depthFt == null) throw new Error('the plan has no room walls yet; give the ends x1Ft, y1Ft, x2Ft, y2Ft');
+            const offset = finite(args.offsetFt) ? Math.max(0, args.offsetFt) : 1.5;
+            const across = wall === 'left' || wall === 'right';
+            const wallLength = across ? frame.depthFt : frame.widthFt;
+            // Clear of the walls at each end by as much as it stands off its own.
+            const clear = Math.max(1, offset);
+            const length = finite(args.lengthFt) ? args.lengthFt : wallLength - 2 * clear;
+            if (!(length > 0)) throw new Error(`the ${wall} wall is too short for a pipe; give lengthFt`);
+            const start = finite(args.startFt) ? args.startFt : (wallLength - length) / 2;
+            const line = wall === 'left' ? offset : wall === 'right' ? frame.widthFt - offset : wall === 'top' ? offset : frame.depthFt - offset;
+            if (across) [x1, y1, x2, y2] = [line, start, line, start + length];
+            else [x1, y1, x2, y2] = [start, line, start + length, line];
+          }
+          const lengthFt = Math.hypot(x2 - x1, y2 - y1);
+          if (lengthFt < 1) throw new Error('the pipe must be at least 1 ft long');
+          if (lengthFt > 200) throw new Error('a pipe over 200 ft is more than one run; split it into several calls');
+          const valanceFt = finite(args.valanceFt) ? Math.max(0, Math.min(8, args.valanceFt)) : 3;
+          const color = args.valanceColor === 'black' ? 'black' : 'white';
+          if (args.valanceColor !== undefined && args.valanceColor !== 'white' && args.valanceColor !== 'black') {
+            throw new Error('valanceColor is "white" or "black"');
+          }
+          let name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : pipeName(round(lengthFt, 10), valanceFt, color);
+          // A name the app would not read as a flown pipe would be drawn as something else.
+          if (!isFlownPipe(name)) name = `${name} Perimeter Pipe`;
+          const ceilingFt = unitsToFeet(planCeiling(session)) || null;
+          const trimFt = finite(args.heightFt) ? args.heightFt : pipeTrimFt(ceilingFt);
+          if (!(trimFt > 0)) throw new Error('heightFt must be above the floor');
+          // Turned so its front (where the valance hangs and the lights point)
+          // faces into the room.
+          const cx = (x1 + x2) / 2;
+          const cy = (y1 + y2) / 2;
+          let nx = -(y2 - y1) / lengthFt;
+          let ny = (x2 - x1) / lengthFt;
+          const midX = frame.widthFt != null ? frame.widthFt / 2 : cx + nx;
+          const midY = frame.depthFt != null ? frame.depthFt / 2 : cy + ny;
+          if (nx * (midX - cx) + ny * (midY - cy) < 0) [nx, ny] = [-nx, -ny];
+          const turn = round(((Math.atan2(nx, -ny) * 180) / Math.PI + 360) % 360);
+          // A set height is an item's underside: for a pipe, the valance hem.
+          const undersideFt = round(trimFt - pipeUndersideFt(name), 1000);
+          const pipeReply = await run('place_items', {
+            items: [{ name, xFt: round(cx, 1000), yFt: round(cy, 1000), widthFt: lengthFt, depthFt: 2 / 12, rotationDeg: turn, elevationFt: Math.max(0, undersideFt) }],
+            allowOverlap: true,
+          });
+          const pipeRow = ((pipeReply.result as { results?: Array<Record<string, unknown>> } | undefined)?.results ?? [])[0];
+          const pipeId = pipeRow && finite(pipeRow.id) ? pipeRow.id : undefined;
+          if (!pipeReply.ok || pipeId == null) return { ok: false, reason: pipeReply.reason ?? `the pipe could not be placed: ${JSON.stringify(pipeRow ?? {})}` };
+
+          // Fixtures, evenly under the pipe at trim.
+          const fixture = typeof args.fixture === 'string' ? args.fixture.trim() : '';
+          let fixtureIds: number[] = [];
+          let fixtureNote: string | undefined;
+          let fixtureElevationFt: number | undefined;
+          let spacingFt: number | undefined;
+          let fixturesLb = 0;
+          let fixturesEstimated = false;
+          if (!fixture && (args.fixtureCount !== undefined || args.fixtureSpacingFt !== undefined)) {
+            throw new Error('fixtureCount and fixtureSpacingFt need fixture (a library name from search_library)');
+          }
+          if (fixture) {
+            let ts: number[];
+            if (finite(args.fixtureCount) && args.fixtureCount >= 1) {
+              const n = Math.min(100, Math.floor(args.fixtureCount));
+              ts = Array.from({ length: n }, (_, i) => (i + 0.5) / n);
+              spacingFt = round(lengthFt / n);
+            } else {
+              const spacing = finite(args.fixtureSpacingFt) && args.fixtureSpacingFt > 0 ? args.fixtureSpacingFt : 10;
+              const n = Math.max(1, Math.min(100, Math.floor(lengthFt / spacing + 1e-6)));
+              const lead = (lengthFt - (n - 1) * spacing) / 2;
+              ts = Array.from({ length: n }, (_, i) => Math.min(1, Math.max(0, (lead + i * spacing) / lengthFt)));
+              spacingFt = n > 1 ? spacing : undefined;
+            }
+            const placed = await run('place_items', {
+              items: ts.map((t) => ({ name: fixture, xFt: round(x1 + (x2 - x1) * t, 1000), yFt: round(y1 + (y2 - y1) * t, 1000), rotationDeg: turn })),
+              allowOverlap: true,
+            });
+            const rows = ((placed.result as { results?: Array<Record<string, unknown>> } | undefined)?.results ?? []);
+            fixtureIds = rows.map((r) => r.id).filter((id): id is number => finite(id));
+            if (!fixtureIds.length) fixtureNote = placed.reason ?? 'no fixtures were placed';
+            else {
+              // Each hangs with its top at the pipe's underside (2 in under trim).
+              const items = spatialItems(ctx.session() ?? session);
+              const byHeight = new Map<number, number[]>();
+              for (const id of fixtureIds) {
+                const it = items.find((c) => c.id === id);
+                const tall = it ? unitsToFeet(it.top - it.bottom) : 1.5;
+                const at = round(Math.max(0, trimFt - 2 / 12 - (tall > 0 ? tall : 1.5)), 1000);
+                byHeight.set(at, [...(byHeight.get(at) ?? []), id]);
+                if (it) {
+                  const w = weightOf(it);
+                  fixturesLb += w.weightLb ?? 0;
+                  fixturesEstimated ||= w.estimated || w.weightLb == null;
+                }
+              }
+              for (const [at, ids] of byHeight) {
+                const raised = await setHeights(ids, at);
+                if (!raised.ok) fixtureNote = raised.reason;
+                fixtureElevationFt = at;
+              }
+              if (fixtureIds.length < ts.length) fixtureNote = `${ts.length - fixtureIds.length} of ${ts.length} fixtures could not be placed`;
+            }
+          }
+
+          const weight = pipeWeight(lengthFt, valanceFt);
+          const rating = pipeRating(lengthFt);
+          const totalLb = round(weight.totalLb + fixturesLb, 10);
+          const pieces = valancePieces(lengthFt, valanceFt);
+          const created = [pipeId, ...fixtureIds];
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              created,
+              pipe: {
+                id: pipeId,
+                name,
+                lengthFt: round(lengthFt),
+                from: { xFt: round(x1), yFt: round(y1) },
+                to: { xFt: round(x2), yFt: round(y2) },
+                trimFt: round(trimFt),
+                elevationFt: undersideFt,
+                note: 'elevationFt is its underside (the valance hem); the pipe itself is at trimFt. One item for the whole run.',
+              },
+              valance: valanceFt > 0
+                ? { dropFt: valanceFt, color, pieces, pieceSize: `${valanceFt}'H x 10'W`, note: `${pieces} tie-on valance pieces, 10 ft wide each` }
+                : { pieces: 0 },
+              fixtures: fixture
+                ? { name: fixture, count: fixtureIds.length, ids: fixtureIds, spacingFt, elevationFt: fixtureElevationFt, note: fixtureNote }
+                : undefined,
+              picks: rating.picks,
+              weight: {
+                pipeLb: weight.pipeLb,
+                valanceLb: weight.valanceLb,
+                fixturesLb: round(fixturesLb, 10),
+                totalLb,
+                estimated: weight.estimated || fixturesEstimated || undefined,
+              },
+              rating: {
+                ratedLb: rating.ratedLb,
+                status: fixturesLb > rating.ratedLb ? 'over' : 'ok',
+                basis: rating.basis,
+              },
+            },
+          };
         }
 
         case 'export_plan': {
@@ -2174,11 +2426,20 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               continue;
             }
             const id = placed.created?.[0];
+            // A line array's box count is in its name: set it before anything keys off the name.
+            const extra: Record<string, unknown> = {};
+            if (id != null && item.boxes != null) {
+              if (lastDoc) ctx.showDoc(lastDoc, false);
+              const set = await setBoxes(id, item.boxes);
+              if (set.doc) lastDoc = set.doc;
+              if (set.ok) Object.assign(extra, { name: set.name, boxes: item.boxes });
+              else extra.boxesNote = set.reason;
+            }
             if (id != null && (finite(item.widthFt) || finite(item.depthFt))) {
               // A size of its own (a 30 ft drape panel, a custom riser): resize,
               // then put its centre back on the spot asked for.
               if (!finite(item.widthFt) || !finite(item.depthFt) || item.widthFt <= 0 || item.depthFt <= 0) {
-                results.push({ name, ok: true, id, how: placed.method, sizeNote: 'give both widthFt and depthFt to size it' });
+                results.push({ name, ok: true, id, how: placed.method, sizeNote: 'give both widthFt and depthFt to size it', ...extra });
                 continue;
               }
               if (lastDoc) ctx.showDoc(lastDoc, false);
@@ -2202,11 +2463,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (id != null && height != null && height > 0) {
               if (lastDoc) ctx.showDoc(lastDoc, false);
               const raised = await setHeights([id], height);
-              if (!raised.ok) results.push({ name, ok: true, id, how: placed.method, heightNote: raised.reason });
-              else results.push({ name, ok: true, id, how: placed.method, elevationFt: height });
+              if (!raised.ok) results.push({ name, ok: true, id, how: placed.method, heightNote: raised.reason, ...extra });
+              else results.push({ name, ok: true, id, how: placed.method, elevationFt: height, ...extra });
               continue;
             }
-            results.push({ name, ok: true, id, how: placed.method });
+            results.push({ name, ok: true, id, how: placed.method, ...extra });
           }
           if (lastDoc) ctx.showDoc(lastDoc, false);
           const placedCount = results.filter((r) => r.ok).length;
@@ -2444,7 +2705,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (!renamed.ok) return { ok: false, reason: `name: ${renamed.reason ?? 'refused'}` };
             steps.push('name');
           }
-          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt or name');
+          if (args.boxes != null) {
+            const set = await setBoxes(id, args.boxes);
+            if (set.doc) ctx.showDoc(set.doc, false);
+            if (!set.ok) return { ok: false, reason: `boxes: ${set.reason}` };
+            steps.push('boxes');
+          }
+          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt, name or boxes');
           const now = ctx.session()?.index.byId.get(id);
           describing = ctx.session();
           return {

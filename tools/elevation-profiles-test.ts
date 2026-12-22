@@ -3,7 +3,10 @@
  */
 import assert from 'node:assert/strict';
 
-import { elevationCategory, elevationProfile, nameHeight } from '../src/renderer/src/elevation-profiles.js';
+import { elevationCategory, elevationProfile, lineArrayHang, nameHeight, type Profile } from '../src/renderer/src/elevation-profiles.js';
+import { lineArrayBoxes, lineArrayFamily, withLineArrayBoxes } from '../src/inventory/mounting.js';
+import { typicalWeightLb } from '../src/format/load-check.js';
+import { catalogSpec } from '../src/format/catalog-specs.js';
 
 const IN = 10;
 const FT = 120;
@@ -34,7 +37,7 @@ const cases: [string, number, number, number, number][] = [
   ['White Lounge Chair', 32 * IN, 30 * IN, 32 * IN, 32 * IN],
   ['Bar Stool', 18 * IN, 18 * IN, 42 * IN, 42 * IN],
   ['RCF EVOX 12 Array System', 16 * IN, 22 * IN, 80 * IN, 88 * IN],
-  ['L-Acoustics Kiva II', 20.5 * IN, 15.7 * IN, 40 * IN, 44 * IN],
+  ['L-Acoustics Kiva II Ground Stack', 20.5 * IN, 15.7 * IN, 40 * IN, 44 * IN],
   ['Modern Acrylic Podium', 30 * IN, 16 * IN, 46 * IN, 56 * IN],
   ['Microphone Stand with Boom', 24 * IN, 24 * IN, 55 * IN, 60 * IN],
   ['Yamaha Rio1608-D2 Stage Box 6U', 24 * IN, 20 * IN, 16 * IN, 17 * IN],
@@ -54,5 +57,59 @@ for (const [name, span, across, lo, hi] of cases) {
 
 // Flown truss follows the trim height it is given.
 assert.equal(elevationProfile({ name: 'Truss - 10\'', span: 10 * FT, across: 12 * IN, facing: 'front', trimHeight: 11 * FT }).height, 12 * FT);
+
+// An LED wall edge-on stands on a 12" truss tower behind its cabinets, as in
+// 3D; face-on the tower is hidden. A curved wall edge-on fills its depth.
+{
+  const xsOf = (p: ReturnType<typeof elevationProfile>) => p.ops.flatMap((op) => (op.k === 'circle' ? [op.cx] : op.pts.filter((_, i) => i % 2 === 0)));
+  const straight = elevationProfile({ name: "Center LED Wall 19.7' W x 13.1' H", span: 6 * IN, across: 19.7 * FT, facing: 'side' });
+  assert.ok(Math.abs(straight.height - 13.1 * FT) < 1, 'edge-on LED wall is as tall as named');
+  assert.ok(straight.minX <= -12 * IN, 'edge-on LED wall has its truss tower behind');
+  const lacing = straight.ops.find((op) => op.k === 'line' && op.thin && op.pts.length >= 20);
+  assert.ok(lacing, 'the tower is laced zig-zag up its height');
+  const face = elevationProfile({ name: "Center LED Wall 19.7' W x 13.1' H", span: 19.7 * FT, across: 6 * IN, facing: 'front' });
+  assert.ok(face.minX >= 0 && face.maxX <= 19.7 * FT, 'face-on: the tower is hidden behind');
+  const deep = 4 * FT;
+  const curved = elevationProfile({ name: "SL LED Wing 19.7' W x 13.1' H Curved 90°", span: deep, across: 17.7 * FT, facing: 'side' });
+  const cab = curved.ops.find((op) => op.k === 'shape' && op.fill === 'sheet' && Math.min(...xsOf({ ...curved, ops: [op] })) === 0);
+  assert.ok(cab && Math.max(...xsOf({ ...curved, ops: [cab] })) === deep, 'curved wall edge-on: cabinets span back to front');
+  assert.ok(Math.min(...xsOf(curved)) <= -12 * IN, 'curved wall edge-on: tower behind');
+}
+// Line arrays: one item is one hang, its box count set in the name (Bentley:
+// 16 Kiva on the pull sheet flew as 2 hangs of 8, not fixed 4-box hangs).
+assert.equal(lineArrayBoxes('Kiva array x4'), 4);
+assert.equal(lineArrayBoxes('Kiva 8 box'), 8);
+assert.equal(lineArrayBoxes('K2 12-box hang'), 12);
+assert.equal(lineArrayBoxes('L-Acoustics Kiva II'), null);
+assert.equal(lineArrayBoxes('Banquet table x8'), null);
+assert.equal(withLineArrayBoxes('Kiva array x4', 8), 'Kiva array x8');
+assert.equal(withLineArrayBoxes('Kiva 8 box', 6), 'Kiva 6 box');
+assert.equal(withLineArrayBoxes('L-Acoustics Kiva II', 8), 'L-Acoustics Kiva II x8');
+assert.equal(lineArrayFamily('L-Acoustics Kiva II Flown Array x8'), 'L-Acoustics Kiva II Flown Array');
+{
+  const lowest = (p: Profile): number => Math.min(...p.ops.flatMap((op) => (op.k === 'circle' ? [op.cy - op.r] : op.pts.filter((_, i) => i % 2 === 1))));
+  const trim = 20 * FT;
+  for (const facing of ['front', 'side'] as const) {
+    const four = elevationProfile({ name: 'Kiva array x4', span: 20.5 * IN, across: 15.7 * IN, facing, trimHeight: trim });
+    const eight = elevationProfile({ name: 'Kiva array x8', span: 20.5 * IN, across: 15.7 * IN, facing, trimHeight: trim });
+    // A flown hang hangs from trim, as in 3D, and 8 boxes reach further down than 4.
+    assert.ok(lowest(four) > 8 * FT, `flown Kiva ${facing}: in the air, not on the floor (${lowest(four) / FT} ft)`);
+    assert.ok(lowest(eight) < lowest(four) - 2 * 6 * IN, `8 boxes hang lower than 4 (${facing})`);
+  }
+  const box = lineArrayHang(20.5 * IN, 15.7 * IN, 'Kiva array x8', trim).boxH;
+  const front = elevationProfile({ name: 'Kiva array x8', span: 20.5 * IN, across: 15.7 * IN, facing: 'front', trimHeight: trim });
+  assert.ok(Math.abs(trim - lowest(front) - 8 * box) < 1, 'front: 8 boxes under the frame at trim');
+  // Ground stacked: "8 box" counts too.
+  const stack = (name: string): number => elevationProfile({ name, span: 20.5 * IN, across: 15.7 * IN, facing: 'front' }).height;
+  assert.ok(stack('Kiva 8 box Ground Stack') > stack('Kiva 4 box Ground Stack') + 3 * 6 * IN, 'a ground stack draws the boxes its name gives');
+}
+// Weight follows the box count: per box from the maker's sheet, times the boxes.
+const weigh = (name: string) => typicalWeightLb({ name, category: 'speaker', minX: 0, maxX: 205, minY: 0, maxY: 157 });
+assert.equal(weigh('Kiva array x8'), 8 * 31);
+assert.equal(weigh('Kiva array x4'), 4 * 31);
+assert.equal(weigh('L-Acoustics Kiva II'), 31);
+assert.equal(catalogSpec('L-Acoustics Kiva II Flown Array x4')?.weightLb, 139);
+assert.equal(catalogSpec('L-Acoustics Kiva II Flown Array x8')?.weightLb, 278);
+assert.equal(catalogSpec('L-Acoustics Kiva II x8')?.weightLb, 247.2);
 
 console.log('elevation profiles: ok');

@@ -1,0 +1,45 @@
+/* —— Build LED wall sheet (shares the stage sheet's frame) —— */
+.led-wall-sheet .field-help {
+  margin: 4px 0 0;
+}
+
+.led-wall-more {
+  margin-bottom: 14px;
+}
+
+.led-wall-more .check-row {
+  margin: 0;
+}
+
+/* Numbers, not a call to action: neutral, no accent. */
+.led-wall-sheet .led-wall-summary {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.led-wall-summary dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 14px;
+  margin: 0;
+}
+
+.led-wall-summary dt {
+  color: var(--ink-3);
+}
+
+.led-wall-summary dd {
+  margin: 0;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.led-wall-actions {
+  justify-content: flex-end;
+}
+
+.led-wall-actions button {
+  flex: 0 0 auto;
+  min-width: 88px;
+}

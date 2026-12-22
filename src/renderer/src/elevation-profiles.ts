@@ -14,10 +14,11 @@
  * name does not give a height.
  */
 
-import { LED_WALL } from '../../format/led.js';
+import { LED_WALL, ledCurveFromName } from '../../format/led.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
-import { LINE_ARRAY, mountingOf } from '../../inventory/mounting.js';
+import { LINE_ARRAY, lineArrayBoxes, mountingOf } from '../../inventory/mounting.js';
+import { isFlownPipe, pipeValanceFt } from '../../inventory/flown-pipe.js';
 
 import { pushModelProfile } from './elevation-models.js';
 import { modelKind } from './gear-models.js';
@@ -176,6 +177,31 @@ function table(x0: number, x1: number, topY = 30 * IN, round = false): ProfileOp
   return ops;
 }
 
+/**
+ * How a chair shows in a Front or Side view, from its plan front (radians,
+ * as Item3D.facing): edge-on as a side profile when its front runs along the
+ * view, else face-on. The side profile draws the seat front on the left, so
+ * it is mirrored when the front points right.
+ */
+export function chairElevation(front: number, view: 'front' | 'side'): { view: 'front' | 'side'; mirror: boolean } {
+  // Front views run along plan x; Side views along plan y (see ElevationCanvas).
+  const along = view === 'front' ? Math.cos(front) : Math.sin(front);
+  const deep = view === 'front' ? Math.sin(front) : Math.cos(front);
+  if (Math.abs(along) <= Math.abs(deep)) return { view: 'front', mirror: false };
+  return { view: 'side', mirror: along > 0 };
+}
+
+/** The profile flipped left to right within its span. */
+export function mirrorProfile(p: Profile, span: number): Profile {
+  const flip = (pts: number[]) => pts.map((v, i) => (i % 2 === 0 ? span - v : v));
+  return {
+    ...p,
+    minX: span - p.maxX,
+    maxX: span - p.minX,
+    ops: p.ops.map((op) => (op.k === 'circle' ? { ...op, cx: span - op.cx } : { ...op, pts: flip(op.pts) })),
+  };
+}
+
 function chair(span: number, facing: 'front' | 'side'): ProfileOp[] {
   const seat = 18 * IN;
   const back = 33 * IN;
@@ -326,6 +352,7 @@ export function elevationCategory(name: string): Category {
   if (/\bscreen\b|fast.?fold/i.test(name)) return 'screen';
   if (/\b(monitor|tv|display|lcd|led wall)\b/i.test(name) || LED_WALL.test(name)) return 'flat-panel';
   if (/\bsub(woofer)?\b/i.test(name)) return 'subwoofer';
+  if (LINE_ARRAY.test(name)) return 'speaker'; // "Kiva array x8", as in 3D
   if (/\bspeaker\b|\bpa\b|\bevox\b|\brcf\b|\bjbl\b|\bqsc\b|\bk1[02]\b|line array|\bwedge\b/i.test(name)) return 'speaker';
   if (/\bcamera\b|camcorder|\bptz\b/i.test(name)) return 'camera';
   if (/\btable\b|\bbuffet\b|\bbar\b/i.test(name)) return 'table-rect';
@@ -379,8 +406,7 @@ export { LINE_ARRAY } from '../../inventory/mounting.js';
  * little more than the one above, so the hang curves into a J.
  */
 export function lineArrayHang(span: number, across: number, name: string, trim: number): { boxes: number; boxH: number; boxD: number; top: number; splay: number[]; stacked: boolean } {
-  const m = /(?:\bx\s*|\(|\b)(\d{1,2})\s*(?:\)|\s*(?:box|boxes|cab|cabs|elements?|deep)\b)/i.exec(name) ?? /\bx\s*(\d{1,2})\b/i.exec(name);
-  const boxes = m ? Math.min(Math.max(Number(m[1]), 1), 24) : 6;
+  const boxes = lineArrayBoxes(name) ?? 6;
   const boxD = Math.min(span, across);
   const boxH = Math.max(Math.max(span, across) * 0.42, 8 * IN);
   // Same rule the inventory uses to file it under Ground supported or Flown.
@@ -401,9 +427,14 @@ export function elevationProfile(input: ProfileInput): Profile {
   const mid = span / 2;
   let cat: Profile['category'] = category;
 
+  if (isFlownPipe(name)) return boundsOf('truss', flownPipeProfile(span, across, input.trimHeight ?? 16 * FT, name, input.mounted), span);
+
   if (LED_WALL.test(name)) {
     // LED video wall: cabinets from the base to the named height, seams every
-    // 500mm face-on; edge-on, the cabinet depth with its ground-support brace.
+    // 500mm face-on (a curved wall shows its chord, seams as if flat);
+    // edge-on, the cabinets with the 12" box-truss tower that holds them up
+    // behind, on its base plate, as the 3D view draws it. A curved wall
+    // edge-on fills its whole plan depth, the ends forward of the middle.
     const h = given ?? 9 * FT;
     const tile = (500 / 25.4) * IN;
     if (facing === 'front') {
@@ -411,10 +442,19 @@ export function elevationProfile(input: ProfileInput): Profile {
       for (let y = tile; y < h - 1 * IN; y += tile) ops.push(thin(0, y, span, y));
       for (let x = tile; x < span - 1 * IN; x += tile) ops.push(thin(x, 0, x, h));
     } else {
-      const cab = Math.min(across, 5 * IN);
-      ops.push(rect(mid - cab / 2, 0, mid + cab / 2, h, 'sheet'));
-      ops.push(line(mid - cab / 2, h * 0.6, mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0));
-      ops.push(rect(mid - cab / 2 - Math.max(h * 0.35, 24 * IN), 0, mid + cab / 2, 1.5 * IN, 'sheet'));
+      const curved = ledCurveFromName(name) != null;
+      const cab = Math.min(span, 5 * IN);
+      const x0 = curved ? 0 : mid - cab / 2;
+      const x1 = curved ? span : mid + cab / 2;
+      const tower = 12 * IN;
+      const t1 = x0 - 1 * IN;
+      const t0 = t1 - tower;
+      const plate = 24 * IN;
+      ops.push(rect(t0 + tower / 2 - plate / 2, 0, t0 + tower / 2 + plate / 2, 1 * IN, 'sheet'));
+      ops.push(...trussRun(t0, 1 * IN, tower, h - 1 * IN, true));
+      ops.push(rect(x0, 0, x1, h, 'sheet'));
+      // Row seams on the cabinets' sides.
+      for (let y = tile; y < h - 1 * IN; y += tile) ops.push(thin(x0, y, x1, y));
     }
     return boundsOf('flat-panel', ops, span);
   }
@@ -445,10 +485,14 @@ export function elevationProfile(input: ProfileInput): Profile {
       ops.push(thin(mid - cw / 2 + 0.6 * IN, poleTop + 1 * IN, mid - cw / 2 + 0.6 * IN, poleTop + colH - 1 * IN));
     }
     cat = 'speaker';
-  } else if (/\bkiva\b|\bkara\b|\bk[123]\b|line ?array|\bla-?\d|\bleopard\b|\bvera\b/i.test(name)) {
+  } else if (
+    /\bkiva\b|\bkara\b|\bk[123]\b|line ?array|\bla-?\d|\bleopard\b|\bvera\b/i.test(name) &&
+    !(LINE_ARRAY.test(name) && mountingOf({ name, category: 'speaker' }) === 'flown')
+  ) {
     // Ground-stacked line array: bumper on the floor, a column of cabinets
-    // splayed progressively (L-Acoustics Kiva style).
-    const count = Number(name.match(/\bx\s*(\d{1,2})\b|\((\d{1,2})\)/i)?.slice(1).find(Boolean) ?? 6);
+    // splayed progressively (L-Acoustics Kiva style). A flown one hangs at
+    // trim (the speaker case below), as in 3D.
+    const count = lineArrayBoxes(name) ?? Number(name.match(/\bx\s*(\d{1,2})\b|\((\d{1,2})\)/i)?.slice(1).find(Boolean) ?? 6);
     const boxH = /\bk[12]\b/i.test(name) ? 14 * IN : 6.6 * IN;
     const bumper = 3 * IN;
     if (facing === 'front') {
@@ -1099,6 +1143,40 @@ function boundsOf(cat: Profile['category'], ops: ProfileOp[], span: number): Pro
     }
   }
   return { category: cat, ops, minX, maxX, height };
+}
+
+/** Schedule 40 pipe (1.9 in OD) of a flown lighting pipe, drawn 2 in. */
+export const PIPE_OD = 2 * IN;
+
+/**
+ * A flown lighting pipe: a thin line with its top at trim, the valance
+ * hanging below it, and cable picks up every 10 ft. Edge-on it is the pipe's
+ * section with the valance beside it.
+ */
+export function flownPipeProfile(span: number, across: number, trim: number, name: string, mounted = false): ProfileOp[] {
+  const drop = (pipeValanceFt(name) ?? 0) * FT;
+  const ops: ProfileOp[] = [];
+  if (span >= across) {
+    if (drop > 0) {
+      ops.push(rect(0, trim - drop, span, trim, 'sheet'));
+      // Gathers in the tie-on valance.
+      for (let x = 12 * IN; x < span - 6 * IN; x += 12 * IN) ops.push(thin(x, trim - drop + 1 * IN, x, trim - PIPE_OD - 1 * IN));
+    }
+    ops.push(rect(0, trim - PIPE_OD, span, trim, 'ink'));
+    if (!mounted) {
+      const n = Math.max(2, Math.round(span / (10 * FT)) + 1);
+      for (let i = 0; i < n; i++) {
+        const x = 2 * IN + ((span - 4 * IN) * i) / (n - 1);
+        ops.push(thin(x, trim, x, trim + 18 * IN));
+      }
+    }
+  } else {
+    const mid = span / 2;
+    if (drop > 0) ops.push(rect(mid + PIPE_OD / 2, trim - drop, mid + PIPE_OD / 2 + 0.5 * IN, trim, 'sheet'));
+    ops.push(circle(mid, trim - PIPE_OD / 2, PIPE_OD / 2, 'ink'));
+    if (!mounted) ops.push(thin(mid, trim, mid, trim + 18 * IN));
+  }
+  return ops;
 }
 
 /** Box truss seen from the side: two chords with zig-zag webbing. */

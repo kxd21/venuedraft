@@ -1,0 +1,377 @@
+/**
+ * Build an LED wall: panel type and count, an optional curve, optional wings.
+ *
+ * The same request the AI's add_led_wall sends, so a wall drawn here and a
+ * wall the assistant draws come out identical.
+ */
+
+import { useEffect, useMemo, useState } from 'react';
+
+import { PANEL_TYPES, solveWall, type LedWallRequest } from '../../format/led.js';
+import SheetHeader from './SheetHeader.js';
+import { Select } from './ui/Select.js';
+import './led-wall.css';
+
+const api = window.groundplan;
+
+const DEFAULT_PANEL = 'p2.6-500';
+const MM_PER_FOOT = 304.8;
+
+interface Props {
+  open: boolean;
+  /** Center of the wall, in plan units. */
+  origin: { x: number; y: number };
+  disabled?: boolean;
+  onClose: () => void;
+  onBuilt: (doc?: unknown, created?: number[]) => void;
+  onError: (message: string) => void;
+  onStatus: (message: string) => void;
+}
+
+function IconLedWall({ size = 18 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="3" y="5" width="18" height="11" rx="1" stroke="currentColor" strokeWidth="1.6" />
+      <path d="M9 5v11M15 5v11M3 10.5h18" stroke="currentColor" strokeWidth="1.2" opacity="0.6" />
+      <path d="M12 16v3M8 19h8" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+/** A whole number from a text box, or null when it is not one. */
+function count(text: string): number | null {
+  const n = Math.floor(Number(text));
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
+function num(text: string): number | null {
+  if (text.trim() === '') return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+function feet(mm: number): string {
+  const ft = mm / MM_PER_FOOT;
+  return `${ft >= 10 ? ft.toFixed(1) : ft.toFixed(2)}′`;
+}
+
+export default function BuildLedWallDialog({
+  open,
+  origin,
+  disabled,
+  onClose,
+  onBuilt,
+  onError,
+  onStatus,
+}: Props) {
+  const [name, setName] = useState('Center LED Wall');
+  const [panel, setPanel] = useState(DEFAULT_PANEL);
+  const [columnsText, setColumnsText] = useState('24');
+  const [rowsText, setRowsText] = useState('14');
+  const [curveText, setCurveText] = useState('0');
+  const [wingsOn, setWingsOn] = useState(false);
+  const [wingColumnsText, setWingColumnsText] = useState('12');
+  const [wingCurveText, setWingCurveText] = useState('20');
+  const [overlapText, setOverlapText] = useState('1');
+  const [gapText, setGapText] = useState('3');
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    setBusy(false);
+  }, [open]);
+
+  const columns = count(columnsText);
+  const rows = count(rowsText);
+  const wingColumns = count(wingColumnsText);
+
+  const solved = useMemo(
+    () => (columns && rows ? solveWall({ panel, columns, rows }) : null),
+    [panel, columns, rows],
+  );
+  const wingSolved = useMemo(
+    () =>
+      wingsOn && wingColumns && rows ? solveWall({ panel, columns: wingColumns, rows }) : null,
+    [wingsOn, panel, wingColumns, rows],
+  );
+
+  if (!open) return null;
+
+  const totals = solved
+    ? {
+        panels: solved.panels + 2 * (wingSolved?.panels ?? 0),
+        weightLb: solved.weightLb + 2 * (wingSolved?.weightLb ?? 0),
+        amps: solved.ampsAt208V + 2 * (wingSolved?.ampsAt208V ?? 0),
+      }
+    : null;
+
+  const build = async () => {
+    if (!columns || !rows) {
+      onError('Enter columns and rows');
+      return;
+    }
+    const curveDeg = num(curveText);
+    if (curveDeg == null) {
+      onError('Enter the curve in degrees, or 0');
+      return;
+    }
+    const request: LedWallRequest = {
+      panel,
+      columns,
+      rows,
+      name: name.trim() || undefined,
+      curveDeg: curveDeg || undefined,
+    };
+    if (wingsOn) {
+      const wingCurve = num(wingCurveText);
+      const overlapFt = num(overlapText);
+      const walkGapFt = num(gapText);
+      if (!wingColumns || wingCurve == null || overlapFt == null || walkGapFt == null) {
+        onError('Enter wing columns, curve, overlap and gap');
+        return;
+      }
+      request.wings = { columns: wingColumns, curveDeg: wingCurve, overlapFt, walkGapFt };
+    }
+    setBusy(true);
+    try {
+      const reply = await api.ledWall(origin.x, origin.y, request);
+      if (!reply.ok) {
+        onError(reply.reason ?? 'LED wall could not be built');
+        return;
+      }
+      const warn = Array.isArray(reply.warnings) ? reply.warnings.filter(Boolean) : [];
+      const note = reply.note ?? 'LED wall added';
+      onStatus(warn.length ? `${note}: ${warn.join(' · ')}` : note);
+      onBuilt(reply.doc, reply.created);
+      onClose();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const off = disabled || busy;
+
+  return (
+    <div
+      className="sheet-backdrop"
+      role="presentation"
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div
+        className="sheet stage-sheet led-wall-sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Build LED wall"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
+            e.preventDefault();
+            if (!off) void build();
+          }
+        }}
+      >
+        <SheetHeader
+          eyebrow="Video"
+          title="Build LED wall"
+          subtitle="Pick a panel and a count."
+          mark={<IconLedWall />}
+          onClose={onClose}
+          closeDisabled={busy}
+        />
+        <div className="sheet-body">
+          <div className="stage-section">
+            <div className="field">
+              <label htmlFor="lw-name">Name</label>
+              <input
+                id="lw-name"
+                value={name}
+                disabled={off}
+                onChange={(e) => setName(e.target.value)}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="lw-panel">Panel</label>
+              <Select
+                id="lw-panel"
+                value={panel}
+                disabled={off}
+                onChange={(e) => setPanel(e.target.value)}
+              >
+                {PANEL_TYPES.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.label}
+                  </option>
+                ))}
+              </Select>
+            </div>
+            <div className="field-row">
+              <div className="field">
+                <label htmlFor="lw-cols">Columns</label>
+                <input
+                  id="lw-cols"
+                  type="number"
+                  min={1}
+                  step={1}
+                  inputMode="numeric"
+                  value={columnsText}
+                  disabled={off}
+                  onChange={(e) => setColumnsText(e.target.value)}
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="lw-rows">Rows</label>
+                <input
+                  id="lw-rows"
+                  type="number"
+                  min={1}
+                  step={1}
+                  inputMode="numeric"
+                  value={rowsText}
+                  disabled={off}
+                  onChange={(e) => setRowsText(e.target.value)}
+                />
+              </div>
+            </div>
+            <div className="field">
+              <label htmlFor="lw-curve">Curve degrees</label>
+              <input
+                id="lw-curve"
+                type="number"
+                step={1}
+                inputMode="decimal"
+                value={curveText}
+                disabled={off}
+                onChange={(e) => setCurveText(e.target.value)}
+              />
+              <p className="field-help">Positive wraps the ends toward the audience.</p>
+            </div>
+          </div>
+
+          <details className="ds-more led-wall-more">
+            <summary>Wings{wingsOn ? ' · on' : ''}</summary>
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={wingsOn}
+                disabled={off}
+                onChange={(e) => setWingsOn(e.target.checked)}
+              />
+              <span>Add wings</span>
+            </label>
+            {wingsOn && (
+              <>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="lw-wcols">Wing columns</label>
+                    <input
+                      id="lw-wcols"
+                      type="number"
+                      min={1}
+                      step={1}
+                      inputMode="numeric"
+                      value={wingColumnsText}
+                      disabled={off}
+                      onChange={(e) => setWingColumnsText(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="lw-wcurve">Wing curve</label>
+                    <input
+                      id="lw-wcurve"
+                      type="number"
+                      step={1}
+                      inputMode="decimal"
+                      value={wingCurveText}
+                      disabled={off}
+                      onChange={(e) => setWingCurveText(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="field-row">
+                  <div className="field">
+                    <label htmlFor="lw-overlap">Overlap ft</label>
+                    <input
+                      id="lw-overlap"
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      inputMode="decimal"
+                      value={overlapText}
+                      disabled={off}
+                      onChange={(e) => setOverlapText(e.target.value)}
+                    />
+                  </div>
+                  <div className="field">
+                    <label htmlFor="lw-gap">Walk-on gap ft</label>
+                    <input
+                      id="lw-gap"
+                      type="number"
+                      min={0}
+                      step={0.5}
+                      inputMode="decimal"
+                      value={gapText}
+                      disabled={off}
+                      onChange={(e) => setGapText(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
+            <p className="field-help">
+              Wings sit in front of the center wall&apos;s edges, with a gap behind to walk onto the
+              stage.
+            </p>
+          </details>
+
+          <div className="stage-summary led-wall-summary" role="status">
+            {solved && totals ? (
+              <dl>
+                <dt>Size</dt>
+                <dd>
+                  {feet(solved.widthMm)} × {feet(solved.heightMm)}
+                </dd>
+                {wingSolved && (
+                  <>
+                    <dt>Wings</dt>
+                    <dd>
+                      2 × {feet(wingSolved.widthMm)} wide
+                    </dd>
+                  </>
+                )}
+                <dt>Resolution</dt>
+                <dd>
+                  {solved.pixelsWide.toLocaleString()} × {solved.pixelsHigh.toLocaleString()} ·{' '}
+                  {solved.aspectLabel}
+                </dd>
+                <dt>Panels</dt>
+                <dd>{totals.panels.toLocaleString()}</dd>
+                <dt>Weight</dt>
+                <dd>{Math.round(totals.weightLb).toLocaleString()} lb</dd>
+                <dt>Power</dt>
+                <dd>{totals.amps.toFixed(1)} A at 208V</dd>
+              </dl>
+            ) : (
+              'Enter columns and rows'
+            )}
+          </div>
+
+          <div className="actions-row stage-actions led-wall-actions">
+            <button type="button" className="btn-outline" disabled={busy} onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-solid"
+              disabled={off || !solved}
+              onClick={() => void build()}
+            >
+              {busy ? 'Building…' : 'Build'}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

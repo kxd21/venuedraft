@@ -20,6 +20,7 @@
 
 import type { RVDocument, RVNode } from './rv.js';
 import { readLibrary } from './library.js';
+import { LINE_ARRAY, lineArrayFamily } from '../inventory/mounting.js';
 
 export interface CatalogShape {
   name: string;
@@ -31,6 +32,8 @@ export interface CatalogShape {
 
 export class ShapeCatalog {
   private readonly byName = new Map<string, CatalogShape>();
+  /** Line arrays by name without their box count: a hang set to 8 boxes keeps the x4 item's outline. */
+  private readonly byFamily = new Map<string, CatalogShape>();
 
   /** Adds every definition in a library document that is not already known. */
   addLibrary(doc: RVDocument, source = '<library>'): number {
@@ -38,7 +41,12 @@ export class ShapeCatalog {
     for (const entry of readLibrary(doc)) {
       const key = catalogKey(entry.name);
       if (!key || this.byName.has(key)) continue;
-      this.byName.set(key, { name: entry.name.trim(), node: entry.node, source });
+      const shape = { name: entry.name.trim(), node: entry.node, source };
+      this.byName.set(key, shape);
+      if (LINE_ARRAY.test(entry.name)) {
+        const family = catalogKey(lineArrayFamily(entry.name));
+        if (!this.byFamily.has(family)) this.byFamily.set(family, shape);
+      }
       added++;
     }
     return added;
@@ -46,7 +54,9 @@ export class ShapeCatalog {
 
   get(name: string | undefined): CatalogShape | undefined {
     if (!name) return undefined;
-    return this.byName.get(catalogKey(name));
+    const exact = this.byName.get(catalogKey(name));
+    if (exact || !LINE_ARRAY.test(name)) return exact;
+    return this.byFamily.get(catalogKey(lineArrayFamily(name)));
   }
 
   get size(): number {

@@ -546,6 +546,14 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc && c.editable && c.workspace === 'plan',
   },
   {
+    id: 'led.build',
+    title: 'Build LED wall…',
+    subtitle: 'Panels, size, resolution and power',
+    section: 'Show',
+    keywords: ['led', 'video wall', 'screen', 'curved', 'wings', 'panels', 'tiles', 'display'],
+    when: (c) => c.hasDoc && c.editable && c.workspace === 'plan',
+  },
+  {
     id: 'insert.open',
     title: 'Insert / Place',
     section: 'Show',
