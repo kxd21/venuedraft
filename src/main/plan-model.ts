@@ -3035,7 +3035,7 @@ export function planAllocation(
 
 /* ── Floors (multi-level plans) ──────────────────────────────────────────── */
 
-function planCeiling(session: Session): number {
+export function planCeiling(session: Session): number {
   const room = resolvePlanRoom(session.loaded.document).room;
   return room.ceilingHeight && room.ceilingHeight > 0 ? room.ceilingHeight : 0;
 }

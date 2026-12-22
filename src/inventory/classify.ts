@@ -89,6 +89,8 @@ export function splitView(description: string): { baseName: string; view: ItemVi
   return { baseName: match[1]!.trim() || description.trim(), view };
 }
 
+import { isFlownPipe } from './flown-pipe.js';
+
 const UNITS_PER_FOOT = 120;
 const UNITS_PER_INCH = 10;
 
@@ -270,6 +272,9 @@ export function classify(description: string): Classification {
 
   // "Box Truss 5 ft White Wrap 2' Skirt" is truss dressed in cloth, not the cloth.
   // A bare "Truss Cover" or "Truss Sock" on a pull sheet is still soft goods.
+  // A flown lighting pipe dressed with a valance ("Perimeter Pipe 40' White
+  // Valance 3'") is rigging, not the valance on it.
+  if (isFlownPipe(text)) return at('truss', 'flown lighting pipe');
   const dressedTruss = /\btruss\b/i.test(text) && !/\btruss\s+(covers?|socks?|sleeves?|skirts?|scrims?|wraps?)\b|^\s*(covers?|socks?|sleeves?|skirts?|scrims?)\b/i.test(text);
   for (const [pattern, reason] of NOT_DRAWN) {
     if (dressedTruss && reason === 'soft goods or trim') continue;

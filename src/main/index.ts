@@ -8,6 +8,7 @@
  */
 
 import { isBrokenPipe } from './ignore-epipe.js';
+import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import type { LedWallRequest } from '../format/led.js';
 import {
@@ -7286,6 +7287,23 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     });
   });
 
+  /**
+   * Compares a pull sheet PDF with the open plan without opening it in the
+   * Gear tab: the PDF is read in memory and the open gear list is untouched.
+   */
+  handle(
+    'gear:reconcile-path',
+    async (_event, source: string, listIndex: number): Promise<ReconcileReport | null> => {
+      if (!session) return null;
+      source = requireGrantedPath(source, ['.pdf']);
+      await enforceFileSize(source, MAX_IMPORT_BYTES);
+      const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
+      const list = lists[Number.isSafeInteger(listIndex) && listIndex >= 0 ? listIndex : 0];
+      if (!list) return null;
+      return reconcile(list, session.scene, { planRevision: session.revision, planPath: session.path });
+    },
+  );
+
   handle('gear:export-csv', async (_event, listIndex: number) => {
     const list = gear?.lists[listIndex];
     if (!list) return null;
@@ -7533,7 +7551,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
     // Exact name miss — still try a classified symbol so gear lines like
     // "Panasonic PT-RZ21KU" can place as the shop's LCD projector silhouette.
-    const choice = chooseSymbol(inventory, desc);
+    // A flown lighting pipe draws as the thin strip its name sizes, never a truss symbol.
+    const choice = isFlownPipe(desc) ? null : chooseSymbol(inventory, desc);
     if (choice?.symbolPath && existsSync(choice.symbolPath)) {
       try {
         let source = symbolCache.get(choice.symbolPath);

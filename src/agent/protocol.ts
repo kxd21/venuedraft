@@ -1324,6 +1324,35 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     },
   },
   {
+    name: 'add_perimeter_pipe',
+    description:
+      'Fly a perimeter (side-wall) lighting pipe: schedule 40 pipe along a wall near the ceiling, dressed with a tie-on ' +
+      'valance, with lights hung evenly under it. Give wall (it runs along that wall, offsetFt in from it, centered, ' +
+      'the wall\'s length less a little clearance unless lengthFt/startFt say) or the ends x1Ft, y1Ft, x2Ft, y2Ft. ' +
+      'heightFt is the pipe\'s trim (default 1.5 ft under the ceiling, 16 ft when the ceiling is unknown). The run is one ' +
+      'item; the reply gives its id, the 10 ft valance pieces it needs, the cable picks, the weight and a planning rating.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        wall: { type: 'string', enum: ['left', 'right', 'top', 'bottom'], description: 'Run along this wall of the room' },
+        x1Ft: num('Instead of wall: one end of the pipe'),
+        y1Ft: num('Instead of wall: one end of the pipe'),
+        x2Ft: num('Instead of wall: the other end'),
+        y2Ft: num('Instead of wall: the other end'),
+        offsetFt: num('How far in from the wall (default 1.5)'),
+        lengthFt: num('Length of the run (default: the wall\'s length less clearance at each end)'),
+        startFt: num('Where the run starts along the wall: from the top for left/right, from the left for top/bottom (default: centered)'),
+        heightFt: num('Trim: height of the pipe above the floor'),
+        valanceFt: num('Valance drop in feet, usually 3 or 1 (default 3; 0 for none)'),
+        valanceColor: { type: 'string', enum: ['white', 'black'], description: 'Default white' },
+        fixture: str('Light to hang under it: a library name from search_library (optional)'),
+        fixtureCount: num('How many lights, spread evenly'),
+        fixtureSpacingFt: num('Or center to center spacing (default 10)'),
+        name: str('Name for the pipe (default "Perimeter Pipe 40\' White Valance 3\'")'),
+      },
+    },
+  },
+  {
     name: 'export_plan',
     description:
       'Write the plan to a file without any dialog: pdf (the printed sheet with title block), svg, dxf (for CAD), ' +
@@ -1410,7 +1439,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'list (.json); "import" {path} reads a pull sheet PDF into a list; "restore" brings back the last removed ' +
       'row; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
       '{department, description, quantity, parentId for a package piece}; "update" {itemId, quantity, description, ' +
-      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan; "match" sorts every row into ' +
+      'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan (problems first, each with ' +
+      'its reason: extra on plan, count differs, missing on plan; hangs × boxes count, so "Kiva II array x8" is 8 ' +
+      'boxes); "compare" {path} checks a pull sheet PDF against the open plan in one call without opening it in the ' +
+      'Gear tab; "match" sorts every row into ' +
       'gear the library has (with the name to place), close guesses, and gear it is missing; "save" saves it; ' +
       '"export-csv" {path} writes a CSV without a dialog.',
     inputSchema: {
@@ -1429,7 +1461,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         itemId: str('Row id from status'),
         checked: { type: 'boolean', description: 'update: ticked off in prep' },
         remove: { type: 'boolean', description: 'update: delete the row (ask the user first)' },
-        path: str('open: a gear list .json; import: a pull sheet .pdf; export-csv: the CSV to write'),
+        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv: the CSV to write'),
       },
       required: ['action'],
     },
