@@ -104,7 +104,8 @@ export function pullDepartment(row: Pick<PullSheetRow, 'name' | 'sourceDepartmen
     case 'Seating & furniture':
       return 'Furniture';
     default:
-      return 'Misc.';
+      // Stage decks, risers and stairs the gear groups don't know by name.
+      return /\b(stage|deck|riser|stairs?|steps|skirt(ing)?|ramp)\b/.test(lower) ? 'Scenic' : 'Misc.';
   }
 }
 
@@ -225,15 +226,15 @@ export function pullSheetBody(input: PullSheetInput): string {
   if (!body.length) body.push('<tr><td colspan="5">Nothing to pull yet: place gear or add a patch list.</td></tr>');
 
   const notes: string[] = [];
-  if (weight.estimated) notes.push(`${weight.estimated} piece${weight.estimated === 1 ? '' : 's'} weighed at a typical weight`);
-  if (weight.unknown) notes.push(`${weight.unknown} piece${weight.unknown === 1 ? '' : 's'} with no weight on file`);
+  if (weight.estimated) notes.push(`${weight.estimated} piece${weight.estimated === 1 ? '' : 's'} use a typical weight`);
+  if (weight.unknown) notes.push(`${weight.unknown} piece${weight.unknown === 1 ? '' : 's'} have no weight on file and are left out`);
 
   return `<div class="ps">${head}
 <table class="ps-table">
   <thead><tr><th class="n">QTY</th><th class="n">S-QTY</th><th>Product Name</th><th class="pn">Part Number</th><th class="po">PO#</th></tr></thead>
   <tbody>${body.join('')}</tbody>
 </table>
-${notes.length ? `<p class="ps-est">Weight leaves out: ${esc(notes.join('; '))}.</p>` : ''}
+${notes.length ? `<p class="ps-est">Total weight: ${esc(notes.join('; '))}.</p>` : ''}
 </div>`;
 }
 

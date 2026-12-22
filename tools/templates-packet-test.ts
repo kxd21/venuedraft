@@ -134,6 +134,7 @@ async function main(): Promise<void> {
   check('SDI cables go under Video', pullDepartment(rows[1]!) === 'Video');
   check('XLR cables go under Audio', pullDepartment(rows[2]!) === 'Audio');
   check('Edison goes under Power', pullDepartment(rows[5]!) === 'Power');
+  check('a stage deck the gear groups miss goes under Scenic', pullDepartment({ name: "Stage 32' x 12' x 24\"" }) === 'Scenic');
   check('truss goes under Rigging', pullDepartment(rows[4]!) === 'Rigging');
   const groups = groupPullRows(rows);
   check('departments in the sheet\'s order', groups.map((g) => g.department).join(',') === 'Audio,Video,Lighting,Rigging,Power,Furniture,Misc.' || groups[0]!.department === 'Audio', groups.map((g) => g.department).join(','));

@@ -36,9 +36,8 @@ interface Props {
 
 export default function CrewPacketDialog({ planName, cables, busy, onClose, onExport, onPullSheet, loadCompany }: Props) {
   const needsCables = (id: PacketPart) => id === 'signal-flow' || id === 'patch';
-  const [picked, setPicked] = useState<Set<PacketPart>>(
-    () => new Set(PARTS.map((p) => p.id).filter((id) => cables > 0 || !needsCables(id))),
-  );
+  // Every part starts ticked; parts with nothing to show are left out when saving.
+  const [picked, setPicked] = useState<Set<PacketPart>>(() => new Set(PARTS.map((p) => p.id)));
   const [company, setCompany] = useState('');
 
   useEffect(() => {
@@ -51,7 +50,9 @@ export default function CrewPacketDialog({ planName, cables, busy, onClose, onEx
     return () => {
       live = false;
     };
-  }, [loadCompany]);
+    // Once, when the dialog opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const toggle = (id: PacketPart) =>
     setPicked((current) => {
@@ -61,7 +62,7 @@ export default function CrewPacketDialog({ planName, cables, busy, onClose, onEx
       return next;
     });
 
-  const sections = PARTS.map((p) => p.id).filter((id) => picked.has(id));
+  const sections = PARTS.map((p) => p.id).filter((id) => picked.has(id) && !(needsCables(id) && cables === 0));
 
   return (
     <div className="sheet-backdrop" role="presentation" onClick={() => !busy && onClose()}>
@@ -79,7 +80,7 @@ export default function CrewPacketDialog({ planName, cables, busy, onClose, onEx
           eyebrow="Export"
           title="Crew packet"
           titleId="crew-packet-title"
-          subtitle={`One PDF for the crew from ${planName.replace(/\.[^.]+$/, '')}.`}
+          subtitle={`One PDF for the crew from ${planName.replace(/\.[^.]+$/, '').replace(/^VD\./, '')}.`}
           mark={<IconPrint size={18} />}
           onClose={onClose}
           closeDisabled={busy}

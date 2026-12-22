@@ -6,7 +6,7 @@
 }
 
 .crew-packet-parts {
-  margin: var(--ds-space-4, 16px) 0 0;
+  margin: var(--ds-space-3, 12px) 0 0;
   padding: 0;
   border: 0;
   display: grid;
@@ -128,7 +128,8 @@
 
 .template-row.is-selected,
 .template-row.is-selected:hover:not(:disabled) {
-  background: var(--ds-selection, rgba(10, 132, 255, 0.14));
+  background: color-mix(in srgb, var(--ds-selection, #0a84ff) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-selection, #0a84ff) 45%, transparent);
 }
 
 .template-detail {
@@ -167,4 +168,29 @@
 .template-name-form input {
   flex: 1;
   min-width: 0;
+}
+
+/* The packet's parts read as one bordered list with hairlines, so all seven
+   fit without scrolling (design.css gives each tick row its own box). */
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts {
+  gap: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row {
+  margin: 0;
+  padding: 6px var(--ds-space-4, 16px);
+  border: 1px solid var(--ds-border);
+  border-radius: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row + .check-row {
+  border-top: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row:first-of-type {
+  border-radius: var(--ds-radius) var(--ds-radius) 0 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row:last-of-type {
+  border-radius: 0 0 var(--ds-radius) var(--ds-radius);
 }

@@ -5461,6 +5461,16 @@ export function App() {
           setPrintOpen(false);
           return;
         }
+        if (crewPacketOpen) {
+          e.preventDefault();
+          if (!crewPacketBusy) setCrewPacketOpen(false);
+          return;
+        }
+        if (templatesOpen) {
+          e.preventDefault();
+          if (!kitsBusy) setTemplatesOpen(false);
+          return;
+        }
         if (newPlanOpen) {
           e.preventDefault();
           setNewPlanOpen(false);
@@ -5890,6 +5900,10 @@ export function App() {
     groupPlanSelection,
     ungroupPlanSelection,
     printOpen,
+    crewPacketOpen,
+    crewPacketBusy,
+    templatesOpen,
+    kitsBusy,
     newPlanOpen,
     createDialogOpen,
     shellMode,

@@ -77,7 +77,7 @@ const zones = (map: Record<string, string[]>) =>
   const recipe: LayoutRecipe = {
     format: 'groundplan-layout-recipe',
     version: 1,
-    setup: 'Theater',
+    setup: 'General Session',
     description: 'General session for 300: stage, two screens, IMAG cameras, FOH and video world.',
     identity: { event: 'General Session · Theater 300', venue: 'Ballroom', roomLabel: "90' × 70'", capacityGuests: 300 },
     room: { widthFt: 90, depthFt: 70 },

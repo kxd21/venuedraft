@@ -1,7 +1,7 @@
 {
   "format": "groundplan-layout-recipe",
   "version": 1,
-  "setup": "Theater",
+  "setup": "General Session",
   "description": "General session for 300: stage, two screens, IMAG cameras, FOH and video world.",
   "identity": {
     "event": "General Session · Theater 300",
@@ -133,7 +133,7 @@
   "cables": {
     "cables": [
       {
-        "id": "pmxza4yiz2nki",
+        "id": "pmxzaf8m12nc3",
         "type": "HDMI",
         "from": {
           "item": "Keynote Main",
@@ -145,7 +145,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2o2c",
+        "id": "pmxzaf8m12ooc",
         "type": "HDMI",
         "from": {
           "item": "Keynote Backup",
@@ -157,7 +157,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2pg5",
+        "id": "pmxzaf8m12ppy",
         "type": "HDMI",
         "from": {
           "item": "Playback PC",
@@ -169,7 +169,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2qjg",
+        "id": "pmxzaf8m12qzy",
         "type": "SDI",
         "from": {
           "item": "Decimator MD-HX 1",
@@ -181,7 +181,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2rdt",
+        "id": "pmxzaf8m12rg7",
         "type": "SDI",
         "from": {
           "item": "Decimator MD-HX 2",
@@ -193,7 +193,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2sp0",
+        "id": "pmxzaf8m12s5a",
         "type": "SDI",
         "from": {
           "item": "Decimator MD-HX 3",
@@ -205,7 +205,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2tcl",
+        "id": "pmxzaf8m12tdt",
         "type": "SDI",
         "from": {
           "item": "Camera 1",
@@ -217,7 +217,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2uuy",
+        "id": "pmxzaf8m12udn",
         "type": "SDI",
         "from": {
           "item": "Camera 2",
@@ -229,7 +229,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2vzq",
+        "id": "pmxzaf8m12vkb",
         "type": "SDI",
         "from": {
           "item": "ATEM 2 M/E Constellation HD",
@@ -241,7 +241,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2wuq",
+        "id": "pmxzaf8m12wn2",
         "type": "SDI",
         "from": {
           "item": "ATEM 2 M/E Constellation HD",
@@ -253,7 +253,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2xnf",
+        "id": "pmxzaf8m12xqn",
         "type": "SDI",
         "from": {
           "item": "ATEM 2 M/E Constellation HD",
@@ -265,7 +265,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2yna",
+        "id": "pmxzaf8m12yyk",
         "type": "HDMI",
         "from": {
           "item": "Decimator MD-LX",
@@ -277,7 +277,7 @@
         }
       },
       {
-        "id": "pmxza4yiz2z9b",
+        "id": "pmxzaf8m12zbs",
         "type": "SDI",
         "from": {
           "item": "ATEM 2 M/E Constellation HD",
@@ -289,7 +289,7 @@
         }
       },
       {
-        "id": "pmxza4yiz309g",
+        "id": "pmxzaf8m130sb",
         "type": "HDMI",
         "from": {
           "item": "ATEM 2 M/E Constellation HD",
@@ -301,7 +301,7 @@
         }
       },
       {
-        "id": "pmxza4yiz31ku",
+        "id": "pmxzaf8m131pg",
         "type": "Ethernet",
         "from": {
           "item": "ATEM 2 M/E Constellation HD",
@@ -313,7 +313,7 @@
         }
       },
       {
-        "id": "pmxza4yiz32yy",
+        "id": "pmxzaf8m1328i",
         "type": "Ethernet",
         "from": {
           "item": "ATEM Camera Control Panel",
@@ -325,7 +325,7 @@
         }
       },
       {
-        "id": "pmxza4yiz331d",
+        "id": "pmxzaf8m133x2",
         "type": "XLR",
         "from": {
           "item": "Wireless Receiver",
@@ -337,7 +337,7 @@
         }
       },
       {
-        "id": "pmxza4yiz34r4",
+        "id": "pmxzaf8m13471",
         "type": "XLR",
         "from": {
           "item": "Podium Mic",
@@ -349,7 +349,7 @@
         }
       },
       {
-        "id": "pmxza4yiz35qu",
+        "id": "pmxzaf8m1358o",
         "type": "XLR",
         "from": {
           "item": "Audio Console",
@@ -361,7 +361,7 @@
         }
       },
       {
-        "id": "pmxza4yiz36c9",
+        "id": "pmxzaf8m136wq",
         "type": "XLR",
         "from": {
           "item": "Audio Console",

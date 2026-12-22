@@ -1,6 +1,7 @@
 {
   "format": "groundplan-layout-recipe",
   "version": 1,
+  "setup": "Arena",
   "identity": {
     "event": "Arena / concert floor sketch",
     "venue": "Arena floor",

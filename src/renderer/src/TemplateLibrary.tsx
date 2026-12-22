@@ -25,10 +25,10 @@ interface Props {
   onImport: () => void;
 }
 
-const SETUP_ORDER = ['General Session', 'Theater', 'Classroom', 'Banquet', 'Other'];
+const SETUP_ORDER = ['General Session', 'Theater', 'Classroom', 'Banquet', 'Boardroom', 'Arena', 'Other'];
 
 export default function TemplateLibrary({ kits, busy, canApply, canSave, onClose, onApply, onSave, onDelete, onImport }: Props) {
-  const [selected, setSelected] = useState(() => kits[0]?.id ?? '');
+  const [selected, setSelected] = useState('');
   const [withCables, setWithCables] = useState(true);
   const [naming, setNaming] = useState<string | null>(null);
 
@@ -45,7 +45,9 @@ export default function TemplateLibrary({ kits, busy, canApply, canSave, onClose
     return [...by.entries()].sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
   }, [kits]);
 
-  const kit = kits.find((k) => k.id === selected);
+  // The list can arrive after the window opens: fall back to the first one.
+  const kit = kits.find((k) => k.id === selected) ?? groups[0]?.[1][0];
+  const current = kit?.id;
   const facts = (k: ShowKitInfo) =>
     [
       k.chairs ? `${k.chairs.toLocaleString()} chairs` : null,
@@ -85,9 +87,9 @@ export default function TemplateLibrary({ kits, busy, canApply, canSave, onClose
                   <button
                     type="button"
                     role="option"
-                    aria-selected={k.id === selected}
+                    aria-selected={k.id === current}
                     key={k.id}
-                    className={`template-row${k.id === selected ? ' is-selected' : ''}`}
+                    className={`template-row${k.id === current ? ' is-selected' : ''}`}
                     onClick={() => setSelected(k.id)}
                     onDoubleClick={() => canApply && !busy && onApply(k.id, withCables)}
                   >

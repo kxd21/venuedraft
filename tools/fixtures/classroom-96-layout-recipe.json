@@ -96,7 +96,7 @@
   "cables": {
     "cables": [
       {
-        "id": "pmxza4yj037ec",
+        "id": "pmxzaf8m137ix",
         "type": "HDMI",
         "from": {
           "item": "Presenter Laptop",
@@ -108,7 +108,7 @@
         }
       },
       {
-        "id": "pmxza4yj038x1",
+        "id": "pmxzaf8m138x2",
         "type": "HDMI",
         "from": {
           "item": "Playback Laptop",
@@ -120,7 +120,7 @@
         }
       },
       {
-        "id": "pmxza4yj039dp",
+        "id": "pmxzaf8m139gt",
         "type": "HDMI",
         "from": {
           "item": "Roland V-1HD",
@@ -132,7 +132,7 @@
         }
       },
       {
-        "id": "pmxza4yj03a3s",
+        "id": "pmxzaf8m13aa7",
         "type": "HDMI",
         "from": {
           "item": "Roland V-1HD",
@@ -144,7 +144,7 @@
         }
       },
       {
-        "id": "pmxza4yj03b8h",
+        "id": "pmxzaf8m13bto",
         "type": "XLR",
         "from": {
           "item": "Wireless Receiver",
@@ -156,7 +156,7 @@
         }
       },
       {
-        "id": "pmxza4yj03czt",
+        "id": "pmxzaf8m13cgu",
         "type": "XLR",
         "from": {
           "item": "Podium Mic",
@@ -168,7 +168,7 @@
         }
       },
       {
-        "id": "pmxza4yj03d86",
+        "id": "pmxzaf8m13dkk",
         "type": "XLR",
         "from": {
           "item": "Audio Console",
@@ -180,7 +180,7 @@
         }
       },
       {
-        "id": "pmxza4yj03e1f",
+        "id": "pmxzaf8m13ew6",
         "type": "XLR",
         "from": {
           "item": "Audio Console",
