@@ -64,8 +64,10 @@ import { GearView, GearSummary } from './GearView.js';
 import { GearPalette } from './GearPalette.js';
 import { InventoryView, type InventoryState } from './InventoryView.js';
 import { departmentGroup, sortByGearGroup } from '../../inventory/groups.js';
+import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, withLineArrayBoxes } from '../../inventory/mounting.js';
 import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
+import { chairFrontFromOutline } from '../../format/footprint.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
@@ -172,6 +174,7 @@ import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
 import EditorToolRail from './EditorToolRail.js';
 import ShapeEditorWizard from './ShapeEditorWizard.js';
 import BuildStageDialog from './BuildStageDialog.js';
+import BuildLedWallDialog from './BuildLedWallDialog.js';
 import PointEditor, { type EditablePointPath } from './PointEditor.js';
 import SpaceCalculator from './SpaceCalculator.js';
 import type { ProjectionPlacement } from './calculators/LensCalculator.js';
@@ -1096,6 +1099,7 @@ export function App() {
     null,
   );
   const [buildStageOpen, setBuildStageOpen] = useState(false);
+  const [buildLedWallOpen, setBuildLedWallOpen] = useState(false);
   const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   /** Last structured action ID — shown in the status bar for agents and power users. */
@@ -3104,6 +3108,13 @@ export function App() {
     if (!extent) return { x: 0, y: 0 };
     return { x: (extent.minX + extent.maxX) / 2, y: extent.minY };
   }, [doc?.scene.roomExtent, stageRebuildOrigin]);
+
+  // LED wall: centered on the back wall, two feet in, facing the room.
+  const ledWallOrigin = useMemo(() => {
+    const extent = doc?.scene.roomExtent;
+    if (!extent) return { x: 0, y: 0 };
+    return { x: (extent.minX + extent.maxX) / 2, y: extent.minY + 2 * UNITS_PER_FOOT };
+  }, [doc?.scene.roomExtent]);
 
   const armInsertLeaf = useCallback(
     (leafId: string) => {
@@ -5266,6 +5277,11 @@ export function App() {
           setBuildStageOpen(false);
           return;
         }
+        if (buildLedWallOpen) {
+          e.preventDefault();
+          setBuildLedWallOpen(false);
+          return;
+        }
         // Modals handled above. Tool / gesture / workspace / selection unwind
         // continues below after the INPUT check — one layer per press.
       }
@@ -5675,6 +5691,7 @@ export function App() {
     shortcutsOpen,
     shapeWizardOpen,
     buildStageOpen,
+    buildLedWallOpen,
     seatingOpen,
     calculatorOpen,
     refineRoomOpen,
@@ -7880,6 +7897,9 @@ export function App() {
         case 'stage.build':
           setBuildStageOpen(true);
           return;
+        case 'led.build':
+          setBuildLedWallOpen(true);
+          return;
         case 'insert.open':
           setShellMode('place');
           setEquipmentSource('inventory');
@@ -8852,6 +8872,25 @@ export function App() {
           onStatus={showStatus}
         />
       )}
+
+      <BuildLedWallDialog
+        open={buildLedWallOpen}
+        origin={ledWallOrigin}
+        disabled={!doc?.editable}
+        onClose={() => setBuildLedWallOpen(false)}
+        onBuilt={(next, created) => {
+          if (next) setDoc(next as Doc);
+          enterMode('inspect');
+          setInspectorTab('properties');
+          if (created?.length) {
+            setSelectedIds(created);
+            setSelection(null);
+          }
+          setFitToken((t) => t + 1);
+        }}
+        onError={notify}
+        onStatus={showStatus}
+      />
 
       <BuildStageDialog
         open={buildStageOpen}
@@ -11622,6 +11661,9 @@ export function App() {
                   items={(() => {
                     const byOwner = new Map<number, ElevationItem>();
                     const bounds = new Map<number, [number, number, number, number]>();
+                    // Outlines of turned items, to read a chair's front from its turn.
+                    const turns = doc.scene.turns ?? {};
+                    const outlines = new Map<number, number[]>();
                     for (const prim of doc.scene.primitives) {
                       if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
                         continue;
@@ -11633,6 +11675,11 @@ export function App() {
                       if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
                       const pts = prim.pts;
                       if (!pts || pts.length < 4) continue;
+                      if (turns[id] != null) {
+                        const o = outlines.get(id);
+                        if (o) o.push(...pts);
+                        else outlines.set(id, [...pts]);
+                      }
                       let minX = Infinity;
                       let minY = Infinity;
                       let maxX = -Infinity;
@@ -11670,6 +11717,10 @@ export function App() {
                         elevation: elevations3d.get(id) ?? 0,
                         floorBase: floorBase.get(id) ?? 0,
                       });
+                    }
+                    for (const [id, item] of byOwner) {
+                      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
+                      if (front != null) item.facing = front;
                     }
                     return [...byOwner.values()];
                   })()}
@@ -14360,6 +14411,38 @@ export function App() {
                             ? `Press ${api.platform === 'darwin' ? '⌘' : 'Ctrl'}+Enter to apply.`
                             : 'Shown on the plan and in the pull sheet.'}
                         </span>
+                      </div>
+                    )}
+
+                    {selection.canRelabel && selection.cls !== 'RVLabel' && selection.name && LINE_ARRAY.test(selection.name) && (
+                      <div className="field">
+                        <label htmlFor="line-array-boxes">Boxes</label>
+                        <input
+                          // A new name (from here or the Name field) resets the box.
+                          key={selection.name}
+                          id="line-array-boxes"
+                          type="number"
+                          min={1}
+                          max={MAX_LINE_ARRAY_BOXES}
+                          step={1}
+                          defaultValue={lineArrayBoxes(selection.name) ?? 6}
+                          onBlur={async (e) => {
+                            const n = Number(e.target.value);
+                            const name = selection.name;
+                            if (!name || !Number.isInteger(n) || n < 1 || n > MAX_LINE_ARRAY_BOXES || n === (lineArrayBoxes(name) ?? 6)) return;
+                            const next = withLineArrayBoxes(name, n);
+                            setLabelDraft(next);
+                            applied((await api.relabel(selection.nodeId, next)) as { ok: boolean; reason?: string; doc?: Doc });
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              (e.target as HTMLInputElement).blur();
+                            }
+                          }}
+                          disabled={!doc.editable}
+                        />
+                        <span className="field-help">Boxes in this hang.</span>
                       </div>
                     )}
 

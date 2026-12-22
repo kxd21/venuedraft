@@ -27,13 +27,14 @@ import { graphicsQuality, graphicsSnapshot, shadowMapSize, subscribeGraphics, vi
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { attachNav, orbitBy, presetDirection, zoomAt, type ViewPreset } from './plan3d-nav.js';
 import { PLAN_3D_CAMERA_EVENT } from './plan-view.js';
+import type { PhotoPose } from './photo-camera.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
@@ -125,6 +126,10 @@ interface Props {
 }
 
 const EDIT_KEY = 'venuedraft.3d.edit';
+/** Orbiting stops just short of level, so the camera never dips under the floor. */
+const MAX_POLAR = Math.PI * 0.495;
+const isTriple = (v: unknown): v is [number, number, number] =>
+  Array.isArray(v) && v.length === 3 && v.every((n) => typeof n === 'number' && Number.isFinite(n));
 
 /**
  * What is being dragged from a library list. Browsers hide drag data until
@@ -221,7 +226,7 @@ const FIXTURE = new Set<string>(['moving-light', 'par-light', 'ellipsoidal']);
 /** Gear a material lift can carry on its forks, drawn without its own stand. */
 const LIFTABLE = new Set<string>(['speaker', 'moving-light', 'par-light', 'ellipsoidal', 'light-batten', 'generic']);
 
-function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false): BuiltModel | null {
+function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false, ledTower = false): BuiltModel | null {
   const kit = new Kit({ lite });
   const phi = facingAngle(it);
   const c = Math.cos(phi);
@@ -237,6 +242,7 @@ function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = ''
     // A tree's lights throw across the room, so they tip down less than truss lights.
     tilt: mount === 't' ? 20 : 45,
     mountTop,
+    ledTower,
     // Outline in the item's own frame (undo the facing turn).
     outline: it.outline.map(([x, y]) => {
       const wx = x * M;
@@ -662,10 +668,14 @@ export function buildScene(
     return top;
   };
 
+  // A curved LED wall is one piece per column; every third column carries a
+  // truss tower behind it (a wide wall spaces its own).
+  const ledTowers = ledTowerColumns(visible);
+
   const groups = new Map<string, Item3D[]>();
   for (const it of visible) {
     const own = trimOf(it);
-    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '');
+    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '');
     const list = groups.get(key) ?? [];
     list.push(it);
     groups.set(key, list);
@@ -681,7 +691,7 @@ export function buildScene(
     // A ballroom of chairs is millions of triangles; on built-in graphics
     // (Fast) the many copies get the lite build of the same shape.
     const lite = quality === 'fast' && list.length >= LITE_REPEAT;
-    const model = buildModel(first, trimOf(first), ceiling, mountOf(first), flown.get(first.id), lite);
+    const model = buildModel(first, trimOf(first), ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);
@@ -1405,7 +1415,7 @@ export function Plan3DView(props: Props) {
     // Right-drag pans, as do Space- and Shift-drag; left-drag turns.
     controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.PAN, RIGHT: THREE.MOUSE.PAN };
     controls.keys = { LEFT: '', UP: '', RIGHT: '', BOTTOM: '' };
-    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.maxPolarAngle = MAX_POLAR;
     controls.minDistance = 0.6;
 
     // Draw only when something changed, and keep drawing just long enough
@@ -1503,6 +1513,9 @@ export function Plan3DView(props: Props) {
       const c = b.getCenter(new THREE.Vector3());
       const size = b.getSize(new THREE.Vector3());
       const r = Math.max(3, Math.hypot(size.x, size.z) / 2);
+      // Back to the overview lens and orbit limits after a photo-match camera.
+      camera.fov = 40;
+      controls.maxPolarAngle = MAX_POLAR;
       const dist = (r / Math.tan((camera.fov * Math.PI) / 360)) * (camera.aspect < 1 ? 1.1 / camera.aspect : 0.82);
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
@@ -1574,6 +1587,7 @@ export function Plan3DView(props: Props) {
       const st = stateRef.current;
       if (!st?.built) return;
       const dist = camera.position.distanceTo(controls.target);
+      controls.maxPolarAngle = MAX_POLAR;
       const dir = presetDirection(preset, st.built.viewFrom);
       camera.position.copy(controls.target).addScaledVector(dir, dist);
       camera.lookAt(controls.target);
@@ -1782,6 +1796,16 @@ export function Plan3DView(props: Props) {
       if (detail.walls3d === 'auto' || detail.walls3d === 'up' || detail.walls3d === 'low') setWallMode(detail.walls3d);
       const st = stateRef.current;
       if (!st) return;
+      // Photo-match camera: stand where the photographer stood (set_view xFt/yFt).
+      const pose = detail.pose as Partial<PhotoPose> | undefined;
+      if (pose && isTriple(pose.position) && isTriple(pose.target) && Number.isFinite(pose.fov)) {
+        const offset = new THREE.Vector3(...pose.position).sub(new THREE.Vector3(...pose.target));
+        // Orbiting stops at level; a camera looking up at a screen needs more.
+        const polar = Math.acos(THREE.MathUtils.clamp(offset.y / Math.max(1e-6, offset.length()), -1, 1));
+        st.controls.maxPolarAngle = Math.min(Math.PI * 0.97, Math.max(MAX_POLAR, polar + 0.01));
+        st.seat.goToView({ id: '', name: '', position: pose.position, target: pose.target, fov: pose.fov });
+        return;
+      }
       if (detail.camera === 'fit') st.fit();
       else if (detail.camera === 'front' || detail.camera === 'top' || detail.camera === 'left' || detail.camera === 'right') {
         st.view(detail.camera);

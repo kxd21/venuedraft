@@ -316,6 +316,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               widthFt: num('Its own size across, feet, with depthFt (e.g. a 30 ft drape panel); optional'),
               depthFt: num('Its own size front to back, feet, with widthFt; optional'),
               allowOverlap: { type: 'boolean', description: 'Place even where it overlaps something (e.g. a podium on a stage)' },
+              boxes: num('Line array: boxes in this hang (1-24); optional'),
             },
             required: ['name', 'xFt', 'yFt'],
           },
@@ -467,7 +468,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'set_object',
     description:
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
-      '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt) or its name. Give only what should change.',
+      '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
+      'Give only what should change.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -478,6 +480,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         widthFt: num('New width in feet (give depthFt too)'),
         depthFt: num('New depth in feet (give widthFt too)'),
         name: str('New name for a shape'),
+        boxes: num('Line array: boxes in this hang (1-24); the 3D, Front/Side views and weight follow'),
       },
       required: ['id'],
     },
@@ -901,7 +904,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'graphics is Settings → Graphics: "fast" keeps 3D smooth on built-in graphics (older Intel Macs) with lighter ' +
       'models for gear repeated many times, such as a room of chairs; "high" is ' +
       'sharpest, "auto" picks for this computer. The reply says what it comes to (graphicsNow) and the chip. Use it ' +
-      'when the user says the app or 3D is slow or laggy.',
+      'when the user says the app or 3D is slow or laggy. To match a site photo, place the camera where the ' +
+      'photographer stood: xFt/yFt (feet from the top-left of the room), heightFt (eye height: standing 5.5, a lift ' +
+      '20-30), what they aimed at (lookAtXFt/lookAtYFt/lookAtHeightFt, or turnDeg clockwise from the top of the plan ' +
+      'and tiltDeg up; neither: the stage) and the lens (lensMm, 35 mm-equivalent: iPhone main 26, the default; or ' +
+      'fovDeg). The reply\'s photoCamera reads the spot back.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -909,9 +916,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rotationDeg: num('Top view turn, clockwise: 0, 90, 180 or 270'),
         mode: { type: 'string', enum: ['top', 'front', 'side', '3d'], description: 'Which view the window shows' },
         camera: { type: 'string', enum: ['fit', 'front', 'top', 'left', 'right'], description: '3D only: where the camera looks from' },
-        turnDeg: num('3D only: orbit the camera this many degrees (positive turns left)'),
+        turnDeg: num('3D only: orbit the camera this many degrees (positive turns left). With xFt/yFt: the way the camera faces, clockwise (0 = top of the plan, 90 = right)'),
         zoom: num('3D only: move closer (2 = twice as close) or further away (0.5)'),
         walls3d: { type: 'string', enum: ['auto', 'up', 'low'], description: '3D only: how walls are drawn' },
+        xFt: num('Photo camera: where it stands, feet from the left of the room'),
+        yFt: num('Photo camera: where it stands, feet from the top of the room'),
+        heightFt: num('Photo camera: eye height in feet (default 5.5; lift 20-30)'),
+        lookAtXFt: num('Photo camera: point it looks at, feet from the left'),
+        lookAtYFt: num('Photo camera: point it looks at, feet from the top'),
+        lookAtHeightFt: num('Photo camera: height of that point in feet (default 4)'),
+        tiltDeg: num('Photo camera: tilt up from level, degrees (negative looks down), with turnDeg'),
+        lensMm: num('Photo camera: lens, 35 mm-equivalent focal length (default 26, iPhone main)'),
+        fovDeg: num('Photo camera: vertical field of view in degrees, instead of lensMm'),
         present: { type: 'boolean', description: 'true for Present mode (no toolbars), false to leave it' },
         interfaceSize: {
           description: 'Interface size: "auto" or a percent (90, 100, 110, 125, 140)',
@@ -1285,10 +1301,13 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'add_led_wall',
     description:
-      'Build an LED video wall from panels, columns × rows, centered at xFt/yFt, with its build list, pixels and power. ' +
-      'It stands up: the plan shows a thin strip with a mark at each column, and 3D and Front/Side show its real height. ' +
-      'rotationDeg turns it (clockwise; 0 runs left to right, facing the top of the plan). curveDeg bends it end to end ' +
-      '(positive bows the middle back so the ends wrap toward the audience; a curved wall is one piece per column, grouped). ' +
+      'Build an LED video wall from panels, columns × rows, centered at xFt/yFt (the middle of the line between its ends), ' +
+      'with its build list, pixels and power. It stands up: the plan shows a thin band with a tick at each column, and 3D ' +
+      'and Front/Side show its real height, a lit face and 12in silver box-truss towers behind it (about every 8 ft). ' +
+      'rotationDeg turns it (clockwise; 0 runs left to right, facing the top of the plan). curveDeg bends it end to end as ' +
+      'ONE continuous piece (positive wraps the ends toward the audience; the name gets "Curved 40°"). wings adds SL and SR ' +
+      'wings that stand IN FRONT of this wall\'s edges, overlapping them (overlapFt, default 1) with a walk-on gap behind ' +
+      '(walkGapFt, default 3) so people can walk onto the stage; never butt LED walls side by side. ' +
       'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
       'p3.9-500, p3.9-500x1000, p4.8-500x1000 or p6-500x1000 (or just the pitch, e.g. "2.6mm").',
     inputSchema: {
@@ -1301,7 +1320,20 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rows: { type: 'number' },
         name: str('Label for the wall, e.g. "Center LED Wall"'),
         rotationDeg: num('Clockwise turn (optional)'),
-        curveDeg: num('Bend end to end in degrees (optional)'),
+        curveDeg: num('Bend end to end in degrees, one continuous piece (optional)'),
+        wings: {
+          type: 'object',
+          description: 'SL and SR wings in front of this wall\'s edges (optional)',
+          properties: {
+            columns: num('Panels across each wing'),
+            rows: num('Panels down (default: same as this wall)'),
+            curveDeg: num('Bend of each wing in degrees (default 0; positive wraps toward the audience)'),
+            overlapFt: num('How far each wing runs past this wall\'s edge, in front of it (default 1)'),
+            walkGapFt: num('Gap behind each wing to walk onto the stage (default 3)'),
+            angleDeg: num('Toe each wing in toward the audience by this much (default 0)'),
+          },
+          required: ['columns'],
+        },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
       required: ['xFt', 'yFt', 'panel', 'columns', 'rows'],

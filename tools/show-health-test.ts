@@ -10,6 +10,7 @@ import type { Scene, ScenePrimitive } from '../src/format/scene.js';
 import { findDuplicateItems } from '../src/format/fix-show.js';
 import { readRoom } from '../src/renderer/src/gear3d/placement.js';
 import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
+import { LED_DEPTH, arcCentreLine, arcChord } from '../src/format/led.js';
 
 const IN = 10;
 const FT = 120;
@@ -111,6 +112,102 @@ function scene(build: (rect: (owner: string, cx: number, cy: number, w: number, 
   const h2 = showHealth(readRoom(lone));
   assert.equal(h2.issues.length, 1);
   assert.equal(h2.issues[0]!.check, 'drape');
+}
+
+// LED walls (Prince, Bentley Cesium, Dec 2026). The stage is upstage of the
+// room's middle, so every wall faces +y. A curved wing is one item drawn as
+// its arc: its ends on y = endY, the middle back by the sag.
+{
+  const WING = 236.4 * IN; // 12 columns of 500mm
+  const curve = (40 * Math.PI) / 180;
+  const arc = (poly: (owner: string, pts: number[]) => number, name: string, endX: number, endY: number, side: 'left' | 'right') => {
+    const line = arcCentreLine(WING, curve, 24);
+    const half = arcChord(WING, curve) / 2;
+    // Put the named end (left or right) at (endX, endY).
+    const ox = side === 'right' ? endX - half : endX + half;
+    const front = line.map((p) => [ox + p.x - (Math.sin(p.angle) * LED_DEPTH) / 2, endY + p.y + (Math.cos(p.angle) * LED_DEPTH) / 2]);
+    const back = line.map((p) => [ox + p.x + (Math.sin(p.angle) * LED_DEPTH) / 2, endY + p.y - (Math.cos(p.angle) * LED_DEPTH) / 2]).reverse();
+    return poly(name, [...front, ...back].flat());
+  };
+  const SL = "SL LED Wing 19.7' W x 13.1' H Curved 40°";
+  const SR = "SR LED Wing 19.7' W x 13.1' H Curved 40°";
+  const centreY = -3000;
+  const centreFront = centreY + LED_DEPTH / 2;
+  const led = (plan: Scene) => {
+    const room = readRoom(plan);
+    const h = showHealth(room);
+    return { room, h, issues: h.issues.filter((i) => i.check === 'led'), check: h.checks.find((c) => c.id === 'led')! };
+  };
+
+  // Wings overlap the centre wall's edges by a foot, standing in front of it
+  // with 3 ft clear behind them: fine.
+  {
+    const plan = scene((rect, poly) => {
+      rect("Centre LED Wall 30' x 12'", 0, centreY, 30 * FT, LED_DEPTH);
+      const y = centreFront + 3 * FT + LED_DEPTH / 2;
+      arc(poly, SL, -15 * FT + FT, y, 'right');
+      arc(poly, SR, 15 * FT - FT, y, 'left');
+    });
+    const { room, issues, check } = led(plan);
+    const wing = room.items.find((it) => it.name === SL)!;
+    assert.ok(Math.abs(wing.w - arcChord(WING, curve)) < 3 * IN, `the wing's width is its chord (${wing.w})`);
+    assert.ok(Math.abs(Math.sin(wing.facing) - 1) < 1e-6, 'the wing faces the room');
+    assert.deepEqual(issues, [], 'overlapping wings with a walk gap are fine');
+    assert.deepEqual([check.ok, check.total], [3, 3]);
+  }
+
+  // Wings butted end to end against the centre wall: one issue at each joint.
+  {
+    const ids: number[] = [];
+    const plan = scene((rect, poly) => {
+      ids.push(rect("Centre LED Wall 30' x 12'", 0, centreY, 30 * FT, LED_DEPTH));
+      ids.push(arc(poly, SL, -15 * FT, centreY, 'right'));
+      ids.push(arc(poly, SR, 15 * FT, centreY, 'left'));
+    });
+    const { issues, check } = led(plan);
+    assert.equal(issues.length, 2, `two joints (${issues.map((i) => i.note).join('; ')})`);
+    for (const i of issues) {
+      assert.match(i.note, /butt together/);
+      assert.ok(i.ids.includes(ids[0]!), 'the centre wall is in each issue');
+      assert.ok(Math.abs(Math.abs(i.x) - 15 * FT) < 1.5 * FT && Math.abs(i.y - centreY) < 1.5 * FT, `the issue sits at the joint (${i.x}, ${i.y})`);
+    }
+    assert.deepEqual([check.ok, check.total], [0, 3]);
+  }
+
+  // An old curved wall built column by column: 12 same-named 19.7in pieces.
+  {
+    const ids: number[] = [];
+    const plan = scene((rect) => {
+      const col = 19.7 * IN;
+      for (let k = 0; k < 12; k++) ids.push(rect("LED Wall 500mm Column", -6 * col + col * (k + 0.5), centreY, col, LED_DEPTH));
+    });
+    const { issues, check } = led(plan);
+    assert.equal(issues.length, 1, `one issue for the whole wall (${issues.map((i) => i.note).join('; ')})`);
+    assert.match(issues[0]!.note, /loose columns/);
+    assert.deepEqual([...issues[0]!.ids].sort((a, b) => a - b), ids);
+    assert.deepEqual([check.ok, check.total], [0, 1]);
+  }
+
+  // A one-piece curved wall on its own is fine.
+  {
+    const plan = scene((_rect, poly) => {
+      arc(poly, "Centre LED Wall 19.7' W x 13.1' H Curved 40°", 8 * FT, centreY, 'right');
+    });
+    const { issues, check, h } = led(plan);
+    assert.deepEqual(issues, []);
+    assert.deepEqual([check.ok, check.total], [1, 1]);
+    assert.equal(h.score, 100);
+  }
+
+  // No LED walls: the check looks at nothing and leaves the score alone.
+  {
+    const plan = scene((rect) => {
+      rect('Round 72"', 0, 0, 720, 720);
+    });
+    const h = showHealth(readRoom(plan));
+    assert.equal(h.checks.find((c) => c.id === 'led')!.total, 0);
+    assert.equal(h.score, 100);
+  }
 }
 
 console.log('show health tests passed');
