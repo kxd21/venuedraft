@@ -18,6 +18,7 @@
  */
 
 import { LED_WALL } from './led.js';
+import { neverTogether } from './sets.js';
 import type { Category } from '../inventory/classify.js';
 import { lineArrayBoxes } from '../inventory/mounting.js';
 import { isFlownPipe, pipeLengthFt, pipeRating, pipeValanceFt, pipeWeight } from '../inventory/flown-pipe.js';
@@ -45,6 +46,8 @@ export interface SpatialItem {
    * catch gear standing clear of it.
    */
   corners?: Array<{ x: number; y: number }>;
+  /** Stage sets it is there for; absent when it is always there. */
+  sets?: string[];
 }
 
 export interface Rating {
@@ -547,6 +550,7 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     for (let j = i + 1; j < sorted.length; j++) {
       const b = sorted[j]!;
       if (b.minX >= a.maxX) break;
+      if (neverTogether(a, b)) continue;
       const area = footprintOverlap(a, b);
       if (!area) continue;
       const aOnB = supportRelation(a, b);

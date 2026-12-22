@@ -57,6 +57,9 @@ export const AI_FEATURES: readonly string[] = [
   'Stream Deck and Loupedeck: install the plugin, save deck profiles, or read the Loupedeck layout (control_surfaces).',
   'Every menu command by id (run_command "list"): panels, docking reset, layers, tools, calculators.',
   'Match a site photo to the plan: read real positions off a photo in feet, outline plan items on it and see the 3D view from the same spot (match_photo).',
+  'Locate hung gear, spot and height, from two or more photos (measure_photos).',
+  'Space lights or anything else evenly around the room walls, clear of doors and gear (place_perimeter).',
+  'Stage sets: items that are only there for some sets, shown one set at a time and counted once (stage_sets).',
   'Mark where each item came from (user, photo, pull sheet, drawing or guess); guesses are listed in show health (evidence).',
 ];
 

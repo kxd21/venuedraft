@@ -1,5 +1,5 @@
 /** Photo match: `npx tsx tools/photo-match-test.ts` */
-import { focalPxToLens, lensToFocalPx, photoPointHeight, photoPointToPlan, projectPoint, solvePhoto, type PhotoMark, type PhotoSolve } from '../src/format/photo-match.js';
+import { focalPxToLens, lensToFocalPx, photoPointHeight, meetSightLines, mirrorSightLine, photoPointToPlan, projectPoint, sightLine, solvePhoto, type PhotoMark, type PhotoSolve } from '../src/format/photo-match.js';
 
 let passed = 0;
 let total = 0;
@@ -78,6 +78,21 @@ check('lens and focal length agree both ways', near(focalPxToLens(lensToFocalPx(
   check('the thing the plan has 6 ft off stands out', fit.suspect === wrong, fit);
   check('and does not spoil the camera', near(fit.camera.xFt, 58, 1) && near(fit.camera.yFt, 95, 2), fit.camera);
 }
+{
+  // A speaker hang, its twin across a center line at x = 61, and a second phone.
+  const hang = { xFt: 45.5, yFt: 40.5, heightFt: 18.5 };
+  const other: PhotoSolve = { ...phone, xFt: 95, yFt: 80, turnDeg: -40, tiltDeg: 8, rollDeg: -1 };
+  const see = (camera: PhotoSolve, spot: typeof hang) => sightLine(camera, projectPoint(camera, spot, W, H)!, W, H);
+  const same = (m: ReturnType<typeof meetSightLines>) => !!m && near(m.xFt, 45.5, 0.01) && near(m.yFt, 40.5, 0.01) && near(m.heightFt, 18.5, 0.01) && m.apartFt < 0.01;
+  const two = meetSightLines([see(phone, hang), see(other, hang)]);
+  check('two photos give the spot and height', same(two), two);
+  const twin = meetSightLines([see(phone, hang), mirrorSightLine(see(other, { ...hang, xFt: 76.5 }), 61)]);
+  check('or one photo and the twin on the other side', same(twin), twin);
+  const wrong = meetSightLines([see(phone, hang), see(other, { ...hang, heightFt: 26 })]);
+  check('points that are not the same thing miss each other', !wrong || wrong.apartFt > 2, wrong);
+  check('two photos from one place cannot', meetSightLines([see(phone, hang), see(phone, hang)]) === null);
+}
+
 for (const [name, marks] of [
   ['too few marks', shoot(phone).slice(0, 3)],
   ['marks bunched together', shoot(phone).slice(0, 5).map((m, i) => ({ ...m, px: 600 + i, py: 800 + i }))],

@@ -19,6 +19,7 @@ import {
   saveVersion,
 } from './version-store.js';
 import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { cleanSets } from '../format/sets.js';
 import { autoUiScale, parseUiScaleMode, uiZoomFor, type UiScaleMode } from './ui-scale.js';
 import { join, dirname, basename, extname, isAbsolute } from 'node:path';
 import { readdir, readFile, stat, mkdir, unlink } from 'node:fs/promises';
@@ -393,6 +394,8 @@ import {
   editFloors,
   setActiveFloor,
   assignFloor,
+  assignSets,
+  sceneToBring,
   addFloorLink,
   linkFloors,
   placedIdsForFloors,
@@ -2405,6 +2408,7 @@ const RESULT_CHANNELS = new Set([
   'plan:floors-edit',
   'plan:floor-active',
   'plan:floor-assign',
+  'plan:sets-assign',
   'plan:floor-link-add',
   'plan:floor-link',
   'plan:chairs-of-tables',
@@ -7381,7 +7385,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const list = gear?.lists[listIndex];
     if (!list || !session) return null;
     const show = await showLinkState(session.path, gear?.path);
-    return reconcile(list, session.scene, {
+    return reconcile(list, sceneToBring(session), {
       planId: show.manifest?.id,
       planRevision: session.revision,
       planPath: session.path,
@@ -7401,7 +7405,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
       const list = lists[Number.isSafeInteger(listIndex) && listIndex >= 0 ? listIndex : 0];
       if (!list) return null;
-      return reconcile(list, session.scene, { planRevision: session.revision, planPath: session.path });
+      return reconcile(list, sceneToBring(session), { planRevision: session.revision, planPath: session.path });
     },
   );
 
@@ -9086,6 +9090,30 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
     const r = setActiveFloor(key);
     return r.ok ? { ok: true, active: r.active, note: r.note } : r;
+  });
+
+  /** Which stage sets items are there for: one undo step, sidecar only. */
+  handle('plan:sets-assign', async (_event, changes: unknown) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    const change = new Map<number, string[]>();
+    for (const row of Array.isArray(changes) ? changes : []) {
+      if (Array.isArray(row) && Number.isFinite(row[0])) change.set(Number(row[0]), cleanSets(row[1]));
+    }
+    if (!change.size) return { ok: false, reason: 'nothing to change' };
+    let note: string | undefined;
+    const result = applyEdit(
+      () => {
+        const r = assignSets(s, change, unitSystem());
+        note = r.note;
+        return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
+      },
+      { sidecarOnly: true },
+    );
+    if (!result.ok) return result;
+    await saveSidecarNow(s, 'sets');
+    return { ok: true, note, doc: describe(s) };
   });
 
   handle('plan:floor-assign', async (_event, ids: number[], key: unknown) => {

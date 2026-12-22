@@ -104,6 +104,56 @@ export function projectPoint(
   };
 }
 
+/** A line of sight, in plan feet: from the camera, through a photo point. */
+export interface SightLine {
+  from: [number, number, number];
+  /** Unit length. */
+  along: [number, number, number];
+}
+
+export function sightLine(camera: PhotoSolve, point: { px: number; py: number }, width: number, height: number): SightLine {
+  const p = toParams(camera);
+  const a = axes(p[3]!, p[4]!, p[5]!);
+  const u = (point.px - width / 2) / camera.focalPx;
+  const v = (height / 2 - point.py) / camera.focalPx;
+  const ray = [0, 1, 2].map((i) => a.forward[i]! + a.right[i]! * u + a.up[i]! * v) as V3;
+  const size = Math.sqrt(dot(ray, ray));
+  return { from: [camera.xFt, camera.yFt, camera.heightFt], along: ray.map((n) => n / size) as V3 };
+}
+
+/** The same line seen in a mirror standing along x = `xFt`: for the twin on the other side of a symmetric show. */
+export const mirrorSightLine = (line: SightLine, xFt: number): SightLine => ({
+  from: [2 * xFt - line.from[0], line.from[1], line.from[2]],
+  along: [-line.along[0], line.along[1], line.along[2]],
+});
+
+/**
+ * Where lines of sight from two or more photos meet: the spot and height of
+ * something hung, that one photo cannot give. `apartFt` is the most any line
+ * misses it by, `angleDeg` the widest angle between two lines (near 0, the
+ * depth is a guess). Null when the lines run side by side or meet behind a camera.
+ */
+export function meetSightLines(lines: SightLine[]): { xFt: number; yFt: number; heightFt: number; apartFt: number; angleDeg: number } | null {
+  let widest = 0;
+  for (const a of lines) for (const b of lines) widest = Math.max(widest, Math.acos(Math.min(1, Math.abs(dot(a.along, b.along)))));
+  if (widest < 1 * RAD) return null;
+  // Least squares: the sum of (I - d dᵀ) over the lines, solved by Cramer's rule.
+  const m = [0, 1, 2].map((i) => [0, 1, 2].map((j) => lines.reduce((sum, l) => sum + (i === j ? 1 : 0) - l.along[i]! * l.along[j]!, 0)) as V3);
+  const right = [0, 1, 2].map((i) => lines.reduce((sum, l) => sum + l.from[i]! - l.along[i]! * dot(l.along, l.from), 0)) as V3;
+  const det = (r: V3[]) =>
+    r[0]![0] * (r[1]![1] * r[2]![2] - r[1]![2] * r[2]![1]) - r[0]![1] * (r[1]![0] * r[2]![2] - r[1]![2] * r[2]![0]) + r[0]![2] * (r[1]![0] * r[2]![1] - r[1]![1] * r[2]![0]);
+  const whole = det(m as V3[]);
+  const at = [0, 1, 2].map((k) => det(m.map((row, i) => row.map((n, j) => (j === k ? right[i]! : n)) as V3)) / whole) as V3;
+  let apartFt = 0;
+  for (const l of lines) {
+    const d = at.map((n, i) => n - l.from[i]!) as V3;
+    const t = dot(d, l.along);
+    if (t <= 0) return null;
+    apartFt = Math.max(apartFt, Math.sqrt(Math.max(0, dot(d, d) - t * t)));
+  }
+  return { xFt: at[0], yFt: at[1], heightFt: at[2], apartFt, angleDeg: widest / RAD };
+}
+
 /**
  * How high a photo point is, when the thing's plan spot is known (the underside
  * of a screen, the top of a hang). `offPx` is how far the point sits from

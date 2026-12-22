@@ -94,6 +94,9 @@ Photos of the built show, a pull sheet and a CAD drawing disagree. Every mistake
 8. Ids shift after edits. Before you delete or move by id, get_object it and check the name and the spot.
 9. Before you say it is done: gear_list compare, show_health and check_space, and fix or explain every line. Then match_photo from at least two photos and compare the pictures. No clashes and a good score do not mean it looks like the show.
 10. When the user corrects something, look for the same mistake elsewhere in the plan before you reply. If you are not sure what they mean ("no truss behind the wall" can mean remove it or it is missing), check the photo, then ask once.
+11. Hung gear (speaker hangs, truss, screens): one photo cannot say how far away it is. measure_photos takes the same point in two photos from different places and gives its spot and height. On a symmetric show the second photo may show the twin on the other side (twin: true).
+12. Uplights and anything else around the room: place_perimeter {name, count} with the pull sheet count. Do not work the spacing out by hand.
+13. Pieces that come and go between sets (water tables, lecterns, panel chairs): stage_sets. Draw a piece that waits in the wings in both spots, each with its own sets, and it is counted once. Then stage_sets show each set, and check_space with set, before you say it is done.
 
 ## Example: a 300-seat banquet with a stage
 1. new_plan {name: "Gala", widthFt: 80, depthFt: 120}
