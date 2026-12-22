@@ -90,6 +90,9 @@ console.log('\ninferring a definition from a name\n');
   const led = inferSpec("Center LED Wall 26.2' W x 14.8' H");
   check('an LED wall named 14.8\' H is 14.8 ft tall', near(led.height! / UNITS_PER_FOOT, 14.8, 1e-9), `${led.height! / UNITS_PER_FOOT}`);
   check('an unsized LED wall keeps the 9 ft default', inferSpec('LED Wall').height === 9 * UNITS_PER_FOOT);
+  // Bentley back of house: a 16 ft black velour read as 12 ft to the AI.
+  check('a drape named 16\'H is 16 ft tall', inferSpec("Black Velour Drape 16'H x 14.5'W").height === 16 * UNITS_PER_FOOT);
+  check('an unsized drape keeps 12 ft', inferSpec('Pipe and Drape').height === 12 * UNITS_PER_FOOT);
 
   const truss = inferSpec('12in Box Truss');
   check('truss hangs overhead', (truss.elevation ?? 0) >= 16 * UNITS_PER_FOOT);
