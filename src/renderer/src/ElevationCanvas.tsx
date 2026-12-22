@@ -16,7 +16,7 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, elevationCategory, elevationProfile, materialLiftTop, nameHeight, type Profile } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, type Profile } from './elevation-profiles.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { elevationAxis } from './plan-view.js';
 import { floorHeight, type Floor, type FloorItem, type FloorsInfo } from '../../format/floors.js';
@@ -40,6 +40,8 @@ export interface ElevationItem {
   elevation?: number;
   /** Multi-floor plans: height of the item's floor above the lowest datum. */
   floorBase?: number;
+  /** Plan direction of a chair's front (radians), from its saved turn. */
+  facing?: number;
 }
 
 export interface ElevationInventoryHint {
@@ -228,7 +230,10 @@ export function placeItems(
     const elev = given || (onLift ?? onDeck);
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
-    const profile = linkProfile ?? elevationProfile({ name: item.name, span, across, facing: planView, trimHeight, mounted: onLift != null });
+    // A chair shows face-on or edge-on depending on its saved turn.
+    const seat = category === 'chair' && item.facing != null ? chairElevation(item.facing, planView) : null;
+    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null });
+    const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
     // speakers draw themselves at trim, so they move down by that much rather
     // than stacking the set height on top of trim.

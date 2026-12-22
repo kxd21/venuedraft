@@ -177,6 +177,31 @@ function table(x0: number, x1: number, topY = 30 * IN, round = false): ProfileOp
   return ops;
 }
 
+/**
+ * How a chair shows in a Front or Side view, from its plan front (radians,
+ * as Item3D.facing): edge-on as a side profile when its front runs along the
+ * view, else face-on. The side profile draws the seat front on the left, so
+ * it is mirrored when the front points right.
+ */
+export function chairElevation(front: number, view: 'front' | 'side'): { view: 'front' | 'side'; mirror: boolean } {
+  // Front views run along plan x; Side views along plan y (see ElevationCanvas).
+  const along = view === 'front' ? Math.cos(front) : Math.sin(front);
+  const deep = view === 'front' ? Math.sin(front) : Math.cos(front);
+  if (Math.abs(along) <= Math.abs(deep)) return { view: 'front', mirror: false };
+  return { view: 'side', mirror: along > 0 };
+}
+
+/** The profile flipped left to right within its span. */
+export function mirrorProfile(p: Profile, span: number): Profile {
+  const flip = (pts: number[]) => pts.map((v, i) => (i % 2 === 0 ? span - v : v));
+  return {
+    ...p,
+    minX: span - p.maxX,
+    maxX: span - p.minX,
+    ops: p.ops.map((op) => (op.k === 'circle' ? { ...op, cx: span - op.cx } : { ...op, pts: flip(op.pts) })),
+  };
+}
+
 function chair(span: number, facing: 'front' | 'side'): ProfileOp[] {
   const seat = 18 * IN;
   const back = 33 * IN;

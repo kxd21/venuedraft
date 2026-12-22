@@ -76,14 +76,48 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealt
   }
 
   // Chairs: the nearest table within 6 ft should be in front of the chair.
+  // Chairs with no table (theatre rows) should face the stage: the side of
+  // the room in front of them, not more than 80 degrees off. Chairs on a deck
+  // are panel seats and face the audience instead.
   const tables = room.items.filter(isSeatingTable);
+  const decks = room.items.filter((it) => it.kind === 'riser');
+  const onDeck = (c: Item3D): boolean =>
+    decks.some((d) => {
+      const dx = c.x - d.x;
+      const dy = c.y - d.y;
+      const along = dx * Math.cos(d.facing) + dy * Math.sin(d.facing);
+      const across = -dx * Math.sin(d.facing) + dy * Math.cos(d.facing);
+      return Math.abs(along) <= d.d / 2 && Math.abs(across) <= d.w / 2;
+    });
   let chairs = 0;
   let away = 0;
+  /** Counts a table-less chair against the stage; true when it was looked at. */
+  const faceStage = (c: Item3D): boolean => {
+    const st = room.stage;
+    if (!st || onDeck(c)) return false;
+    const want = Math.atan2(st[1] - c.y, st[0] - c.x);
+    const off = Math.abs(Math.atan2(Math.sin(c.facing - want), Math.cos(c.facing - want)));
+    chairs++;
+    if (off <= (80 * Math.PI) / 180) return true;
+    away++;
+    issues.push({
+      check: 'chairs',
+      ids: [c.id],
+      name: c.name,
+      x: c.x,
+      y: c.y,
+      note: off >= (100 * Math.PI) / 180 ? 'Chair faces away from the stage' : 'Chair faces sideways to the stage',
+    });
+    return true;
+  };
   for (const c of room.items) {
     if (c.kind !== 'chair') continue;
     let best: Item3D | null = null;
     for (const t of tables) if (!best || dist(c, t) < dist(c, best)) best = t;
-    if (!best || dist(c, best) > 6 * FT) continue;
+    if (!best || dist(c, best) > 6 * FT) {
+      faceStage(c);
+      continue;
+    }
     chairs++;
     const dot = Math.cos(c.facing) * (best.x - c.x) + Math.sin(c.facing) * (best.y - c.y);
     if (dot >= 0) continue;
@@ -121,7 +155,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = []): ShowHealt
 
   const checks: HealthCheck[] = [
     { id: 'drape', label: 'Drape joined', ok: sections - lone, total: sections },
-    { id: 'chairs', label: 'Chairs facing tables', ok: chairs - away, total: chairs },
+    { id: 'chairs', label: 'Chairs facing forward', ok: chairs - away, total: chairs },
     { id: 'stacked', label: 'Nothing drawn twice', ok: room.items.length - stacked.length, total: room.items.length },
     { id: 'models', label: 'Gear with a 3D model', ok: modelled, total: looked },
   ];
