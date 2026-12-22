@@ -72,6 +72,17 @@ check(
 const bare = resolveInventoryQuery(inventory, 'Fastfold', { requireExact: true });
 check('requireExact rejects bare Fastfold', bare.status === 'ambiguous' || bare.status === 'none');
 
+{
+  const inv = emptyInventory();
+  mergeItems(inv, [{ name: 'Bar' }, { name: 'Speaker' }, { name: 'Speaker - Single' }]);
+  const lounge = resolveInventoryQuery(inv, 'Black Barrel Lounge Chair');
+  check('model name that only contains "Bar" is a miss, not ambiguous', lounge.status === 'none', lounge.status);
+  const b205 = resolveInventoryQuery(inv, 'Behringer B205D Speaker');
+  check('model name that only contains "Speaker" is a miss', b205.status === 'none', b205.status);
+  const spk = resolveInventoryQuery(inv, 'Speak');
+  check('a prefix of two names stays ambiguous', spk.status === 'ambiguous', spk.status);
+}
+
 const lengths = [13, 13, 14, 14, 14, 14, 13, 13, 13, 13, 13];
 check('expectedSeatCount sums rowLengths', expectedSeatCount({
   kind: 'theatre',

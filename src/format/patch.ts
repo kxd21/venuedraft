@@ -622,8 +622,29 @@ export function resolvePatches(
     }
     const k = deviceKey(end.item);
     if (!k) return [];
-    return byName.get(alias.get(k) ?? k) ?? byName.get(k) ?? [];
+    return byName.get(alias.get(k) ?? k) ?? byName.get(k) ?? looseMatch(k);
   };
+  // "ATEM 2 M/E Constellation HD" is placed as "Blackmagic ATEM 2 M/E
+  // Constellation HD Switcher": a plan name that holds the whole device name,
+  // word for word, counts. The shortest such name wins (the most specific).
+  const loose = new Map<string, PlanGear[]>();
+  function looseMatch(k: string): PlanGear[] {
+    const hit = loose.get(k);
+    if (hit) return hit;
+    let best: PlanGear[] = [];
+    if (k.length >= 3) {
+      const re = new RegExp(`(^|[^a-z0-9])${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}($|[^a-z0-9])`);
+      let bestLen = Infinity;
+      for (const [name, items] of byName) {
+        if (name.length < bestLen && re.test(name)) {
+          best = items;
+          bestLen = name.length;
+        }
+      }
+    }
+    loose.set(k, best);
+    return best;
+  }
   const shops = new Map<string, StockLength[]>();
   const shopFor = (type: string) => {
     const t = canonicalType(type);

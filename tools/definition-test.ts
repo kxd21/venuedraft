@@ -85,6 +85,12 @@ console.log('\ninferring a definition from a name\n');
   check('a screen is 16:9 by default', screen.aspect?.w === 16 && screen.aspect?.h === 9);
   check('a screen sits off the floor', (screen.elevation ?? 0) > 0);
 
+  // An LED wall named with its size is as tall as it says (Bentley Cesium: the
+  // centre wall read 9 ft, so the AI saw it 6 ft shorter than the 3D view drew it).
+  const led = inferSpec("Center LED Wall 26.2' W x 14.8' H");
+  check('an LED wall named 14.8\' H is 14.8 ft tall', near(led.height! / UNITS_PER_FOOT, 14.8, 1e-9), `${led.height! / UNITS_PER_FOOT}`);
+  check('an unsized LED wall keeps the 9 ft default', inferSpec('LED Wall').height === 9 * UNITS_PER_FOOT);
+
   const truss = inferSpec('12in Box Truss');
   check('truss hangs overhead', (truss.elevation ?? 0) >= 16 * UNITS_PER_FOOT);
   check('truss blocks nothing at floor level', truss.obstruction === 'none');

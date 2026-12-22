@@ -25,6 +25,7 @@ export const COMMAND_IDS = [
   'mode.draw',
   'mode.none',
   'view.fit',
+  'view.zoom-selection',
   'view.zoom-in',
   'view.zoom-out',
   'view.rotate-left',
@@ -35,6 +36,7 @@ export const COMMAND_IDS = [
   'view.grid',
   'view.stack',
   'view.sight',
+  'view.cable-mode',
   'tool.select',
   'tool.hand',
   'tool.line',
@@ -55,6 +57,7 @@ export const COMMAND_IDS = [
   'room.outline',
   'seating.planner',
   'stage.build',
+  'led.build',
   'insert.open',
   'shape.wizard',
   'calc.open',
@@ -110,6 +113,12 @@ export const COMMAND_IDS = [
   'view.panels-reset',
   'view.focus-layer-exit',
   'plan.reload-gear',
+  'floors.add',
+  'floors.manage',
+  'floors.up',
+  'floors.down',
+  'floors.add-stairs',
+  'floors.add-elevator',
 ] as const;
 
 export type CommandId = (typeof COMMAND_IDS)[number];
@@ -127,6 +136,12 @@ export interface CommandListEntry {
 
 /** Titles for IPC `command:list` — keep in sync with renderer COMMAND_CATALOG. */
 export const COMMAND_LIST: CommandListEntry[] = [
+  { id: 'floors.add', title: 'Add a floor', section: 'View' },
+  { id: 'floors.manage', title: 'Floors…', section: 'View' },
+  { id: 'floors.up', title: 'Floor up', section: 'View', shortcut: 'PgUp' },
+  { id: 'floors.down', title: 'Floor down', section: 'View', shortcut: 'PgDn' },
+  { id: 'floors.add-stairs', title: 'Add stairs between floors', section: 'View' },
+  { id: 'floors.add-elevator', title: 'Add elevator', section: 'View' },
   { id: 'palette.open', title: 'Command palette', section: 'Help', shortcut: '⌘K' },
   { id: 'plan.new', title: 'New plan', section: 'Plan', shortcut: '⌘N' },
   { id: 'plan.open', title: 'Open plan', section: 'Plan', shortcut: '⌘O' },
@@ -148,6 +163,7 @@ export const COMMAND_LIST: CommandListEntry[] = [
   { id: 'mode.draw', title: 'All canvas tools', section: 'Workspace' },
   { id: 'mode.none', title: 'Hide side panels', section: 'Mode' },
   { id: 'view.fit', title: 'Zoom to fit', section: 'View', shortcut: '0' },
+  { id: 'view.zoom-selection', title: 'Go to selection', section: 'View' },
   { id: 'view.zoom-in', title: 'Zoom in', section: 'View' },
   { id: 'view.zoom-out', title: 'Zoom out', section: 'View' },
   { id: 'edit.rotate-15', title: 'Rotate right 15°', section: 'Edit' },
@@ -167,6 +183,7 @@ export const COMMAND_LIST: CommandListEntry[] = [
   { id: 'view.grid', title: 'Toggle grid', section: 'View', shortcut: 'G' },
   { id: 'view.stack', title: 'Toggle stack markers', section: 'View' },
   { id: 'view.sight', title: 'Toggle sightline grades', section: 'View' },
+  { id: 'view.cable-mode', title: 'Cable mode', section: 'View' },
   { id: 'view.top', title: 'Top view', section: 'View' },
   { id: 'view.front', title: 'Front elevation', section: 'View' },
   { id: 'view.side', title: 'Side elevation', section: 'View' },
@@ -190,6 +207,7 @@ export const COMMAND_LIST: CommandListEntry[] = [
   { id: 'room.outline', title: 'Draw room outline', section: 'Show' },
   { id: 'seating.planner', title: 'Seating planner', section: 'Show' },
   { id: 'stage.build', title: 'Build stage', section: 'Show' },
+  { id: 'led.build', title: 'Build LED wall…', section: 'Show' },
   { id: 'insert.open', title: 'Insert / Place', section: 'Show' },
   { id: 'shape.wizard', title: 'Shape wizard', section: 'Show' },
   { id: 'calc.open', title: 'Space calculator', section: 'Show' },

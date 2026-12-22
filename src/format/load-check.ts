@@ -17,7 +17,11 @@
  * Units are the plan's: logical units (tenths of an inch) and pounds.
  */
 
+import { LED_WALL } from './led.js';
+import { neverTogether } from './sets.js';
 import type { Category } from '../inventory/classify.js';
+import { lineArrayBoxes } from '../inventory/mounting.js';
+import { isFlownPipe, pipeLengthFt, pipeRating, pipeValanceFt, pipeWeight } from '../inventory/flown-pipe.js';
 
 const FOOT = 120;
 const INCH = 10;
@@ -36,6 +40,14 @@ export interface SpatialItem {
   top: number;
   /** From the item's definition. */
   weightLb?: number;
+  /**
+   * The item's own turned rectangle, when it is turned off the axes (a drape
+   * wing at 30 degrees). Its axis-aligned box above is much bigger and used to
+   * catch gear standing clear of it.
+   */
+  corners?: Array<{ x: number; y: number }>;
+  /** Stage sets it is there for; absent when it is always there. */
+  sets?: string[];
 }
 
 export interface Rating {
@@ -168,6 +180,10 @@ export function ratingFor(name: string, category?: Category): Rating | null {
         'Portable stage deck: 150 lb per square foot spread evenly, the building-code minimum for portable stages (Wenger StageTek is rated 200). Heavy point loads need spreading.',
     };
   }
+  if (isFlownPipe(name)) {
+    const r = pipeRating(pipeLengthFt(name) ?? 10);
+    return { ratedLb: r.ratedLb, basis: r.basis };
+  }
   if (category === 'truss' || category === 'truss-base') {
     return { basis: trussCapacity(name, 10).basis };
   }
@@ -207,15 +223,18 @@ export function typicalWeightLb(item: Pick<SpatialItem, 'name' | 'category' | 'm
       return 20;
     case 'light-batten':
       return 30;
-    case 'speaker':
-      // Published box weights for common line arrays; other speakers about 60 lb.
-      if (/\bkiva\b/.test(n)) return 31;
-      if (/\bk1\b/.test(n)) return 234;
-      if (/\bk2\b/.test(n)) return 123;
-      if (/\bk3\b/.test(n)) return 95;
-      if (/\bleopard\b/.test(n)) return 79;
+    case 'speaker': {
+      // Published box weights for common line arrays, times the boxes a
+      // named hang holds ("Kiva x8"); other speakers about 60 lb.
+      const boxes = lineArrayBoxes(item.name) ?? 1;
+      if (/\bkiva\b/.test(n)) return 31 * boxes;
+      if (/\bk1\b/.test(n)) return 234 * boxes;
+      if (/\bk2\b/.test(n)) return 123 * boxes;
+      if (/\bk3\b/.test(n)) return 95 * boxes;
+      if (/\bleopard\b/.test(n)) return 79 * boxes;
       if (/\blyon\b/.test(n)) return 150;
       return 60;
+    }
     case 'subwoofer':
       return 130;
     case 'mixer':
@@ -330,8 +349,19 @@ export function publishedWeightLb(
   return undefined;
 }
 
+/** A flown pipe's length: its plan length, else the name's. */
+function pipeLengthOf(item: Pick<SpatialItem, 'name' | 'minX' | 'maxX' | 'minY' | 'maxY'>): number {
+  const drawn = Math.max(item.maxX - item.minX, item.maxY - item.minY) / FOOT;
+  return drawn > 0.5 ? drawn : pipeLengthFt(item.name) ?? 10;
+}
+
 export function weightOf(item: SpatialItem): Weighed {
   if (item.weightLb != null && item.weightLb > 0) return { weightLb: item.weightLb, estimated: false };
+  // Schedule 40 pipe from published tables; the valance on it is estimated.
+  if (isFlownPipe(item.name)) {
+    const w = pipeWeight(pipeLengthOf(item), pipeValanceFt(item.name) ?? 0);
+    return { weightLb: w.totalLb, estimated: w.estimated };
+  }
   const published = publishedWeightLb(item);
   if (published != null) return { weightLb: published, estimated: false };
   const typical = typicalWeightLb(item);
@@ -342,7 +372,58 @@ function footprintOverlap(a: SpatialItem, b: SpatialItem): number {
   // Shrink by half an inch so items that only touch do not count.
   const w = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) - INCH / 2;
   const h = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) - INCH / 2;
-  return w > 0 && h > 0 ? w * h : 0;
+  if (!(w > 0 && h > 0)) return 0;
+  if (!a.corners && !b.corners) return w * h;
+  // A turned item: overlap of the real rectangles, less the same touching margin.
+  const area = convexIntersectionArea(outlineOf(a), outlineOf(b));
+  return area > INCH * INCH ? area : 0;
+}
+
+function outlineOf(item: SpatialItem): Array<{ x: number; y: number }> {
+  return (
+    item.corners ?? [
+      { x: item.minX, y: item.minY },
+      { x: item.maxX, y: item.minY },
+      { x: item.maxX, y: item.maxY },
+      { x: item.minX, y: item.maxY },
+    ]
+  );
+}
+
+/** Area shared by two convex polygons (Sutherland-Hodgman clip, then shoelace). */
+export function convexIntersectionArea(subject: Array<{ x: number; y: number }>, clip: Array<{ x: number; y: number }>): number {
+  const signed = (poly: Array<{ x: number; y: number }>) =>
+    poly.reduce((sum, p, i) => {
+      const q = poly[(i + 1) % poly.length]!;
+      return sum + p.x * q.y - q.x * p.y;
+    }, 0) / 2;
+  // Clip against a counter-clockwise outline.
+  const ccw = signed(clip) < 0 ? [...clip].reverse() : clip;
+  let out = subject;
+  for (let i = 0; i < ccw.length && out.length; i++) {
+    const a = ccw[i]!;
+    const b = ccw[(i + 1) % ccw.length]!;
+    const inside = (p: { x: number; y: number }) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x) >= 0;
+    const cross = (p: { x: number; y: number }, q: { x: number; y: number }) => {
+      const dx = q.x - p.x;
+      const dy = q.y - p.y;
+      const ex = b.x - a.x;
+      const ey = b.y - a.y;
+      const t = (ex * (a.y - p.y) - ey * (a.x - p.x)) / (ex * dy - ey * dx);
+      return { x: p.x + t * dx, y: p.y + t * dy };
+    };
+    const input = out;
+    out = [];
+    for (let j = 0; j < input.length; j++) {
+      const p = input[j]!;
+      const q = input[(j + 1) % input.length]!;
+      if (inside(q)) {
+        if (!inside(p)) out.push(cross(p, q));
+        out.push(q);
+      } else if (inside(p)) out.push(cross(p, q));
+    }
+  }
+  return out.length >= 3 ? Math.abs(signed(out)) : 0;
 }
 
 /** Front/side/rear drawings of an object are not the object in the room. */
@@ -366,6 +447,9 @@ export function kindOf(name: string, category?: Category): Category | undefined 
   return category;
 }
 
+/** Floor covering: carpet, dance floor vinyl, turf. */
+const CARPET = /\b(carpet|rug|runner|marley|turf)\b(?!\s*kicker)/i;
+
 /** Pairs that share space on purpose. */
 function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   const pair = new Set([a.category, b.category]);
@@ -375,6 +459,11 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   if (pair.size === 1 && a.category === 'chair') return true;
   // Boxes of one model stacked or hung together are a line array, not a clash.
   if (pair.size === 1 && (a.category === 'speaker' || a.category === 'subwoofer') && a.name === b.name) return true;
+  // LED walls butt into each other: a curved wing's columns, and a wing
+  // meeting a flat wall, are one band of tiles.
+  if (LED_WALL.test(a.name) && LED_WALL.test(b.name)) return true;
+  // Carpet lies flat under everything that stands on it.
+  if (CARPET.test(a.name) || CARPET.test(b.name)) return true;
   return (
     both('chair', 'table-round') ||
     both('chair', 'table-rect') ||
@@ -405,6 +494,11 @@ export function supportRelation(upper: SpatialItem, support: SpatialItem): Relat
   if (Math.abs(upper.bottom - support.top) <= tolerance && support.top > INCH) return 'rests-on';
   // A fixture or speaker hung under truss.
   if ((support.category === 'truss' || support.category === 'light-batten') && Math.abs(upper.top - support.bottom) <= tolerance) {
+    return 'hangs-from';
+  }
+  // Under a flown pipe: the valance hangs below it, so lights hang from the
+  // pipe (2 in under its top), not from the valance's hem.
+  if (isFlownPipe(support.name) && Math.abs(upper.top - (support.top - 2 * INCH)) <= tolerance && upper.top < support.top) {
     return 'hangs-from';
   }
   return null;
@@ -456,6 +550,7 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     for (let j = i + 1; j < sorted.length; j++) {
       const b = sorted[j]!;
       if (b.minX >= a.maxX) break;
+      if (neverTogether(a, b)) continue;
       const area = footprintOverlap(a, b);
       if (!area) continue;
       const aOnB = supportRelation(a, b);
@@ -566,7 +661,8 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
           Math.max(...members.map((m) => m.maxX)) - Math.min(...members.map((m) => m.minX)),
           Math.max(...members.map((m) => m.maxY)) - Math.min(...members.map((m) => m.minY)),
         ) / FOOT;
-      const capacity = trussCapacity(support.name, span);
+      // A pipe hangs on picks every 10 ft, so its rating goes with its length, not one span.
+      const capacity = isFlownPipe(support.name) ? (() => { const r = pipeRating(span); return { udlLb: r.ratedLb, basis: r.basis }; })() : trussCapacity(support.name, span);
       ratedLb = capacity.udlLb;
       basis = capacity.basis;
       if (members.length > 1) name = `${support.name} (run of ${members.length}, ${Math.round(span)} ft)`;

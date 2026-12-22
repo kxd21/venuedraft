@@ -185,3 +185,44 @@
   letter-spacing: 0;
   font-size: 11px;
 }
+
+/* Keep navigation visible across the workspace, portals and calculator. */
+:root[data-theme] :is(button, a[href], summary, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ds-selection) !important;
+  outline-offset: 2px;
+  scroll-margin: 8px;
+}
+:root[data-theme] :is([role='listbox'], [role='menu'], [role='dialog'], .floors-panel) {
+  overscroll-behavior: contain;
+  scroll-padding-block: 6px;
+}
+:root[data-theme] :is(.inspector-tabs, .plan-document-tabs, .layer-bulk-actions, .plan-3d-hud) button:focus-visible {
+  outline-offset: -3px;
+}
+:root[data-theme] .command-palette-item.is-active {
+  box-shadow: inset 3px 0 var(--ds-selection);
+}
+:root[data-theme] .command-palette-footer {
+  flex-wrap: wrap;
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme] .command-palette-footer [role='status'] {
+  margin-inline-end: auto;
+}
+:root[data-theme] :is(.floors-head, .command-palette-item-copy, [role='dialog'] h2) {
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme] *, :root[data-theme] *::before, :root[data-theme] *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+@media (forced-colors: active) {
+  .command-palette-item[aria-selected='true'], .floors-stack [aria-pressed='true'] {
+    outline: 2px solid Highlight;
+    outline-offset: -3px;
+  }
+}

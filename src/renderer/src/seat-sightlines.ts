@@ -9,12 +9,11 @@
  */
 import * as THREE from 'three';
 
-import { UNITS_PER_INCH } from '../../format/units.js';
 import { IN } from './gear3d/kit.js';
+import { M, worldZ } from './gear3d/frame.js';
 import type { Room3D } from './gear3d/placement.js';
 import { rateSeat, type SeatRating, type Sight } from './seat-ratings.js';
 
-const M = IN / UNITS_PER_INCH;
 /** Seated eye height above the seat's floor. */
 export const SEATED_EYE_M = 46 * IN;
 
@@ -60,26 +59,26 @@ const HEAD_R = 0.115;
 export function seatEye(it: { x: number; y: number; facing: number }, floor: number): THREE.Vector3 {
   // A few inches behind the seat's centre, where a seated head is.
   const fx = Math.cos(it.facing);
-  const fz = Math.sin(it.facing);
-  return new THREE.Vector3(it.x * M - fx * 3 * IN, floor + SEATED_EYE_M, it.y * M - fz * 3 * IN);
+  const fz = -Math.sin(it.facing);
+  return new THREE.Vector3(it.x * M - fx * 3 * IN, floor + SEATED_EYE_M, worldZ(it.y) - fz * 3 * IN);
 }
 
 /** Every screen picture: placed screens and panels, and screens cut into drape. */
 export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): ScreenInfo[] {
   const out: ScreenInfo[] = [];
   for (const it of room.items) {
-    if (it.kind !== 'screen' && it.kind !== 'flat-panel') continue;
+    if (it.kind !== 'screen' && it.kind !== 'flat-panel' && it.kind !== 'led-wall') continue;
     const box = fp.get(it.id);
     if (!box) continue;
     // Picture height from its width (16:9), hanging from the top of the frame.
     const w = it.w * M;
     const pic = Math.min((w * 9) / 16, box.max.y - box.min.y);
     out.push({
-      c: new THREE.Vector3(it.x * M, box.max.y - pic / 2, it.y * M),
+      c: new THREE.Vector3(it.x * M, box.max.y - pic / 2, worldZ(it.y)),
       w,
       h: pic,
       nx: Math.cos(it.facing),
-      nz: Math.sin(it.facing),
+      nz: -Math.sin(it.facing),
       id: it.id,
     });
   }
@@ -91,14 +90,16 @@ export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): Screen
     if (len < 1) continue;
     const ux = (b[0] - a[0]) / len;
     const uy = (b[1] - a[1]) / len;
+    const base = fp.get(run.sectionIds[0] ?? -1)?.min.y ?? 0;
     for (const o of run.openings) {
       const t = o.at / len;
       out.push({
-        c: new THREE.Vector3((a[0] + (b[0] - a[0]) * t) * M, ((o.bottom + o.top) / 2) * M, (a[1] + (b[1] - a[1]) * t) * M),
+        c: new THREE.Vector3((a[0] + (b[0] - a[0]) * t) * M, base + ((o.bottom + o.top) / 2) * M, worldZ(a[1] + (b[1] - a[1]) * t)),
         w: o.width * M,
         h: (o.top - o.bottom) * M,
+        // The plan normal (-uy, ux), in the world.
         nx: -uy,
-        nz: ux,
+        nz: -ux,
       });
     }
   }
@@ -120,7 +121,7 @@ function stageTarget(room: Room3D, fp: Map<number, THREE.Box3>): ScreenInfo | nu
     area += a;
     top = Math.max(top, fp.get(r.id)!.max.y);
   }
-  return { c: new THREE.Vector3((ax / area) * M, top + 1.6, (az / area) * M), w: 0, h: 0, nx: 0, nz: 1 };
+  return { c: new THREE.Vector3((ax / area) * M, top + 1.6, worldZ(az / area)), w: 0, h: 0, nx: 0, nz: 1 };
 }
 
 /**
@@ -216,7 +217,7 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
       const box = fp.get(it.id);
       if (!box) continue;
       const m = shift(it.id);
-      const c = seatEye(it, Math.max(0, box.min.y) + (m?.dy ?? 0));
+      const c = seatEye(it, box.min.y + (m?.dy ?? 0));
       if (m) c.add(new THREE.Vector3(m.dx, 0, m.dz));
       c.y += HEAD_UP;
       heads.push({ id: it.id, c });
@@ -249,7 +250,7 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
     const box = fp.get(it.id);
     if (!box) continue;
     const m = shift(it.id);
-    const eye = seatEye(it, Math.max(0, box.min.y) + (m?.dy ?? 0));
+    const eye = seatEye(it, box.min.y + (m?.dy ?? 0));
     if (m) eye.add(new THREE.Vector3(m.dx, 0, m.dz));
     const sights: Sight[] = [];
     const nearest = targets

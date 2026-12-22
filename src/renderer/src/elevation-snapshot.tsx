@@ -9,58 +9,8 @@
 
 import { createRoot } from 'react-dom/client';
 
-import type { Scene } from '../../format/scene.js';
 import type { UnitSystem } from '../../format/units.js';
 import { ElevationCanvas, type ElevationItem, type ElevationRoom } from './ElevationCanvas.js';
-
-/** The standing things on the plan, one box per object, for the elevation views. */
-export function elevationItemsFromScene(scene: Scene): ElevationItem[] {
-  const byOwner = new Map<number, ElevationItem>();
-  for (const prim of scene.primitives) {
-    if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
-      continue;
-    }
-    const id = prim.selectId || prim.nodeId;
-    if (!id) continue;
-    // Flat drawing (bare lines, rectangles, arcs) and cable
-    // runs lie on the floor; they have nothing to stand up.
-    if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
-    const pts = prim.pts;
-    if (!pts || pts.length < 4) continue;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i + 1 < pts.length; i += 2) {
-      const x = pts[i]!;
-      const y = pts[i + 1]!;
-      if (x < minX) minX = x;
-      if (y < minY) minY = y;
-      if (x > maxX) maxX = x;
-      if (y > maxY) maxY = y;
-    }
-    if (!Number.isFinite(minX)) continue;
-    const existing = byOwner.get(id);
-    const width = Math.max(120, maxX - minX);
-    const height = Math.max(120, maxY - minY);
-    const next: ElevationItem = {
-      id,
-      name: prim.owner || prim.cls || `Object ${id}`,
-      x: (minX + maxX) / 2,
-      y: (minY + maxY) / 2,
-      width,
-      height,
-      elevation: existing?.elevation ?? 0,
-    };
-    if (
-      !existing ||
-      next.width * next.height > existing.width * existing.height
-    ) {
-      byOwner.set(id, next);
-    }
-  }
-  return [...byOwner.values()];
-}
 
 const nextPaint = () =>
   new Promise<void>((resolve) => {
@@ -73,14 +23,14 @@ const nextPaint = () =>
   });
 
 export async function elevationPictures(options: {
-  scene: Scene;
+  items: ElevationItem[];
   room: ElevationRoom | null;
   units: UnitSystem;
   inventory?: Array<{ name: string; view?: string | null }>;
   width?: number;
   height?: number;
 }): Promise<Array<{ label: string; dataUrl: string }>> {
-  const items = elevationItemsFromScene(options.scene);
+  const items = options.items;
   if (!items.length && !options.room) return [];
   const host = document.createElement('div');
   host.setAttribute('aria-hidden', 'true');

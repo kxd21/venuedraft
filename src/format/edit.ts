@@ -843,11 +843,14 @@ export function isLibraryShape(node: RVNode): boolean {
 }
 
 /**
- * Which way a placed item faces, in radians clockwise on screen, as the
- * rotate commands count it.
+ * Which way a placed item faces, in plan radians: counterclockwise on screen,
+ * because plan y grows up the page (see `screenY` in PlanCanvas). This is the
+ * same sense as `rotateNode`, `atan2` on plan points and `orientedExtent`.
  *
- * Room Viewer stores the angle with the other sign, for library shapes and
- * outlines alike, and `rotateNode` keeps it that way.
+ * Room Viewer's own angle field has the other sign: it counts clockwise on
+ * screen, so a Technician it turned a quarter clockwise reads 90, and one
+ * turned a quarter counterclockwise reads 270. People and assistants are shown
+ * that clockwise number; use `facingClockwiseDegrees` for it.
  */
 export function shapeFacing(node: RVNode): number | null {
   if (node.angle == null || !Number.isFinite(node.angle)) return null;
@@ -855,7 +858,33 @@ export function shapeFacing(node: RVNode): number | null {
 }
 
 /**
- * Rotates a placed item by `radians`, clockwise on screen.
+ * A turn given the way people and assistants give it, in degrees clockwise on
+ * screen, as the plan radians `rotateNode` takes.
+ *
+ * Until this existed the UI, the AI bridge and `rotateNode` all said
+ * "clockwise" but passed the number straight through. That was right while
+ * the canvas drew plan y downward; once plan y went up the page, every typed
+ * or clicked turn went counterclockwise.
+ */
+export function clockwiseToPlanRadians(degrees: number): number {
+  return (-degrees * Math.PI) / 180;
+}
+
+/** Plan radians (counterclockwise on screen) as degrees clockwise on screen. */
+export function planRadiansToClockwise(radians: number): number {
+  return (-radians * 180) / Math.PI;
+}
+
+/** Which way a placed item faces, in degrees clockwise on screen (Room Viewer's own number). */
+export function facingClockwiseDegrees(node: RVNode): number | null {
+  const facing = shapeFacing(node);
+  return facing == null ? null : planRadiansToClockwise(facing);
+}
+
+/**
+ * Rotates a placed item by `radians` in plan terms: counterclockwise on
+ * screen, since plan y grows up the page. A turn someone typed or clicked
+ * (clockwise) goes through `clockwiseToPlanRadians` first.
  *
  * The stored outline is already rotated — an instance turned 90 degrees is
  * saved turned — so rotating means transforming the points themselves rather
@@ -867,7 +896,7 @@ export function rotateNode(doc: RVDocument, node: RVNode, radians: number): Edit
   if (isLibraryShape(node)) {
     // Nothing to transform: Room Viewer draws a library shape from its
     // definition turned by the opposite of the stored angle, so turning it
-    // clockwise on screen is taking the turn off that field. Transforming the
+    // counterclockwise on screen is taking the turn off that field. Transforming the
     // shape's own points instead would swing its insertion point about the
     // plan origin.
     if (node.fields.angleAt == null) return { ok: false, reason: 'this item has no rotation to change' };
@@ -893,11 +922,11 @@ export function rotateNode(doc: RVDocument, node: RVNode, radians: number): Edit
       const header = editableHeader(doc, node);
       const at = rel(node, node.fields.angleAt);
       if (at >= 0 && at + 8 <= header.length) {
-        // Room Viewer keeps the angle with the opposite sign to the turn on
-        // screen, for outlines as for library shapes: a Technician it turned
-        // a quarter clockwise reads 270, not 90. Adding here made our turns
-        // read back mirrored, so an assistant copying angles from a Room
-        // Viewer plan turned everything the wrong way.
+        // Room Viewer keeps the angle with the opposite sign to this plan
+        // turn, for outlines as for library shapes: its angle counts
+        // clockwise on screen, so a Technician it turned a quarter
+        // counterclockwise reads 270. Adding here made our turns read back
+        // mirrored against Room Viewer's own plans.
         const angle = header.readDoubleLE(at) - radians;
         header.writeDoubleLE(angle, at);
         node.angle = angle;

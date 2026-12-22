@@ -11,6 +11,7 @@
 import {
   describeAspect,
   fitWall,
+  LED_WALL,
   PANEL_TYPES,
   panelSpec,
   solveWall,
@@ -179,6 +180,19 @@ console.log('\nthe build list is orderable');
     'a small wall still gets at least one spare',
     small.find((l) => l.item === 'Spare panels')!.quantity >= 1,
   );
+}
+
+console.log('\npanels resolve by id, label or pitch; LED wall names are recognized');
+{
+  check('an id resolves', panelSpec('p2.3-500')?.pitchMm === 2.3);
+  check('a label resolves', panelSpec('2.6mm · 500×500')?.id === 'p2.6-500');
+  check('a pitch alone resolves', panelSpec('2.3mm')?.id === 'p2.3-500' && panelSpec('2.3')?.id === 'p2.3-500');
+  for (const name of ['Center LED Wall 21.3\' W x 13.1\' H', 'SL LED Wing', 'LED video wall', 'LED Tile', 'Video Wall']) {
+    check(`"${name}" is an LED wall`, LED_WALL.test(name));
+  }
+  for (const name of ['LED Par', 'LED Desk Lamp', '65" 4K LED TV', 'LED Fiber Converters w/Fiber']) {
+    check(`"${name}" is not an LED wall`, !LED_WALL.test(name));
+  }
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

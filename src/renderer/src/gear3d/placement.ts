@@ -15,8 +15,10 @@
  */
 
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
+import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, type GearKind } from './recipes.js';
 import { TECH_DRAPE } from '../elevation-profiles.js';
+import { chairFrontFromTurn, convexHull, minAreaRect, type Rect } from '../../../format/footprint.js';
 
 export interface Item3D {
   id: number;
@@ -30,6 +32,8 @@ export interface Item3D {
   d: number;
   /** Plan direction of the front, radians: atan2(dy, dx). */
   facing: number;
+  /** The front came from the item's saved turn, not a guess. */
+  turnFromPlan?: boolean;
   /** Outline points, relative to the centre, unrotated plan frame. */
   outline: Array<[number, number]>;
 }
@@ -95,77 +99,7 @@ const DEFAULT_WALL = 40; // 4 in
 
 type P = [number, number];
 
-export function convexHull(points: P[]): P[] {
-  const pts = [...points].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  if (pts.length < 3) return pts;
-  const cross = (o: P, a: P, b: P) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
-  const lower: P[] = [];
-  for (const p of pts) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2]!, lower[lower.length - 1]!, p) <= 0) lower.pop();
-    lower.push(p);
-  }
-  const upper: P[] = [];
-  for (let i = pts.length - 1; i >= 0; i--) {
-    const p = pts[i]!;
-    while (upper.length >= 2 && cross(upper[upper.length - 2]!, upper[upper.length - 1]!, p) <= 0) upper.pop();
-    upper.push(p);
-  }
-  upper.pop();
-  lower.pop();
-  return lower.concat(upper);
-}
-
-export interface Rect {
-  cx: number;
-  cy: number;
-  angle: number;
-  len: number;
-  wid: number;
-}
-
-/** Smallest-area rectangle around the points: centre, size along `angle` and across it. */
-export function minAreaRect(points: P[]): Rect {
-  const hull = convexHull(points);
-  if (hull.length < 3) {
-    const xs = points.map((p) => p[0]);
-    const ys = points.map((p) => p[1]);
-    const x0 = Math.min(...xs);
-    const x1 = Math.max(...xs);
-    const y0 = Math.min(...ys);
-    const y1 = Math.max(...ys);
-    return { cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, angle: 0, len: x1 - x0, wid: y1 - y0 };
-  }
-  let best = { area: Infinity, cx: 0, cy: 0, angle: 0, len: 0, wid: 0 };
-  for (let i = 0; i < hull.length; i++) {
-    const a = hull[i]!;
-    const b = hull[(i + 1) % hull.length]!;
-    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    let u0 = Infinity;
-    let u1 = -Infinity;
-    let v0 = Infinity;
-    let v1 = -Infinity;
-    for (const p of hull) {
-      const u = p[0] * c + p[1] * s;
-      const v = -p[0] * s + p[1] * c;
-      if (u < u0) u0 = u;
-      if (u > u1) u1 = u;
-      if (v < v0) v0 = v;
-      if (v > v1) v1 = v;
-    }
-    const area = (u1 - u0) * (v1 - v0);
-    // Prefer square-to-the-plan rectangles when areas tie (most gear is).
-    const tie = Math.abs(area - best.area) < best.area * 1e-6;
-    const squarer = Math.abs(Math.sin(angle * 2)) < Math.abs(Math.sin(best.angle * 2));
-    if (best.area === Infinity || area < best.area - best.area * 1e-6 || (tie && squarer)) {
-      const um = (u0 + u1) / 2;
-      const vm = (v0 + v1) / 2;
-      best = { area, cx: um * c - vm * s, cy: um * s + vm * c, angle, len: u1 - u0, wid: v1 - v0 };
-    }
-  }
-  return { cx: best.cx, cy: best.cy, angle: best.angle, len: best.len, wid: best.wid };
-}
+export { convexHull, minAreaRect, type Rect };
 
 function pointsOf(prim: ScenePrimitive): P[] {
   const out: P[] = [];
@@ -429,8 +363,10 @@ function circleCentres(item: RawItem): P[] {
   return out;
 }
 
-const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'speaker', 'subwoofer', 'podium']);
+const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium']);
 // Lights light the stage, so they aim at it like cameras and projectors do.
+/** Stage monitors: foldback and floor wedges aim at the stage, not the house. */
+const FOLDBACK = /\bfold\s*-?\s*back\b|\bwedges?\b|\bstage\s*monitor\b/i;
 const FACES_STAGE = new Set<GearKind>(['confidence-monitor', 'camera', 'projector', 'mixer', 'lighting-console', 'moving-light', 'par-light', 'ellipsoidal', 'light-tree']);
 
 export function readRoom(scene: Scene): Room3D {
@@ -461,7 +397,12 @@ export function readRoom(scene: Scene): Room3D {
     (s) => (s.kind === 'table-round' || s.kind === 'table-rect') && !/\bcart\b|\bhigh\s*boy|\bcocktail\b/i.test(s.name) && Math.max(s.rect.len, s.rect.wid) >= 40 * IN,
   );
   const stageLike = shaped.filter((s) => s.kind === 'riser' || s.kind === 'screen' || s.kind === 'podium');
-  const stage = centroid(stageLike.filter((s) => s.kind === 'riser').length ? stageLike.filter((s) => s.kind === 'riser') : stageLike);
+  // The stage is the biggest deck: averaging every riser let camera decks at
+  // the back of the house and small LED bases drag the aim point into the
+  // front rows.
+  const deckList = stageLike.filter((s) => s.kind === 'riser');
+  const biggest = deckList.reduce<(typeof deckList)[number] | null>((a, r) => (!a || r.rect.len * r.rect.wid > a.rect.len * a.rect.wid ? r : a), null);
+  const stage: P | null = biggest ? [biggest.rect.cx, biggest.rect.cy] : centroid(stageLike);
   // Chairs on a riser are panel seats: they face the audience, and they are
   // not part of it.
   const decks = shaped.filter((s) => s.kind === 'riser');
@@ -496,9 +437,30 @@ export function readRoom(scene: Scene): Room3D {
   }
   const roomMid: P = Number.isFinite(minX) ? [(minX + maxX) / 2, (minY + maxY) / 2] : [0, 0];
 
+  // Theatre rows: a chair's nearest neighbour sits beside it, so the row runs
+  // that way and the chair faces across it, toward the stage. Aiming straight
+  // at the stage turned aisle and side-section chairs sideways (Bentley
+  // Cesium: 240 of 460 chairs).
+  const chairs = shaped.filter((c) => c.kind === 'chair' && !panel.has(c.id));
+  const rowDir = new Map<number, number>();
+  for (const c of chairs) {
+    let best: (typeof chairs)[number] | null = null;
+    let bestD = 30 * IN; // within 30 inches
+    for (const o of chairs) {
+      if (o === c) continue;
+      const dd = Math.hypot(o.rect.cx - c.rect.cx, o.rect.cy - c.rect.cy);
+      if (dd < bestD) {
+        bestD = dd;
+        best = o;
+      }
+    }
+    if (best) rowDir.set(c.id, Math.atan2(best.rect.cy - c.rect.cy, best.rect.cx - c.rect.cx));
+  }
+
   const items: Item3D[] = shaped.map((s) => {
     const { rect } = s;
     let target: P | null = null;
+    let inRow = false;
     if (s.kind === 'chair' && panel.has(s.id)) {
       target = audience ?? roomMid;
     } else if (s.kind === 'chair') {
@@ -511,7 +473,13 @@ export function readRoom(scene: Scene): Room3D {
           target = [t.rect.cx, t.rect.cy];
         }
       }
-      if (!target) target = stage;
+      if (!target) {
+        target = stage;
+        inRow = rowDir.has(s.id);
+      }
+    } else if (s.kind === 'speaker' && FOLDBACK.test(s.name)) {
+      // Foldback and wedges are for the people on stage: they point back at it.
+      target = stage ?? roomMid;
     } else if (FACES_AUDIENCE.has(s.kind)) {
       target = audience ?? roomMid;
     } else if (FACES_STAGE.has(s.kind)) {
@@ -521,16 +489,38 @@ export function readRoom(scene: Scene): Room3D {
     // points closest at the target. Without one, the front is the long side.
     let sides = [rect.angle + Math.PI / 2, rect.angle - Math.PI / 2, rect.angle, rect.angle + Math.PI];
     // A screen or panel drawn as a thin bar shows its picture on a long side,
-    // even when the audience sits off to one end of it.
-    if ((s.kind === 'screen' || s.kind === 'flat-panel') && Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid)) {
+    // even when the audience sits off to one end of it. A deeply curved LED
+    // wall (one item, its plan a band bent round) can be nearly as deep as it
+    // is wide, but its picture still faces off a long side.
+    const curvedLed = s.kind === 'led-wall' && ledCurveFromName(s.name) != null;
+    if ((s.kind === 'screen' || s.kind === 'flat-panel' || s.kind === 'led-wall') && (curvedLed || Math.max(rect.len, rect.wid) > 2 * Math.min(rect.len, rect.wid))) {
       sides = rect.len >= rect.wid ? sides.slice(0, 2) : sides.slice(2);
     }
+    if (inRow) {
+      const row = rowDir.get(s.id)!;
+      const across = sides.filter((a) => Math.abs(Math.cos(a - row)) < 0.5);
+      if (across.length) sides = across;
+    }
     let facing = sides[0]!;
-    if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
+    // A chair's or a step unit's saved turn says where its front is, the same
+    // as the 2D plan draws it (unturned, both face up the page). Guess only
+    // when there is none, or when it doesn't line up with the outline (some
+    // early AI-built plans saved the turn mirrored). Steps set at 45 degrees in
+    // a stage corner otherwise climbed from the side nearest the audience.
+    const planFront = s.kind === 'chair' || s.kind === 'stairs' ? chairFrontFromTurn(scene.turns?.[s.id], rect.angle) : null;
+    // Gear that faces the audience or the stage picks its front as if it were
+    // unturned, then keeps the turn it was given. Picking the side nearest the
+    // target after the turn undid any turn of 45 degrees or more: a speaker
+    // turned 90 degrees in 3D snapped straight back.
+    const turn = scene.turns?.[s.id];
+    const shift = s.kind !== 'chair' && s.kind !== 'stairs' && turn != null && Number.isFinite(turn) ? turn : 0;
+    if (planFront != null) {
+      facing = planFront;
+    } else if (target && Math.hypot(target[0] - rect.cx, target[1] - rect.cy) > 1) {
       const want = Math.atan2(target[1] - rect.cy, target[0] - rect.cx);
       let bestDiff = Infinity;
       for (const a of sides) {
-        const diff = Math.abs(Math.atan2(Math.sin(a - want), Math.cos(a - want)));
+        const diff = Math.abs(Math.atan2(Math.sin(a - shift - want), Math.cos(a - shift - want)));
         if (diff < bestDiff) {
           bestDiff = diff;
           facing = a;
@@ -562,6 +552,7 @@ export function readRoom(scene: Scene): Room3D {
       w,
       d,
       facing,
+      ...(planFront != null ? { turnFromPlan: true } : {}),
       outline: convexHull(s.pts).map(([x, y]) => [x - rect.cx, y - rect.cy] as P),
     };
   });
@@ -981,4 +972,54 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
     }
   }
   return runs;
+}
+
+/**
+ * The columns of curved LED walls that carry a truss tower: same-named narrow
+ * LED pieces are one wall; walked end to end, every third column gets one
+ * (about every 5 ft on 500mm cabinets), the first and last included.
+ */
+export function ledTowerColumns(items: Item3D[]): Set<number> {
+  const out = new Set<number>();
+  const walls = new Map<string, Item3D[]>();
+  for (const it of items) {
+    // A one-piece curved wall (its name carries the curve) draws its own towers.
+    if (it.kind !== 'led-wall' || it.w >= 47 * IN || ledCurveFromName(it.name) != null) continue;
+    walls.set(it.name, [...(walls.get(it.name) ?? []), it]);
+  }
+  for (const list of walls.values()) {
+    // Two walls can share a name (SL and SR wings): split into chains of
+    // pieces that touch.
+    const left = new Set(list);
+    while (left.size) {
+      const chain: Item3D[] = [left.values().next().value!];
+      left.delete(chain[0]!);
+      for (let i = 0; i < chain.length; i++) {
+        for (const o of [...left]) {
+          if (Math.hypot(o.x - chain[i]!.x, o.y - chain[i]!.y) <= Math.max(o.w, chain[i]!.w) * 1.6) {
+            chain.push(o);
+            left.delete(o);
+          }
+        }
+      }
+      // Order along the chain from one end: the piece furthest from the middle.
+      const cx = chain.reduce((a, it) => a + it.x, 0) / chain.length;
+      const cy = chain.reduce((a, it) => a + it.y, 0) / chain.length;
+      let end = chain[0]!;
+      for (const it of chain) if (Math.hypot(it.x - cx, it.y - cy) > Math.hypot(end.x - cx, end.y - cy)) end = it;
+      const ordered = [end];
+      const rest = new Set(chain.filter((it) => it !== end));
+      while (rest.size) {
+        const last = ordered[ordered.length - 1]!;
+        let next: Item3D | null = null;
+        for (const it of rest) if (!next || Math.hypot(it.x - last.x, it.y - last.y) < Math.hypot(next.x - last.x, next.y - last.y)) next = it;
+        ordered.push(next!);
+        rest.delete(next!);
+      }
+      ordered.forEach((it, i) => {
+        if (i % 3 === 0 || i === ordered.length - 1) out.add(it.id);
+      });
+    }
+  }
+  return out;
 }

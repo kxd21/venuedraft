@@ -144,6 +144,18 @@ const run = resolvePatches(
 );
 check('linked run sets the length', run[0]!.source === 'run' && run[0]!.needFt === 66 && run[0]!.pullName === "SDI HD- 75'");
 
+const loose = resolvePatches(
+  { cables: [{ id: 'l', type: 'SDI', from: { item: 'ATEM 2 M/E Constellation HD', port: 'AUX 1' }, to: { item: 'Monitor', port: '' } }] },
+  [
+    { key: 'sw@1', nodeId: 1, name: 'Blackmagic ATEM 2 M/E Constellation HD Switcher', xFt: 0, yFt: 0 },
+    { key: 'sw@2', nodeId: 2, name: 'Blackmagic ATEM 2 M/E Constellation HD Switcher Rack Package', xFt: 0, yFt: 0 },
+    { key: 'm@1', nodeId: 3, name: '27" Monitor', xFt: 10, yFt: 0 },
+  ],
+  [],
+);
+check('a plan name holding the device name matches, shortest first', loose[0]!.fromGear?.key === 'sw@1');
+check('"Monitor" also matches 27" Monitor by whole word', loose[0]!.toGear?.key === 'm@1');
+
 const lines = cablePullLines(resolved);
 check('pull lines group by stock name', lines.find((l) => l.name === "HDMI HD - 5' - 15'")?.count === 2);
 check('pull lines order HDMI before SDI', lines[0]!.type === 'HDMI');
