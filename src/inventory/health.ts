@@ -29,6 +29,12 @@ export interface InventoryHealthReport {
   insertMissing: string[];
   /** Short lines for status / notice copy. */
   issues: string[];
+  /**
+   * Items someone should look at, each with why: no size, no shape to place,
+   * or a symbol file that has gone missing. The Inventory view's "Needs a
+   * look" filter lists exactly these.
+   */
+  needsLook: Array<{ id: string; reasons: string[] }>;
   ok: boolean;
 }
 
@@ -52,17 +58,24 @@ export function inventoryHealth(inventory: Inventory): InventoryHealthReport {
   let deadSymbolPaths = 0;
   let elevations = 0;
   let boxLikeOutlines = 0;
+  const needsLook: Array<{ id: string; reasons: string[] }> = [];
 
   for (const item of inventory.items) {
     const view = item.view ?? classify(item.name).view;
     if (view !== 'plan') elevations++;
+    const reasons: string[] = [];
 
     const liveSymbol = !!(item.symbolPath && existsSync(item.symbolPath));
+    const deadBefore = deadSymbolPaths;
     if (item.symbolPath && !liveSymbol && !item.symbolAsset?.relativePath) deadSymbolPaths++;
     else if (item.symbolPath && !liveSymbol && item.symbolAsset) {
       // Relative asset not hydrated yet — count only if no traced fallback.
       if (!item.tracedIcon?.paths?.length) deadSymbolPaths++;
     }
+    if (deadSymbolPaths > deadBefore) reasons.push('Symbol file missing');
+    if (view === 'plan' && !isListOnly(item) && (!item.width || !item.height)) reasons.push('No size');
+    if (view === 'plan' && !isListOnly(item) && !hasOutline(item)) reasons.push('No shape');
+    if (reasons.length) needsLook.push({ id: item.id, reasons });
 
     if (hasOutline(item)) {
       if (view === 'plan') placeable++;
@@ -121,6 +134,7 @@ export function inventoryHealth(inventory: Inventory): InventoryHealthReport {
     insertTotal: coverage.total,
     insertMissing: coverage.missing,
     issues,
+    needsLook,
     ok: issues.length === 0 || (seatingReady && missingOutline === 0 && deadSymbolPaths === 0),
   };
 }

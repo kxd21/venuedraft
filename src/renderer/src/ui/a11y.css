@@ -1,0 +1,155 @@
+/*
+ * Accessibility sweep (usability audit, package F). Loaded last.
+ *
+ * Nothing here is truncated: a label a user cannot read in full is a label
+ * they have to guess. Text is 12 px or larger everywhere (the sizes
+ * themselves were raised in each stylesheet).
+ */
+
+/* Two fields side by side in the inspector are about 97 px each. The label
+   used to share that row with the value ("Chairs per t", and no room left for
+   the number). Now the label sits above its value. */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field:has(> label) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  row-gap: 0;
+  min-height: 46px;
+  padding-top: 5px;
+  padding-bottom: 3px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field > label {
+  overflow: visible;
+  color: var(--ds-muted-fg);
+  font-size: 12px;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field > :is(input, select) {
+  height: 22px !important;
+  min-height: 0 !important;
+  text-align: left;
+  text-align-last: left;
+}
+
+/* Gear names wrap to a second line instead of ending in "…": three rows that
+   all read "L-Acoustics Kiv…" cannot be told apart. */
+:is(.app, :root)[data-theme]:not(#vd) .add-item-row .add-item-copy > .fname {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  line-height: 1.25;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .add-item-row .palette-place {
+  height: auto;
+  min-height: 34px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+/* A search result names its group in words beside the color dot. */
+.add-item-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ds-muted-fg);
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.add-item-group .palette-group-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+/* Helper lines wrap rather than clip. */
+:is(.app, :root)[data-theme]:not(#vd) .background-layer-title small {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+/* Both pills in a pair stay the same height when one label wraps. */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row:has(> .field) {
+  align-items: stretch;
+}
+
+/* A dropdown needs the full row to show its choice ("Left → right"). */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .selected-item-section .field-row > .field:has(.vd-select-face) {
+  grid-column: 1 / -1;
+}
+
+/* Layer names show in full. */
+:is(.app, :root)[data-theme]:not(#vd) .layer-copy strong {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+/* ── Package C: calm canvas ─────────────────────────────────────────────
+   Snap keeps one slot (right after the tool name) whatever is selected, and
+   a single open plan is closed from the title bar instead of a tab row. */
+.app[data-theme] .tool-options-snap-label {
+  flex: none;
+  color: var(--sh-ink-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.app[data-theme] .toolbar .titlebar-doc .titlebar-close-plan {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  margin-inline-start: 6px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--sh-ink-3);
+  font-size: 15px;
+  line-height: 1;
+  -webkit-app-region: no-drag;
+}
+.app[data-theme] .toolbar .titlebar-doc .titlebar-close-plan:hover:not(:disabled) {
+  background: var(--sh-fill-2);
+  color: var(--sh-ink);
+}
+.app[data-theme] .statusbar .status-context {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Seating is a side panel: the plan stays in view and in reach, so a change
+   to chairs or tables shows on the plan as it is made. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window-backdrop {
+  place-items: stretch end;
+  padding: 92px 10px 40px;
+  background: none;
+  backdrop-filter: none;
+  pointer-events: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .seating-window {
+  width: min(460px, calc(100vw - 120px));
+  min-width: 380px;
+  height: auto;
+  min-height: 0;
+  resize: none;
+  pointer-events: auto;
+  box-shadow: 0 10px 34px rgba(13, 13, 13, 0.2);
+}
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-intent-card :is(span, small, strong) {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}

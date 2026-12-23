@@ -23,7 +23,7 @@
 
 import type { Point, RVDocument, RVNode } from './rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from './rv.js';
-import { addRoot, appendChild, duplicateNode, moveNode, recolorNode, type DocumentIndex, type EditResult } from './edit.js';
+import { addRoot, appendChild, duplicateNode, moveNode, recolorNode, rotateNode, type DocumentIndex, type EditResult } from './edit.js';
 import { boxOutline, circleOutline, createShape, doorOutline, doorSwingFromName, quarterCircleOutline } from './synthesize.js';
 import { libraryOutline, readLibrary } from './library.js';
 import { planBody } from './plan-skeleton.js';
@@ -307,6 +307,11 @@ export function placeGear(
   // The clone is the object created directly after the template.
   const copy = findById(doc, result.created[0]);
   if (!copy) return { ok: false, reason: 'the new item could not be located after insertion' };
+
+  // The template may already be turned, and every caller turns what it gets
+  // from 0 degrees. Without this the second chair of a turned bank came out
+  // turned twice: a bank set to face down the page faced back up it.
+  if (copy.angle) rotateNode(doc, copy, copy.angle);
 
   const anchor = copy.points[0] ?? {
     x: (copy.bounds.left + copy.bounds.right) / 2,

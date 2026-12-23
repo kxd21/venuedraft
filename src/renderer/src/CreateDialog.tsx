@@ -81,6 +81,7 @@ interface Props {
     parts?: { includeStage?: boolean; includeSeating?: boolean; includeGear?: boolean },
   ) => void;
   onImportKit?: () => void;
+  onBrowseTemplates?: () => void;
   onExportRecipe?: () => void;
   onSaveAsKit?: (name: string) => void;
   kitNameSuggestion?: string;
@@ -137,6 +138,7 @@ export default function CreateDialog({
   onRefreshKits,
   onApplyKit,
   onImportKit,
+  onBrowseTemplates,
   onExportRecipe,
   onSaveAsKit,
   kitNameSuggestion,
@@ -246,6 +248,7 @@ export default function CreateDialog({
           onRefreshKits={onRefreshKits}
           onApplyKit={onApplyKit}
           onImportKit={onImportKit}
+          onBrowseTemplates={onBrowseTemplates}
           onExportRecipe={onExportRecipe}
           onSaveAsKit={onSaveAsKit}
           kitNameSuggestion={kitNameSuggestion}

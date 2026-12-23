@@ -7,7 +7,7 @@
  * The same checks run in the old-shows survey and in `npm test`, so a change
  * that brings back loose drape or backward chairs shows up in both.
  */
-import type { Room3D, Item3D } from './placement.js';
+import type { Room3D, Item3D, DrapeRun } from './placement.js';
 import { isPlanOnlySymbol } from './recipes.js';
 import { LED_DEPTH, arcCentreLine, arcSag, ledCurveFromName } from '../../../format/led.js';
 
@@ -47,6 +47,16 @@ export interface StackedPair {
 }
 
 const FT = 120;
+/** A drape end this close to a wall, stage, screen or other drape is not floating. */
+const ANCHOR = 3 * FT;
+const LOOSE_KINDS = new Set(['chair', 'door', 'person', 'plant', 'generic', 'mic-stand']);
+function segDist(p: [number, number], a: [number, number], b: [number, number]): number {
+  const dx = b[0] - a[0];
+  const dy = b[1] - a[1];
+  const l2 = dx * dx + dy * dy || 1;
+  const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2));
+  return Math.hypot(p[0] - a[0] - dx * t, p[1] - a[1] - dy * t);
+}
 const dist = (a: Item3D, b: Item3D) => Math.hypot(a.x - b.x, a.y - b.y);
 
 /** Dining and classroom tables chairs pull up to: not carts or cocktail rounds. */
@@ -190,14 +200,29 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
   const issues: HealthIssue[] = [];
   const byId = new Map(room.items.map((it) => [it.id, it]));
 
-  // Drape: a section that joins no other stands alone, floating in the room.
+  // Drape: a section that joins no other, and touches nothing, floats in the
+  // room. A single 12 ft panel hiding a wall, flanking a screen, closing off a
+  // stage or running into another line (Scott's plans have thousands) is fine.
+  const anchors = (run: DrapeRun, p: P): boolean => {
+    for (const o of room.drapes) {
+      if (o === run) continue;
+      for (let k = 0; k < o.joints.length - 1; k++) if (segDist(p, o.joints[k]!, o.joints[k + 1]!) <= ANCHOR) return true;
+    }
+    for (const w of [...room.walls, ...room.partitions]) if (segDist(p, [w.x0, w.y0], [w.x1, w.y1]) <= ANCHOR) return true;
+    for (const it of room.items) {
+      if (LOOSE_KINDS.has(it.kind) || it.kind.startsWith('table') || it.kind === 'desk') continue;
+      if (Math.hypot(p[0] - it.x, p[1] - it.y) - Math.max(it.w, it.d) / 2 <= ANCHOR) return true;
+    }
+    return false;
+  };
   let sections = 0;
   let lone = 0;
   for (const run of room.drapes) {
     sections += run.sectionIds.length;
     if (run.sectionIds.length !== 1) continue;
-    lone++;
     const [a, b] = [run.joints[0]!, run.joints[run.joints.length - 1]!];
+    if (anchors(run, a) || anchors(run, b)) continue;
+    lone++;
     issues.push({
       check: 'drape',
       ids: [...run.sectionIds],

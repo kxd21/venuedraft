@@ -153,6 +153,21 @@ import {
 } from '../format/floors.js';
 import { companionPathFor, loadCompanion, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
+import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
+import {
+  cablePullLines,
+  patchColor,
+  parsePatchList,
+  resolvePatches,
+  type CablePullLine,
+  type LengthSource,
+  type PatchCable,
+  type PatchDevice,
+  type PatchList,
+  type PlanGear,
+  type PlanRun,
+  type StockItem,
+} from '../format/patch.js';
 import type { Scene } from '../format/scene.js';
 
 // ---------------------------------------------------------------------------
@@ -397,6 +412,8 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
     !!companion.showBrief ||
     !!companion.savedViews?.length ||
     !!companion.seatPins?.length ||
+    !!companion.patches?.cables.length ||
+    !!companion.patches?.devices?.length ||
     !!companion.floors?.length ||
     companion.overrides.length > 0 ||
     companion.library.length > 0;
@@ -2132,6 +2149,12 @@ export function setElevations(
  */
 export function overrideKeysById(session: Session): Map<number, string> | null {
   const keys = new Set((state.companion?.overrides ?? []).map((o) => o.key));
+  // Patch cables pinned to an item, or to a drawn run, follow it too.
+  for (const c of state.companion?.patches?.cables ?? []) {
+    if (c.from.key) keys.add(c.from.key);
+    if (c.to.key) keys.add(c.to.key);
+    if (c.runKey) keys.add(c.runKey);
+  }
   if (!keys.size) return null;
   const out = new Map<number, string>();
   for (const item of placedItems(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
@@ -2146,6 +2169,11 @@ export function rekeyOverrides(session: Session, before: Map<number, string>): n
   for (const [id, oldKey] of before) {
     const newKey = now.get(id);
     if (!newKey || newKey === oldKey) continue;
+    for (const c of companion.patches?.cables ?? []) {
+      if (c.from.key === oldKey) c.from.key = newKey;
+      if (c.to.key === oldKey) c.to.key = newKey;
+      if (c.runKey === oldKey) c.runKey = newKey;
+    }
     const override = companion.overrides.find((o) => o.key === oldKey);
     if (!override) continue;
     companion.overrides = companion.overrides.filter((o) => o.key !== newKey);
@@ -2576,6 +2604,8 @@ export interface ReportOptions {
   revision?: string;
   /** Stock levels by item name, for the allocation section. */
   owned?: Array<{ name: string; quantity: number }>;
+  /** The shop's inventory names, so patch cables count as its own cables. */
+  stock?: StockItem[];
   /** A screen to check sightlines against. */
   screen?: {
     x: number;
@@ -2597,7 +2627,7 @@ export function planReport(session: Session, options: ReportOptions): string {
 
   let allocation: Allocation[] | undefined;
   if (options.owned?.length) {
-    allocation = allocate(items, new Map(options.owned.map((o) => [o.name, o.quantity])));
+    allocation = planAllocation(session, options.owned, options.stock ?? []).lines;
   }
 
   let seating: SeatingSolution | undefined;
@@ -3028,12 +3058,233 @@ export function planLoad(session: Session): ReturnType<typeof summariseLoad> {
 export function planAllocation(
   session: Session,
   owned: Array<{ name: string; quantity: number }>,
+  /** The shop's inventory, so patch cables count as its own cable names (SDI HD- 50'). */
+  stock: StockItem[] = [],
 ): { lines: Allocation[]; summary: ReturnType<typeof summariseAllocation> } {
-  const items = itemsToBring(placedItems(session.loaded.document));
-  const lines = allocate(items, new Map(owned.map((o) => [o.name, o.quantity])));
+  const cables = patchPullItems(session, stock);
+  const items = [...itemsToBring(placedItems(session.loaded.document)), ...cables];
+  // A cable is never "an area", whatever its name says.
+  const lines = allocate(items, new Map(owned.map((o) => [o.name, o.quantity])), { literal: cables.map((i) => i.name) });
   return { lines, summary: summariseAllocation(lines) };
 }
 
+/* ── Cable mode: the patch list ──────────────────────────────────────────── */
+
+/** One patch cable as the panel and the plan overlay show it. */
+export interface PatchRow {
+  id: string;
+  /** Placed items each end landed on (ids in this parse), when they are on the plan. */
+  fromId: number | null;
+  toId: number | null;
+  fromKey: string | null;
+  toKey: string | null;
+  needFt: number | null;
+  source: LengthSource;
+  stockFt: number | null;
+  pullName: string;
+  guessed: boolean;
+  /** The run drawn in Cable mode: flat [x0, y0, x1, y1, …] in plan units. */
+  route: number[] | null;
+}
+
+export interface PatchReport {
+  cables: PatchCable[];
+  devices: PatchDevice[];
+  rows: PatchRow[];
+  pull: CablePullLine[];
+  /** Names of things placed on the plan, for linking a device by hand. */
+  planNames: string[];
+  /** Drawn cable runs a cable can take its length from. */
+  runs: Array<{ key: string; id: number; name: string; lengthFt: number }>;
+  /** Lengths along the drawn runs ('route', the default) or straight-line estimates. */
+  measure: 'route' | 'direct';
+}
+
+/**
+ * Where Cable mode draws each cable: square runs round gear and seating,
+ * bundled (format/patch-routes.ts). Kept until the plan or the set of
+ * cable pairs changes, since a pass over a big room takes a moment.
+ */
+/**
+ * How much each discipline is in a cable's way, per 2 ft crossed (plain
+ * floor is 1; anything else is 8). Truss and lights hang overhead; cable
+ * runs under drape and under or along a stage; it should not cross the
+ * audience.
+ */
+const PATCH_ROUTE_WEIGHTS: Record<string, number> = {
+  rigging: 0,
+  lighting: 0,
+  // Cable runs under drape and pipe along a wall.
+  drape: 0.5,
+  power: 2,
+  staging: 2,
+  seating: 12,
+};
+
+let patchRouteCache: { scene: unknown; signature: string; routes: Map<string, RoutePath> } | null = null;
+
+function patchRoutes(session: Session, lines: RouteLine[]): Map<string, RoutePath> {
+  const signature = lines.map(routeKey).sort().join(',');
+  if (patchRouteCache && patchRouteCache.scene === session.scene && patchRouteCache.signature === signature) {
+    return patchRouteCache.routes;
+  }
+  const bounds = new Map<number, RouteBounds>();
+  const walls = new Set<number>();
+  const weights = new Map<number, number>();
+  const overhead = new Set<number>();
+  for (const p of session.scene.primitives) {
+    // Labels and dimensions are not in a cable's way.
+    if (p.type === 'text' || p.type === 'dimension' || p.discipline === 'annotation' || p.discipline === 'measurements') continue;
+    if (p.pts.length < 2) continue;
+    let b = bounds.get(p.selectId);
+    for (let i = 0; i + 1 < p.pts.length; i += 2) {
+      const x = p.pts[i]!;
+      const y = p.pts[i + 1]!;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      if (!b) bounds.set(p.selectId, (b = { minX: x, minY: y, maxX: x, maxY: y }));
+      else {
+        b.minX = Math.min(b.minX, x);
+        b.minY = Math.min(b.minY, y);
+        b.maxX = Math.max(b.maxX, x);
+        b.maxY = Math.max(b.maxY, y);
+      }
+    }
+    if (p.discipline === 'architecture' && (p.type === 'line' || p.type === 'polyline')) walls.add(p.selectId);
+    // Cable runs under a table, not through the rows of chairs.
+    const weight =
+      p.discipline === 'seating' && !/chair|stool|bench|sofa|couch|lounge|seat/i.test(p.owner ?? '')
+        ? PATCH_ROUTE_WEIGHTS.staging
+        : PATCH_ROUTE_WEIGHTS[p.discipline];
+    if (weight != null) weights.set(p.selectId, weight);
+    if (p.discipline === 'lighting' || p.discipline === 'rigging') overhead.add(p.selectId);
+  }
+  // Truss to truss and light to light: the cable runs along the rig, over
+  // everything on the floor, square to the room.
+  const flown = lines.filter((l) => overhead.has(l.fromId) && overhead.has(l.toId));
+  const routes = routePatchLines(
+    lines.filter((l) => !flown.includes(l)),
+    bounds,
+    UNITS_PER_FOOT,
+    walls,
+    weights,
+  );
+  const centre = (id: number) => {
+    const b = bounds.get(id);
+    return b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : null;
+  };
+  for (const l of flown) {
+    const a = centre(l.fromId);
+    const b = centre(l.toId);
+    if (a && b) routes.set(routeKey(l), [a, { x: b.x, y: a.y }, b]);
+  }
+  patchRouteCache = { scene: session.scene, signature, routes };
+  return routes;
+}
+
+const routeFeet = (path: RoutePath): number => {
+  let total = 0;
+  for (let i = 1; i < path.length; i++) total += Math.abs(path[i]!.x - path[i - 1]!.x) + Math.abs(path[i]!.y - path[i - 1]!.y);
+  return total / UNITS_PER_FOOT;
+};
+
+/** Placed gear and drawn runs, in feet, for the patch resolver. */
+function patchPlanInputs(session: Session): { gear: PlanGear[]; runs: PlanRun[] } {
+  const gear: PlanGear[] = [];
+  const runs: PlanRun[] = [];
+  // Heights set by hand (flown arrays, lifted gear) win over the shape's own.
+  const lifted = new Map<string, number>();
+  for (const o of state.companion?.overrides ?? []) if (o.elevation != null && o.elevation >= 0) lifted.set(o.key, o.elevation);
+  for (const item of placedItems(session.loaded.document)) {
+    const match = /~([\d.]+) ft as drawn/.exec(item.spec.notes ?? '');
+    if (match) {
+      runs.push({ key: item.key, nodeId: item.nodeId, name: item.name, lengthFt: Number(match[1]) });
+      continue;
+    }
+    const elevation = lifted.get(item.key) ?? item.elevation;
+    const elevFt = elevation > 0 ? elevation / UNITS_PER_FOOT : 0;
+    gear.push({ key: item.key, nodeId: item.nodeId, name: item.name, xFt: item.x / UNITS_PER_FOOT, yFt: item.y / UNITS_PER_FOOT, elevFt });
+  }
+  return { gear, runs };
+}
+
+export function planPatchList(): PatchList {
+  return state.companion?.patches ?? { cables: [] };
+}
+
+/** Every patch cable matched to the plan, with its length and the stock cable to pull. */
+export function planPatchReport(session: Session, inventory: StockItem[] = []): PatchReport {
+  const list = planPatchList();
+  const { gear, runs } = patchPlanInputs(session);
+  // Pass 1 matches the ends; pass 2 measures each pair along its drawn run.
+  const first = resolvePatches(list, gear, runs, inventory);
+  const pairs = new Map<string, RouteLine>();
+  for (const r of first) {
+    if (!r.fromGear || !r.toGear) continue;
+    const line = { fromId: r.fromGear.nodeId, toId: r.toGear.nodeId, color: patchColor(r.cable.type) };
+    pairs.set(routeKey(line), line);
+  }
+  const routes = pairs.size ? patchRoutes(session, [...pairs.values()]) : new Map<string, RoutePath>();
+  const measure = list.measure === 'direct' ? 'direct' : 'route';
+  const resolved =
+    measure === 'route' && routes.size
+      ? resolvePatches(list, gear, runs, inventory, (a, b, type) => {
+          const path = routes.get(routeKey({ fromId: a.nodeId, toId: b.nodeId, color: patchColor(type) }));
+          return path && path.length > 1 ? routeFeet(path) : null;
+        })
+      : first;
+  return {
+    cables: list.cables,
+    devices: list.devices ?? [],
+    rows: resolved.map((r) => {
+      const path =
+        r.fromGear && r.toGear
+          ? routes.get(routeKey({ fromId: r.fromGear.nodeId, toId: r.toGear.nodeId, color: patchColor(r.cable.type) }))
+          : undefined;
+      return {
+        id: r.cable.id,
+        fromId: r.fromGear?.nodeId ?? null,
+        toId: r.toGear?.nodeId ?? null,
+        fromKey: r.fromGear?.key ?? null,
+        toKey: r.toGear?.key ?? null,
+        needFt: r.needFt,
+        source: r.source,
+        stockFt: r.stockFt,
+        pullName: r.pullName,
+        guessed: r.guessed,
+        route: path ? path.flatMap((p) => [p.x, p.y]) : null,
+      };
+    }),
+    pull: cablePullLines(resolved),
+    planNames: [...new Set(gear.map((g) => g.name))].sort((a, b) => a.localeCompare(b)),
+    runs: runs.map((r) => ({ key: r.key, id: r.nodeId, name: r.name, lengthFt: r.lengthFt })),
+    measure,
+  };
+}
+
+/** Replaces the plan's patch list (the caller runs this inside applyEdit, sidecar only). */
+export function setPatchList(session: Session, value: unknown, units: UnitSystem): ModelEdit & { list?: PatchList } {
+  // Edits that leave measure out keep the plan's choice.
+  const keep = state.companion?.patches?.measure;
+  const given = value && typeof value === 'object' && 'measure' in value;
+  const next = parsePatchList(given || !keep ? value : { ...(value as object), measure: keep });
+  if (!state.companion) {
+    if (!next) return { ok: true, list: { cables: [] } };
+    state.companion = createCompanion(session.loaded.document, units);
+  }
+  if (next) state.companion.patches = next;
+  else delete state.companion.patches;
+  return { ok: true, list: next ?? { cables: [] } };
+}
+
+/** Cable lines for the pull sheet, as pseudo-placements allocate() can count. */
+export function patchPullItems(session: Session, inventory: StockItem[]): Array<{ name: string; estimated: boolean }> {
+  if (!state.companion?.patches?.cables.length) return [];
+  const out: Array<{ name: string; estimated: boolean }> = [];
+  for (const line of planPatchReport(session, inventory).pull) {
+    for (let i = 0; i < line.count; i++) out.push({ name: line.name, estimated: i < line.estimated || line.stockFt == null });
+  }
+  return out;
+}
 
 /* ── Floors (multi-level plans) ──────────────────────────────────────────── */
 

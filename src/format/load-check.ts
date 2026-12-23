@@ -444,6 +444,8 @@ export function kindOf(name: string, category?: Category): Category | undefined 
   if (/\b(speaker|kiva|line array|sub)\b/.test(n)) return 'speaker';
   if (/\b(screen|fastfold)\b/.test(n)) return 'screen';
   if (/\b(truss)\b/.test(n)) return 'truss';
+  // Room Viewer's stock chair is named by its footprint: `Standard 18"x18"`.
+  if (/^\s*(standard\s+)?\d+\s*["”]?\s*x\s*\d+\s*["”]\s*(-\s*no detail)?\s*$/.test(n)) return 'chair';
   return category;
 }
 
@@ -472,6 +474,9 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
     both('drape', 'screen') ||
     both('truss', 'truss-base') ||
     both('riser', 'stairs') ||
+    // A backdrop runs along the stage's upstage edge and often laps over it.
+    both('riser', 'drape') ||
+    both('riser', 'drape-upright') ||
     a.category === 'door' ||
     b.category === 'door' ||
     ELEVATION_SYMBOL.test(a.name) ||
@@ -480,6 +485,12 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
 }
 
 export type Relation = 'rests-on' | 'hangs-from';
+
+const centerInside = (inner: SpatialItem, outer: SpatialItem): boolean => {
+  const cx = (inner.minX + inner.maxX) / 2;
+  const cy = (inner.minY + inner.maxY) / 2;
+  return cx >= outer.minX && cx <= outer.maxX && cy >= outer.minY && cy <= outer.maxY;
+};
 
 /** Does `upper` sit on, or hang from, `support`? */
 export function supportRelation(upper: SpatialItem, support: SpatialItem): Relation | null {
@@ -491,6 +502,18 @@ export function supportRelation(upper: SpatialItem, support: SpatialItem): Relat
   // on lifts, towers and decks: a light hung under it is not holding it up.
   const trussHolder = support.category === 'lift' || support.category === 'truss-base' || support.category === 'riser';
   if (upper.category === 'truss' && !trussHolder) return null;
+  // Gear drawn on a stage with no height of its own stands on the deck (the
+  // podium on the stage), as long as most of it is over the deck.
+  if (
+    support.category === 'riser' &&
+    upper.category !== 'riser' &&
+    upper.category !== 'stairs' &&
+    upper.bottom <= INCH &&
+    support.top > INCH &&
+    centerInside(upper, support)
+  ) {
+    return 'rests-on';
+  }
   if (Math.abs(upper.bottom - support.top) <= tolerance && support.top > INCH) return 'rests-on';
   // A fixture or speaker hung under truss.
   if ((support.category === 'truss' || support.category === 'light-batten') && Math.abs(upper.top - support.bottom) <= tolerance) {
@@ -514,6 +537,11 @@ export interface Conflict {
   /** How far their heights overlap, feet. */
   verticalFt: number;
   hint: string;
+  /** Where the overlap is, plan units, to jump the view to it. */
+  x: number;
+  y: number;
+  /** When one item is inside a deck or table: the height that would set it on top. */
+  sitOn?: { id: number; name: string; onName: string; heightUnits: number };
 }
 
 export interface LoadReport {
@@ -560,8 +588,12 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
       if (aOnB || bOnA || sharesSpaceOnPurpose(a, b) || !involved(a, b)) continue;
       const vertical = Math.min(a.top, b.top) - Math.max(a.bottom, b.bottom);
       if (vertical <= 2 * INCH) continue;
-      const [lower, upper] = a.bottom <= b.bottom ? [a, b] : [b, a];
-      const deck = lower.category === 'riser' || lower.category === 'table-rect' || lower.category === 'table-round' || lower.category === 'lift';
+      // Which of the two is something gear gets set on (a deck, a table, a lift)?
+      const isDeck = (item: SpatialItem) =>
+        item.category === 'riser' || item.category === 'table-rect' || item.category === 'table-round' || item.category === 'lift';
+      const [lower, upper] =
+        isDeck(a) !== isDeck(b) ? (isDeck(a) ? [a, b] : [b, a]) : a.bottom <= b.bottom ? [a, b] : [b, a];
+      const deck = isDeck(lower) && !isDeck(upper) && upper.category !== 'chair' && centerInside(upper, lower);
       conflicts.push({
         a: a.id,
         b: b.id,
@@ -569,11 +601,29 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
         bName: b.name,
         overlapSqFt: Math.round((area / (FOOT * FOOT)) * 10) / 10,
         verticalFt: ft(vertical),
+        x: (Math.max(a.minX, b.minX) + Math.min(a.maxX, b.maxX)) / 2,
+        y: (Math.max(a.minY, b.minY) + Math.min(a.maxY, b.maxY)) / 2,
+        sitOn: deck ? { id: upper.id, name: upper.name, onName: lower.name, heightUnits: lower.top } : undefined,
         hint: deck
           ? `${upper.name} is inside ${lower.name}. If it sits on it, set its height to ${ft(lower.top)} ft (set_elevation).`
           : `Move one of them, or set a height so they pass over each other.`,
       });
     }
+  }
+
+  // A stage's steps are one item, so with steps at both ends their box covers
+  // the whole deck. Gear standing on that deck is not in the steps.
+  const onDeckOf = (stairs: SpatialItem, id: number): boolean =>
+    items.some(
+      (deck) =>
+        deck.category === 'riser' &&
+        stairs.name === `Stairs · ${deck.name}` &&
+        carried.get(deck.id)?.some(({ item }) => item.id === id),
+    );
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (let i = conflicts.length - 1; i >= 0; i--) {
+    const { a, b } = conflicts[i]!;
+    if (onDeckOf(byId.get(a)!, b) || onDeckOf(byId.get(b)!, a)) conflicts.splice(i, 1);
   }
 
   // Gear hung from truss is held by the truss, not by a lift it happens to be over.
@@ -702,6 +752,11 @@ export interface SpaceWarning {
   /** Items to select when the user clicks the warning. */
   ids: number[];
   text: string;
+  /** Where to look, plan units (the centre of what is wrong). */
+  x?: number;
+  y?: number;
+  /** A one-click fix, when a safe one exists: give these items this height. */
+  fix?: { label: string; ids: number[]; heightUnits: number };
 }
 
 const list = (names: string[]): string => {
@@ -714,8 +769,13 @@ const list = (names: string[]): string => {
  * for it, and 3D clashes. Charts to check and unknown weights stay with the
  * AI's check_space, where the detail is.
  */
-export function spaceWarnings(report: SpatialReport, limit = 50): SpaceWarning[] {
+export function spaceWarnings(report: SpatialReport, limit = 50, items: SpatialItem[] = []): SpaceWarning[] {
   const out: SpaceWarning[] = [];
+  const byId = new Map(items.map((item) => [item.id, item]));
+  const centre = (id: number): { x?: number; y?: number } => {
+    const item = byId.get(id);
+    return item ? { x: (item.minX + item.maxX) / 2, y: (item.minY + item.maxY) / 2 } : {};
+  };
   for (const load of report.loads) {
     const ids = [load.id, ...load.carries.map((c) => c.id)];
     const carried = list(load.carries.map((c) => c.name));
@@ -723,19 +783,27 @@ export function spaceWarnings(report: SpatialReport, limit = 50): SpaceWarning[]
       out.push({
         kind: 'load',
         ids,
+        ...centre(load.id),
         text: `${load.name} holds ${load.loadLb.toLocaleString('en-US')} lb, over its ${load.ratedLb?.toLocaleString('en-US')} lb rating. Lighten it or use a stronger support.`,
       });
     } else if (load.status === 'not-rated-for-this') {
-      out.push({ kind: 'load', ids, text: `${load.name} isn't made to hold ${carried}. Put it on a stand or truss.` });
+      out.push({ kind: 'load', ids, ...centre(load.id), text: `${load.name} isn't made to hold ${carried}. Put it on a stand or truss.` });
     } else if (load.status === 'not-a-support') {
-      out.push({ kind: 'load', ids, text: `${carried} sits on ${load.name}, which can't hold gear. Give it its own stand.` });
+      out.push({ kind: 'load', ids, ...centre(load.id), text: `${carried} sits on ${load.name}, which can't hold gear. Give it its own stand.` });
     }
   }
   for (const clash of report.conflicts) {
     out.push({
       kind: 'clash',
       ids: [clash.a, clash.b],
-      text: `${clash.aName} runs into ${clash.bName}. Move one, or set a height so one sits on or passes over the other.`,
+      x: clash.x,
+      y: clash.y,
+      text: clash.sitOn
+        ? `${clash.sitOn.name} is inside ${clash.sitOn.onName}. Set it on top, or move it.`
+        : `${clash.aName} runs into ${clash.bName}. Move one, or set a height so one passes over the other.`,
+      fix: clash.sitOn
+        ? { label: 'Set on top', ids: [clash.sitOn.id], heightUnits: clash.sitOn.heightUnits }
+        : undefined,
     });
   }
   return out.slice(0, limit);

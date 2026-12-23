@@ -151,7 +151,17 @@ export function decodeTrailer(buf: Buffer, at: number, strict = true): string[] 
 
 /** True when the document trailer begins exactly here. */
 export function isTrailerAt(buf: Buffer, at: number): boolean {
-  return decodeTrailer(buf, at) !== null;
+  if (decodeTrailer(buf, at) !== null) return true;
+  /*
+   * An accented name ("Café", "General Session · Theater") is latin1, not
+   * ASCII, and the strict test alone made the hunt miss the trailer of every
+   * plan VenueDraft wrote with one: the last wall ran on into it and the new
+   * plan failed to open ("the document trailer is missing or unreadable").
+   * The lenient test is still tight where it counts: the lead value, eight or
+   * nine strings, no control bytes, and a run that ends exactly at the end of
+   * the stream, which point-array bytes do not do.
+   */
+  return decodeTrailer(buf, at, false) !== null;
 }
 
 /** Builds a trailer from its slots; the identifier is written when present. */

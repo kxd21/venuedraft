@@ -14,6 +14,8 @@ import type {
 import type { LedWallRequest } from '../format/led.js';
 import type { ShowBrief as ShowBriefView } from '../format/show-brief.js';
 import type { SavedPin, SavedView } from '../format/saved-views.js';
+import type { PatchList } from '../format/patch.js';
+import type { PatchReport } from '../main/plan-model.js';
 import type { Floor, FloorsInfo } from '../format/floors.js';
 import type { ShowLinkState } from '../main/show-project.js';
 import type { RecoveryEntry } from '../main/recovery.js';
@@ -240,7 +242,16 @@ const api = {
   scheduleKey: (name: string, x: number, y: number): Promise<string> =>
     ipcRenderer.invoke('schedule:key', name, x, y),
   scheduleExport: (summary: boolean): Promise<string | null> => ipcRenderer.invoke('schedule:export', summary),
-  spaceWarnings: (): Promise<Array<{ kind: 'load' | 'clash'; ids: number[]; text: string }>> =>
+  spaceWarnings: (): Promise<
+    Array<{
+      kind: 'load' | 'clash';
+      ids: number[];
+      text: string;
+      x?: number;
+      y?: number;
+      fix?: { label: string; ids: number[]; heightUnits: number };
+    }>
+  > =>
     ipcRenderer.invoke('plan:space-warnings'),
   pullSheetExport: (
     owned: Array<{ name: string; quantity: number }>,
@@ -736,8 +747,35 @@ const api = {
       gear: number;
       event?: string;
       venue?: string;
+      capacityGuests?: number;
+      seatingKinds?: Array<'theatre' | 'schoolroom' | 'round'>;
+      hasStage?: boolean;
+      extentFt?: { width: number; depth: number };
+      variantOf?: string;
+      setup?: string;
+      description?: string;
+      cables?: number;
     }>
   > => ipcRenderer.invoke('plan:list-layout-kits'),
+  deleteLayoutKit: (kitId: string): Promise<{ ok: boolean; reason?: string }> =>
+    ipcRenderer.invoke('plan:delete-layout-kit', kitId),
+  crewPacket: (request: {
+    sections?: string[];
+    planSvg?: string;
+    elevations?: Array<{ label: string; dataUrl: string }>;
+    company?: string;
+    drawnBy?: string;
+    revision?: string;
+  }): Promise<{
+    ok: boolean;
+    reason?: string;
+    cancelled?: boolean;
+    path?: string;
+    sections?: string[];
+    skipped?: Array<{ section: string; reason: string }>;
+  }> => ipcRenderer.invoke('plan:crew-packet', request),
+  pullSheetPdf: (options?: { company?: string }): Promise<{ ok: boolean; reason?: string; cancelled?: boolean; path?: string; lines?: number }> =>
+    ipcRenderer.invoke('plan:pull-sheet-pdf', options),
   loadLayoutKit: (
     kitId: string,
   ): Promise<{ ok: boolean; reason?: string; recipe?: unknown }> =>
@@ -753,6 +791,7 @@ const api = {
       includeSeating?: boolean;
       includeGear?: boolean;
       includeAnnotations?: boolean;
+      includeCables?: boolean;
     },
   ): Promise<EditReply & { placed?: number }> =>
     ipcRenderer.invoke('plan:apply-layout-recipe', recipeOrKitId, options),
@@ -962,6 +1001,21 @@ const api = {
   /** Remembers the 3D view's measurements with the plan (written to the sidecar now). */
   setSeatPins: (pins: SavedPin[]): Promise<{ ok: boolean; pins?: SavedPin[]; reason?: string }> => ipcRenderer.invoke('plan:set-seat-pins', pins),
 
+  /** Cable mode: the patch list matched to the plan, with lengths and the stock cables to pull. */
+  patches: (): Promise<PatchReport | null> => ipcRenderer.invoke('plan:patches'),
+
+  /** Replaces the patch list (one undo step). */
+  setPatches: (list: PatchList): Promise<EditReply & { report?: PatchReport }> => ipcRenderer.invoke('plan:set-patches', list),
+
+  /** Imports a patch list CSV (asks for a file unless path or text is given). */
+  importPatches: (options?: { path?: string; text?: string; mode?: 'add' | 'replace' }): Promise<
+    EditReply & { report?: PatchReport; imported?: number; skipped?: number; warnings?: string[]; cancelled?: boolean }
+  > => ipcRenderer.invoke('plan:patches-import', options),
+
+  /** Exports the patch list as CSV in H2R's columns (asks where). */
+  exportPatches: (options?: { path?: string }): Promise<{ ok: boolean; path?: string; reason?: string; cancelled?: boolean }> =>
+    ipcRenderer.invoke('plan:patches-export', options),
+
   /** Cable footage by type, drawn and rounded to stock lengths. */
   cableSchedule: (): Promise<{
     lines: Array<{ kind: string; label: string; runs: number; feet: number; orderFeet: number }>;
@@ -1093,6 +1147,7 @@ const api = {
     insertTotal: number;
     insertMissing: string[];
     issues: string[];
+    needsLook: Array<{ id: string; reasons: string[] }>;
     ok: boolean;
   }> => ipcRenderer.invoke('inventory:health'),
   inventoryMergeStarter: (): Promise<{

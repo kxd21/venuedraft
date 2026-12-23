@@ -38,10 +38,14 @@ export const AI_FEATURES: readonly string[] = [
   'Heights: set_elevation hangs projectors, speakers and truss; Front/Side elevations and the 3D view show them.',
   'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA and PTZ cameras draw as themselves in Front/Side and 3D (get_object model3d).',
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
+  'Plan check: one list of everything that needs a look, each with where it is and, when there is a safe one, the fix.',
   'Clashes and weight ratings: check_space finds 3D clashes and supports (lifts, decks, stands, tables, drape, truss) carrying more than they are rated for.',
   'Views: Top, Front, Side and 3D (set_view mode), aim the 3D camera, Present mode; get_plan_image view "3d" | "front" | "side" to look.',
   'Speed: set_view graphics "fast" keeps 3D smooth on built-in graphics such as older Intel Macs (lighter models for repeated gear); "auto" picks for the computer.',
   'AV: projection maths and placing projectors at the right throw, LED walls, cable runs.',
+  'Templates: General Session, Theater, Classroom and Banquet rooms, saved with their cable packages and applied to any room (layout_kits).',
+  'Crew packet PDF: cover, show info, plan, Front/Side, signal flow, patch list and pull sheet; pull sheet PDF alone in the shop\'s layout (export_plan crew-packet / pull-sheet-pdf).',
+  'Cable mode: patch lists (H2R Patches CSV in and out), cables matched to placed gear with lengths from the plan, stock cables counted onto the pull sheet (patch_list).',
   'Reports and paperwork: seating, counts, load, cables, AV, show brief, stock allocation; export PDF, SVG, DXF, PNG, CSV, pull sheet, hang plot and plan report.',
   'Plan versions: save, restore, rename and delete snapshots (plan_versions).',
   'Seat view for clients: seat_view sits in any chair in 3D, measures, and rates every seat by its view of the screens; saved views (save_view, go_to_view); export_3d writes a 3D picture, a video through the saved views, or a seat ratings PDF.',
@@ -83,6 +87,9 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'plan.print': 'export_plan',
   'plan.export-dxf': 'export_plan',
   'plan.export-svg': 'export_plan',
+  'plan.crew-packet': 'export_plan',
+  'plan.pull-sheet-pdf': 'export_plan',
+  'plan.templates': 'layout_kits',
   'workspace.plan': 'run_command',
   'workspace.gear': 'run_command',
   'workspace.inventory': 'search_library',
@@ -119,6 +126,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'view.grid': 'run_command',
   'view.stack': 'run_command',
   'view.sight': 'run_command',
+  'view.cable-mode': 'patch_list',
   'view.top': 'set_view',
   'view.front': 'set_view',
   'view.side': 'set_view',
@@ -195,12 +203,14 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'command:list', // run_command list
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
     'plan:fix-show', // fix_show finds and removes the doubles; save_plan writes the copy without a dialog
-    'plan:space-warnings', // check_space (same check, with detail)
+    'plan:space-warnings', // plan_check (the same list), check_space (with detail)
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back
     'plan:chairs-of-tables', // move_objects / duplicate_objects withChairs
     'ui:scale', // set_view interfaceSize (the renderer calls it)
     'plan:pull-sheet-export', // export_plan pull-sheet (host writes the file, no dialog)
+    'plan:pull-sheet-pdf', // export_plan pull-sheet-pdf (ctx.pullSheetPdf, no dialog)
+    'plan:crew-packet', // export_plan crew-packet (ctx.crewPacket, no dialog)
     'plan:seat-pins', // seat_view measure / clear (the 3D view keeps its measurements with the plan)
     'plan:set-seat-pins', // seat_view measure / clear
     'export:seat-file', // export_3d (host writes the file, no dialog)
@@ -258,7 +268,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:linked-set', // get_object linked
     'inventory:place', // place_items
     'inventory:get-photo', // search_library
-    'inventory:health', // search_library
+    'inventory:health', // list_inventory needsALook, search_library
     'versions:compare', // plan_versions list
     'recovery:list', // list_recent_plans
     'pdf:agent-reply', // read_pdf_plan's own reply path

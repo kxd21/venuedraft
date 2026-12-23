@@ -29,6 +29,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { loadBuffer } from '../format/index.js';
 import { createLabel, createDimension } from '../format/annotate.js';
 import type { IncomingItem, Inventory, InventoryItem } from './model.js';
+import type { PatchList } from '../format/patch.js';
 
 export const LAYOUT_RECIPE_FORMAT = 'groundplan-layout-recipe' as const;
 export const LAYOUT_RECIPE_VERSION = 1 as const;
@@ -37,6 +38,7 @@ export interface LayoutRecipeSeatingBlock {
   /** Block centre in feet. */
   xFt: number;
   yFt: number;
+  /** Turns the rows. The chairs in them always look at the stage, whichever end it is. */
   angleDeg?: number;
   /**
    * Stamp kind. Defaults to theatre (row banks).
@@ -108,6 +110,19 @@ export interface LayoutRecipe {
   gear?: LayoutRecipeGear[];
   labels?: LayoutRecipeLabel[];
   dimensions?: LayoutRecipeDimension[];
+  /**
+   * What kind of setup this template is ("Theater", "Classroom", "Banquet"),
+   * for the template library. Free text.
+   */
+  setup?: string;
+  /** One line on what the template is for, shown in the template library. */
+  description?: string;
+  /**
+   * The cable package: the show's patch list (H2R Gear columns), with each
+   * device's area. Applying the template adds it to the plan's patch list, and
+   * the crew packet draws it as signal flow.
+   */
+  cables?: PatchList;
   expectations: {
     chairs: number;
     /** Exact gear names that must resolve (optional presence check). */
@@ -287,10 +302,28 @@ export function validateLayoutRecipe(
   return { ok: true };
 }
 
+/**
+ * Whether a row block looks down the page to see the stage.
+ *
+ * Chairs at 0 degrees face up the page, but a recipe's stage is usually at the
+ * bottom, so taking the block angle as the chair angle sat every audience with
+ * its back to the show. The recipe's first stage is the main one. With no
+ * stage, the front of the room is the bottom of the page.
+ */
+function looksDown(block: LayoutRecipeSeatingBlock, stage: LayoutRecipeStage | undefined): boolean {
+  if (!stage) return true;
+  const turn = ((block.angleDeg ?? 0) * Math.PI) / 180;
+  const depth = stage.depthFt + (stage.back?.depthFt ?? 0);
+  const dx = stage.xFt + stage.widthFt / 2 - block.xFt;
+  const dy = stage.yFt + depth / 2 - block.yFt;
+  return -dx * Math.sin(turn) + dy * Math.cos(turn) < 0;
+}
+
 export function seatingRequestFromBlock(
   block: LayoutRecipeSeatingBlock,
   x: number,
   y: number,
+  stage?: LayoutRecipeStage,
 ): SeatingRequest {
   const kind = block.kind ?? 'theatre';
   return {
@@ -301,6 +334,7 @@ export function seatingRequestFromBlock(
     table: block.table,
     seats: block.seats,
     angle: block.angleDeg,
+    faceDown: looksDown(block, stage),
     seatSpacing: (block.seatSpacingFt ?? 2) * UNITS_PER_FOOT,
     rowSpacing: (block.rowSpacingFt ?? (kind === 'schoolroom' ? 5 : 3)) * UNITS_PER_FOOT,
     rowLengths: block.rowLengths,
@@ -327,6 +361,7 @@ export function applyLayoutRecipeSeating(
       block,
       block.xFt * UNITS_PER_FOOT,
       block.yFt * UNITS_PER_FOOT,
+      recipe.stage?.[0],
     );
     const result = addSeating(doc, live, request);
     seating.push(result);

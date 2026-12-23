@@ -16,7 +16,7 @@
 
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
 import { ledCurveFromName } from '../../../format/led.js';
-import { gearKind, type GearKind } from './recipes.js';
+import { gearKind, isPlanOnlySymbol, type GearKind } from './recipes.js';
 import { TECH_DRAPE } from '../elevation-profiles.js';
 import { unturnedFront } from '../../../format/drawn-front.js';
 import { chairFrontFromTurn, convexHull, frontFromTurn, minAreaRect, type Rect } from '../../../format/footprint.js';
@@ -602,7 +602,7 @@ export function readRoom(scene: Scene): Room3D {
     maxX = 1200;
     maxY = 1200;
   }
-  const drapes = buildDrapeRuns(raw.filter((r) => gearKind(r.name) === 'drape'), items, audience ?? roomMid);
+  const drapes = buildDrapeRuns(raw.filter((r) => gearKind(r.name) === 'drape' && !isPlanOnlySymbol(r.name)), items, audience ?? roomMid);
   return { walls, partitions, floorLines, items: items.filter((it) => it.kind !== 'drape'), drapes, minX, minY, maxX, maxY, stage, audience };
 }
 

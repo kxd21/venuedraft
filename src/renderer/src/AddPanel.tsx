@@ -84,6 +84,9 @@ export const GEAR_GROUP_COLORS: Record<GearGroup, string> = {
   Other: '#8e8e8e',
 };
 
+const groupNameOf = (item: AddPanelItem): GearGroup =>
+  gearGroup({ name: item.name, category: item.category ?? null, department: item.department ?? null }).group;
+
 function readOpenGroups(): Set<string> {
   try {
     const raw = localStorage.getItem(OPEN_GROUPS_KEY);
@@ -331,7 +334,9 @@ export function AddPanel({
       (item.leafId != null && item.placeName === armedStockName),
   );
 
-  const renderRow = (item: AddPanelItem) => {
+  // In a flat search list there is no group heading above the row, so the row names its own group.
+  const renderFlatRow = (item: AddPanelItem) => renderRow(item, true);
+  const renderRow = (item: AddPanelItem, nameGroup = false) => {
           const key = item.id ?? item.leafId ?? item.name;
           const armed =
             (item.id != null && item.id === armedInventoryId) ||
@@ -368,6 +373,16 @@ export function AddPanel({
                 <AssetPreview item={item} />
                 <span className="add-item-copy">
                   <span className="fname">{item.name}</span>
+                  {nameGroup && (
+                    <span className="add-item-group">
+                      <span
+                        className="palette-group-dot"
+                        aria-hidden="true"
+                        style={{ background: GEAR_GROUP_COLORS[groupNameOf(item)] }}
+                      />
+                      {groupNameOf(item)}
+                    </span>
+                  )}
                 </span>
                 <span className="add-item-size num" title={size ? `Footprint ${size}` : 'No size recorded'}>
                   {compactSize(item, units) ?? '—'}
@@ -453,10 +468,10 @@ export function AddPanel({
                             <li key={`sub:${group}:${subgroup}`} className="palette-subgroup" aria-hidden>
                               {subgroup}
                             </li>,
-                            renderRow(item),
+                            renderRow(item, false),
                           ]
                         ) : (
-                          renderRow(item)
+                          renderRow(item, false)
                         );
                       })}
                       {groupShown.length < groupItems.length && (
@@ -479,7 +494,7 @@ export function AddPanel({
                 </li>
               );
             })
-          : shown.map(renderRow)}
+          : shown.map(renderFlatRow)}
 
         {!grouped && shown.length < filtered.length && (
           <li className="list-more">

@@ -4,7 +4,7 @@
   "identity": {
     "event": "Card Party South Florida",
     "venue": "South Florida",
-    "roomLabel": "245' \u00d7 130'-7\"",
+    "roomLabel": "245' × 130'-7\"",
     "date": "2026-08-03",
     "capacityGuests": 2400
   },
@@ -1298,6 +1298,1246 @@
       "Light Tree",
       "Mixer",
       "Truss (SV)"
+    ]
+  },
+  "setup": "General Session",
+  "description": "Ballroom general session: stage, theater banks, screens, IMAG and the full video world.",
+  "cables": {
+    "cables": [
+      {
+        "id": "cp001",
+        "type": "Ethernet",
+        "from": {
+          "item": "Atem SDI Extreme ISO",
+          "port": "Network"
+        },
+        "to": {
+          "item": "DGS-108/B 8 Port Gigabit Switch",
+          "port": "LAN 2"
+        }
+      },
+      {
+        "id": "cp002",
+        "type": "Fiber",
+        "from": {
+          "item": "URSA Broadcast G2",
+          "port": "STPME FIBER"
+        },
+        "to": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SMPTE Fiber"
+        }
+      },
+      {
+        "id": "cp003",
+        "type": "Fiber",
+        "from": {
+          "item": "URSA Broadcast G2",
+          "port": "STPME FIBER"
+        },
+        "to": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SMPTE Fiber"
+        }
+      },
+      {
+        "id": "cp004",
+        "type": "HDMI",
+        "from": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "UHD TV 65\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp005",
+        "type": "HDMI",
+        "from": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "UHD TV 65\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp006",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "MULTIVIEW"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp007",
+        "type": "HDMI",
+        "from": {
+          "item": "V-160HD",
+          "port": "HDMI 3 MENU"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp008",
+        "type": "HDMI",
+        "from": {
+          "item": "V-160HD",
+          "port": "HDMI 1"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp009",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "MULTIVIEW"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp010",
+        "type": "HDMI",
+        "from": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "UHD TV 65\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp011",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "MULTIVIEW"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp012",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "MULTIVIEW"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp013",
+        "type": "HDMI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "MULTIVIEW"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp014",
+        "type": "HDMI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "MV-1"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "cp015",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "cp016",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "cp017",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "cp018",
+        "type": "HDMI",
+        "from": {
+          "item": "MacBook Pro",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "cp019",
+        "type": "HDMI",
+        "from": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "HDMI Out 2"
+        },
+        "to": {
+          "item": "TV Monitor 55\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp020",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator 12G-CROSS",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp021",
+        "type": "HDMI",
+        "from": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "HDMI Out 2"
+        },
+        "to": {
+          "item": "TV Monitor 55\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp022",
+        "type": "HDMI",
+        "from": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "HDMI Out 2"
+        },
+        "to": {
+          "item": "TV Monitor 70\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp023",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator CROSS V2",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp024",
+        "type": "HDMI",
+        "from": {
+          "item": "Blackmagic SDI to HDMI",
+          "port": "Out 1"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp025",
+        "type": "HDMI",
+        "from": {
+          "item": "Blackmagic SDI to HDMI",
+          "port": "Out 1"
+        },
+        "to": {
+          "item": "27\" Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp026",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator CROSS V2",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp027",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator CROSS",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp028",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator CROSS V2",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp029",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator CROSS V2",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp030",
+        "type": "HDMI",
+        "from": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "HDMI Out 2"
+        },
+        "to": {
+          "item": "TV Monitor 70\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp031",
+        "type": "HDMI",
+        "from": {
+          "item": "MacBook Pro",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "HDMI"
+        }
+      },
+      {
+        "id": "cp032",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "V-160HD",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp033",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "V-160HD",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp034",
+        "type": "SDI",
+        "from": {
+          "item": "CV503 HD Mini Camera",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 6"
+        }
+      },
+      {
+        "id": "cp035",
+        "type": "SDI",
+        "from": {
+          "item": "Atem SDI Extreme ISO",
+          "port": "Out 2"
+        },
+        "to": {
+          "item": "Decimator 12G-CROSS",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp036",
+        "type": "SDI",
+        "from": {
+          "item": "Atem SDI Extreme ISO",
+          "port": "Out 3"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 7"
+        }
+      },
+      {
+        "id": "cp037",
+        "type": "SDI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "Decimator CROSS",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp038",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "Projector",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp039",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "Projector",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp040",
+        "type": "SDI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "Decimator CROSS",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp041",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "Projector",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp042",
+        "type": "SDI",
+        "from": {
+          "item": "MD-LX",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "cp043",
+        "type": "SDI",
+        "from": {
+          "item": "MD-LX",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 2"
+        }
+      },
+      {
+        "id": "cp044",
+        "type": "SDI",
+        "from": {
+          "item": "MD-LX",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 3"
+        }
+      },
+      {
+        "id": "cp045",
+        "type": "SDI",
+        "from": {
+          "item": "MD-LX",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 4"
+        }
+      },
+      {
+        "id": "cp046",
+        "type": "SDI",
+        "from": {
+          "item": "MD-LX",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 5"
+        }
+      },
+      {
+        "id": "cp047",
+        "type": "SDI",
+        "from": {
+          "item": "V-160HD",
+          "port": "SDI 3"
+        },
+        "to": {
+          "item": "Projector",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp048",
+        "type": "SDI",
+        "from": {
+          "item": "V-160HD",
+          "port": "SDI 1"
+        },
+        "to": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "SDI In 2"
+        }
+      },
+      {
+        "id": "cp049",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "V-160HD",
+          "port": "SDI 2"
+        }
+      },
+      {
+        "id": "cp050",
+        "type": "SDI",
+        "from": {
+          "item": "V-160HD",
+          "port": "SDI 1"
+        },
+        "to": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "SDI In 2"
+        }
+      },
+      {
+        "id": "cp051",
+        "type": "SDI",
+        "from": {
+          "item": "V-160HD",
+          "port": "SDI 2"
+        },
+        "to": {
+          "item": "Projector",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp052",
+        "type": "SDI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "Decimator CROSS V2",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp053",
+        "type": "SDI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "Decimator CROSS V2",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp054",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "SDI In 2"
+        }
+      },
+      {
+        "id": "cp055",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Roland V-1 SDI",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp056",
+        "type": "SDI",
+        "from": {
+          "item": "Atem SDI Extreme ISO",
+          "port": "Out 1"
+        },
+        "to": {
+          "item": "SONY 17\" Production Monitor",
+          "port": "SDI IN 1"
+        }
+      },
+      {
+        "id": "cp057",
+        "type": "SDI",
+        "from": {
+          "item": "SONY 17\" Production Monitor",
+          "port": "SDI OUT 1"
+        },
+        "to": {
+          "item": "Blackmagic SDI to HDMI",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "cp058",
+        "type": "SDI",
+        "from": {
+          "item": "MD-LX",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "Blackmagic SDI to HDMI",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "cp059",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Roland V-1 SDI",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp060",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Roland V-1 SDI",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp061",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Roland V-1 SDI",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp062",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Roland V-1 SDI",
+          "port": "SDI 1"
+        }
+      },
+      {
+        "id": "cp063",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Bi Directional HDMI SDI",
+          "port": "SDI In 2"
+        }
+      },
+      {
+        "id": "cp064",
+        "type": "HDMI",
+        "from": {
+          "item": "PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator 12G-CROSS",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "cp065",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "V-160HD",
+          "port": "SDI 2"
+        }
+      },
+      {
+        "id": "cp066",
+        "type": "Ethernet",
+        "from": {
+          "item": "ATEM Camera Control Panel",
+          "port": "Out 1"
+        },
+        "to": {
+          "item": "DGS-108/B 8 Port Gigabit Switch",
+          "port": "LAN 3"
+        }
+      },
+      {
+        "id": "cp067",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "AUX 1"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp068",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "AUX 2"
+        },
+        "to": {
+          "item": "MD-LX",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp069",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "AUX 3"
+        },
+        "to": {
+          "item": "Decimator 12G-CROSS",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp070",
+        "type": "SDI",
+        "from": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SDI OP 1"
+        },
+        "to": {
+          "item": "Atem SDI Extreme ISO",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "cp071",
+        "type": "SDI",
+        "from": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SDI OP 2"
+        },
+        "to": {
+          "item": "Atem SDI Extreme ISO",
+          "port": "In 2"
+        }
+      },
+      {
+        "id": "cp072",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SDI IP 1 (retur 1 PGM)"
+        }
+      },
+      {
+        "id": "cp073",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SDI IP 1 (retur 1 PGM)"
+        }
+      },
+      {
+        "id": "cp074",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator 12G-CROSS",
+          "port": "Out SDI 3"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in4"
+        }
+      },
+      {
+        "id": "cp075",
+        "type": "SDI",
+        "from": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "REF OP"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp076",
+        "type": "SDI",
+        "from": {
+          "item": "URSA Studio Fiber Converter",
+          "port": "SDI OP 2"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "12G SDI >in2"
+        }
+      },
+      {
+        "id": "cp077",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 3"
+        },
+        "to": {
+          "item": "SDI to HDMI",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp078",
+        "type": "HDMI",
+        "from": {
+          "item": "SDI to HDMI",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "TV Monitor 55\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp079",
+        "type": "HDMI",
+        "from": {
+          "item": "SDI to HDMI",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "TV Monitor 55\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp080",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 3"
+        },
+        "to": {
+          "item": "SDI to HDMI",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp081",
+        "type": "HDMI",
+        "from": {
+          "item": "SDI to HDMI",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "TV Monitor 55\"",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "cp082",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 3"
+        },
+        "to": {
+          "item": "SDI to HDMI",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "cp083",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp084",
+        "type": "SDI",
+        "from": {
+          "item": "PXW-X70",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "12G SDI >in2"
+        }
+      },
+      {
+        "id": "cp085",
+        "type": "SDI",
+        "from": {
+          "item": "PXW-X70",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp086",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in4"
+        }
+      },
+      {
+        "id": "cp087",
+        "type": "SDI",
+        "from": {
+          "item": "Roland V-1 SDI",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "Decimator CROSS",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "cp088",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp089",
+        "type": "SDI",
+        "from": {
+          "item": "PXW-X70",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "12G SDI >in2"
+        }
+      },
+      {
+        "id": "cp090",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp091",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator CROSS V2",
+          "port": "Out SDI 2"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp092",
+        "type": "SDI",
+        "from": {
+          "item": "PXW-X70",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "12G SDI >in2"
+        }
+      },
+      {
+        "id": "cp093",
+        "type": "SDI",
+        "from": {
+          "item": "V-160HD",
+          "port": "SDI 2"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in3"
+        }
+      },
+      {
+        "id": "cp094",
+        "type": "SDI",
+        "from": {
+          "item": "V-160HD",
+          "port": "SDI 3"
+        },
+        "to": {
+          "item": "Shogun 7",
+          "port": "3G SDI >in4"
+        }
+      }
+    ],
+    "devices": [
+      {
+        "name": "PC",
+        "zone": "Playback"
+      },
+      {
+        "name": "MacBook Pro",
+        "zone": "Playback"
+      },
+      {
+        "name": "URSA Broadcast G2",
+        "zone": "Cameras"
+      },
+      {
+        "name": "CV503 HD Mini Camera",
+        "zone": "Cameras"
+      },
+      {
+        "name": "PXW-X70",
+        "zone": "Cameras"
+      },
+      {
+        "name": "ATEM 2 M/E Constellation HD",
+        "zone": "Video World"
+      },
+      {
+        "name": "Atem SDI Extreme ISO",
+        "zone": "Video World"
+      },
+      {
+        "name": "MD-LX",
+        "zone": "Video World"
+      },
+      {
+        "name": "URSA Studio Fiber Converter",
+        "zone": "Video World"
+      },
+      {
+        "name": "ATEM Camera Control Panel",
+        "zone": "Video World"
+      },
+      {
+        "name": "DGS-108/B 8 Port Gigabit Switch",
+        "zone": "Video World"
+      },
+      {
+        "name": "SONY 17\" Production Monitor",
+        "zone": "Video World"
+      },
+      {
+        "name": "Shogun 7",
+        "zone": "Video World"
+      },
+      {
+        "name": "Blackmagic SDI to HDMI",
+        "zone": "Video World"
+      },
+      {
+        "name": "27\" Monitor",
+        "zone": "Video World"
+      },
+      {
+        "name": "V-160HD",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "Roland V-1 SDI",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "Decimator 12G-CROSS",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "Decimator CROSS",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "Decimator CROSS V2",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "Bi Directional HDMI SDI",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "SDI to HDMI",
+        "zone": "Breakouts"
+      },
+      {
+        "name": "Projector",
+        "zone": "Projection"
+      },
+      {
+        "name": "UHD TV 65\"",
+        "zone": "Stage"
+      },
+      {
+        "name": "TV Monitor 55\"",
+        "zone": "Stage"
+      },
+      {
+        "name": "TV Monitor 70\"",
+        "zone": "Stage"
+      }
     ]
   }
 }

@@ -54,6 +54,11 @@ export interface SeatingRequest {
    * centre block.
    */
   angle?: number;
+  /**
+   * Turn the chairs of a row block round where they stand, so they face down
+   * the page instead of up it. The rows themselves stay put.
+   */
+  faceDown?: boolean;
   /** Footprint from the company inventory when the plan has no chair to clone. */
   chairSize?: { width: number; height: number };
   /** Footprint from the company inventory when the plan has no table to clone. */
@@ -149,6 +154,9 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
   }
 
   const blockAngle = ((request.angle ?? 0) * Math.PI) / 180;
+  const chairAngle = request.faceDown ? blockAngle + Math.PI : blockAngle;
+  /** The way the chairs look along the block's own y axis; plan y runs up the page. */
+  const ahead = request.faceDown ? -1 : 1;
   const ca = Math.cos(blockAngle);
   const sa = Math.sin(blockAngle);
   /** Rotates a seat position about the block's origin. */
@@ -177,8 +185,8 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
     const rowWidth = Math.max(0, seatsInRow - 1) * seatGap;
 
     if (request.kind === 'schoolroom' && request.table) {
-      // One long table per row, with the chairs behind it.
-      const [tx, ty] = placeAt(0, dy - 0.9 * UNITS_PER_FOOT);
+      // One long table per row, in front of the chairs.
+      const [tx, ty] = placeAt(0, dy + ahead * 0.9 * UNITS_PER_FOOT);
       const result = put(request.table, tx, ty, blockAngle, request.tableSize);
       if (!result.ok) return { ...result, created, placed };
     }
@@ -186,7 +194,7 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
     for (let c = 0; c < seatsInRow; c++) {
       // Centre each row on the block axis so short rows sit mid-aisle.
       const [x, y] = placeAt(c * seatGap - rowWidth / 2, dy);
-      const result = put(request.chair, x, y, blockAngle, request.chairSize);
+      const result = put(request.chair, x, y, chairAngle, request.chairSize);
       if (!result.ok) return { ...result, created, placed };
     }
   }

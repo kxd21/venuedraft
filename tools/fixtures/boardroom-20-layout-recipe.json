@@ -1,6 +1,7 @@
 {
   "format": "groundplan-layout-recipe",
   "version": 1,
+  "setup": "Boardroom",
   "identity": {
     "event": "Boardroom for 20",
     "venue": "Small meeting suite",
@@ -27,7 +28,7 @@
     }
   ],
   "gear": [
-    { "name": "Podium/Lectern", "xFt": 0, "yFt": -5.5 },
+    { "name": "Podium/Lectern", "xFt": 0, "yFt": -6.5 },
     { "name": "6' x 30\"", "xFt": 0, "yFt": -3.5 }
   ],
   "labels": [

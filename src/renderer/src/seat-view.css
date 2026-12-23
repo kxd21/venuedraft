@@ -131,7 +131,7 @@
 .seat-where span {
   overflow: hidden;
   color: var(--seat-muted);
-  font-size: 11.5px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -146,7 +146,7 @@
   min-width: 100%;
   margin: 2px 0 0;
   color: var(--seat-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-align: center;
 }
 
@@ -267,7 +267,7 @@
 }
 .seat-menu-item small {
   color: var(--seat-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 .seat-bar .seat-menu-item.is-action {
   width: 100%;
@@ -431,7 +431,7 @@
   border: 1px solid var(--seat-border);
   border-radius: 4px;
   font: inherit;
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 /* Present: the 3D view fills the screen; everything reads from across a table. */
@@ -478,7 +478,7 @@
   padding: 0 5px;
   border-radius: 999px;
   background: var(--seat-hover);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   text-align: center;
 }
@@ -583,7 +583,7 @@
 .seat-menu-note {
   margin: 6px 4px 2px;
   color: var(--seat-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 /* Nothing floats over seat view's bar. The plan's Array bar (still in the

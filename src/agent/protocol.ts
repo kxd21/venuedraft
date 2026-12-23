@@ -254,6 +254,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           description:
             'Only gear that stands on the floor (stacks, stands, tripods, fast-folds, trees, Genie lifts, towers) or only gear that is flown (hung from truss, bumpers, motors, clamps)',
         },
+        needsALook: {
+          type: 'boolean',
+          description:
+            'true lists only the items under the app\'s "Needs a look" filter, each with why: No size, No shape, or Symbol file missing',
+        },
         limit: num('Most items to list when a group or department is given. Default 100'),
       },
     },
@@ -991,6 +996,21 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
+    name: 'plan_check',
+    description:
+      'Plan check, the chip in the status bar: everything in the plan that needs a look, as one list. It joins ' +
+      'check_space (clashes, overloaded supports) and show_health (lone drape, chairs facing away, items drawn twice, ' +
+      'gear with no 3D model). Each row has the ids, where it is, and, when a safe fix exists, the exact tool call ' +
+      'that fixes it (fix.tool with fix.args). Gear drawn on a stage and chairs tucked at tables are not problems. ' +
+      'open: true opens the list in the window, which also outlines the items in red; open: false closes it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        open: { type: 'boolean', description: 'Open (true) or close (false) the Plan check list in the window' },
+      },
+    },
+  },
+  {
     name: 'set_show_info',
     description:
       'Fill in the show brief that prints in the title block and drives the reports: show name, client, job number, ' +
@@ -1534,15 +1554,26 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Write the plan to a file without any dialog: pdf (the printed sheet with title block), svg, dxf (for CAD), ' +
       'png (a picture), csv (the item schedule with positions), pull-sheet (CSV of gear to pull, against the stock ' +
-      'owned), hang-plot (CSV of flown items with heights and weights) or report (Markdown: room, seating, gear, ' +
+      'owned), pull-sheet-pdf (the pull sheet in the company layout: job header, QTY / S-QTY to sub-rent, departments, ' +
+      'weight +30%), crew-packet (one PDF: cover, show info, plan, Front/Side, signal flow, patch list, pull sheet; ' +
+      'sections picks parts; show info comes from set_show_info), hang-plot (CSV of flown items with heights and weights) or report (Markdown: room, seating, gear, ' +
       'load, sight lines). Layers that are hidden or left off printing are left out of pictures. ' +
       'path is the full file path to write; ask the user where if they did not say.',
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['pdf', 'svg', 'dxf', 'png', 'csv', 'pull-sheet', 'hang-plot', 'report'] },
+        format: {
+          type: 'string',
+          enum: ['pdf', 'svg', 'dxf', 'png', 'csv', 'pull-sheet', 'pull-sheet-pdf', 'crew-packet', 'hang-plot', 'report'],
+        },
+        sections: {
+          type: 'array',
+          items: { type: 'string', enum: ['cover', 'info', 'plan', 'elevations', 'signal-flow', 'patch', 'pull-sheet'] },
+          description: 'crew-packet: only these parts (default all that have content)',
+        },
+        company: str('pull-sheet-pdf / crew-packet: company name for the header (remembered)'),
         path: str('Full path of the file to write; the extension is added if missing'),
-        scale: str('pdf/svg: drawing scale, e.g. "1/8" (1/8in = 1ft), "1/4", "1/16", or "fit"'),
+        scale: str('pdf/svg: drawing scale, e.g. "1/8" (1/8in = 1ft), "1/4", "1/16", "fit", or "largest" (the biggest standard scale that shows the whole plan; turns the sheet if that helps)'),
         paper: str('pdf/svg: Letter, Legal, Tabloid, ARCH C, ARCH D, A4, A3 … (default: the plan\'s print setting)'),
         landscape: { type: 'boolean' },
       },
@@ -1611,6 +1642,74 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       type: 'object',
       properties: { what: { type: 'string', enum: ['seating', 'gear', 'all', 'stage'] } },
       required: ['what'],
+    },
+  },
+  {
+    name: 'patch_list',
+    description:
+      'Cable mode\'s patch list: which cable runs from which output to which input (the H2R Gear "Patches" columns: ' +
+      'Cable type, Cable label, Cable length, From item, Output, To item, Input). Each cable is matched to gear placed ' +
+      'on the plan by name, gets a length (typed, a linked drawn cable run, or estimated from where the two ends sit) ' +
+      'and the stock cable to pull from the shop inventory (e.g. "SDI HD- 50\'"); those cables are counted on the pull ' +
+      'sheet. action "list" (filter text optional) shows cables with ids, lengths and pull names; "add" {cables}; ' +
+      '"update" {id, and any of type, label, lengthFt (0 clears), fromItem, fromPort, toItem, toPort, fromObjectId / ' +
+      'toObjectId to pin an end to a placed object, runId to take the length of a drawn cable run}; "remove" {ids}; ' +
+      '"clear" (ask first); "import" {csv text or path, mode add|replace}; "export" {path} writes a CSV (without path it ' +
+      'returns the CSV text); "pull" lists stock cables to pull by type and length; "devices" lists every device with ' +
+      'its ports (seen in the list plus suggestions for common gear) and plan link; "set_device" {name, planName ' +
+      '(the placed item that stands for it), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: {
+          type: 'string',
+          enum: ['list', 'add', 'update', 'remove', 'clear', 'import', 'export', 'pull', 'devices', 'set_device', 'set_measure', 'show'],
+        },
+        filter: str('list: only cables whose type, devices or ports contain this text'),
+        cables: {
+          type: 'array',
+          description: 'add: up to 500 cables',
+          items: {
+            type: 'object',
+            properties: {
+              type: str('HDMI, SDI, Ethernet, Fiber, XLR, DMX, NL4, DisplayPort, USB, Power or your own'),
+              label: str('Cable label, e.g. "V1"'),
+              lengthFt: num('Typed length in feet; leave out to take it from the plan'),
+              fromItem: str('Source device name, e.g. "ATEM 2 M/E Constellation HD"'),
+              fromPort: str('Output, e.g. "AUX 1"'),
+              toItem: str('Destination device name'),
+              toPort: str('Input, e.g. "SDI"'),
+            },
+            required: ['type', 'fromItem', 'toItem'],
+          },
+        },
+        id: str('update: cable id from list'),
+        ids: { type: 'array', items: { type: 'string' }, description: 'remove: cable ids from list' },
+        type: str('update: cable type'),
+        label: str('update: cable label'),
+        lengthFt: num('update: typed length in feet, 0 clears it'),
+        fromItem: str('update: source device'),
+        fromPort: str('update: output'),
+        toItem: str('update: destination device'),
+        toPort: str('update: input'),
+        fromObjectId: num('update: pin the source end to this placed object (id from get_plan)'),
+        toObjectId: num('update: pin the destination end to this placed object'),
+        runId: num('update: a drawn cable run (id from get_plan) whose length this cable takes; 0 unlinks'),
+        csv: str('import: the CSV text (comma, tab or semicolon separated)'),
+        path: str('import: a .csv file to read; export: where to write the CSV'),
+        mode: { type: 'string', enum: ['add', 'replace'], description: 'import: add to the list (default) or replace it' },
+        name: str('set_device: the device name as the patch list says it'),
+        planName: str('set_device: the placed item name that stands for this device ("" to clear)'),
+        zone: str('set_device: area the device works in, e.g. "FOH" or "Video World"'),
+        measure: {
+          type: 'string',
+          enum: ['route', 'direct'],
+          description: 'set_measure: "route" measures along the runs Cable mode draws (default); "direct" uses the straight-line estimate',
+        },
+        inputs: { type: 'array', items: { type: 'string' }, description: 'set_device: extra input names' },
+        outputs: { type: 'array', items: { type: 'string' }, description: 'set_device: extra output names' },
+      },
+      required: ['action'],
     },
   },
   {
@@ -1723,21 +1822,22 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'layout_kits',
     description:
-      'Saved layouts (kits): a whole room setup of stage, seating, gear and notes that can be dropped into any plan. ' +
-      'action "list" shows the kits and, when a plan is open, the suggested one for its brief and room, "apply" builds one into the open plan (fitted to the room; set replaceSeating / ' +
-      'replaceGear to clear what is there first), "save" saves the open plan as a kit named name.',
+      'Templates (layout kits): a whole room setup of stage, seating, gear, notes and an optional cable package (patch list) that can be dropped into any plan. ' +
+      'action "list" shows them with their setup (Theater, Classroom, Banquet, General Session), counts and cables, and, when a plan is open, the suggested one for its brief and room; ' +
+      '"apply" builds one into the open plan (fitted to the room; set replaceSeating / replaceGear to clear what is there first; its cables join the patch list unless include leaves out "cables"); ' +
+      '"save" saves the open plan, with its patch list, as a template named name; "delete" moves one of the user\'s own templates (id) to the Trash (ask the user first).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'apply', 'save'] },
-        id: str('Kit id from list, to apply'),
+        action: { type: 'string', enum: ['list', 'apply', 'save', 'delete'] },
+        id: str('Template id from list, to apply or delete'),
         name: str('Name for the kit when saving'),
         replaceSeating: { type: 'boolean', description: 'apply: remove the plan\'s seating first' },
         replaceGear: { type: 'boolean', description: 'apply: remove the plan\'s gear first' },
         include: {
           type: 'array',
-          items: { type: 'string', enum: ['stage', 'seating', 'gear', 'notes'] },
-          description: 'apply: only these parts of the kit (default all)',
+          items: { type: 'string', enum: ['stage', 'seating', 'gear', 'notes', 'cables'] },
+          description: 'apply: only these parts of the template (default all; cables = its cable package)',
         },
       },
       required: ['action'],

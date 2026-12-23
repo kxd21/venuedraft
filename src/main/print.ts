@@ -331,11 +331,18 @@ ${pages}
  * Prints a self-contained HTML page (its own @page size) to PDF, for reports
  * the renderer builds, like the seat ratings page.
  */
-export async function printHtmlToPdf(html: string, target: string): Promise<void> {
+export async function printHtmlToPdf(html: string, target: string, options: { footer?: string } = {}): Promise<void> {
   const win = new BrowserWindow({ show: false, webPreferences: { offscreen: true, javascript: false } });
   try {
     await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
-    const pdf = await win.webContents.printToPDF({ preferCSSPageSize: true, printBackground: true });
+    const pdf = await win.webContents.printToPDF({
+      preferCSSPageSize: true,
+      printBackground: true,
+      // A footer ("Page 1 of 14 · Job # 2146") prints in the page's bottom margin.
+      ...(options.footer
+        ? { displayHeaderFooter: true, headerTemplate: '<span></span>', footerTemplate: options.footer }
+        : {}),
+    });
     await atomicWriteFile(target, pdf, { backupPath: existsSync(target) ? `${target}.bak` : undefined });
   } finally {
     win.destroy();

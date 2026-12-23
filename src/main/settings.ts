@@ -29,6 +29,8 @@ export interface Settings {
     drawnBy: string;
     /** Which revision this sheet is. Bumped by hand as the plan is reissued. */
     revision: string;
+    /** Company name printed on pull sheets and crew packets. */
+    company?: string;
   };
 
   /** Defaults for File → Export DXF for CAD. */

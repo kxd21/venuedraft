@@ -210,6 +210,31 @@ function scene(build: (rect: (owner: string, cx: number, cy: number, w: number, 
   }
 }
 
+// Scott's plans are full of single 12 ft drape panels beside a stage, a screen
+// or another line. Only one floating in the open room is flagged.
+{
+  const beside = scene((rect) => {
+    rect("Riser 6'x8'", 0, 0, 960, 720);
+    rect("Pipe and Drape - 12 '", 1200, 0, 1440, 30); // 2 ft off the riser's edge
+    rect("Pipe and Drape - 12 '", -1200, 6000, 1440, 30); // floating, nothing within 3 ft
+  });
+  const h = showHealth(readRoom(beside));
+  const lone = h.issues.filter((i) => i.check === 'drape');
+  assert.equal(lone.length, 1, 'only the floating panel is flagged');
+  assert.ok(lone[0]!.y > 5000, 'the flagged one is the floating panel');
+  const drapeCheck = h.checks.find((c) => c.id === 'drape')!;
+  assert.equal(drapeCheck.ok, 1);
+  assert.equal(drapeCheck.total, 2);
+
+  // Front-view drape symbols ("Run Off Drape ... (FV)") are plan-only: not drawn, not counted.
+  const sym = scene((rect) => {
+    rect('Run Off Drape for 6x8 (FV)', 0, 0, 1440, 30);
+  });
+  const rs = readRoom(sym);
+  assert.equal(rs.drapes.length, 0);
+  assert.equal(showHealth(rs).issues.length, 0);
+}
+
 console.log('show health tests passed');
 
 // Steps: the top step meets the deck. Straight steps at the front, angled

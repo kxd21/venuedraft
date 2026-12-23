@@ -137,6 +137,26 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc && c.workspace === 'plan',
   },
   {
+    id: 'plan.crew-packet',
+    title: 'Crew packet…',
+    section: 'Plan',
+    keywords: ['export', 'pdf', 'pull sheet', 'patch list', 'signal flow', 'elevations', 'show book'],
+    when: (c) => c.hasDoc && c.workspace === 'plan',
+  },
+  {
+    id: 'plan.pull-sheet-pdf',
+    title: 'Pull sheet PDF…',
+    section: 'Plan',
+    keywords: ['export', 'shop', 'warehouse', 'gear list'],
+    when: (c) => c.hasDoc && c.workspace === 'plan',
+  },
+  {
+    id: 'plan.templates',
+    title: 'Templates…',
+    section: 'Plan',
+    keywords: ['layout', 'kit', 'theater', 'classroom', 'banquet', 'general session', 'cable package'],
+  },
+  {
     id: 'workspace.plan',
     title: 'Workspace: Plan',
     section: 'Workspace',
@@ -399,6 +419,14 @@ export const COMMAND_CATALOG: CommandDef[] = [
     id: 'view.stack',
     title: 'Toggle stack markers',
     section: 'View',
+    when: (c) => c.hasDoc && c.workspace === 'plan',
+  },
+  {
+    id: 'view.cable-mode',
+    title: 'Cable mode',
+    subtitle: 'Patch list, cable lines on the plan, cable pull counts',
+    section: 'View',
+    keywords: ['cable', 'patch', 'sdi', 'hdmi', 'fiber', 'ethernet', 'signal flow', 'pull sheet', 'pack list'],
     when: (c) => c.hasDoc && c.workspace === 'plan',
   },
   {

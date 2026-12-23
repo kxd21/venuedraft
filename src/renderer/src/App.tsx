@@ -5,7 +5,7 @@ import { RenameNotice } from './RenameNotice.js';
 import { UpdateOfferDialog } from './UpdateOfferDialog.js';
 import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
-import { ShowHealthButton } from './ShowHealthButton.js';
+import { PlanCheckButton, type PlanCheckRow } from './PlanCheckButton.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
@@ -60,6 +60,9 @@ import {
 import { formatLength, parseLength } from '../../format/units.js';
 import { UNITS_PER_FOOT } from '../../format/rv.js';
 import { PlanCanvas } from './PlanCanvas.js';
+import { CablePanel } from './CablePanel.js';
+import { patchColor } from '../../format/patch.js';
+import type { PatchReport } from '../../main/plan-model.js';
 import { GearView, GearSummary } from './GearView.js';
 import { GearPalette } from './GearPalette.js';
 import { InventoryView, type InventoryState } from './InventoryView.js';
@@ -68,6 +71,9 @@ import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, withLineArrayBoxes } 
 import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
 import { chairFrontFromOutline } from '../../format/footprint.js';
+import CrewPacketDialog from './CrewPacketDialog.js';
+import TemplateLibrary from './TemplateLibrary.js';
+import { elevationPictures } from './elevation-snapshot.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
@@ -167,7 +173,7 @@ import { FloorsControl } from './FloorsControl.js';
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
-import { fittingPrintSetup } from './print-fit.js';
+import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
@@ -517,6 +523,8 @@ type Workspace = 'plan' | 'gear' | 'inventory';
 type PlanRailSource = 'recent' | 'collections' | 'folder' | 'equipment';
 type EquipmentSource = 'inventory' | 'gear' | 'plan';
 type InspectorTab = PaneId;
+/** Rail tools that draw on the flat plan. The 3D view hides them; Top brings them back. */
+const FLAT_ONLY_TOOLS = new Set(['direct-select', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension', 'av-pair']);
 
 function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
@@ -928,8 +936,19 @@ export function App() {
   /** Settings → Default colours → Measurements, for the live Measure readout. */
   const [measureColor, setMeasureColor] = useState<string | undefined>(undefined);
   const [openPropertiesOnSelect, setOpenPropertiesOnSelect] = useState(true);
+  const [seated3d, setSeated3d] = useState(false);
   const [showStackPeek, setShowStackPeek] = useState(true);
   const [showSightlineMarkers, setShowSightlineMarkers] = useState(false);
+  /** Cable mode: the patch list docked under the plan, with cable lines drawn between gear. */
+  const [cableMode, setCableMode] = useState(() => {
+    try {
+      return localStorage.getItem('venuedraft.cable-mode') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [patchReport, setPatchReport] = useState<PatchReport | null>(null);
+  const [activePatchId, setActivePatchId] = useState<string | null>(null);
   const [nudgeStep, setNudgeStep] = useState(UNITS_PER_INCH);
   const [fineNudgeStep, setFineNudgeStep] = useState(1);
   const [bulkDeleteWarning, setBulkDeleteWarning] = useState(25);
@@ -1342,6 +1361,28 @@ export function App() {
   });
   const pointerMode = useMemo(() => pointerSpec(tool), [tool]);
   const toolBannerState = useMemo(() => toolBanner(tool), [tool]);
+  // The tool's own next step, shown in the status bar so the tool row's
+  // controls (Snap) never shift when the words change.
+  const toolHintText =
+    tool.tool.kind === 'stamp'
+      ? ''
+      : tool.tool.kind === 'span'
+        ? tool.tool.span.what === 'draw'
+          ? tool.tool.span.shape === 'line'
+            ? `Shift locks to 45° · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+            : `Shift keeps it square · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+          : tool.tool.span.what === 'measure'
+            ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
+            : `${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+        : tool.tool.kind === 'path'
+          ? 'Enter finishes · Backspace removes the last point · Esc stops'
+          : tool.tool.kind === 'hand'
+          ? 'Drag to pan · H or Esc to finish'
+          : tool.tool.kind === 'direct-select'
+            ? 'Drag an anchor, or select an item to show its anchors'
+            : selectedIds.length
+              ? selectedIds.length > 1 ? `${selectedIds.length.toLocaleString()} selected` : ''
+              : 'Click to select · drag to move · Alt-click picks what is underneath';
   /**
    * A single text label or dimension. Arrays and wall setbacks mean nothing
    * for these, so the floating Array bar and Keep off the wall stay hidden.
@@ -1367,6 +1408,10 @@ export function App() {
   /** Last non-zero snap, so the magnet toggle can restore Off ↔ step. */
   const lastSnapStepRef = useRef(FOOT);
   const [printOpen, setPrintOpen] = useState(false);
+  const [crewPacketOpen, setCrewPacketOpen] = useState(false);
+  const [crewPacketBusy, setCrewPacketBusy] = useState(false);
+  const [crewPacketCables, setCrewPacketCables] = useState(0);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
   const [printScale, setPrintScale] = useState('1/8');
   const [printPaper, setPrintPaper] = useState('Tabloid');
@@ -4363,6 +4408,61 @@ export function App() {
     [selectedIds, followIds, applied],
   );
 
+  /** Cable mode's patch report, read back after every plan change (gear moves change lengths). */
+  useEffect(() => {
+    try {
+      localStorage.setItem('venuedraft.cable-mode', cableMode ? '1' : '0');
+    } catch {
+      /* private mode */
+    }
+    if (!cableMode || !doc) return;
+    let live = true;
+    void api.patches().then((report) => {
+      if (live) setPatchReport(report);
+    });
+    return () => {
+      live = false;
+    };
+  }, [cableMode, doc]);
+
+  /** Lines on the plan between the two ends of each cable, one per pair of gear. */
+  const patchLines = useMemo(() => {
+    if (!cableMode || !patchReport) return [];
+    const byPair = new Map<
+      string,
+      { fromId: number; toId: number; color: string; count: number; active: boolean; route: number[] | null }
+    >();
+    const typeOf = new Map(patchReport.cables.map((c) => [c.id, c.type] as const));
+    for (const row of patchReport.rows) {
+      if (row.fromId == null || row.toId == null) continue;
+      const type = typeOf.get(row.id) ?? '';
+      const k = `${row.fromId}>${row.toId}|${type}`;
+      const line = byPair.get(k) ?? {
+        fromId: row.fromId,
+        toId: row.toId,
+        color: patchColor(type),
+        count: 0,
+        active: false,
+        route: row.route ?? null,
+      };
+      line.count++;
+      if (row.id === activePatchId) line.active = true;
+      byPair.set(k, line);
+    }
+    return [...byPair.values()];
+  }, [cableMode, patchReport, activePatchId]);
+
+  /** Pull sheet CSV: placed gear plus the patch list's cables at stock lengths. */
+  const exportPullSheet = async () => {
+    const owned = (catalogInventory?.items ?? [])
+      .filter((item) => typeof item.quantityOwned === 'number')
+      .map((item) => ({ name: item.name, quantity: item.quantityOwned as number }));
+    const reply = await api.pullSheetExport(owned);
+    if (reply.cancelled) return;
+    if (reply.ok) showStatus(`Exported pull sheet${reply.path ? ` · ${reply.path.split(/[\\/]/).pop()}` : ''}`, 4000);
+    else notify(reply.reason ?? 'Could not export pull sheet');
+  };
+
   /** Hand-set heights for the 3D view, read back after every plan change. */
   const [elevations3d, setElevations3d] = useState<ReadonlyMap<number, number>>(() => new Map());
   useEffect(() => {
@@ -4468,6 +4568,150 @@ export function App() {
     return base.filter((id) => !otherFloorSet.has(id));
   }, [otherFloorSet, isolationFocusIds, doc]);
   const floorBase = useMemo(() => floorBases(floorsInfo), [floorsInfo]);
+  /** The standing things on the plan, one box per object, for the Front and Side views. */
+  const elevationItemsFor = (scene: Scene): ElevationItem[] => {
+    const byOwner = new Map<number, ElevationItem>();
+    const bounds = new Map<number, [number, number, number, number]>();
+    // Outlines of turned items, to read a chair's front from its turn.
+    const turns = scene.turns ?? {};
+    const outlines = new Map<number, number[]>();
+    for (const prim of scene.primitives) {
+      if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
+        continue;
+      }
+      const id = prim.selectId || prim.nodeId;
+      if (!id) continue;
+      // Flat drawing (bare lines, rectangles, arcs) and cable
+      // runs lie on the floor; they have nothing to stand up.
+      if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
+      const pts = prim.pts;
+      if (!pts || pts.length < 4) continue;
+      if (turns[id] != null) {
+        const o = outlines.get(id);
+        if (o) o.push(...pts);
+        else outlines.set(id, [...pts]);
+      }
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        const x = pts[i]!;
+        const y = pts[i + 1]!;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      if (!Number.isFinite(minX)) continue;
+      // One object can be drawn as several pieces (a straight
+      // LED wall is a strip of column rectangles): it stands
+      // up as the union of all of them, not its biggest piece.
+      const existing = byOwner.get(id);
+      const seen = bounds.get(id);
+      if (seen) {
+        minX = Math.min(minX, seen[0]);
+        minY = Math.min(minY, seen[1]);
+        maxX = Math.max(maxX, seen[2]);
+        maxY = Math.max(maxY, seen[3]);
+      }
+      bounds.set(id, [minX, minY, maxX, maxY]);
+      const width = Math.max(120, maxX - minX);
+      const height = Math.max(120, maxY - minY);
+      byOwner.set(id, {
+        id,
+        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
+        x: (minX + maxX) / 2,
+        y: (minY + maxY) / 2,
+        width,
+        height,
+        elevation: elevations3d.get(id) ?? 0,
+        floorBase: floorBase.get(id) ?? 0,
+      });
+    }
+    for (const [id, item] of byOwner) {
+      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
+      if (front != null) item.facing = front;
+    }
+    return [...byOwner.values()];
+  };
+
+  // Crew packet and pull sheet PDF. The window draws the plan and the Front and
+  // Side pictures; the main process lays out the pages and writes the PDF.
+  const openCrewPacket = () => {
+    if (!doc) return;
+    setCrewPacketCables(patchReport?.cables.length ?? 0);
+    void api.patches().then((report) => setCrewPacketCables(report?.cables.length ?? 0)).catch(() => undefined);
+    setCrewPacketOpen(true);
+  };
+
+  const loadPaperworkCompany = async () => {
+    const value = (await api.settingsGet().catch(() => null)) as { print?: { company?: string } } | null;
+    return value?.print?.company ?? '';
+  };
+
+  const saveCrewPacket = async (sections: string[], company: string) => {
+    if (!doc) return;
+    setCrewPacketBusy(true);
+    try {
+      const shown = hiddenObjectIds.size
+        ? { ...doc.scene, primitives: doc.scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
+        : doc.scene;
+      const planSvg = sections.includes('plan')
+        ? toSvg(shown, printableLayers, 'fit', planBackground, { paper: printPaper, landscape: true })
+        : undefined;
+      const elevations = sections.includes('elevations')
+        ? await elevationPictures({
+            items: elevationItemsFor(doc.scene),
+            room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
+            units: unitSystem,
+            inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
+          }).catch(() => undefined)
+        : undefined;
+      const reply = await api.crewPacket({
+        sections,
+        planSvg,
+        elevations,
+        company,
+        drawnBy: printDrawnBy.trim() || undefined,
+        revision: printRevision.trim() || undefined,
+      });
+      if (reply.ok) {
+        setCrewPacketOpen(false);
+        const skipped = reply.skipped?.length ? ` · skipped ${reply.skipped.map((s) => s.section).join(', ')}` : '';
+        showStatus(`Saved ${reply.path?.split(/[\\/]/).pop() ?? 'crew packet'}${skipped}`, 5000);
+      } else if (!reply.cancelled) {
+        notify(reply.reason ?? 'Could not save the crew packet');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCrewPacketBusy(false);
+    }
+  };
+
+  const savePullSheetPdf = async (company?: string) => {
+    if (!doc) return;
+    setCrewPacketBusy(true);
+    try {
+      const reply = await api.pullSheetPdf(company === undefined ? undefined : { company });
+      if (reply.ok) {
+        setCrewPacketOpen(false);
+        showStatus(`Saved ${reply.path?.split(/[\\/]/).pop() ?? 'pull sheet'} · ${reply.lines ?? 0} lines`, 5000);
+      } else if (!reply.cancelled) {
+        notify(reply.reason ?? 'Could not save the pull sheet');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCrewPacketBusy(false);
+    }
+  };
+
+  const openTemplates = () => {
+    refreshLayoutKits();
+    setTemplatesOpen(true);
+  };
 
   const activeFloorName = floorsInfo.floors.find((f) => f.id === floorsInfo.active)?.name ?? '';
   const floorArea = useMemo(() => {
@@ -5255,6 +5499,16 @@ export function App() {
           setPrintOpen(false);
           return;
         }
+        if (crewPacketOpen) {
+          e.preventDefault();
+          if (!crewPacketBusy) setCrewPacketOpen(false);
+          return;
+        }
+        if (templatesOpen) {
+          e.preventDefault();
+          if (!kitsBusy) setTemplatesOpen(false);
+          return;
+        }
         if (newPlanOpen) {
           e.preventDefault();
           setNewPlanOpen(false);
@@ -5684,6 +5938,10 @@ export function App() {
     groupPlanSelection,
     ungroupPlanSelection,
     printOpen,
+    crewPacketOpen,
+    crewPacketBusy,
+    templatesOpen,
+    kitsBusy,
     newPlanOpen,
     createDialogOpen,
     shellMode,
@@ -6326,6 +6584,7 @@ export function App() {
   // so the dialog never opens on a cropped drawing. Runs once per opening;
   // what the user picks after that is theirs.
   const printFittedRef = useRef(false);
+  const printScaleChosenRef = useRef(false);
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
@@ -6334,17 +6593,27 @@ export function App() {
     if (printFittedRef.current || !printPreview) return;
     printFittedRef.current = true;
     const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const next = fittingPrintSetup({
+    const size = { drawingWidth: printPreview.drawingWidth, drawingHeight: printPreview.drawingHeight, paper, scales: PRINT_SCALES };
+    // A scale picked by hand this session is kept while it fits; otherwise
+    // the sheet opens at the largest scale that shows the whole plan.
+    const next =
+      (printScaleChosenRef.current ? null : largestPrintSetup({ ...size, landscape: printLandscape })) ??
+      fittingPrintSetup({ ...size, scaleId: printScale, landscape: printLandscape });
+    if (next.scaleId !== printScale) setPrintScale(next.scaleId);
+    if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
+  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
+  /** The largest fixed scale that fits the sheet as it is turned now, for the "Largest scale that fits" note. */
+  const printLargest = useMemo(() => {
+    if (!printPreview) return null;
+    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
+    return largestPrintSetup({
       drawingWidth: printPreview.drawingWidth,
       drawingHeight: printPreview.drawingHeight,
       paper,
       scales: PRINT_SCALES,
-      scaleId: printScale,
       landscape: printLandscape,
     });
-    if (next.scaleId !== printScale) setPrintScale(next.scaleId);
-    if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
+  }, [printPreview, printPaper, printLandscape]);
 
   /** Placed items no loaded shape library draws (dashed stand-ins on the plan). */
   const missingLibraryItems = useMemo(
@@ -6372,18 +6641,37 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, [doc]);
-  const spaceWarningIds = useMemo(() => [...new Set(spaceWarnings.flatMap((w) => w.ids))], [spaceWarnings]);
-  useEffect(() => {
-    if (!spaceWarnings.length) setSpaceWarningsOpen(false);
-  }, [spaceWarnings.length]);
-  useEffect(() => {
-    if (!spaceWarningsOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSpaceWarningsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [spaceWarningsOpen]);
+  // Red outlines show only while the Plan check list is open (and never in seat view).
+  const spaceWarningIds = useMemo(
+    () => (spaceWarningsOpen ? [...new Set(spaceWarnings.flatMap((w) => w.ids))] : []),
+    [spaceWarnings, spaceWarningsOpen],
+  );
+  const runCommandRef = useRef<(id: CommandId) => void>(() => undefined);
+  const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
+    setSelectionScope(null);
+    setSelectedIds(row.ids);
+    if (row.x != null && row.y != null) {
+      const { x, y } = row;
+      setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: row.ids }));
+    }
+  }, []);
+  const fixPlanCheckRow = useCallback(
+    async (row: PlanCheckRow) => {
+      if (!row.fix) return;
+      if (row.fix.run === 'fix-show') {
+        setSpaceWarningsOpen(false);
+        runCommandRef.current('plan.fix-show');
+        return;
+      }
+      const reply = await api.setElevations(row.fix.ids, row.fix.heightUnits);
+      if (!reply.ok) notify(reply.reason ?? 'Could not set height');
+      else {
+        if (reply.doc) setDoc(reply.doc as Doc);
+        showStatus('Set on top. Undo puts it back.', 2400);
+      }
+    },
+    [notify, showStatus],
+  );
 
   const furnitureCounts = useMemo(
     () => countFurniture(doc?.scene.inventory ?? []),
@@ -6479,6 +6767,7 @@ export function App() {
         includeStage?: boolean;
         includeSeating?: boolean;
         includeGear?: boolean;
+        includeCables?: boolean;
       },
     ) => {
       if (applyingKitRef.current) return false;
@@ -6526,6 +6815,7 @@ export function App() {
           includeSeating,
           includeGear,
           includeAnnotations: includeSeating || includeGear,
+          includeCables: options?.includeCables,
         });
         if (reply.ok && reply.doc) {
           setDoc(reply.doc as Doc);
@@ -7120,6 +7410,7 @@ export function App() {
     { id: 'grid', label: 'Grid', shortcut: hint('view.grid'), checked: showGrid, onSelect: () => runCommand('view.grid') },
     { id: 'stack', label: 'Stack markers', checked: showStackPeek, onSelect: () => runCommand('view.stack') },
     { id: 'sight', label: 'Sightline grades on seats', checked: showSightlineMarkers, onSelect: () => runCommand('view.sight') },
+    { id: 'cable-mode', label: 'Cable mode', checked: cableMode, onSelect: () => runCommand('view.cable-mode') },
     { id: 'labels-level', label: 'Keep labels level when turned', checked: levelLabels, onSelect: () => runCommand('view.labels-level') },
     { id: 'sep-floors', separator: true },
     { id: 'floors-heading', heading: multiFloor ? `Floors · ${activeFloorName}` : 'Floors' },
@@ -7211,6 +7502,10 @@ export function App() {
             { id: 'print', label: 'Print to PDF…', shortcut: hint('plan.print'), onSelect: () => setPrintOpen(true) },
             { id: 'svg', label: 'Export as SVG…', shortcut: hint('plan.export-svg'), onSelect: () => exportSvg() },
             { id: 'dxf', label: 'Export as DXF for CAD…', shortcut: hint('plan.export-dxf'), onSelect: () => void exportDxf() },
+            { id: 'crew-packet', label: 'Crew packet…', shortcut: hint('plan.crew-packet'), onSelect: () => runCommand('plan.crew-packet') },
+            { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', shortcut: hint('plan.pull-sheet-pdf'), onSelect: () => runCommand('plan.pull-sheet-pdf') },
+            { id: 'sep-templates', separator: true },
+            { id: 'templates', label: 'Templates…', shortcut: hint('plan.templates'), onSelect: () => runCommand('plan.templates') },
           ] as PlanMenuEntry[])
         : []),
       { id: 'sep-app', separator: true },
@@ -7546,8 +7841,14 @@ export function App() {
    * right panel is its own toggle (the sidebar button and the Properties tool),
    * remembered between launches.
    */
-  const inspectorShown = planDock ? inspectorOpen || rightPanel : inspectorOpen;
-  const leftShown = planDock && (railOpen || createDialogOpen || toolDockOpen);
+  // Sitting in a seat is a look at the room, so both side panels step aside
+  // and come back as they were on standing up.
+  const seatFullBleed = seated3d && view === 'plan' && planView === '3d';
+  const inspectorShown = !seatFullBleed && (planDock ? inspectorOpen || rightPanel : inspectorOpen);
+  const leftShown = planDock && !seatFullBleed && (railOpen || createDialogOpen || toolDockOpen);
+  // One home per control: the floating Array and Table seating bars repeat
+  // what Properties shows, so they appear only while Properties is closed.
+  const quickHudsShown = !inspectorShown;
   const dockOpen = planDock && (leftShown || inspectorShown);
   /**
    * Whether the contextual second row has anything to say.
@@ -7723,6 +8024,15 @@ export function App() {
         case 'plan.export-svg':
           if (view === 'plan') void exportSvg();
           return;
+        case 'plan.crew-packet':
+          if (view === 'plan' && doc) openCrewPacket();
+          return;
+        case 'plan.pull-sheet-pdf':
+          if (view === 'plan' && doc) void savePullSheetPdf();
+          return;
+        case 'plan.templates':
+          openTemplates();
+          return;
         case 'workspace.plan':
           setPlanFolderWorkspaceOpen(false);
           setView('plan');
@@ -7815,6 +8125,13 @@ export function App() {
           const next = !showStackPeek;
           setShowStackPeek(next);
           void api.settingsPatch({ drawing: { showStackPeek: next } }).catch(() => undefined);
+          return;
+        }
+        case 'view.cable-mode': {
+          const next = !cableMode;
+          setCableMode(next);
+          if (!next) setActivePatchId(null);
+          showStatus(next ? 'Cable mode' : 'Cable mode off', 2200);
           return;
         }
         case 'view.sight': {
@@ -8126,6 +8443,7 @@ export function App() {
       jumpToItems,
     ],
   );
+  runCommandRef.current = runCommand;
 
   const guideContext = useMemo<GuideContext>(
     () => ({
@@ -8264,6 +8582,11 @@ export function App() {
         // An assistant edited the company inventory; show it.
         setInventoryVersion((v) => v + 1);
         return { ok: true };
+      case 'cable.show': {
+        setCableMode(true);
+        if (planView !== 'top') setPlanView('top');
+        return { ok: true };
+      }
       case 'selection.set': {
         const ids = idsOf(args.ids);
         setSelectionScope(null);
@@ -8326,13 +8649,30 @@ export function App() {
       case 'folders.reload':
         refreshPlanFolders();
         return { reloaded: true };
+      case 'plancheck.open':
+        setSpaceWarningsOpen(args.open !== false);
+        return { open: args.open !== false };
       case 'drawing.svg': {
         if (!scene) throw new Error('no plan is open');
         const forSheet = args.sheet === true;
         const layers = forSheet ? printableLayers : visible;
-        const scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
         const paper = typeof args.paper === 'string' && args.paper ? args.paper : printPaper;
-        const landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        let scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
+        let landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        // "largest": the biggest standard scale that shows the whole plan, turning the sheet if needed.
+        if (scale === 'largest') {
+          const best = printPreview
+            ? largestPrintSetup({
+                drawingWidth: printPreview.drawingWidth,
+                drawingHeight: printPreview.drawingHeight,
+                paper: PRINT_PAPERS[paper] ?? PRINT_PAPERS.Tabloid,
+                scales: PRINT_SCALES,
+                landscape,
+              })
+            : null;
+          scale = best?.scaleId ?? 'fit';
+          if (best && typeof args.landscape !== 'boolean') landscape = best.landscape;
+        }
         const shown = hiddenObjectIds.size
           ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
           : scene;
@@ -8364,6 +8704,16 @@ export function App() {
             tilePages: true,
           },
         };
+      }
+      case 'elevations.png': {
+        if (!doc) throw new Error('no plan is open');
+        const views = await elevationPictures({
+          items: elevationItemsFor(doc.scene),
+          room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
+          units: unitSystem,
+          inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
+        });
+        return { views };
       }
       case 'seat.export': {
         // The 3D view's picture, a video through the saved views, or the seat
@@ -8953,7 +9303,7 @@ export function App() {
           <section
             className="seating-window"
             role="dialog"
-            aria-modal="true"
+            aria-modal="false"
             aria-labelledby="seating-window-title"
           >
             <header className="seating-window-header">
@@ -9265,6 +9615,18 @@ export function App() {
                   </span>
                 )}
               </div>
+              {planTabs.length < 2 && (
+                <button
+                  type="button"
+                  className="titlebar-close-plan"
+                  onClick={() => void closePlanTab(doc.path)}
+                  aria-label="Close plan"
+                  data-tooltip="Close plan"
+                  disabled={busy}
+                >
+                  ×
+                </button>
+              )}
             </div>
           ) : view === 'gear' && gear ? (
             <div className="titlebar-doc">
@@ -9417,49 +9779,7 @@ export function App() {
                         : 'Select'}
             </span>
             <span className="tool-options-sep" aria-hidden />
-            {tool.tool.kind === 'stamp' ? (
-              <>
-                <span className="tool-options-label">Item</span>
-                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
-                <span className="tool-options-label">Rotation</span>
-                <button
-                  type="button"
-                  className="tool-options-chip is-mono"
-                  onClick={() => turnWhilePlacing(15)}
-                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
-                >
-                  {placeTurn}°
-                </button>
-                <label className="tool-options-check">
-                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
-                  Keep placing
-                </label>
-              </>
-            ) : (
-              <span className="tool-options-label">
-                {/* The tool's own next step while one is in hand, so this
-                    bar never tells someone drawing a rectangle to "click to
-                    select". */}
-                {tool.tool.kind === 'span'
-                  ? tool.tool.span.what === 'draw'
-                    ? tool.tool.span.shape === 'line'
-                      ? 'Shift locks to 45° · ⌘/Ctrl ignores snaps · Esc stops'
-                      : 'Shift keeps it square · ⌘/Ctrl ignores snaps · Esc stops'
-                    : tool.tool.span.what === 'measure'
-                      ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
-                      : '⌘/Ctrl ignores snaps · Esc stops'
-                  : tool.tool.kind === 'path'
-                    ? 'Enter finishes · Backspace removes the last point · Esc stops'
-                    : tool.tool.kind === 'hand'
-                    ? 'Drag to pan · H or Esc to finish'
-                    : tool.tool.kind === 'direct-select'
-                      ? 'Drag an anchor, or select an item to show its anchors'
-                      : selectedIds.length
-                        ? `${selectedIds.length.toLocaleString()} selected`
-                        : 'Click to select · drag to move · Alt-click picks what is underneath'}
-              </span>
-            )}
-            <span className="tool-options-label">Snap</span>
+            <span className="tool-options-snap-label">Snap</span>
             <span className="tool-options-seg" role="group" aria-label="Snap to">
               <button
                 type="button"
@@ -9480,6 +9800,25 @@ export function App() {
                 Objects
               </button>
             </span>
+            {tool.tool.kind === 'stamp' && (
+              <>
+                <span className="tool-options-label">Item</span>
+                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
+                <span className="tool-options-label">Rotation</span>
+                <button
+                  type="button"
+                  className="tool-options-chip is-mono"
+                  onClick={() => turnWhilePlacing(15)}
+                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
+                >
+                  {placeTurn}°
+                </button>
+                <label className="tool-options-check">
+                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
+                  Keep placing
+                </label>
+              </>
+            )}
             <span className="tool-options-hint">
               {tool.tool.kind === 'stamp'
                 ? `Click to place · drag a tile onto the plan · ${shortcut('Z')} to undo`
@@ -10089,7 +10428,7 @@ export function App() {
           bar, and Copy / Paste / New are on the quick bar, the inspector, and
           the keyboard. Showing a one-item tab row cost 34px of canvas and a
           third copy of the same three buttons. */}
-      {view === 'plan' && !welcomeMode && planTabs.length >= 1 && (
+      {view === 'plan' && !welcomeMode && planTabs.length >= 2 && (
         <nav className="plan-document-tabs" aria-label="Open plans">
           <div className="plan-document-tabs-scroll" role="tablist">
             {planTabs.map((tab) => {
@@ -10144,7 +10483,7 @@ export function App() {
               type="button"
               onClick={() => void openPlanBeside('open')}
               disabled={busy}
-              title="Open a plan beside this one, in its own window (⌥⌘O)"
+              title={`Open a plan beside this one, in its own window (${api.platform === 'darwin' ? '⌥⌘O' : 'Ctrl+Alt+O'})`}
               aria-label="Open plan beside"
             >
               <IconSideBySide size={14} />
@@ -10164,7 +10503,7 @@ export function App() {
 
       <div
         className={`body${
-          railOpen && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
+          railOpen && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
         }${
           inspectorShown && !welcomeMode && !refineRoomOpen ? '' : ' is-inspector-hidden'
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
@@ -10429,6 +10768,13 @@ export function App() {
                 },
               },
               {
+                id: 'cable-mode',
+                label: 'Cable mode',
+                icon: <IconCableSignal size={16} />,
+                active: cableMode,
+                onClick: () => runCommand('view.cable-mode'),
+              },
+              {
                 id: 'av-pair',
                 label: 'Projector + screen',
                 icon: <IconStar size={16} />,
@@ -10441,7 +10787,7 @@ export function App() {
                   else showStatus('Click where the screen should sit; projector and throw follow', 5000);
                 },
               },
-            ]}
+            ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
           />
         )}
         <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
@@ -11385,6 +11731,7 @@ export function App() {
               </div>
             )
           ) : doc ? (
+            <>
             <div className="canvas-with-palette">
               {shellMode === 'place' && (!railOpen || planRailSource !== 'equipment') && (
                 <ObjectPalette
@@ -11461,7 +11808,7 @@ export function App() {
                   </button>
                 </div>
               )}
-              {doc.editable && selectedIds.length === 1 && !selectionIsMarkup && (
+              {doc.editable && quickHudsShown && selectedIds.length === 1 && !selectionIsMarkup && (
                 <div className="selection-repeat-hud" role="toolbar" aria-label="Array selection">
                   <span className="selection-repeat-hud-label">Array</span>
                   <div className="seg repeat-dirs" role="group" aria-label="1-row direction">
@@ -11514,7 +11861,7 @@ export function App() {
                   </button>
                 </div>
               )}
-              {doc.editable && planView === 'top' && selectedTableIds.length === 1 && (
+              {doc.editable && quickHudsShown && planView === 'top' && selectedTableIds.length === 1 && (
                 <div
                   className="table-quick-hud"
                   role="toolbar"
@@ -11569,6 +11916,7 @@ export function App() {
                     paper={paper}
                     selectedIds={selectedIds}
                     onSelect={setSelectedIds}
+                    onSeated={setSeated3d}
                     units={unitSystem}
                     warningIds={spaceWarningIds}
                     hiddenIds={hidden3dIds}
@@ -11664,75 +12012,11 @@ export function App() {
                     name: item.name,
                     view: item.view,
                   }))}
-                  items={(() => {
-                    const byOwner = new Map<number, ElevationItem>();
-                    const bounds = new Map<number, [number, number, number, number]>();
-                    // Outlines of turned items, to read a chair's front from its turn.
-                    const turns = doc.scene.turns ?? {};
-                    const outlines = new Map<number, number[]>();
-                    for (const prim of doc.scene.primitives) {
-                      if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
-                        continue;
-                      }
-                      const id = prim.selectId || prim.nodeId;
-                      if (!id) continue;
-                      // Flat drawing (bare lines, rectangles, arcs) and cable
-                      // runs lie on the floor; they have nothing to stand up.
-                      if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
-                      const pts = prim.pts;
-                      if (!pts || pts.length < 4) continue;
-                      if (turns[id] != null) {
-                        const o = outlines.get(id);
-                        if (o) o.push(...pts);
-                        else outlines.set(id, [...pts]);
-                      }
-                      let minX = Infinity;
-                      let minY = Infinity;
-                      let maxX = -Infinity;
-                      let maxY = -Infinity;
-                      for (let i = 0; i + 1 < pts.length; i += 2) {
-                        const x = pts[i]!;
-                        const y = pts[i + 1]!;
-                        if (x < minX) minX = x;
-                        if (y < minY) minY = y;
-                        if (x > maxX) maxX = x;
-                        if (y > maxY) maxY = y;
-                      }
-                      if (!Number.isFinite(minX)) continue;
-                      // One object can be drawn as several pieces (a straight
-                      // LED wall is a strip of column rectangles): it stands
-                      // up as the union of all of them, not its biggest piece.
-                      const existing = byOwner.get(id);
-                      const seen = bounds.get(id);
-                      if (seen) {
-                        minX = Math.min(minX, seen[0]);
-                        minY = Math.min(minY, seen[1]);
-                        maxX = Math.max(maxX, seen[2]);
-                        maxY = Math.max(maxY, seen[3]);
-                      }
-                      bounds.set(id, [minX, minY, maxX, maxY]);
-                      const width = Math.max(120, maxX - minX);
-                      const height = Math.max(120, maxY - minY);
-                      byOwner.set(id, {
-                        id,
-                        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
-                        x: (minX + maxX) / 2,
-                        y: (minY + maxY) / 2,
-                        width,
-                        height,
-                        elevation: elevations3d.get(id) ?? 0,
-                        floorBase: floorBase.get(id) ?? 0,
-                      });
-                    }
-                    for (const [id, item] of byOwner) {
-                      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
-                      if (front != null) item.facing = front;
-                    }
-                    return [...byOwner.values()];
-                  })()}
+                  items={elevationItemsFor(doc.scene)}
                 />
               ) : (
               <PlanCanvas
+              patchLines={patchLines}
               lockedLayers={lockedLayers}
               onLockedClick={showLockedNotice}
               hiddenObjectIds={hiddenObjectIds}
@@ -12163,6 +12447,28 @@ export function App() {
               />
               </div>
             </div>
+            {cableMode && (
+              <CablePanel
+                report={patchReport}
+                editable={doc.editable}
+                activeId={activePatchId}
+                onActive={(id, row) => {
+                  setActivePatchId(id);
+                  // Show the user both ends of the cable on the plan.
+                  const ids = [row?.fromId, row?.toId].filter((v): v is number => typeof v === 'number');
+                  if (ids.length && planView === 'top') {
+                    setSelectionScope(null);
+                    setSelectedIds(ids);
+                  }
+                }}
+                onReport={setPatchReport}
+                onStatus={(message) => showStatus(message, 3000)}
+                onError={notify}
+                onExportPullSheet={() => void exportPullSheet()}
+                onClose={() => runCommand('view.cable-mode')}
+              />
+            )}
+            </>
           ) : (
             <WelcomeHome
               recent={recent}
@@ -12206,6 +12512,75 @@ export function App() {
               </span>
             </div>
           )}
+          {crewPacketOpen && doc && (
+            <CrewPacketDialog
+              planName={doc.name}
+              cables={crewPacketCables}
+              busy={crewPacketBusy}
+              onClose={() => setCrewPacketOpen(false)}
+              onExport={(sections, company) => void saveCrewPacket(sections, company)}
+              onPullSheet={(company) => void savePullSheetPdf(company)}
+              loadCompany={loadPaperworkCompany}
+            />
+          )}
+
+          {templatesOpen && (
+            <TemplateLibrary
+              kits={layoutKits}
+              busy={kitsBusy}
+              canApply={!!doc?.editable}
+              canSave={!!doc}
+              onClose={() => setTemplatesOpen(false)}
+              onApply={(kitId, includeCables) => {
+                void applyShowKit(kitId, { includeCables }).then((ok) => {
+                  if (ok) setTemplatesOpen(false);
+                });
+              }}
+              onSave={(name) => {
+                void (async () => {
+                  const reply = await api.saveOpenPlanAsKit(name);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'Could not save the template');
+                    return;
+                  }
+                  refreshLayoutKits();
+                  showStatus(`Saved template “${name}”`, 4000);
+                })();
+              }}
+              onDelete={(kit) => {
+                void (async () => {
+                  const ok = await api.confirm({
+                    title: 'Delete this template?',
+                    message: `“${kit.name}” moves to the Trash.`,
+                    detail: 'Plans made from it are not changed.',
+                    confirmLabel: 'Delete',
+                    danger: true,
+                  });
+                  if (ok !== true) return;
+                  const reply = await api.deleteLayoutKit(kit.id);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'Could not delete the template');
+                    return;
+                  }
+                  refreshLayoutKits();
+                  showStatus(`Deleted template “${kit.name}”`, 3500);
+                })();
+              }}
+              onImport={() => {
+                void (async () => {
+                  const reply = await api.importLayoutKit();
+                  if (reply.cancelled) return;
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'Could not import the template');
+                    return;
+                  }
+                  refreshLayoutKits();
+                  showStatus('Template imported', 3500);
+                })();
+              }}
+            />
+          )}
+
           {printOpen && doc && printPreview && (
             <div
               className="print-backdrop"
@@ -12304,7 +12679,9 @@ export function App() {
                           {printScale === 'fit'
                             ? 'Fits on one sheet, not to scale'
                             : printPreview.fits
-                              ? 'Fits at this scale'
+                              ? printLargest?.scaleId === printScale
+                                ? 'Largest scale that fits'
+                                : 'Fits at this scale'
                               : `Drawing will crop by about ${Math.max(1, Math.round((printPreview.overBy - 1) * 100))}%`}
                         </strong>
                         <small>
@@ -12315,6 +12692,19 @@ export function App() {
                               : 'Try a smaller scale, a bigger sheet, or Fit to page.'}
                         </small>
                       </span>
+                      {printScale !== 'fit' && printPreview.fits && printLargest && printLargest.scaleId !== printScale && (
+                        <span className="print-fit-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrintScale(printLargest.scaleId);
+                              setPrintLandscape(printLargest.landscape);
+                            }}
+                          >
+                            Use largest that fits
+                          </button>
+                        </span>
+                      )}
                       {printScale !== 'fit' && !printPreview.fits && (
                         <span className="print-fit-actions">
                           {printPreview.alternateFits && (
@@ -12365,7 +12755,14 @@ export function App() {
                       </div>
                       <div className="field">
                         <label htmlFor="p-scale" className="sr-only">Scale</label>
-                        <Select id="p-scale" value={printScale} onChange={(event) => setPrintScale(event.target.value)}>
+                        <Select
+                          id="p-scale"
+                          value={printScale}
+                          onChange={(event) => {
+                            printScaleChosenRef.current = true;
+                            setPrintScale(event.target.value);
+                          }}
+                        >
                           {PRINT_SCALES.map((scale) => (
                             <option value={scale.id} key={scale.id}>{scale.label}</option>
                           ))}
@@ -12464,6 +12861,17 @@ export function App() {
                           }}
                         >
                           SVG…
+                        </button>
+                        <button
+                          type="button"
+                          disabled={printBusy}
+                          data-tooltip="Plan, Front/Side, signal flow, patch list and pull sheet in one PDF"
+                          onClick={() => {
+                            setPrintOpen(false);
+                            openCrewPacket();
+                          }}
+                        >
+                          Crew packet…
                         </button>
                       </>
                     )}
@@ -12709,6 +13117,7 @@ export function App() {
               : undefined
           }
           onRefreshKits={refreshLayoutKits}
+          onBrowseTemplates={openTemplates}
           onApplyKit={(kitId, parts) => void applyShowKit(kitId, parts)}
           onImportKit={() => {
             void (async () => {
@@ -13008,6 +13417,13 @@ export function App() {
                         const { refusal } = dispatchTool({ type: 'toggle', choice: signalCableChoice });
                         if (refusal) notify(refusal);
                       },
+                    },
+                    {
+                      id: 'cable-mode',
+                      label: 'Cable mode',
+                      icon: <IconCableSignal />,
+                      active: cableMode,
+                      onClick: () => runCommand('view.cable-mode'),
                     },
                     {
                       id: 'av-pair',
@@ -13967,7 +14383,7 @@ export function App() {
                         type="button"
                         onClick={duplicateSelection}
                         disabled={!doc.editable}
-                        title="Duplicate (⌘D)"
+                        title={`Duplicate (${api.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`}
                         aria-label="Duplicate"
                       >
                         <IconDuplicate size={15} />
@@ -15581,19 +15997,14 @@ export function App() {
         {view === 'plan' && doc && (
           <CursorReadout store={cursorStore} units={unitSystem} />
         )}
-        {view === 'plan' && doc && (
-          <span className={`status-snap num${snapStep ? ' is-on' : ''}`}>
-            <span className="status-snap-dot" aria-hidden />
-            {snapStep ? `Snap: grid${objectSnap ? ' + objects' : ''}` : 'Snap off'}
-          </span>
-        )}
+        {/* Snap has one home: the Grid / Objects toggles on the tool row. */}
         {view === 'plan' && doc && snapStep > 0 && (
           <span className="status-grid num">Grid {formatLength(snapStep, unitSystem)}</span>
         )}
         <span className="status-context" title={view === 'plan' ? doc?.path ?? undefined : gear?.path ?? undefined}>
           {view === 'plan'
             ? doc
-              ? ''
+              ? toolHintText
               : 'No plan open'
             : view === 'gear'
               ? gear?.path ?? gear?.lists[gearIndex]?.title ?? 'No gear list open'
@@ -15663,54 +16074,14 @@ export function App() {
           </button>
         )}
         {view === 'plan' && doc && (
-          <ShowHealthButton
+          <PlanCheckButton
             scene={doc.scene}
-            onJump={(issue) => {
-              setSelectionScope(null);
-              setSelectedIds(issue.ids);
-              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: issue.ids }));
-            }}
-            onFix={() => runCommand('plan.fix-show')}
+            warnings={spaceWarnings}
+            open={spaceWarningsOpen}
+            onOpenChange={setSpaceWarningsOpen}
+            onShow={showPlanCheckRow}
+            onFix={fixPlanCheckRow}
           />
-        )}
-        {view === 'plan' && doc && spaceWarnings.length > 0 && (
-          <span className="status-space">
-            <button
-              type="button"
-              className="status-space-button"
-              aria-expanded={spaceWarningsOpen}
-              onClick={() => setSpaceWarningsOpen((open) => !open)}
-              title="Overloaded supports and gear that runs into other gear"
-            >
-              {spaceWarnings.length} {spaceWarnings.length === 1 ? 'warning' : 'warnings'}
-            </button>
-            {spaceWarningsOpen && (
-              <div className="status-space-list" role="dialog" aria-label="Plan warnings">
-                <div className="status-space-head">
-                  <span>Plan warnings</span>
-                  <span className="status-space-sub">Planning check, not a rigging sign-off</span>
-                </div>
-                <ul>
-                  {spaceWarnings.map((warning, index) => (
-                    <li key={`${warning.kind}-${warning.ids.join('-')}-${index}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectionScope(null);
-                          setSelectedIds(warning.ids);
-                        }}
-                      >
-                        <span className={`status-space-kind is-${warning.kind}`}>
-                          {warning.kind === 'load' ? 'Load' : 'Clash'}
-                        </span>
-                        <span>{warning.text}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </span>
         )}
         {view === 'plan' && doc && <span className="status-format num">RV4</span>}
         {view === 'plan' && selection && (
