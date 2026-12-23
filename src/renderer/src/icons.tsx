@@ -334,9 +334,8 @@ export function IconSidebarRight({ size = 16, className }: IconProps) {
 
 /**
  * The VenueDraft mark, same drawing as the app icon (build/icon.svg): a snow
- * crystal of six rounded n shapes around one light. Lines are currentColor, so
- * it is black or white with the theme; the light takes --vd-light where a
- * parent sets it (BrandTile does), and matches the lines elsewhere.
+ * crystal of six rounded n shapes around one dot, all in currentColor, so it is
+ * black or white with the theme.
  */
 const MARK_ARMS = [0, 60, 120, 180, 240, 300];
 
@@ -357,13 +356,13 @@ export function Mark({ size = 18, className }: IconProps) {
       {MARK_ARMS.map((angle) => (
         <path key={angle} d="M-7.6-20.5V-31.5A7.6 7.6 0 0 1 7.6-31.5V-20.5" transform={`rotate(${angle})`} />
       ))}
-      <circle r="8.2" stroke="none" style={{ fill: 'var(--vd-light, currentColor)' }} />
+      <circle r="8.2" fill="currentColor" stroke="none" />
     </svg>
   );
 }
 
 /**
- * The app icon in miniature: the mark in black with its orange light, on the
+ * The app icon in miniature: the mark in black on the
  * Gofun gradient tile (cream to gray-green). Colors come from ui/brand.css
  * (--vd-*). Used where the app shows its own identity: the title bar, Home, the
  * rename splash and empty states. The mark fills more of a small tile, like

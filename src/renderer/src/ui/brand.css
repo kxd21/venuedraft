@@ -2,9 +2,9 @@
  * VenueDraft brand accents (Dec 23).
  *
  * The colors of the app icon: the Gofun gradient (oyster shell pigment, cream
- * to gray-green), near-black lines and one orange light. Used only where the
- * app speaks for itself or something is new or hopeful: the brand tile, the
- * rename splash, empty states, the Ask AI sparkle and download progress.
+ * to gray-green) and a near-black mark. Used only where the app
+ * speaks for itself or something is new or hopeful: the brand tile, the rename
+ * splash, empty states, the Ask AI sparkle and download progress.
  *
  * Rules:
  * - Blue stays the color for selection, on states and snapping. Never use the
@@ -19,7 +19,6 @@
 :root,
 .app[data-theme] {
   --vd-ink: #0b0d11;
-  --vd-orange: #e8500a;
   --vd-sage: #aab3af;
 
   /* The icon's tile. */
@@ -45,7 +44,6 @@
 /* ---- Brand tile: the app icon in miniature ---------------------------- */
 
 .vd-tile {
-  --vd-light: var(--vd-orange);
   display: inline-grid;
   flex: none;
   place-items: center;

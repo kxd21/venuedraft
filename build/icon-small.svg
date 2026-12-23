@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
-<!-- VenueDraft app icon, 32 px and below: the mark fills more of the tile. A snow crystal of six rounded n shapes around one orange light, on the Gofun (oyster shell) gradient. Colors match src/renderer/src/ui/brand.css (--vd-*). The build script finds #tile and #mark by id. -->
+<!-- VenueDraft app icon, 32 px and below: the mark fills more of the tile. A snow crystal of six rounded n shapes around one dot, on the Gofun (oyster shell) gradient. Colors match src/renderer/src/ui/brand.css (--vd-*). The build script finds #tile and #mark by id. -->
 <defs>
 <filter id="sh" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#2b302e" flood-opacity="0.30"/></filter>
 <linearGradient id="gofun" gradientUnits="userSpaceOnUse" x1="512" y1="100" x2="512" y2="924">
@@ -18,6 +18,6 @@
     <path d="M-7.6-20.5V-31.5A7.6 7.6 0 0 1 7.6-31.5V-20.5" transform="rotate(240)"/>
     <path d="M-7.6-20.5V-31.5A7.6 7.6 0 0 1 7.6-31.5V-20.5" transform="rotate(300)"/>
   </g>
-  <circle r="8.2" fill="#e8500a"/>
+  <circle r="8.2" fill="#0b0d11"/>
 </g>
 </svg>
