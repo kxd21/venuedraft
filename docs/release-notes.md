@@ -11,8 +11,20 @@ the right installer for your computer. Already installed? Use
 
 ### New in this build
 
-- **New app icon:** a clean paper-plan design that matches macOS and
-  Windows, with a simpler version at small sizes.
+- **New app icon and logo:** a snow crystal in soft cream and gray-green on
+  black.
+
+### Also in 1.4.11
+
+- **Cable mode:** a patch list linked to the gear on your plan, with cable
+  counts on the pull sheet.
+- **Templates** for General Session, Theater, Classroom and Banquet rooms, and
+  a **crew packet** that puts the whole show in one PDF.
+- **Plan check** lists everything that needs a look, with Show and Fix.
+- **Gear faces the way you turned it** in 3D.
+
+### Also in 1.3.8
+
 - **Smart snapping:** dragged items catch on nearby edges, walls and line
   ends, with blue guides and live distances. Hold ⌘ (Ctrl on Windows) to drag
   freely.

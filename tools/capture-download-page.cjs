@@ -14,6 +14,8 @@ const ROOT = path.join(__dirname, '..');
 const PAGE = path.join(ROOT, 'docs', 'download', 'index.html');
 const PAGE_HTML = readFileSync(PAGE, 'utf8');
 const SHARE = path.join(ROOT, 'docs', 'download', 'groundplan-share.png');
+/** The app icon, cropped to its tile. */
+const ICON = readFileSync(path.join(ROOT, 'docs', 'download', 'icon-180.png')).toString('base64');
 const VERSION = require(path.join(ROOT, 'package.json')).version;
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -60,11 +62,7 @@ async function captureShareCard(win) {
       border-radius: 36px; box-shadow: 0 32px 78px rgba(32,55,82,.16); transform: rotate(3deg);
     }
     .brand { display: flex; align-items: center; gap: 14px; font-size: 24px; font-weight: 730; }
-    .mark {
-      display: grid; width: 46px; height: 46px; place-items: center; color: white;
-      background: linear-gradient(145deg,#1687f8,#0b63b8); border-radius: 13px;
-      box-shadow: 0 8px 20px rgba(11,110,203,.24);
-    }
+    .mark { display: block; width: 52px; height: 52px; }
     h1 { width: 720px; margin: 96px 0 22px; font-size: 72px; line-height: .96; letter-spacing: -.057em; }
     p { width: 650px; margin: 0; color: #526174; font-size: 23px; line-height: 1.45; }
     .chips { display: flex; gap: 10px; margin-top: 38px; }
@@ -79,7 +77,7 @@ async function captureShareCard(win) {
     .steps div { padding-top: 12px; border-top: 1px solid #dce2e9; }
   </style>
   <body>
-    <div class="brand"><span class="mark">GP</span>VenueDraft</div>
+    <div class="brand"><img class="mark" alt="" src="data:image/png;base64,${ICON}">VenueDraft</div>
     <h1>Build the room.<br>Plan the show.</h1>
     <p>A modern workspace for event rooms, seating, stages, equipment, and show readiness.</p>
     <div class="chips"><span class="chip">macOS</span><span class="chip">Windows</span><span class="chip">Linux</span><span class="chip">Opens native .rv4</span></div>
@@ -98,7 +96,13 @@ async function captureShareCard(win) {
   await win.webContents.executeJavaScript(
     `document.open(); document.write(${JSON.stringify(html)}); document.close();`,
   );
-  await delay(250);
+  // Wait for the card itself to be painted; otherwise the capture can still show
+  // the download page from the step before.
+  await win.webContents.executeJavaScript(
+    "document.fonts.ready.then(() => document.querySelector('.mark').decode()).then(() => new Promise((r) => setTimeout(r, 300)))",
+  );
+  win.webContents.invalidate();
+  await delay(700);
   const shot = await win.webContents.capturePage();
   writeFileSync(SHARE, shot.resize({ width, height, quality: 'best' }).toPNG());
 }
