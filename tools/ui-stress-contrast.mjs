@@ -276,6 +276,8 @@ console.log('title', await ev('document.title'));
 const surfaces = [
   { id: 'plan-chrome', open: null },
   // The rail is icon-only, so its buttons are found by accessible name.
+  // "More tools" first: Show Setup and Files sit behind it.
+  { id: 'all-tools', open: { eval: `(() => { document.querySelector('.editor-rail-more[aria-expanded="false"]')?.click(); return true; })()` } },
   { id: 'layouts', open: { aria: 'Show Setup', root: '.editor-workspace-actions' } },
   // The inspector toggle moved from the rail to the title bar's right edge.
   // Opened only if it is closed: the button toggles, and its name says which.
@@ -286,6 +288,7 @@ const surfaces = [
   { id: 'files', open: { aria: 'Files', root: '.editor-workspace-actions' } },
   // Direct tools no longer open a wrapper panel; audit the rail's armed state.
   { id: 'tools', open: { aria: 'Line' } },
+  { id: 'ask-ai', open: { aria: 'Ask AI', root: '.ribbon-title-actions' } },
   // The welcome screen is the first thing every launch shows and was the one
   // surface never audited — no button reaches it once a plan is restored, and
   // `plan-chrome` opens nothing, so coverage depended on the app's state rather

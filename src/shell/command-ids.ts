@@ -110,6 +110,7 @@ export const COMMAND_IDS = [
   'seating.variant-save',
   'edit.select-all',
   'guide.open',
+  'ai.ask',
   'ai.draw',
   'view.panels',
   'view.present',
@@ -234,6 +235,7 @@ export const COMMAND_LIST: CommandListEntry[] = [
   { id: 'edit.ungroup', title: 'Ungroup selection', section: 'Edit', shortcut: '⌘⇧G' },
   { id: 'edit.select-all', title: 'Select all', section: 'Edit', shortcut: '⌘A' },
   { id: 'guide.open', title: 'Take the tour: draw a plan step by step', section: 'Help' },
+  { id: 'ai.ask', title: 'Ask AI', section: 'Help', shortcut: '⌘J' },
   { id: 'ai.draw', title: 'Quick actions', section: 'Help' },
   { id: 'plan.reload-gear', title: 'Reload gear and shapes', section: 'Plan' },
 ];
@@ -268,6 +270,7 @@ export const MENU_TO_COMMAND: Record<string, CommandId> = {
   'menu:shortcuts': 'help.shortcuts',
   'menu:whats-new': 'help.whats-new',
   'menu:guide': 'guide.open',
+  'menu:ai-ask': 'ai.ask',
   'menu:ai-draw': 'ai.draw',
   'menu:mode-browse': 'mode.browse',
   'menu:mode-place': 'mode.place',

@@ -18,7 +18,7 @@ import {
   renameVersion,
   saveVersion,
 } from './version-store.js';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
 import { cleanSets } from '../format/sets.js';
 import { autoUiScale, parseUiScaleMode, uiZoomFor, type UiScaleMode } from './ui-scale.js';
 import { join, dirname, basename, extname, isAbsolute } from 'node:path';
@@ -472,6 +472,8 @@ import { agentBridgeStatus, startAgentBridge, stopAgentBridge, type AgentDispatc
 import { createAgentDispatcher, spatialItems } from './agent-tools.js';
 import { isAgentTool, unknownArguments, type BridgeCallReply } from '../agent/protocol.js';
 import { runMcpStdio } from '../agent/mcp-stdio.js';
+import { activityChanges, activityLabel, clientLabel, failureReason, type AgentActivity, type AgentActivityState } from '../agent/activity.js';
+import { askLink, composeAsk } from '../agent/ask.js';
 import { bundlePathFromExec, handoffOpenArgs, makeHandoffGate } from './mcp-handoff.js';
 import { spawn as spawnProcess } from 'node:child_process';
 import { installShapeCatalog } from './shape-libraries.js';
@@ -2996,6 +2998,92 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
   return withPlanContext(ctx, () => agentToolDispatch(tool, args));
 };
 
+/* ------------------------------------------------ what the assistant is doing */
+
+const agentRecent: AgentActivity[] = [];
+let agentCallCount = 0;
+
+/**
+ * The run of edits an assistant has made since it was last asked, per plan.
+ * `from` and `to` are points in that plan's own undo history, so "Undo all"
+ * is offered only while nothing the user did sits on top of them.
+ */
+const agentRuns = new WeakMap<Session, { from: object | null; to: object | null; at: number; firstCall: number }>();
+/** A quiet spell this long starts a new run even without a new request. */
+const AGENT_RUN_GAP = 5 * 60_000;
+let agentAskedAt = 0;
+
+/** The plan an assistant's call is working on. */
+function agentSession(): Session | null {
+  const ctx = agentWindowContext();
+  return ctx && ctx !== liveContext ? ctx.session : session;
+}
+
+function agentUndoable(plan: Session | null): number {
+  const run = plan ? agentRuns.get(plan) : undefined;
+  if (!plan || !run || plan.historyMark() !== run.to) return 0;
+  return plan.stepsSince(run.from) ?? 0;
+}
+
+/** Tells every plan window, each with the count for its own plan. */
+function sendAgentActivity(): void {
+  for (const ctx of planContexts.values()) {
+    if (ctx.window.isDestroyed()) continue;
+    const plan = ctx === liveContext ? session : ctx.session;
+    const state: AgentActivityState = { recent: agentRecent.slice(-40), undoable: agentUndoable(plan) };
+    ctx.window.webContents.send('agent:activity', state);
+  }
+}
+
+/** Runs an assistant's call and keeps the window told, start and finish. */
+const watchedAgentDispatch: AgentDispatch = async (tool, args, client) => {
+  const entry: AgentActivity = {
+    id: ++agentCallCount,
+    tool,
+    label: activityLabel(tool, true),
+    changes: activityChanges(tool),
+    running: true,
+    ok: true,
+    at: Date.now(),
+    client: clientLabel(client),
+  };
+  agentRecent.push(entry);
+  if (agentRecent.length > 100) agentRecent.shift();
+  const before = agentSession();
+  const mark = before?.historyMark() ?? null;
+  sendAgentActivity();
+  let reply: BridgeCallReply;
+  try {
+    reply = await agentDispatch(tool, args);
+  } catch (error) {
+    reply = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  entry.running = false;
+  entry.ok = reply.ok;
+  entry.at = Date.now();
+  // "Placing gear" when it failed: nothing was placed.
+  entry.label = activityLabel(tool, !reply.ok);
+  if (!reply.ok) entry.reason = failureReason(reply.reason);
+  const plan = agentSession();
+  // A plan the call only opened may carry the user's own edits; one it made cannot.
+  const made = plan !== before && (tool === 'new_plan' || tool === 'build_from_pdf');
+  if (plan && (plan === before || made) && plan.historyMark() !== (made ? null : mark)) {
+    const run = agentRuns.get(plan);
+    // Joined to the last run only when it is recent, was not followed by a new
+    // request, and nothing else has touched the plan in between.
+    const joins =
+      run && !made && run.to === mark && run.at >= agentAskedAt && entry.at - run.at < AGENT_RUN_GAP;
+    agentRuns.set(plan, {
+      from: joins ? run.from : made ? null : mark,
+      to: plan.historyMark(),
+      at: entry.at,
+      firstCall: joins ? run.firstCall : entry.id,
+    });
+  }
+  sendAgentActivity();
+  return reply;
+};
+
 /**
  * Puts a library item on every copy of a repeated block on a CAD drawing
  * (place_pdf_blocks): the window works out where the copies are, then they go
@@ -3098,7 +3186,7 @@ async function syncAgentBridge(): Promise<void> {
     setDefaultColors(settings.colors);
   if (settings.assistants.allowLocalAgents) {
     try {
-      await startAgentBridge(app.getPath('userData'), app.getVersion(), agentDispatch);
+      await startAgentBridge(app.getPath('userData'), app.getVersion(), watchedAgentDispatch);
     } catch (error) {
       console.error('[groundplan] could not start the AI assistant bridge:', error);
     }
@@ -5172,11 +5260,6 @@ function createWindow(): void {
     rendererReady = false;
     commandListeners.delete(contentsId);
   });
-  win.webContents.on('did-finish-load', () => {
-    rendererReady = true;
-    flushPendingOpenPath();
-  });
-
   hardenAndLoad(win);
 }
 
@@ -5303,13 +5386,6 @@ function openPlanWindowBeside(
     if (liveContext === ctx) disposeLivePlan();
     ctx.session = null;
     settleBesideClose(contentsId, true);
-  });
-  win.webContents.on('did-finish-load', () => {
-    const start = ctx.initial;
-    if (!start || win.isDestroyed()) return;
-    if (start.kind === 'open') win.webContents.send('menu:open-path', start.path);
-    else if (start.kind === 'new') win.webContents.send('menu:new');
-    ctx.initial = undefined;
   });
   hardenAndLoad(win);
   return { ok: true, windowId: contentsId };
@@ -5702,6 +5778,11 @@ function buildMenu(): void {
         {
           label: 'Take the Tour…',
           click: () => focusedPlanWindow()?.webContents.send('menu:guide'),
+        },
+        {
+          label: 'Ask AI…',
+          accelerator: 'CmdOrCtrl+J',
+          click: () => focusedPlanWindow()?.webContents.send('menu:ai-ask'),
         },
         {
           label: 'Quick Actions…',
@@ -10969,6 +11050,17 @@ function seedSeatingTemplate(
   ipcMain.on('command:listening', (event) => {
     if (!planContexts.has(event.sender.id)) return;
     commandListeners.add(event.sender.id);
+    // Only now can the window hear "open this plan". Sent on did-finish-load it
+    // was sometimes lost, and the app started on Home instead of the plan.
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) {
+      rendererReady = true;
+      flushPendingOpenPath();
+    }
+    const ctx = planContexts.get(event.sender.id)!;
+    const start = ctx.initial;
+    ctx.initial = undefined;
+    if (start?.kind === 'open') event.sender.send('menu:open-path', start.path);
+    else if (start?.kind === 'new') event.sender.send('menu:new');
     flushPendingControlCommand();
   });
 
@@ -11122,6 +11214,46 @@ function seedSeatingTemplate(
     settings ??= await loadSettings(app.getPath('userData'));
     setDefaultColors(settings.colors);
     return agentConnectionInfo();
+  });
+
+  // The Ask AI panel: what the assistant did lately in this window's plan.
+  handle('agent:activity', (): AgentActivityState => ({ recent: agentRecent.slice(-40), undoable: agentUndoable(session) }));
+
+  // Takes back everything the assistant did since it was last asked.
+  handle('agent:undo-run', () => {
+    if (!session) return null;
+    const steps = agentUndoable(session);
+    let undone = 0;
+    while (undone < steps && session.undo()) undone++;
+    if (!undone) return null;
+    const firstCall = agentRuns.get(session)?.firstCall ?? Infinity;
+    for (const entry of agentRecent) if (entry.id >= firstCall && entry.changes && entry.ok) entry.undone = true;
+    agentRuns.delete(session);
+    afterHistoryStep(session);
+    sendAgentActivity();
+    return { undone, doc: describe(session) };
+  });
+
+  // Opens the user's own AI app with their request typed in, ready to send.
+  handle('agent:ask', async (_event, appId: unknown, request: unknown, selected: unknown) => {
+    const text = typeof request === 'string' ? request.trim() : '';
+    if (!text) return { ok: false, reason: 'Type what you want first.' };
+    const message = composeAsk(text, {
+      plan: session ? session.loaded.name.replace(/\.[^.]+$/, '').replace(/^(VD\.)+/i, '') : null,
+      selected: Math.max(0, Math.round(Number(selected)) || 0),
+    });
+    agentAskedAt = Date.now();
+    const link = typeof appId === 'string' ? askLink(appId, message) : null;
+    if (link && !e2eAutomationEnabled()) {
+      try {
+        await shell.openExternal(link);
+        return { ok: true, how: 'opened', message };
+      } catch {
+        // The app is not there to answer the link: copy instead.
+      }
+    }
+    clipboard.writeText(message);
+    return { ok: true, how: 'copied', message };
   });
 
   // One-click pairing with the AI apps on this computer (agent-pairing.ts).

@@ -100,6 +100,9 @@ const reopenThroughTheApp = async (savePath) => {
 
 const openDock = async () => {
   if (await ev(`!!document.querySelector('.create-dialog-sheet')`)) return true;
+  // Show Setup sits behind "More tools" on the rail.
+  await ev(`document.querySelector('.editor-rail-more[aria-expanded="false"]')?.click()`);
+  await sleep(150);
   await clickText('^Show Setup$');
   return waitFor(`!!document.querySelector('.create-dialog-sheet')`, 8000);
 };

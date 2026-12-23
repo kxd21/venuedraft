@@ -176,10 +176,12 @@ file with no app running. `npm run test:mcp` walks a full round trip — open,
 find by name, move, verify the coordinate changed, undo, verify it changed back,
 save byte-identical.
 
-## Guide and "Ask AI to draw"
+## Ask AI and the Guide
 
-- `guide.open` opens the Guide panel (Help ▸ Guide, the ? button in the title bar, or "Learn to draw a plan" on Home): a step-by-step Quick draw walkthrough and a tour of every tool. Content lives in `src/renderer/src/guide/guide-content.ts`.
-- `ai.draw` opens the Guide's **Ask AI** tab. Requests go to whichever assistant is registered in `src/renderer/src/guide/draw-assist.ts`:
+- `ai.ask` (⌘J / Ctrl+J) opens the **Ask AI** panel: the user types a request, it opens in their own AI app ready to send (or is copied), and every bridge call shows there in plain words with **Undo all**. Words for each tool are in `src/agent/activity.ts`; a new tool needs an entry (`tools/ask-ai-test.ts`). Home, search (⌘K), the right-click menu and Plan check all hand requests to it.
+
+- `guide.open` opens the Guide panel (Help ▸ Guide, the ? in the title bar, or "Learn to draw a plan" on Home): a step-by-step Quick draw walkthrough and a tour of every tool. Content lives in `src/renderer/src/guide/guide-content.ts`.
+- `ai.draw` opens the Guide's **Quick actions** tab. Requests go to whichever assistant is registered in `src/renderer/src/guide/draw-assist.ts`:
 
 ```ts
 import { registerDrawAssistant } from './guide/draw-assist.js';
@@ -194,4 +196,4 @@ registerDrawAssistant({
 });
 ```
 
-Outside the bundle the same hook is `window.groundplanDrawAssist.register(...)`. VenueDraft ships no AI of its own: users bring their own assistant via Settings → AI assistants, and the Ask AI tab points them there. With nothing registered, a built-in "Quick actions" assistant maps plain requests (dimension the room, seating for 200, build a stage, add a door) onto the commands above.
+Outside the bundle the same hook is `window.groundplanDrawAssist.register(...)`. VenueDraft ships no AI of its own: users bring their own assistant via Settings → AI assistants, and the Ask AI panel offers to connect one. With nothing registered, a built-in "Quick actions" assistant maps plain requests (dimension the room, seating for 200, build a stage, add a door) onto the commands above.

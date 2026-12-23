@@ -127,7 +127,12 @@ async function start(plan) {
     try {
       const reply = await call('get_app_info', {}, 5000);
       if (reply.ok) {
-        const opened = plan ? (await call('get_plan', { limit: 0 }, 20_000)).result : null;
+        // The window opens the plan once it has loaded, a moment after the bridge is up.
+        let opened = null;
+        for (let n = 0; plan && !opened?.file && n < 40; n++) {
+          if (n) await new Promise((r) => setTimeout(r, 250));
+          opened = (await call('get_plan', { limit: 0 }, 20_000)).result ?? null;
+        }
         console.log(
           JSON.stringify({
             ready: true,

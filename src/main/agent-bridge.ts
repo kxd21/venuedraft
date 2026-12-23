@@ -26,7 +26,7 @@ import {
   type BridgeInfo,
 } from '../agent/protocol.js';
 
-export type AgentDispatch = (tool: string, args: Record<string, unknown>) => Promise<BridgeCallReply>;
+export type AgentDispatch = (tool: string, args: Record<string, unknown>, client?: string) => Promise<BridgeCallReply>;
 
 const MAX_BODY = 1024 * 1024;
 
@@ -117,7 +117,7 @@ export async function startAgentBridge(
         const args = call.args && typeof call.args === 'object' && !Array.isArray(call.args) ? call.args : {};
         calls++;
         lastCallAt = Date.now();
-        const run = queue.then(() => dispatch(tool, args));
+        const run = queue.then(() => dispatch(tool, args, typeof call.client === 'string' ? call.client : undefined));
         queue = run.catch(() => undefined);
         const reply = await run;
         send(200, reply);

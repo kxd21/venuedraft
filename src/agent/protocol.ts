@@ -46,6 +46,8 @@ export interface BridgeInfo {
 export interface BridgeCallRequest {
   tool: string;
   args?: Record<string, unknown>;
+  /** What the assistant's app calls itself, so the window can say who is drawing. */
+  client?: string;
 }
 
 export interface BridgeCallReply {

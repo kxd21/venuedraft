@@ -15,6 +15,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Scene } from '../../format/scene.js';
 import type { SpaceWarning } from '../../format/load-check.js';
 import type { HealthCheckId, ShowHealth } from './gear3d/show-health.js';
+import { Sparkle } from './ai/Sparkle.js';
 import './show-health.css';
 
 export async function readShowHealth(scene: Scene): Promise<ShowHealth> {
@@ -93,9 +94,11 @@ interface Props {
   /** Select the row's objects and centre the view on it. */
   onShow: (row: PlanCheckRow) => void;
   onFix: (row: PlanCheckRow) => void;
+  /** Hands the whole list to the user's own AI. */
+  onAsk: () => void;
 }
 
-export function PlanCheckButton({ scene, warnings, open, onOpenChange, onShow, onFix }: Props) {
+export function PlanCheckButton({ scene, warnings, open, onOpenChange, onShow, onFix, onAsk }: Props) {
   const [health, setHealth] = useState<ShowHealth | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
 
@@ -200,6 +203,12 @@ export function PlanCheckButton({ scene, warnings, open, onOpenChange, onShow, o
                 </li>
               ))}
             </ul>
+          )}
+          {!good && (
+            <button type="button" className="plan-check-ask" onClick={onAsk}>
+              <Sparkle size={13} />
+              Ask AI to fix these
+            </button>
           )}
         </div>
       )}

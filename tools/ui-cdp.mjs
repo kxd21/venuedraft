@@ -173,6 +173,16 @@ export async function connectCdp(options = {}) {
     })()`);
   };
 
+  /** The rail starts with ten everyday tools; "More tools" shows the rest. */
+  const showAllTools = async () => {
+    const closed = await ev(`(() => {
+      const more = document.querySelector('.editor-rail-more[aria-expanded="false"]');
+      more?.click();
+      return !!more;
+    })()`);
+    if (closed) await new Promise((r) => setTimeout(r, 150));
+  };
+
   const clickButton = async (spec, label, record, { allowDomClick = true } = {}) => {
     const box = await findButton(spec);
     if (!box) {
@@ -296,6 +306,7 @@ export async function connectCdp(options = {}) {
     shot,
     findButton,
     clickButton,
+    showAllTools,
     setInput,
     setSelect,
     chairs,

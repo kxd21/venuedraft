@@ -45,8 +45,9 @@ export function callBridge(
   tool: string,
   args: Record<string, unknown>,
   timeoutMs = 120_000,
+  client?: string,
 ): Promise<BridgeCallReply> {
-  const body = JSON.stringify({ tool, args });
+  const body = JSON.stringify({ tool, args, client });
   return new Promise((resolve) => {
     const req = request(
       {
@@ -82,10 +83,16 @@ export function callBridge(
   });
 }
 
+/** Who launched this server, from `initialize`. One process serves one app. */
+let clientName: string | undefined;
+
 /** Handles one JSON-RPC message; returns the reply, or null for notifications. */
 export async function handleMcpMessage(msg: JsonRpc, options: McpServerOptions = {}): Promise<unknown | null> {
   const id = msg.id ?? null;
   if (msg.method === 'initialize') {
+    const info = msg.params?.clientInfo as { name?: unknown; title?: unknown } | undefined;
+    const name = info?.title ?? info?.name;
+    clientName = typeof name === 'string' ? name.slice(0, 80) : undefined;
     return {
       jsonrpc: '2.0',
       id,
@@ -116,7 +123,7 @@ export async function handleMcpMessage(msg: JsonRpc, options: McpServerOptions =
       reply = { ok: false, reason: `unknown tool: ${name}` };
     } else {
       const info = readBridgeInfo(options.bridgeFiles);
-      reply = info ? await callBridge(info, name, args) : { ok: false, reason: NOT_LISTENING };
+      reply = info ? await callBridge(info, name, args, undefined, clientName) : { ok: false, reason: NOT_LISTENING };
     }
     const content: ToolContent[] = [];
     if (reply.imagePng) content.push({ type: 'image', data: reply.imagePng, mimeType: 'image/png' });

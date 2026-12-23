@@ -12,10 +12,24 @@ import { useEffect, type RefObject } from 'react';
  */
 const STORAGE_KEY = 'groundplan.collapsedGroups';
 
+/**
+ * Folded until someone opens them: useful now and then, and each one used to
+ * push the everyday fields off the panel.
+ */
+const FOLDED_AT_FIRST = [
+  'Isolation',
+  'Build upward',
+  'Nudge',
+  'Distance from wall',
+  'Array',
+  'Repeat in rows',
+  'Keep off the wall',
+];
+
 function readCollapsed(): Set<string> {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const list = raw ? (JSON.parse(raw) as unknown) : [];
+    const list = raw ? (JSON.parse(raw) as unknown) : FOLDED_AT_FIRST;
     return new Set(Array.isArray(list) ? list.filter((v): v is string => typeof v === 'string') : []);
   } catch {
     return new Set();

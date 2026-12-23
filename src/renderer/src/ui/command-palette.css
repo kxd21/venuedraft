@@ -1,0 +1,86 @@
+/* Search (⌘K), in the design language. The older looks are in styles.css and shell.css. */
+
+:is(.app, :root)[data-theme]:not(#vd) .command-palette {
+  overflow: hidden;
+  color: var(--ds-fg);
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow);
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-backdrop {
+  background: var(--ds-overlay);
+  backdrop-filter: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-header {
+  padding: 0 12px 0 0;
+  background: transparent;
+  border-bottom: 1px solid var(--ds-border);
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-input {
+  height: 48px;
+  padding: 0 16px;
+  color: var(--ds-fg);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 400;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-input::placeholder {
+  color: var(--ds-muted-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette :is(.command-palette-kbd, .command-palette-item-meta kbd) {
+  padding: 2px 6px;
+  color: var(--ds-muted-fg);
+  background: var(--ds-muted);
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  font-family: inherit;
+  font-size: var(--ds-font-sm);
+  font-weight: 400;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-list {
+  padding: 6px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-item {
+  color: var(--ds-fg);
+  background: transparent;
+  border: 0;
+  border-radius: var(--ds-radius);
+  box-shadow: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-item:is(.is-active, :hover) {
+  background: var(--ds-muted);
+  box-shadow: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-item-copy strong {
+  color: inherit;
+  font-size: 14px;
+  font-weight: 500;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-item-copy svg {
+  margin-right: 8px;
+  vertical-align: -2px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-item-copy small {
+  color: var(--ds-muted-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-item-meta em {
+  color: var(--ds-muted-fg);
+  font-size: var(--ds-font-sm);
+  font-weight: 400;
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-footer {
+  color: var(--ds-muted-fg);
+  background: transparent;
+  border-top: 1px solid var(--ds-border);
+}
+:is(.app, :root)[data-theme]:not(#vd) .command-palette-footer span {
+  color: inherit;
+  font-size: var(--ds-font-sm);
+  font-weight: 400;
+}

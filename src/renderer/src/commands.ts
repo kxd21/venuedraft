@@ -892,11 +892,19 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc && c.workspace === 'plan',
   },
   {
+    id: 'ai.ask',
+    title: 'Ask AI',
+    subtitle: 'Tell your own AI what to draw or change',
+    section: 'Help',
+    shortcut: '⌘J',
+    keywords: ['ai', 'ask ai', 'assistant', 'claude', 'chatgpt', 'gemini', 'copilot', 'generate', 'auto', 'draw for me', 'connect'],
+  },
+  {
     id: 'ai.draw',
     title: 'Quick actions',
-    subtitle: 'Type a short request, or connect your own AI',
+    subtitle: 'Type a short request that opens the right tool',
     section: 'Help',
-    keywords: ['ai', 'ask ai', 'assistant', 'claude', 'generate', 'auto', 'draw for me'],
+    keywords: ['quick', 'actions', 'shortcut', 'request'],
   },
 ];
 

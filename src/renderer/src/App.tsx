@@ -32,6 +32,7 @@ import { graphicsChipName, graphicsQuality, graphicsSnapshot, isGraphicsSetting,
 import { createPortal } from 'react-dom';
 import {
   activatePane,
+  showPane,
   allGroups,
   attachedLayersGroup,
   canDropPane,
@@ -145,7 +146,6 @@ import {
   IconHelp,
   IconLayers,
   IconLock,
-  IconMagnet,
   IconMore,
   IconPaste,
   IconPlus,
@@ -177,6 +177,11 @@ import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
+import { AskAiPanel, sentence } from './ai/AskAiPanel.js';
+import { AssistantPill } from './ai/AssistantPill.js';
+import { Sparkle } from './ai/Sparkle.js';
+import { FIX_PLAN_ASK, type AskSituation } from './ai/suggest.js';
+import { shortAppName, useAssistant, type AskReply } from './ai/useAssistant.js';
 import EditorToolRail from './EditorToolRail.js';
 import ShapeEditorWizard from './ShapeEditorWizard.js';
 import BuildStageDialog from './BuildStageDialog.js';
@@ -961,6 +966,10 @@ export function App() {
     void api.appVersion?.().then(setAppVersion).catch(() => undefined);
   }, []);
   const [guideOpen, setGuideOpen] = useState(false);
+  /* Ask AI (ai/): the panel, and the request being typed. The draft lives here
+     so Home, search and Plan check can hand one over, and closing keeps it. */
+  const [askOpen, setAskOpen] = useState(false);
+  const [askDraft, setAskDraft] = useState('');
   const [guideTab, setGuideTab] = useState<GuideTab>('quick');
   const [guideSeen, setGuideSeen] = useState(() => {
     try {
@@ -1304,7 +1313,13 @@ export function App() {
     }
   }, [panelLayout]);
   const setInspectorTab = useCallback((pane: InspectorTab) => {
-    setPanelLayout((layout) => activatePane(layout, pane));
+    setPanelLayout((layout) => showPane(layout, pane));
+    if (pane === 'layers') {
+      // Under Properties it may be below the fold.
+      window.requestAnimationFrame(() =>
+        document.querySelector('.dock-attached')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }),
+      );
+    }
   }, []);
   const [draggingPane, setDraggingPane] = useState<PaneId | null>(null);
   const [paneDrop, setPaneDrop] = useState<PaneDropTarget | null>(null);
@@ -5576,6 +5591,12 @@ export function App() {
         return;
       }
 
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
+        e.preventDefault();
+        runCommandRef.current('ai.ask');
+        return;
+      }
+
       if (mod && e.key.toLowerCase() === 'b') {
         e.preventDefault();
         if (e.shiftKey) setShellMode(shellMode === 'inspect' ? 'none' : 'inspect');
@@ -7285,13 +7306,14 @@ export function App() {
             dropPane({ kind: 'tab', col, row, index: tabDropIndex(event) });
           }}
         >
-          {group.panes.map((pane, ti) => (
+          {/* While Layers sits under Properties it is not a tab as well. */}
+          {group.panes.filter((pane) => !(pane === 'layers' && attachedHere)).map((pane, ti, shownPanes) => (
             <button
               key={pane}
               type="button"
               data-pane-tab={pane}
               className={`${group.active === pane ? 'active' : ''}${dropIndex === ti ? ' is-drop-before' : ''}${
-                dropIndex === group.panes.length && ti === group.panes.length - 1 ? ' is-drop-after' : ''
+                dropIndex === shownPanes.length && ti === shownPanes.length - 1 ? ' is-drop-after' : ''
               }${draggingPane === pane ? ' is-dragging' : ''}`}
               draggable
               title="Drag to dock left, right, top or bottom · right-click for layout"
@@ -7467,6 +7489,7 @@ export function App() {
       id: 'help-tools',
       label: 'Tour every tool',
       onSelect: () => {
+        setAskOpen(false);
         setGuideTab('tools');
         setGuideOpen(true);
         setGuideSeen(true);
@@ -7478,14 +7501,7 @@ export function App() {
     { id: 'help-do', heading: 'Get it done' },
     { id: 'help-search', label: 'Search commands…', shortcut: shortcut('K'), onSelect: () => setCommandPaletteOpen(true) },
     { id: 'help-quick', label: 'Quick actions', onSelect: () => void runCommand('ai.draw') },
-    {
-      id: 'help-ai',
-      label: 'Connect your own AI…',
-      onSelect: () => {
-        setSettingsSection('ai');
-        setSettingsOpen(true);
-      },
-    },
+    { id: 'help-ai', label: 'Ask AI…', shortcut: hint('ai.ask'), onSelect: () => openAskAi() },
   ];
 
   const moreMenuItems = (): PlanMenuEntry[] => {
@@ -7506,6 +7522,7 @@ export function App() {
             { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', shortcut: hint('plan.pull-sheet-pdf'), onSelect: () => runCommand('plan.pull-sheet-pdf') },
             { id: 'sep-templates', separator: true },
             { id: 'templates', label: 'Templates…', shortcut: hint('plan.templates'), onSelect: () => runCommand('plan.templates') },
+            { id: 'reload-gear', label: 'Reload gear', onSelect: () => runCommand('plan.reload-gear') },
           ] as PlanMenuEntry[])
         : []),
       { id: 'sep-app', separator: true },
@@ -7560,6 +7577,18 @@ export function App() {
         setSelectedIds([item.id]);
       },
     }));
+
+    // First on both menus: the request is about what was clicked.
+    entries.push(
+      {
+        id: 'ask-ai',
+        label: count === 0 ? 'Ask AI…' : count === 1 ? 'Ask AI about this…' : `Ask AI about these ${count}…`,
+        icon: <Sparkle size={13} />,
+        shortcut: hint('ai.ask'),
+        onSelect: () => openAskAi(),
+      },
+      { id: 'sep-ask', separator: true },
+    );
 
     if (count === 0) {
       // Empty sheet: paste, selection, view.
@@ -8273,11 +8302,17 @@ export function App() {
           setChangelogOpen(true);
           return;
         case 'guide.open':
+          setAskOpen(false);
           setGuideTab('quick');
           setGuideOpen(true);
           setGuideSeen(true);
           return;
+        case 'ai.ask':
+          setGuideOpen(false);
+          setAskOpen((open) => !open);
+          return;
         case 'ai.draw':
+          setAskOpen(false);
           setGuideTab('ai');
           setGuideOpen(true);
           setGuideSeen(true);
@@ -8455,6 +8490,55 @@ export function App() {
     }),
     [doc, lastCommandId],
   );
+
+  const assistant = useAssistant(doc?.revision ?? 0);
+  const askSituation: AskSituation = {
+    hasDoc: !!doc,
+    hasRoom: !!doc?.hasRoom,
+    chairs: furnitureCounts.chairs,
+    selected: view === 'plan' ? selectedIds.length : 0,
+    warnings: spaceWarnings.length,
+  };
+  /** Opens the panel with a request ready to edit; nothing is sent. */
+  const openAskAi = (text?: string) => {
+    if (text) setAskDraft(text);
+    setGuideOpen(false);
+    setAskOpen(true);
+  };
+  const sendAsk = async (text: string): Promise<AskReply> => {
+    const reply = (await api.agentAsk(assistant.app?.id ?? null, text, askSituation.selected)) as AskReply;
+    if (reply.ok) setAskDraft('');
+    return reply;
+  };
+  /**
+   * A request typed somewhere else (Home, search). Goes straight to the AI app
+   * when one is connected; otherwise the panel opens to connect one, holding
+   * the request.
+   */
+  const askFrom = (text: string) => {
+    if (!assistant.app) {
+      openAskAi(text);
+      return;
+    }
+    const target = shortAppName(assistant.app);
+    void sendAsk(text).then((reply) => {
+      if (!reply.ok) notify(reply.reason ?? 'That did not work. Try again.');
+      else showStatus(reply.how === 'opened' ? `Ready in ${target}. Press send there.` : `Copied. Paste it into ${target}.`, 6000);
+    });
+  };
+  const undoAssistantRun = () => {
+    void api.agentUndoRun().then((raw) => {
+      const reply = raw as { undone: number; doc: Doc } | null;
+      if (!reply) {
+        notify('Nothing to undo: the plan changed since.');
+        return;
+      }
+      setDoc(reply.doc);
+      setSelectedIds([]);
+      setSelection(null);
+      showStatus(`Undid ${reply.undone} ${reply.undone === 1 ? 'change' : 'changes'}`, 3000);
+    });
+  };
 
   const commandCatalog = useMemo<RunnableCommand[]>(
     () =>
@@ -9053,8 +9137,28 @@ export function App() {
           setSettingsOpen(true);
         }}
       />
+      {askOpen && (
+        <AskAiPanel
+          assistant={assistant}
+          situation={askSituation}
+          draft={askDraft}
+          onDraft={setAskDraft}
+          onAsk={sendAsk}
+          onUndoAll={undoAssistantRun}
+          onOpenSettings={() => {
+            setSettingsSection('ai');
+            setSettingsOpen(true);
+          }}
+          onClose={() => setAskOpen(false)}
+        />
+      )}
+      {!askOpen && !settingsOpen && (
+        <AssistantPill assistant={assistant} onUndoAll={undoAssistantRun} onOpen={() => openAskAi()} />
+      )}
       <CommandPalette
         open={commandPaletteOpen}
+        askName={assistant.app ? shortAppName(assistant.app) : 'your AI'}
+        onAsk={askFrom}
         catalog={commandCatalog}
         context={commandContext}
         onClose={() => setCommandPaletteOpen(false)}
@@ -9678,16 +9782,15 @@ export function App() {
 
           <div className="ribbon-title-actions">
             <button
-              ref={helpMenuButtonRef}
               type="button"
-              className={`titlebar-pill gp-guide-launcher titlebar-help${guideSeen ? '' : ' has-dot'}${guideOpen || toolbarMenu?.kind === 'help' ? ' is-on' : ''}`}
-              data-tooltip="Tour, shortcuts, quick actions and your own AI"
-              aria-haspopup="menu"
-              aria-expanded={toolbarMenu?.kind === 'help'}
-              onClick={() => toggleToolbarMenu('help', helpMenuButtonRef.current)}
+              className={`titlebar-pill titlebar-ai${askOpen ? ' is-on' : ''}${assistant.working ? ' is-working' : ''}`}
+              data-tooltip={`${assistant.working ? `${sentence(assistant.name)} is working` : 'Tell your own AI what to draw'} (${shortcut('J')})`}
+              aria-pressed={askOpen}
+              aria-label="Ask AI"
+              onClick={() => runCommand('ai.ask')}
             >
-              <IconHelp size={14} />
-              Help
+              <Sparkle size={14} />
+              <span>Ask AI</span>
             </button>
             <button
               type="button"
@@ -9699,6 +9802,18 @@ export function App() {
               <IconSearch size={13} />
               <span className="titlebar-search-label">Search</span>
               <kbd className="command-palette-trigger-label">{shortcut('K')}</kbd>
+            </button>
+            <button
+              ref={helpMenuButtonRef}
+              type="button"
+              className={`titlebar-sidebar-toggle gp-guide-launcher titlebar-help${guideSeen ? '' : ' has-dot'}${guideOpen || toolbarMenu?.kind === 'help' ? ' is-on' : ''}`}
+              data-tooltip="Help: tour, shortcuts and quick actions"
+              aria-label="Help"
+              aria-haspopup="menu"
+              aria-expanded={toolbarMenu?.kind === 'help'}
+              onClick={() => toggleToolbarMenu('help', helpMenuButtonRef.current)}
+            >
+              <IconHelp size={16} />
             </button>
             {view === 'inventory' ? (
               <span className="autosave-label" role="status">Changes save automatically</span>
@@ -9800,6 +9915,25 @@ export function App() {
                 Objects
               </button>
             </span>
+            {/* After the toggles, so they stay put. Gives way to the selection's own controls. */}
+            {snapStep > 0 && !selectedIds.length && (
+              <Select
+                className="tool-options-step"
+                value={SNAP_STEPS.some(([value]) => value === snapStep) ? snapStep : 'custom'}
+                onChange={(e) => e.target.value !== 'custom' && commitSnapStep(Number(e.target.value))}
+                data-tooltip="Grid spacing"
+                aria-label="Snap step"
+              >
+                {SNAP_STEPS.filter(([value]) => value > 0).map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+                {!SNAP_STEPS.some(([value]) => value === snapStep) && (
+                  <option value="custom">{formatLength(snapStep, unitSystem)}</option>
+                )}
+              </Select>
+            )}
             {tool.tool.kind === 'stamp' && (
               <>
                 <span className="tool-options-label">Item</span>
@@ -9991,41 +10125,6 @@ export function App() {
                 <span>View</span>
                 <IconChevronDown size={11} />
               </button>
-            </div>
-
-            <div className="seg ribbon-group plan-snap-controls" aria-label="Snap">
-              <button
-                className={`icon-btn ribbon-action${snapStep ? ' is-on' : ''}`}
-                onClick={() => toggleSnap()}
-                disabled={!doc}
-                data-tooltip={
-                  snapStep
-                    ? 'Snapping on: edits use 1″ (Shift = fine, Alt = free) (S)'
-                    : 'Snapping off (S)'
-                }
-                aria-label={snapStep ? 'Disable snapping' : 'Enable snapping'}
-                aria-pressed={!!snapStep}
-              >
-                <IconMagnet />
-                <span>Snap</span>
-              </button>
-              <Select
-                className="toolbar-select"
-                value={SNAP_STEPS.some(([value]) => value === snapStep) ? snapStep : snapStep || 0}
-                onChange={(e) => commitSnapStep(Number(e.target.value))}
-                disabled={!doc}
-                data-tooltip="Snap spacing"
-                aria-label="Snap step"
-              >
-                {SNAP_STEPS.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-                {!SNAP_STEPS.some(([value]) => value === snapStep) && snapStep > 0 && (
-                  <option value={snapStep}>Custom</option>
-                )}
-              </Select>
             </div>
 
             {/* Event layout, drawing tools, and wall edit live in Setup / Draw / room.edit — not the ribbon. */}
@@ -10544,9 +10643,11 @@ export function App() {
         )}
         {planDock && doc && (
           <EditorToolRail
+            showAll={guideOpen}
             workspaces={[
               {
                 id: 'layouts',
+                more: true,
                 group: 'Plan',
                 label: 'Show Setup',
                 icon: <IconGrid size={17} />,
@@ -10611,6 +10712,7 @@ export function App() {
               },
               {
                 id: 'files',
+                more: true,
                 group: 'Library',
                 label: 'Files',
                 icon: <IconFolder size={17} />,
@@ -10619,6 +10721,7 @@ export function App() {
               },
               {
                 id: 'draw',
+                more: true,
                 group: 'More',
                 label: 'All tools',
                 icon: <IconDrawLine size={17} />,
@@ -10628,6 +10731,7 @@ export function App() {
               },
               {
                 id: 'calculator',
+                more: true,
                 group: 'More',
                 label: 'Calculate',
                 icon: <IconCalculator size={17} />,
@@ -10650,6 +10754,7 @@ export function App() {
               },
               {
                 id: 'direct-select',
+                more: true,
                 label: 'Edit points',
                 shortcut: 'A',
                 icon: <IconDirectSelect size={16} />,
@@ -10662,6 +10767,7 @@ export function App() {
               },
               {
                 id: 'hand',
+                more: true,
                 label: 'Pan canvas',
                 shortcut: 'H',
                 icon: <IconHand size={16} />,
@@ -10691,6 +10797,7 @@ export function App() {
                 ] as const
               ).map(([shape, label, key, Icon]) => ({
                 id: shape,
+                more: shape === 'ellipse',
                 group: 'Draw',
                 label,
                 shortcut: key,
@@ -10705,6 +10812,7 @@ export function App() {
               })),
               {
                 id: 'arc',
+                more: true,
                 label: 'Arc',
                 icon: <IconDrawArc size={16} />,
                 active: isPressed(tool, arcChoice),
@@ -10744,6 +10852,7 @@ export function App() {
               },
               {
                 id: 'power-cable',
+                more: true,
                 group: 'Systems',
                 label: 'Power run',
                 icon: <IconCablePower size={16} />,
@@ -10757,6 +10866,7 @@ export function App() {
               },
               {
                 id: 'signal-cable',
+                more: true,
                 label: 'Signal run',
                 icon: <IconCableSignal size={16} />,
                 active: isPressed(tool, signalCableChoice),
@@ -10769,6 +10879,7 @@ export function App() {
               },
               {
                 id: 'cable-mode',
+                more: true,
                 label: 'Cable mode',
                 icon: <IconCableSignal size={16} />,
                 active: cableMode,
@@ -10776,6 +10887,7 @@ export function App() {
               },
               {
                 id: 'av-pair',
+                more: true,
                 label: 'Projector + screen',
                 icon: <IconStar size={16} />,
                 active: isPressed(tool, avPairChoice),
@@ -12473,6 +12585,8 @@ export function App() {
             <WelcomeHome
               recent={recent}
               folders={planFolders}
+              askName={assistant.app ? shortAppName(assistant.app) : null}
+              onAsk={askFrom}
               onNewPlan={() => void openNewPlanDialog()}
               onOpenPlan={() => void openFile()}
               onOpenFolder={() => void openFolder()}
@@ -14245,23 +14359,13 @@ export function App() {
                 )}
 
                 {selectedIds.length === 0 ? (
-                  <div className="selected-item-empty">
-                    <span className="selected-item-empty-icon" aria-hidden>
-                      <IconPointer size={18} />
-                    </span>
-                    <div className="selected-item-empty-copy">
-                      <strong>
-                        {tool.tool.kind === 'direct-select' ? 'Pick a path' : 'Nothing selected'}
-                      </strong>
-                      <span>
-                        {tool.tool.kind === 'direct-select'
-                          ? 'Click a line, room edge, drawn shape, or symbol to reveal its editable anchors.'
-                          : doc.editable
-                            ? 'Click an item on the plan to edit size, position, color, and repeats here.'
-                            : 'This plan is read-only. Select an item to inspect it.'}
-                      </span>
-                    </div>
-                  </div>
+                  <p className="selected-item-hint">
+                    {tool.tool.kind === 'direct-select'
+                      ? 'Click a line, wall or shape to edit its points.'
+                      : doc.editable
+                        ? 'Click an item to edit it.'
+                        : 'This plan is read-only. Click an item to inspect it.'}
+                  </p>
                 ) : selectedIds.length > 1 ? (
                   <>
                     <div className="selection-multi-banner" role="status">
@@ -15416,8 +15520,20 @@ export function App() {
                         : '—'}
                     </dd>
                   </div>
+                  {furnitureCounts.chairs > 0 && (
+                    <div>
+                      <dt>Chairs</dt>
+                      <dd className="num">{furnitureCounts.chairs.toLocaleString()}</dd>
+                    </div>
+                  )}
+                  {furnitureCounts.tables > 0 && (
+                    <div>
+                      <dt>Tables</dt>
+                      <dd className="num">{furnitureCounts.tables.toLocaleString()}</dd>
+                    </div>
+                  )}
                   <div>
-                    <dt>Objects</dt>
+                    <dt>Drawn shapes</dt>
                     <dd className="num">{doc.scene.primitives.length.toLocaleString()}</dd>
                   </div>
                   <div>
@@ -15997,10 +16113,6 @@ export function App() {
         {view === 'plan' && doc && (
           <CursorReadout store={cursorStore} units={unitSystem} />
         )}
-        {/* Snap has one home: the Grid / Objects toggles on the tool row. */}
-        {view === 'plan' && doc && snapStep > 0 && (
-          <span className="status-grid num">Grid {formatLength(snapStep, unitSystem)}</span>
-        )}
         <span className="status-context" title={view === 'plan' ? doc?.path ?? undefined : gear?.path ?? undefined}>
           {view === 'plan'
             ? doc
@@ -16051,26 +16163,15 @@ export function App() {
             <span className="status-sep" />
           </>
         )}
-        {view === 'plan' && doc && (
-          <span className="status-layers num">
-            {LAYERS.filter((layer) => (layerCounts.get(layer.id) ?? 0) > 0 && layer.id !== 'architecture')
-              .slice(0, 4)
-              .map((layer) => `${layer.label} ${layerCounts.get(layer.id) ?? 0}`)
-              .join(' · ')}
-          </span>
-        )}
-        {view === 'plan' && doc && (
+        {/* Only when gear is missing. Otherwise it is under More and Insert. */}
+        {view === 'plan' && doc && missingLibraryItems > 0 && (
           <button
             type="button"
-            className={`status-reload-gear${missingLibraryItems ? ' is-missing' : ''}`}
+            className="status-reload-gear is-missing"
             onClick={() => runCommand('plan.reload-gear')}
-            title={
-              missingLibraryItems
-                ? `${missingLibraryItems} ${missingLibraryItems === 1 ? 'item is' : 'items are'} not in any shape library and show as dashed boxes. Click to read the libraries again.`
-                : 'Read the shape libraries again and redraw tables, chairs and gear'
-            }
+            title={`${missingLibraryItems} ${missingLibraryItems === 1 ? 'item is' : 'items are'} not in any shape library and show as dashed boxes. Click to read the libraries again.`}
           >
-            {missingLibraryItems ? `${missingLibraryItems} not found · Reload gear` : 'Reload gear'}
+            {`${missingLibraryItems} not found · Reload gear`}
           </button>
         )}
         {view === 'plan' && doc && (
@@ -16081,14 +16182,11 @@ export function App() {
             onOpenChange={setSpaceWarningsOpen}
             onShow={showPlanCheckRow}
             onFix={fixPlanCheckRow}
+            onAsk={() => {
+              setSpaceWarningsOpen(false);
+              openAskAi(FIX_PLAN_ASK);
+            }}
           />
-        )}
-        {view === 'plan' && doc && <span className="status-format num">RV4</span>}
-        {view === 'plan' && selection && (
-          <>
-            <span>{selection.name ?? itemKind(selection.cls)} selected</span>
-            <span className="status-sep" />
-          </>
         )}
         {/* Zoom lives on the floating canvas pill, which shows the same number
             and can change it. A second read-only copy here was chrome. */}

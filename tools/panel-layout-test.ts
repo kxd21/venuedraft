@@ -17,7 +17,9 @@ import {
   movePane,
   normalizePanelLayout,
   resetPanelLayout,
+  setAttachedLayersFolded,
   setLayersUnderProperties,
+  showPane,
   sideTarget,
   type PanelLayout,
 } from '../src/renderer/src/panel-layout.js';
@@ -39,7 +41,7 @@ const shape = (l: PanelLayout): string =>
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 const base = defaultPanelLayout();
-check('default is one column of three tabs', shape(base) === 'properties+layers+room(layers)', shape(base));
+check('default is one column of three tabs', shape(base) === 'properties+layers+room(properties)', shape(base));
 check('default counts as default', isDefaultPanelLayout(base));
 
 // Layers under Properties.
@@ -47,7 +49,12 @@ const onProps = activatePane(base, 'properties');
 check('Layers shows under Properties in a single group', same(attachedLayersGroup(onProps), { col: 0, row: 0 }));
 check('Layers counts as visible there', isLayersVisible(onProps));
 check('not on the Room tab', attachedLayersGroup(activatePane(base, 'room')) === null);
-check('not when Layers is its own front tab', attachedLayersGroup(base) === null);
+const layersFront = activatePane(base, 'layers');
+check('not when Layers is its own front tab', attachedLayersGroup(layersFront) === null);
+const shown = showPane(setAttachedLayersFolded(activatePane(base, 'room'), true), 'layers');
+check('asking for Layers opens it under Properties', shape(shown) === shape(base) && isLayersVisible(shown) && !shown.attachedLayersFolded, JSON.stringify(shown));
+check('asking for Layers brings up its tab when it is on its own', shape(showPane(setLayersUnderProperties(base, false), 'layers')) === 'properties+layers+room(layers)');
+check('a saved layout with Layers in front opens on Properties', shape(normalizePanelLayout(layersFront)) === shape(base));
 check('switch off', attachedLayersGroup(setLayersUnderProperties(onProps, false)) === null);
 
 // Right: a second column.
@@ -102,7 +109,7 @@ check('dropping just past its neighbour swaps them', shape(after) === 'layers+pr
 
 // The group the tab left keeps a sensible front tab.
 const leftFront = movePane(base, 'layers', sideTarget({ col: 0, row: 0 }, 'left'));
-check('source group shows the next tab', shape(leftFront) === 'layers(layers) | properties+room(room)', shape(leftFront));
+check('source group shows the next tab', shape(leftFront) === 'layers(layers) | properties+room(properties)', shape(leftFront));
 
 // Saved layouts.
 check('garbage falls back to default', isDefaultPanelLayout(normalizePanelLayout('nope')));

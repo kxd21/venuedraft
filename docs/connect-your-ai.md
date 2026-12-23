@@ -10,7 +10,8 @@ with every tool listed, is in [AI quick start](ai-quick-start.md).
 
 ## Connect in one click
 
-1. Open VenueDraft and go to **Settings → App → AI assistants**.
+1. Press **Ask AI** in the title bar (⌘J, or Ctrl+J on Windows). **Settings → App →
+   AI assistants** has the same buttons and more.
 2. Press **Connect** next to your AI app: **Claude Desktop**, **ChatGPT
    desktop / Codex**, **Cursor**, **Windsurf**, **Gemini CLI**, **Grok CLI**,
    **GitHub Copilot CLI** or **LM Studio** (free models that run on your own
@@ -24,6 +25,16 @@ with every tool listed, is in [AI quick start](ai-quick-start.md).
 
 **Disconnect** takes VenueDraft out of that app again. If you move or
 reinstall VenueDraft, the row says so: press **Connect** once more.
+
+## Ask from inside VenueDraft
+
+Type what you want in **Ask AI** and press Enter. Claude, ChatGPT and Cursor open
+with your request already typed; press send there. For other apps the request is
+copied, ready to paste. You can also ask from the box on Home, from search
+(⌘K), by right-clicking the plan, or from Plan check.
+
+While your AI works, VenueDraft shows each step. **Undo all** takes back
+everything it did since you last asked.
 
 ## Any other assistant: let it set itself up
 

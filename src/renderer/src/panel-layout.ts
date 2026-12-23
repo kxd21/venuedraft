@@ -38,6 +38,21 @@ export interface PanelLayout {
   attachedLayersFolded: boolean;
 }
 
+/**
+ * Brings a panel into view. Layers that share a group with Properties shows
+ * under it (unfolded) rather than as a second copy on a tab of its own.
+ */
+export function showPane(layout: PanelLayout, pane: PaneId): PanelLayout {
+  if (pane === 'layers' && layout.layersUnderProperties) {
+    const at = groupOf(layout, 'layers');
+    const group = at && groupAt(layout, at);
+    if (group?.panes.includes('properties')) {
+      return setAttachedLayersFolded(activatePane(layout, 'properties'), false);
+    }
+  }
+  return activatePane(layout, pane);
+}
+
 /** Where a group sits: column, then row within the column. */
 export interface GroupAt {
   col: number;
@@ -52,7 +67,7 @@ export const PANEL_LAYOUT_KEY = 'groundplan.panelLayout';
 export function defaultPanelLayout(): PanelLayout {
   return {
     version: 2,
-    columns: [[{ panes: ['properties', 'layers', 'room'], active: 'layers' }]],
+    columns: [[{ panes: ['properties', 'layers', 'room'], active: 'properties' }]],
     layersUnderProperties: true,
     attachedLayersFolded: false,
   };
@@ -100,6 +115,13 @@ export function normalizePanelLayout(raw: unknown): PanelLayout {
     const last = columns[columns.length - 1];
     if (last) last[last.length - 1].panes.push(...missing);
     else columns.push([{ panes: [...missing], active: missing[0] }]);
+  }
+  // Layers under Properties replaces its tab, so a saved layout with that tab
+  // in front opens on Properties, where Layers now is.
+  if (input.layersUnderProperties !== false) {
+    for (const group of columns.flat()) {
+      if (group.active === 'layers' && group.panes.includes('properties')) group.active = 'properties';
+    }
   }
   return {
     version: 2,

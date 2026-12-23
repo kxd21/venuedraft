@@ -1375,6 +1375,7 @@ const api = {
       'menu:shortcuts',
       'menu:whats-new',
       'menu:guide',
+      'menu:ai-ask',
       'menu:ai-draw',
       'menu:mode-browse',
       'menu:mode-place',
@@ -1398,6 +1399,17 @@ const api = {
   agentStatus: (): Promise<unknown> => ipcRenderer.invoke('agent:status'),
   agentPairing: (): Promise<unknown> => ipcRenderer.invoke('agent:pairing'),
   agentConnectApp: (id: string): Promise<unknown> => ipcRenderer.invoke('agent:connect-app', id),
+  /** Ask AI: what the assistant did lately, live. */
+  agentActivity: (): Promise<unknown> => ipcRenderer.invoke('agent:activity'),
+  onAgentActivity: (fn: (state: unknown) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, state: unknown) => fn(state);
+    ipcRenderer.on('agent:activity', listener);
+    return () => ipcRenderer.removeListener('agent:activity', listener);
+  },
+  agentUndoRun: (): Promise<unknown> => ipcRenderer.invoke('agent:undo-run'),
+  /** Opens the user's AI app with the request typed in, or copies it. */
+  agentAsk: (appId: string | null, request: string, selected: number): Promise<unknown> =>
+    ipcRenderer.invoke('agent:ask', appId, request, selected),
   agentDisconnectApp: (id: string): Promise<unknown> => ipcRenderer.invoke('agent:disconnect-app', id),
   /** A user's own AI assistant changed the plan; show what it returned. */
   /** The user's assistant asked to read or build from a PDF; the window does the work. */

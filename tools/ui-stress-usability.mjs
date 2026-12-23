@@ -436,13 +436,35 @@ console.log('\n-- E. Inspector --');
     await sleep(200);
   }
 }
-for (const tab of ['Layers', 'Properties', 'Room']) {
+for (const tab of ['Room', 'Properties']) {
   await measure(`inspector-${tab}`, 800, async () => {
     // Panels can be docked into several tab groups, so find the tab by the
     // panel it opens rather than inside the first tab strip.
     await click({ paneTab: tab.toLowerCase(), root: '.inspector' }, `inspector:${tab}`);
     await sleep(120);
   });
+}
+
+{
+  // Layers has one home: under Properties, not on a tab as well.
+  const layers = await ev(`({
+    under: !!document.querySelector('.inspector .dock-attached'),
+    tab: !!document.querySelector('.inspector [data-pane-tab="layers"]'),
+  })`);
+  record('inspector:Layers under Properties', layers.under && !layers.tab, JSON.stringify(layers));
+}
+
+// ---------- E2. Ask AI ----------
+console.log('\n-- E2. Ask AI --');
+await measure('ask-ai-open', 800, async () => {
+  await click({ aria: 'Ask AI', root: '.ribbon-title-actions' }, 'ask-ai:open');
+  await sleep(150);
+});
+{
+  const panel = await ev(`!!document.querySelector('.ask-ai')`);
+  record('ask-ai:panel', panel);
+  await click({ aria: 'Close Ask AI' }, 'ask-ai:close');
+  await sleep(120);
 }
 
 // ---------- F. View toggles ----------

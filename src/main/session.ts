@@ -277,6 +277,21 @@ export class Session {
     return this.redoStack.length > 0;
   }
 
+  /** Marks this point in the history, for `stepsSince`. */
+  historyMark(): object | null {
+    return this.undoStack.at(-1) ?? null;
+  }
+
+  /**
+   * How many undo steps lead back to a mark, or null when that point is gone
+   * (undone past, or dropped to save memory).
+   */
+  stepsSince(mark: object | null): number | null {
+    if (mark === null) return this.undoStack.length;
+    const at = this.undoStack.indexOf(mark as Snapshot);
+    return at < 0 ? null : this.undoStack.length - 1 - at;
+  }
+
   undo(): boolean {
     if (this.redoBeforeCheckpoint) return false;
     const previous = this.undoStack.pop();
