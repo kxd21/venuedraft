@@ -3,17 +3,17 @@
  *
  *   npm run build:icon
  *
- * build/icon-small.svg is the same icon simplified for 16 to 32 px, and
- * build/icon-medium.svg a lighter version for 33 to 128 px (Dock, Finder,
- * taskbar), so the details don't run together when the icon is small.
+ * build/icon-small.svg is the same icon with a bigger mark, for 16 to 32 px.
  *
  * Writes:
  *   build/icon.iconset/*.png   the macOS sizes, 16 pt to 512 pt @2x
  *   build/icon.icns            the Mac app and DMG icon (PNG chunks, no iconutil needed)
  *   build/icon.ico             the Windows exe, installer and taskbar icon
+ *   build/icon.icon/Assets     the layers of the macOS 26 icon (background, mark)
  *   build/icon-1024.png        Linux AppImage and anything else that wants one big PNG
  *   build/icon.svg.png         preview of the source drawing
  *   docs/download/icon-*.png   favicon and home-screen icon for the download page
+ *   resources/loupedeck/ApplicationIcon.png
  *   resources/stream-deck/.../imgs/plugin/icon(@2x).png
  *
  * The drawing sits on Apple's macOS icon grid: an 824 px rounded tile inside a
@@ -31,29 +31,25 @@ const { app, BrowserWindow } = require('electron');
 const ROOT = path.join(__dirname, '..');
 const BUILD = path.join(ROOT, 'build');
 const SVG = readFileSync(path.join(BUILD, 'icon.svg'), 'utf8');
-/**
- * A simpler drawing for 32 px and below (bigger tables, no chairs or dimension
- * line), the way Apple's own icons drop detail at list sizes.
- */
+/** The mark fills more of the tile at 32 px and below, so its six arms still read. */
 const SMALL_SVG = readFileSync(path.join(BUILD, 'icon-small.svg'), 'utf8');
 const SMALL_MAX = 32;
-/** Fewer, more widely spaced details for 33 to 128 px. */
-const MEDIUM_SVG = readFileSync(path.join(BUILD, 'icon-medium.svg'), 'utf8');
-const MEDIUM_MAX = 128;
 
 /** The tile with a little air, for Windows, where icons fill their square. */
 const TILE_VIEWBOX = '84 84 856 856';
+/** Exactly the tile, for the macOS 26 layers, which the system masks itself. */
+const LAYER_VIEWBOX = '100 100 824 824';
 
 function svgAt(size, viewBox) {
-  let svg = (size <= SMALL_MAX ? SMALL_SVG : size <= MEDIUM_MAX ? MEDIUM_SVG : SVG).replace(/\swidth="\d+"/, ` width="${size}"`).replace(/\sheight="\d+"/, ` height="${size}"`);
+  let svg = (size <= SMALL_MAX ? SMALL_SVG : SVG).replace(/\swidth="\d+"/, ` width="${size}"`).replace(/\sheight="\d+"/, ` height="${size}"`);
   if (viewBox) svg = svg.replace(/viewBox="[^"]*"/, `viewBox="${viewBox}"`);
   return svg;
 }
 
 let win;
-async function render(size, viewBox) {
+async function render(size, viewBox, css = '') {
   win.setContentSize(size, size);
-  const html = `<!doctype html><html><head><style>html,body{margin:0;background:transparent;overflow:hidden}svg{display:block}</style></head><body>${svgAt(size, viewBox)}</body></html>`;
+  const html = `<!doctype html><html><head><style>html,body{margin:0;background:transparent;overflow:hidden}svg{display:block}${css}</style></head><body>${svgAt(size, viewBox)}</body></html>`;
   await win.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   await new Promise((r) => setTimeout(r, 120));
   const image = await win.webContents.capturePage({ x: 0, y: 0, width: size, height: size });
@@ -141,6 +137,15 @@ app.whenReady().then(async () => {
   writeFileSync(path.join(BUILD, 'icon-1024.png'), mac[1024]);
   writeFileSync(path.join(BUILD, 'icon.svg.png'), mac[1024]);
 
+  // The system rounds the corners and adds the shadow, so the background is a
+  // full square of the same gradient.
+  const layers = path.join(BUILD, 'icon.icon', 'Assets');
+  writeFileSync(path.join(layers, 'mark.png'), await render(1024, LAYER_VIEWBOX, '#tile{display:none}'));
+  writeFileSync(
+    path.join(layers, 'background.png'),
+    await render(1024, LAYER_VIEWBOX, '#mark{display:none}#tile path{filter:none;d:path("M100 100H924V924H100Z")}'),
+  );
+
   const win32 = [];
   for (const size of [16, 24, 32, 48, 64, 128, 256]) win32.push([size, await render(size, TILE_VIEWBOX)]);
   writeFileSync(path.join(BUILD, 'icon.ico'), ico(win32));
@@ -152,6 +157,8 @@ app.whenReady().then(async () => {
   const deck = path.join(ROOT, 'resources', 'stream-deck', 'com.groundplan.controls.sdPlugin', 'imgs', 'plugin');
   copyFileSync(path.join(iconset, 'icon_256x256.png'), path.join(deck, 'icon.png'));
   copyFileSync(path.join(iconset, 'icon_256x256@2x.png'), path.join(deck, 'icon@2x.png'));
+
+  writeFileSync(path.join(ROOT, 'resources', 'loupedeck', 'ApplicationIcon.png'), await render(64));
 
   console.log('App icons written from build/icon.svg');
   app.quit();

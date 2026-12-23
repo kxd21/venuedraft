@@ -1,3 +1,5 @@
+import type { CSSProperties } from 'react';
+
 /**
  * Icon set, inline.
  *
@@ -331,82 +333,51 @@ export function IconSidebarRight({ size = 16, className }: IconProps) {
 }
 
 /**
- * The app mark: a room plan with the stage in the accent colour and tables.
- * Same drawing as the app icon (build/icon-small.svg).
+ * The VenueDraft mark, same drawing as the app icon (build/icon.svg): a snow
+ * crystal of six rounded n shapes around one light. Lines are currentColor, so
+ * it is black or white with the theme; the light takes --vd-light where a
+ * parent sets it (BrandTile does), and matches the lines elsewhere.
  */
-/**
- * The VenueDraft mark, drawn like the app icon's mid-size version
- * (build/icon-medium.svg): a measurement line over a room, a lighting truss
- * over the stage, and a round table with chairs. Line art in currentColor, so
- * it is black or white with the theme; wrap it in BrandTile for the colored
- * tile. Below 28 px the truss and chairs drop out (build/icon-small.svg), so
- * the details never run together.
- */
-const MARK_CHAIRS: [number, number][] = [[9.79, 13.36], [6.21, 13.36], [6.21, 9.77], [9.79, 9.77]];
-const MARK_LIGHTS = [5.88, 8.0, 10.12];
+const MARK_ARMS = [0, 60, 120, 180, 240, 300];
 
 export function Mark({ size = 18, className }: IconProps) {
-  const big = size >= 28;
   return (
     <svg
       width={size}
       height={size}
-      viewBox="0 0 16 16"
+      viewBox="-42.2 -42.2 84.4 84.4"
       fill="none"
       stroke="currentColor"
-      strokeWidth={big ? 0.6 : 1.1}
+      strokeWidth="6.2"
       strokeLinecap="round"
-      strokeLinejoin="round"
       className={className}
       aria-hidden
       focusable={false}
     >
-      {big ? (
-        <>
-          <path d="M2.5 2.59h11M2.5 2.04V3.14M13.5 2.04V3.14" />
-          <rect x="2.5" y="4.2" width="11" height="10.24" rx="0.5" />
-          <path d="M4.83 5.6H11.17" />
-          {MARK_LIGHTS.map((x) => (
-            <circle key={x} cx={x} cy="5.6" r="0.32" fill="currentColor" />
-          ))}
-          <rect x="5.67" y="6.82" width="4.65" height="1.35" rx="0.25" />
-          <circle cx="8" cy="11.56" r="1.02" />
-          {MARK_CHAIRS.map(([x, y]) => (
-            <circle key={`${x},${y}`} cx={x} cy={y} r="0.34" />
-          ))}
-        </>
-      ) : (
-        // Small sizes (title bar, Home, lists): bigger shapes and wider gaps
-        // so the room, stage and table still read at 18 px.
-        <>
-          <path d="M1.75 1.7h12.5M1.75 0.9v1.6M14.25 0.9v1.6" />
-          <rect x="1.75" y="4" width="12.5" height="10.6" rx="1" />
-          <rect x="4.9" y="5.7" width="6.2" height="1.7" rx="0.5" fill="currentColor" stroke="none" />
-          <circle cx="8" cy="10.9" r="1.75" />
-          <circle cx="5.65" cy="8.55" r="0.62" fill="currentColor" stroke="none" />
-          <circle cx="10.35" cy="8.55" r="0.62" fill="currentColor" stroke="none" />
-          <circle cx="5.65" cy="13.25" r="0.62" fill="currentColor" stroke="none" />
-          <circle cx="10.35" cy="13.25" r="0.62" fill="currentColor" stroke="none" />
-        </>
-      )}
+      {MARK_ARMS.map((angle) => (
+        <path key={angle} d="M-7.6-20.5V-31.5A7.6 7.6 0 0 1 7.6-31.5V-20.5" transform={`rotate(${angle})`} />
+      ))}
+      <circle r="8.2" stroke="none" style={{ fill: 'var(--vd-light, currentColor)' }} />
     </svg>
   );
 }
 
 /**
- * The app icon in miniature: the mark in white on the warm grainy gradient
- * tile (peach to orange, with the blue glow at the bottom). Colors come from
- * ui/brand.css (--vd-*). Used where the app shows its own identity: the title
- * bar, Home, the rename splash and empty states.
+ * The app icon in miniature: the mark in black with its orange light, on the
+ * Gofun gradient tile (cream to gray-green). Colors come from ui/brand.css
+ * (--vd-*). Used where the app shows its own identity: the title bar, Home, the
+ * rename splash and empty states. The mark fills more of a small tile, like
+ * build/icon-small.svg.
  */
 export function BrandTile({ size = 24, className }: IconProps) {
+  const mark = Math.round(size * (size <= 32 ? 0.8 : 0.68));
   return (
     <span
       className={className ? `vd-tile ${className}` : 'vd-tile'}
-      style={{ width: size, height: size, borderRadius: Math.round(size * 0.225) }}
+      style={{ width: size, height: size, borderRadius: Math.round(size * 0.225), '--vd-mark': `${mark}px` } as CSSProperties}
       aria-hidden
     >
-      <Mark size={Math.round(size * 0.8)} />
+      <Mark size={mark} />
     </span>
   );
 }

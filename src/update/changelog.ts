@@ -28,6 +28,14 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.12',
+    date: '2026-12-23',
+    title: 'A new VenueDraft logo',
+    changes: [
+      { kind: 'new', text: 'New app icon and logo: a snow crystal around one orange light, on soft cream and gray-green.' },
+    ],
+  },
+  {
     version: '1.4.11',
     date: '2026-12-23',
     title: 'Cable mode, room templates, one-PDF crew packet, and gear that faces the right way',
