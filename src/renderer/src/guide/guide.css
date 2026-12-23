@@ -4,8 +4,8 @@
  */
 
 .gp-guide {
-  --g-bg: #ffffff;
-  --g-bg-2: #f5f5f5;
+  --g-bg: var(--rm-glass-solid);
+  --g-bg-2: var(--rm-raised);
   --g-line: #e3e3e3;
   --g-ink: #191919;
   --g-ink-2: #515151;

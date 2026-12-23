@@ -550,7 +550,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Same sheet colours as the plan, so switching views does not flash.
-    const sheet = paper ? '#fbfbfb' : '#14161d';
+    const sheet = paper ? '#f4f1e8' : '#1d201e';
     const ink = paper ? '#1b1b1b' : '#ececec';
     const ink2 = paper ? '#555555' : '#a8a8a8';
     const ink3 = paper ? '#8a8a8a' : '#6e6e6e';

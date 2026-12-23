@@ -33,12 +33,12 @@
 .app[data-theme='light'] .rename-notice-backdrop,
 .rename-notice-backdrop[data-theme='light'] {
   --rn-scrim: rgba(236, 236, 236, 0.62);
-  --rn-card: #ffffff;
+  --rn-card: var(--rm-glass-solid);
   --rn-line: rgba(0, 0, 0, 0.1);
   --rn-rule: rgba(0, 0, 0, 0.07);
   --rn-ink: #1d1d1f;
   --rn-ink-2: #48484a;
-  --rn-ink-3: #6e6e73;
+  --rn-ink-3: #565d59;
   --rn-tile: #f2f2f4;
   --rn-accent: #0062cc;
   --rn-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.08), 0 30px 80px rgba(0, 0, 0, 0.18);

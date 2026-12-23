@@ -14,53 +14,48 @@
 :root,
 :root[data-theme='dark'],
 .app[data-theme='dark'] {
-  --rm-bg:
-    radial-gradient(42% 46% at 20% 4%, rgba(84, 108, 164, 0.36), transparent 70%),
-    radial-gradient(44% 48% at 66% 2%, rgba(108, 92, 158, 0.3), transparent 70%),
-    radial-gradient(60% 55% at 90% 96%, rgba(176, 112, 74, 0.2), transparent 70%),
-    radial-gradient(90% 90% at 40% 45%, #262a36 0, #171a22 60%, #0e1016 100%);
-  --rm-base: #171a22;
-  --rm-glass: rgba(52, 58, 76, 0.62);
-  --rm-glass-solid: #262b38;
-  --rm-raised: #323848;
-  --rm-line: rgba(255, 255, 255, 0.09);
-  --rm-edge: rgba(255, 255, 255, 0.13);
-  --rm-tile: rgba(255, 255, 255, 0.05);
-  --rm-hover: rgba(255, 255, 255, 0.12);
-  --rm-soft: rgba(255, 255, 255, 0.17);
-  --rm-ink: #ffffff;
-  --rm-ink-2: rgba(255, 255, 255, 0.86);
-  --rm-ink-3: rgba(255, 255, 255, 0.72);
-  --rm-on: #f4f4f5;
-  --rm-on-ink: #111111;
+  /* The same four stops at night: warm shell, ash, deep sea grey, ash. */
+  --rm-bg: linear-gradient(180deg, #33312b 0%, #292925 30%, #191d1c 66%, #232726 100%);
+  --rm-base: #202422;
+  --rm-glass: rgba(84, 88, 83, 0.46);
+  --rm-glass-solid: #2f322f;
+  --rm-raised: #3d413d;
+  --rm-line: rgba(244, 239, 225, 0.11);
+  --rm-edge: rgba(244, 239, 225, 0.15);
+  --rm-tile: rgba(244, 239, 225, 0.055);
+  --rm-hover: rgba(244, 239, 225, 0.12);
+  --rm-soft: rgba(244, 239, 225, 0.18);
+  --rm-ink: #fbf8ef;
+  --rm-ink-2: rgba(251, 248, 239, 0.87);
+  --rm-ink-3: rgba(251, 248, 239, 0.73);
+  --rm-on: #f4efe1;
+  --rm-on-ink: #1b1d1b;
   --rm-warn: #ffb340;
-  --rm-ok: #6ee58a;
+  --rm-ok: #8fd9a0;
   --rm-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme='light'],
 .app[data-theme='light'] {
-  --rm-bg:
-    radial-gradient(42% 46% at 20% 4%, rgba(160, 190, 245, 0.42), transparent 70%),
-    radial-gradient(44% 48% at 66% 2%, rgba(200, 186, 240, 0.36), transparent 70%),
-    radial-gradient(60% 55% at 90% 96%, rgba(245, 212, 186, 0.45), transparent 70%);
-  --rm-base: #eef0f5;
-  --rm-glass: rgba(255, 255, 255, 0.72);
-  --rm-glass-solid: #f7f8fb;
-  --rm-raised: #eceef3;
-  --rm-line: rgba(20, 26, 44, 0.1);
-  --rm-edge: rgba(255, 255, 255, 0.8);
-  --rm-tile: rgba(20, 26, 44, 0.045);
-  --rm-hover: rgba(20, 26, 44, 0.09);
-  --rm-soft: rgba(20, 26, 44, 0.12);
-  --rm-ink: #111318;
-  --rm-ink-2: #383c45;
-  --rm-ink-3: #4d525d;
-  --rm-on: #15171c;
-  --rm-on-ink: #ffffff;
-  --rm-warn: #a34b00;
-  --rm-ok: #17713c;
-  --rm-shadow: 0 14px 40px rgba(20, 24, 34, 0.14);
+  /* Gofun, oyster shell pigment: four stops, top to bottom. */
+  --rm-bg: linear-gradient(180deg, #f4efe1 0%, #d8d6c8 30%, #aab3af 66%, #d8dcd7 100%);
+  --rm-base: #d8d6c8;
+  --rm-glass: rgba(250, 248, 241, 0.7);
+  --rm-glass-solid: #f4f1e8;
+  --rm-raised: #e6e3d8;
+  --rm-line: rgba(38, 44, 40, 0.13);
+  --rm-edge: rgba(255, 253, 246, 0.8);
+  --rm-tile: rgba(38, 44, 40, 0.05);
+  --rm-hover: rgba(38, 44, 40, 0.1);
+  --rm-soft: rgba(38, 44, 40, 0.14);
+  --rm-ink: #181b19;
+  --rm-ink-2: #343a36;
+  --rm-ink-3: #454c48;
+  --rm-on: #1f2321;
+  --rm-on-ink: #f8f5ea;
+  --rm-warn: #8a4000;
+  --rm-ok: #125c31;
+  --rm-shadow: 0 14px 40px rgba(38, 44, 40, 0.16);
 }
 
 :root[data-theme],
@@ -141,12 +136,12 @@
 
 :root[data-theme='dark'],
 .app[data-theme='dark'] {
-  --ds-primary-hover: #dcdce0;
+  --ds-primary-hover: #dfd9c8;
 }
 
 :root[data-theme='light'],
 .app[data-theme='light'] {
-  --ds-primary-hover: #34373f;
+  --ds-primary-hover: #3a403c;
 }
 
 /* ------------------------------------------------------------------- frame */
@@ -678,11 +673,11 @@
 
 /* A sheet picked against the theme (dark screens, white paper) is solid. */
 :is(.app, :root)[data-theme='dark']:not(#vd) :is(.canvas-wrap, .elevation-canvas).is-paper {
-  background: #fbfbfb;
+  background: #f4f1e8;
 }
 
 :is(.app, :root)[data-theme='light']:not(#vd) :is(.canvas-wrap, .elevation-canvas).is-dark-sheet {
-  background: #14161d;
+  background: #1d201e;
 }
 
 /* --------------------------------------------------------------- the block */
@@ -1342,7 +1337,7 @@
   color: var(--rm-ink-2);
 }
 
-:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button:is(.is-on, .is-active, [aria-pressed='true']),
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button:is(.is-on, .is-active, .on, .active, [aria-pressed='true'], [aria-checked='true']),
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button:hover:not(:disabled) {
   background: var(--rm-tile);
   color: var(--rm-ink);
@@ -1570,4 +1565,9 @@
 /* A message and what your AI is doing stack, never overlap. */
 .app[data-theme]:not(#vd):has(.toast) .ai-pill-live {
   bottom: calc(var(--in-b, 78px) + 58px);
+}
+
+/* The last plain whites. Printed paper stays white: that is the paper. */
+:is(.app, :root)[data-theme='light']:not(#vd) :is(.calc-field input, .seg > button.active, .prop-grid > div, .print-preview-meta > span, .print-preview-sheet-badge, .print-fit-icon) {
+  background-color: var(--rm-glass-solid);
 }

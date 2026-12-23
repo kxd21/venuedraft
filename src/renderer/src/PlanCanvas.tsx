@@ -435,7 +435,7 @@ function colorRefToCss(color: number, paper: boolean): string {
  * the upper tier still the lighter of the two.
  */
 function darkDeckFill(fill: string): string {
-  return fill === DECK_FILL_HIGH ? '#3d465e' : '#2d3447';
+  return fill === DECK_FILL_HIGH ? '#4a504b' : '#383d39';
 }
 
 /** Picks a grid step so lines land roughly `target` pixels apart. */
@@ -1414,7 +1414,7 @@ export function PlanCanvas({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const sheet = paper ? '#fbfbfb' : '#14161d';
+    const sheet = paper ? '#f4f1e8' : '#1d201e';
     // The sheet itself is CSS behind the canvas (room.css), so the light in the room runs under the plan.
     ctx.clearRect(0, 0, size.width, size.height);
 
@@ -4683,7 +4683,7 @@ function drawRulers(
   paper: boolean,
   system: UnitSystem,
 ): void {
-  const bg = paper ? 'rgba(238,240,245,0.86)' : 'rgba(18,20,27,0.82)';
+  const bg = paper ? 'rgba(244,239,225,0.62)' : 'rgba(27,29,27,0.6)';
   const line = paper ? 'rgba(25,25,25,0.12)' : 'rgba(255,255,255,0.12)';
   const text = paper ? 'rgba(25,25,25,0.72)' : 'rgba(235,235,235,0.78)';
 

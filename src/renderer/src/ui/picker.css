@@ -15,10 +15,10 @@
   --vd-dur-slow: 280ms;
   --vd-blur-soft: 4px;
 
-  --vd-pick-surface: rgba(28, 28, 30, 0.94);
+  --vd-pick-surface: rgba(47, 50, 47, 0.96);
   --vd-pick-line: rgba(255, 255, 255, 0.12);
   --vd-pick-ink: #f2f2f2;
-  --vd-pick-ink-2: #a1a1a6;
+  --vd-pick-ink-2: #b9bab2;
   --vd-pick-hover: rgba(255, 255, 255, 0.08);
   --vd-pick-selected: rgba(255, 255, 255, 0.12);
   --vd-pick-accent: #0a84ff;
@@ -27,10 +27,10 @@
 
 :root[data-theme='light'],
 .app[data-theme='light'] {
-  --vd-pick-surface: rgba(255, 255, 255, 0.97);
+  --vd-pick-surface: rgba(250, 248, 241, 0.98);
   --vd-pick-line: rgba(0, 0, 0, 0.12);
   --vd-pick-ink: #1d1d1f;
-  --vd-pick-ink-2: #6e6e73;
+  --vd-pick-ink-2: #565d59;
   --vd-pick-hover: rgba(0, 0, 0, 0.05);
   --vd-pick-selected: rgba(0, 0, 0, 0.08);
   --vd-pick-accent: #0062cc;
@@ -39,10 +39,10 @@
 
 /* Inside the window the app's own theme wins, even if <html> lags behind. */
 .app[data-theme='dark'] {
-  --vd-pick-surface: rgba(28, 28, 30, 0.94);
+  --vd-pick-surface: rgba(47, 50, 47, 0.96);
   --vd-pick-line: rgba(255, 255, 255, 0.12);
   --vd-pick-ink: #f2f2f2;
-  --vd-pick-ink-2: #a1a1a6;
+  --vd-pick-ink-2: #b9bab2;
   --vd-pick-hover: rgba(255, 255, 255, 0.08);
   --vd-pick-selected: rgba(255, 255, 255, 0.12);
   --vd-pick-accent: #0a84ff;
