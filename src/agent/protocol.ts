@@ -254,6 +254,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           description:
             'Only gear that stands on the floor (stacks, stands, tripods, fast-folds, trees, Genie lifts, towers) or only gear that is flown (hung from truss, bumpers, motors, clamps)',
         },
+        needsALook: {
+          type: 'boolean',
+          description:
+            'true lists only the items under the app\'s "Needs a look" filter, each with why: No size, No shape, or Symbol file missing',
+        },
         limit: num('Most items to list when a group or department is given. Default 100'),
       },
     },
@@ -991,6 +996,21 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     inputSchema: { type: 'object', properties: {} },
   },
   {
+    name: 'plan_check',
+    description:
+      'Plan check, the chip in the status bar: everything in the plan that needs a look, as one list. It joins ' +
+      'check_space (clashes, overloaded supports) and show_health (lone drape, chairs facing away, items drawn twice, ' +
+      'gear with no 3D model). Each row has the ids, where it is, and, when a safe fix exists, the exact tool call ' +
+      'that fixes it (fix.tool with fix.args). Gear drawn on a stage and chairs tucked at tables are not problems. ' +
+      'open: true opens the list in the window, which also outlines the items in red; open: false closes it.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        open: { type: 'boolean', description: 'Open (true) or close (false) the Plan check list in the window' },
+      },
+    },
+  },
+  {
     name: 'set_show_info',
     description:
       'Fill in the show brief that prints in the title block and drives the reports: show name, client, job number, ' +
@@ -1553,7 +1573,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         },
         company: str('pull-sheet-pdf / crew-packet: company name for the header (remembered)'),
         path: str('Full path of the file to write; the extension is added if missing'),
-        scale: str('pdf/svg: drawing scale, e.g. "1/8" (1/8in = 1ft), "1/4", "1/16", or "fit"'),
+        scale: str('pdf/svg: drawing scale, e.g. "1/8" (1/8in = 1ft), "1/4", "1/16", "fit", or "largest" (the biggest standard scale that shows the whole plan; turns the sheet if that helps)'),
         paper: str('pdf/svg: Letter, Legal, Tabloid, ARCH C, ARCH D, A4, A3 … (default: the plan\'s print setting)'),
         landscape: { type: 'boolean' },
       },

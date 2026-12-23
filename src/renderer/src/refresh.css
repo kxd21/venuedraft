@@ -317,7 +317,7 @@
   border-radius: 999px;
   background: var(--gp-pill-on);
   color: var(--gp-pill-on-ink);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 590;
 }
 
@@ -354,7 +354,7 @@
   border: 1px solid var(--line-strong);
   border-radius: 999px;
   color: var(--ink-2);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 590;
 }
 
@@ -382,7 +382,7 @@
 
 .pull-need small {
   color: var(--ink-3);
-  font-size: 11px;
+  font-size: 12px;
 }
 
 .pull-need em {
@@ -391,7 +391,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--gp-short) 16%, transparent);
   color: var(--gp-short);
-  font-size: 11px;
+  font-size: 12px;
   font-style: normal;
   font-weight: 650;
 }
@@ -423,5 +423,5 @@
 .app[data-theme] .layer-row-main .layer-only {
   min-width: 0;
   padding: 0 6px;
-  font-size: 11px;
+  font-size: 12px;
 }

@@ -38,6 +38,7 @@ export const AI_FEATURES: readonly string[] = [
   'Heights: set_elevation hangs projectors, speakers and truss; Front/Side elevations and the 3D view show them.',
   'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA and PTZ cameras draw as themselves in Front/Side and 3D (get_object model3d).',
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
+  'Plan check: one list of everything that needs a look, each with where it is and, when there is a safe one, the fix.',
   'Clashes and weight ratings: check_space finds 3D clashes and supports (lifts, decks, stands, tables, drape, truss) carrying more than they are rated for.',
   'Views: Top, Front, Side and 3D (set_view mode), aim the 3D camera, Present mode; get_plan_image view "3d" | "front" | "side" to look.',
   'Speed: set_view graphics "fast" keeps 3D smooth on built-in graphics such as older Intel Macs (lighter models for repeated gear); "auto" picks for the computer.',
@@ -202,7 +203,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'command:list', // run_command list
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
     'plan:fix-show', // fix_show finds and removes the doubles; save_plan writes the copy without a dialog
-    'plan:space-warnings', // check_space (same check, with detail)
+    'plan:space-warnings', // plan_check (the same list), check_space (with detail)
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back
     'plan:chairs-of-tables', // move_objects / duplicate_objects withChairs
@@ -267,7 +268,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:linked-set', // get_object linked
     'inventory:place', // place_items
     'inventory:get-photo', // search_library
-    'inventory:health', // search_library
+    'inventory:health', // list_inventory needsALook, search_library
     'versions:compare', // plan_versions list
     'recovery:list', // list_recent_plans
     'pdf:agent-reply', // read_pdf_plan's own reply path

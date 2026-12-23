@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 export interface EditorRailAction {
   id: string;
@@ -35,17 +35,31 @@ interface Props {
  * state machine: picking a button changes what the next canvas gesture does.
  */
 const LABELS_KEY = 'groundplan.railLabels';
+const LAUNCHES_KEY = 'groundplan.railLaunches';
+/** Launches that show tool names before the rail folds to icons by itself. */
+const LABELLED_LAUNCHES = 3;
 
 export default function EditorToolRail({ workspaces, tools }: Props) {
-  // Names beside the icons by default (Prince asked for labels); one click
-  // at the foot of the rail folds it back to icons only.
+  // Names beside the icons while the app is new to someone: the first few
+  // launches. After that the rail folds to icons to give the plan the room,
+  // unless they picked a side with the toggle at the foot of the rail.
   const [labelled, setLabelled] = useState(() => {
     try {
-      return localStorage.getItem(LABELS_KEY) !== '0';
+      const choice = localStorage.getItem(LABELS_KEY);
+      if (choice === '0' || choice === '1') return choice === '1';
+      return Number(localStorage.getItem(LAUNCHES_KEY) ?? '0') < LABELLED_LAUNCHES;
     } catch {
       return true;
     }
   });
+  useEffect(() => {
+    try {
+      const seen = Number(localStorage.getItem(LAUNCHES_KEY) ?? '0');
+      if (seen < LABELLED_LAUNCHES) localStorage.setItem(LAUNCHES_KEY, String(seen + 1));
+    } catch {
+      /* storage unavailable: names stay on */
+    }
+  }, []);
   const toggleLabels = () => {
     setLabelled((current) => {
       const next = !current;

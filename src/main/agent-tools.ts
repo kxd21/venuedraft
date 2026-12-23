@@ -53,7 +53,7 @@ import { AI_FEATURES } from '../agent/coverage.js';
 import { floorMembership, placedItems, planCeiling } from './plan-model.js';
 import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
-import { kindOf, ratingFor, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
+import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
@@ -889,6 +889,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     'select_objects',
     'get_report',
     'show_health',
+    'plan_check',
     'list_layers',
     'set_layer',
     'set_object_state',
@@ -2837,6 +2838,24 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const department = typeof args.department === 'string' ? args.department : '';
             const mounting = args.mounting === 'ground' || args.mounting === 'flown' ? args.mounting : '';
             const limit = finite(args.limit) && args.limit > 0 ? Math.min(500, Math.floor(args.limit)) : 100;
+            if (args.needsALook === true) {
+              // The Inventory view's "Needs a look" filter: no size, no shape, or a lost symbol file.
+              const health = ((await ctx.invoke('inventory:health')) ?? {}) as {
+                needsLook?: Array<{ id: string; reasons: string[] }>;
+              };
+              const why = new Map((health.needsLook ?? []).map((row) => [row.id, row.reasons] as const));
+              const flagged = rows.filter((item) => why.has(item.id));
+              return {
+                ok: true,
+                result: {
+                  found: flagged.length,
+                  items: flagged.slice(0, limit).map((item) => ({ ...brief(item), needs: why.get(item.id) })),
+                  note: flagged.length
+                    ? 'update_inventory_item sets a size; a shape comes from the starter library or the item editor in the app.'
+                    : 'nothing in the inventory needs a look',
+                },
+              };
+            }
             if (group || department || mounting) {
               const picked = rows
                 .filter((item) => !mounting || mountingOf(item) === mounting)
@@ -3793,6 +3812,53 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 yFt: ft(frame.originY - i.y),
               })),
               more: Math.max(0, health.issues.length - 200),
+            },
+          };
+        }
+
+        case 'plan_check': {
+          const session = needPlan();
+          const frame = frameOf(session);
+          const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
+          const where = (x?: number, y?: number) =>
+            x == null || y == null ? {} : { xFt: ft(x - frame.originX), yFt: ft(frame.originY - y) };
+          const items = spatialItems(session);
+          const warnings = spaceWarnings(spatialCheck(items), 200, items);
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene), findBackwardDrawings(session.scene));
+          const rows: Array<Record<string, unknown>> = [];
+          for (const w of warnings) {
+            rows.push({
+              kind: w.kind,
+              ids: w.ids,
+              text: w.text,
+              ...where(w.x, w.y),
+              fix: w.fix
+                ? { label: w.fix.label, tool: 'set_height', args: { ids: w.fix.ids, heightFt: ft(w.fix.heightUnits) } }
+                : undefined,
+            });
+          }
+          for (const i of health.issues.slice(0, 200)) {
+            rows.push({
+              kind: i.check,
+              ids: i.ids,
+              text: `${i.name}: ${i.note}`,
+              ...where(i.x, i.y),
+              fix:
+                i.check === 'stacked'
+                  ? { label: 'Remove the copy', tool: 'fix_show', args: { apply: true } }
+                  : i.check === 'drawings'
+                    ? { label: 'Turn the drawing around', tool: 'fix_show', args: { apply: true } }
+                    : undefined,
+            });
+          }
+          if (typeof args.open === 'boolean') await ui('plancheck.open', { open: args.open });
+          return {
+            ok: true,
+            result: {
+              clean: rows.length === 0,
+              needsALook: rows,
+              more: Math.max(0, health.issues.length - 200) || undefined,
+              note: 'Planning check, not a rigging sign-off. select_objects the ids to show the user a row.',
             },
           };
         }

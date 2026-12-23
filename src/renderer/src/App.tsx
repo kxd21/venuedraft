@@ -5,7 +5,7 @@ import { RenameNotice } from './RenameNotice.js';
 import { UpdateOfferDialog } from './UpdateOfferDialog.js';
 import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
-import { ShowHealthButton } from './ShowHealthButton.js';
+import { PlanCheckButton, type PlanCheckRow } from './PlanCheckButton.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
@@ -173,7 +173,7 @@ import { FloorsControl } from './FloorsControl.js';
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
-import { fittingPrintSetup } from './print-fit.js';
+import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
@@ -523,6 +523,8 @@ type Workspace = 'plan' | 'gear' | 'inventory';
 type PlanRailSource = 'recent' | 'collections' | 'folder' | 'equipment';
 type EquipmentSource = 'inventory' | 'gear' | 'plan';
 type InspectorTab = PaneId;
+/** Rail tools that draw on the flat plan. The 3D view hides them; Top brings them back. */
+const FLAT_ONLY_TOOLS = new Set(['direct-select', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension', 'av-pair']);
 
 function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
@@ -934,6 +936,7 @@ export function App() {
   /** Settings → Default colours → Measurements, for the live Measure readout. */
   const [measureColor, setMeasureColor] = useState<string | undefined>(undefined);
   const [openPropertiesOnSelect, setOpenPropertiesOnSelect] = useState(true);
+  const [seated3d, setSeated3d] = useState(false);
   const [showStackPeek, setShowStackPeek] = useState(true);
   const [showSightlineMarkers, setShowSightlineMarkers] = useState(false);
   /** Cable mode: the patch list docked under the plan, with cable lines drawn between gear. */
@@ -1358,6 +1361,28 @@ export function App() {
   });
   const pointerMode = useMemo(() => pointerSpec(tool), [tool]);
   const toolBannerState = useMemo(() => toolBanner(tool), [tool]);
+  // The tool's own next step, shown in the status bar so the tool row's
+  // controls (Snap) never shift when the words change.
+  const toolHintText =
+    tool.tool.kind === 'stamp'
+      ? ''
+      : tool.tool.kind === 'span'
+        ? tool.tool.span.what === 'draw'
+          ? tool.tool.span.shape === 'line'
+            ? `Shift locks to 45° · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+            : `Shift keeps it square · ${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+          : tool.tool.span.what === 'measure'
+            ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
+            : `${api.platform === 'darwin' ? '⌘' : 'Ctrl'} ignores snaps · Esc stops`
+        : tool.tool.kind === 'path'
+          ? 'Enter finishes · Backspace removes the last point · Esc stops'
+          : tool.tool.kind === 'hand'
+          ? 'Drag to pan · H or Esc to finish'
+          : tool.tool.kind === 'direct-select'
+            ? 'Drag an anchor, or select an item to show its anchors'
+            : selectedIds.length
+              ? selectedIds.length > 1 ? `${selectedIds.length.toLocaleString()} selected` : ''
+              : 'Click to select · drag to move · Alt-click picks what is underneath';
   /**
    * A single text label or dimension. Arrays and wall setbacks mean nothing
    * for these, so the floating Array bar and Keep off the wall stay hidden.
@@ -6559,6 +6584,7 @@ export function App() {
   // so the dialog never opens on a cropped drawing. Runs once per opening;
   // what the user picks after that is theirs.
   const printFittedRef = useRef(false);
+  const printScaleChosenRef = useRef(false);
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
@@ -6567,17 +6593,27 @@ export function App() {
     if (printFittedRef.current || !printPreview) return;
     printFittedRef.current = true;
     const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const next = fittingPrintSetup({
+    const size = { drawingWidth: printPreview.drawingWidth, drawingHeight: printPreview.drawingHeight, paper, scales: PRINT_SCALES };
+    // A scale picked by hand this session is kept while it fits; otherwise
+    // the sheet opens at the largest scale that shows the whole plan.
+    const next =
+      (printScaleChosenRef.current ? null : largestPrintSetup({ ...size, landscape: printLandscape })) ??
+      fittingPrintSetup({ ...size, scaleId: printScale, landscape: printLandscape });
+    if (next.scaleId !== printScale) setPrintScale(next.scaleId);
+    if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
+  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
+  /** The largest fixed scale that fits the sheet as it is turned now, for the "Largest scale that fits" note. */
+  const printLargest = useMemo(() => {
+    if (!printPreview) return null;
+    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
+    return largestPrintSetup({
       drawingWidth: printPreview.drawingWidth,
       drawingHeight: printPreview.drawingHeight,
       paper,
       scales: PRINT_SCALES,
-      scaleId: printScale,
       landscape: printLandscape,
     });
-    if (next.scaleId !== printScale) setPrintScale(next.scaleId);
-    if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
+  }, [printPreview, printPaper, printLandscape]);
 
   /** Placed items no loaded shape library draws (dashed stand-ins on the plan). */
   const missingLibraryItems = useMemo(
@@ -6605,18 +6641,37 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, [doc]);
-  const spaceWarningIds = useMemo(() => [...new Set(spaceWarnings.flatMap((w) => w.ids))], [spaceWarnings]);
-  useEffect(() => {
-    if (!spaceWarnings.length) setSpaceWarningsOpen(false);
-  }, [spaceWarnings.length]);
-  useEffect(() => {
-    if (!spaceWarningsOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSpaceWarningsOpen(false);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [spaceWarningsOpen]);
+  // Red outlines show only while the Plan check list is open (and never in seat view).
+  const spaceWarningIds = useMemo(
+    () => (spaceWarningsOpen ? [...new Set(spaceWarnings.flatMap((w) => w.ids))] : []),
+    [spaceWarnings, spaceWarningsOpen],
+  );
+  const runCommandRef = useRef<(id: CommandId) => void>(() => undefined);
+  const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
+    setSelectionScope(null);
+    setSelectedIds(row.ids);
+    if (row.x != null && row.y != null) {
+      const { x, y } = row;
+      setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: row.ids }));
+    }
+  }, []);
+  const fixPlanCheckRow = useCallback(
+    async (row: PlanCheckRow) => {
+      if (!row.fix) return;
+      if (row.fix.run === 'fix-show') {
+        setSpaceWarningsOpen(false);
+        runCommandRef.current('plan.fix-show');
+        return;
+      }
+      const reply = await api.setElevations(row.fix.ids, row.fix.heightUnits);
+      if (!reply.ok) notify(reply.reason ?? 'Could not set height');
+      else {
+        if (reply.doc) setDoc(reply.doc as Doc);
+        showStatus('Set on top. Undo puts it back.', 2400);
+      }
+    },
+    [notify, showStatus],
+  );
 
   const furnitureCounts = useMemo(
     () => countFurniture(doc?.scene.inventory ?? []),
@@ -7786,8 +7841,14 @@ export function App() {
    * right panel is its own toggle (the sidebar button and the Properties tool),
    * remembered between launches.
    */
-  const inspectorShown = planDock ? inspectorOpen || rightPanel : inspectorOpen;
-  const leftShown = planDock && (railOpen || createDialogOpen || toolDockOpen);
+  // Sitting in a seat is a look at the room, so both side panels step aside
+  // and come back as they were on standing up.
+  const seatFullBleed = seated3d && view === 'plan' && planView === '3d';
+  const inspectorShown = !seatFullBleed && (planDock ? inspectorOpen || rightPanel : inspectorOpen);
+  const leftShown = planDock && !seatFullBleed && (railOpen || createDialogOpen || toolDockOpen);
+  // One home per control: the floating Array and Table seating bars repeat
+  // what Properties shows, so they appear only while Properties is closed.
+  const quickHudsShown = !inspectorShown;
   const dockOpen = planDock && (leftShown || inspectorShown);
   /**
    * Whether the contextual second row has anything to say.
@@ -8382,6 +8443,7 @@ export function App() {
       jumpToItems,
     ],
   );
+  runCommandRef.current = runCommand;
 
   const guideContext = useMemo<GuideContext>(
     () => ({
@@ -8587,13 +8649,30 @@ export function App() {
       case 'folders.reload':
         refreshPlanFolders();
         return { reloaded: true };
+      case 'plancheck.open':
+        setSpaceWarningsOpen(args.open !== false);
+        return { open: args.open !== false };
       case 'drawing.svg': {
         if (!scene) throw new Error('no plan is open');
         const forSheet = args.sheet === true;
         const layers = forSheet ? printableLayers : visible;
-        const scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
         const paper = typeof args.paper === 'string' && args.paper ? args.paper : printPaper;
-        const landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        let scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
+        let landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        // "largest": the biggest standard scale that shows the whole plan, turning the sheet if needed.
+        if (scale === 'largest') {
+          const best = printPreview
+            ? largestPrintSetup({
+                drawingWidth: printPreview.drawingWidth,
+                drawingHeight: printPreview.drawingHeight,
+                paper: PRINT_PAPERS[paper] ?? PRINT_PAPERS.Tabloid,
+                scales: PRINT_SCALES,
+                landscape,
+              })
+            : null;
+          scale = best?.scaleId ?? 'fit';
+          if (best && typeof args.landscape !== 'boolean') landscape = best.landscape;
+        }
         const shown = hiddenObjectIds.size
           ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
           : scene;
@@ -9224,7 +9303,7 @@ export function App() {
           <section
             className="seating-window"
             role="dialog"
-            aria-modal="true"
+            aria-modal="false"
             aria-labelledby="seating-window-title"
           >
             <header className="seating-window-header">
@@ -9536,6 +9615,18 @@ export function App() {
                   </span>
                 )}
               </div>
+              {planTabs.length < 2 && (
+                <button
+                  type="button"
+                  className="titlebar-close-plan"
+                  onClick={() => void closePlanTab(doc.path)}
+                  aria-label="Close plan"
+                  data-tooltip="Close plan"
+                  disabled={busy}
+                >
+                  ×
+                </button>
+              )}
             </div>
           ) : view === 'gear' && gear ? (
             <div className="titlebar-doc">
@@ -9688,49 +9779,7 @@ export function App() {
                         : 'Select'}
             </span>
             <span className="tool-options-sep" aria-hidden />
-            {tool.tool.kind === 'stamp' ? (
-              <>
-                <span className="tool-options-label">Item</span>
-                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
-                <span className="tool-options-label">Rotation</span>
-                <button
-                  type="button"
-                  className="tool-options-chip is-mono"
-                  onClick={() => turnWhilePlacing(15)}
-                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
-                >
-                  {placeTurn}°
-                </button>
-                <label className="tool-options-check">
-                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
-                  Keep placing
-                </label>
-              </>
-            ) : (
-              <span className="tool-options-label">
-                {/* The tool's own next step while one is in hand, so this
-                    bar never tells someone drawing a rectangle to "click to
-                    select". */}
-                {tool.tool.kind === 'span'
-                  ? tool.tool.span.what === 'draw'
-                    ? tool.tool.span.shape === 'line'
-                      ? 'Shift locks to 45° · ⌘/Ctrl ignores snaps · Esc stops'
-                      : 'Shift keeps it square · ⌘/Ctrl ignores snaps · Esc stops'
-                    : tool.tool.span.what === 'measure'
-                      ? 'Shift locks to 45° · Enter finishes · Backspace removes a point'
-                      : '⌘/Ctrl ignores snaps · Esc stops'
-                  : tool.tool.kind === 'path'
-                    ? 'Enter finishes · Backspace removes the last point · Esc stops'
-                    : tool.tool.kind === 'hand'
-                    ? 'Drag to pan · H or Esc to finish'
-                    : tool.tool.kind === 'direct-select'
-                      ? 'Drag an anchor, or select an item to show its anchors'
-                      : selectedIds.length
-                        ? `${selectedIds.length.toLocaleString()} selected`
-                        : 'Click to select · drag to move · Alt-click picks what is underneath'}
-              </span>
-            )}
-            <span className="tool-options-label">Snap</span>
+            <span className="tool-options-snap-label">Snap</span>
             <span className="tool-options-seg" role="group" aria-label="Snap to">
               <button
                 type="button"
@@ -9751,6 +9800,25 @@ export function App() {
                 Objects
               </button>
             </span>
+            {tool.tool.kind === 'stamp' && (
+              <>
+                <span className="tool-options-label">Item</span>
+                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
+                <span className="tool-options-label">Rotation</span>
+                <button
+                  type="button"
+                  className="tool-options-chip is-mono"
+                  onClick={() => turnWhilePlacing(15)}
+                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
+                >
+                  {placeTurn}°
+                </button>
+                <label className="tool-options-check">
+                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
+                  Keep placing
+                </label>
+              </>
+            )}
             <span className="tool-options-hint">
               {tool.tool.kind === 'stamp'
                 ? `Click to place · drag a tile onto the plan · ${shortcut('Z')} to undo`
@@ -10360,7 +10428,7 @@ export function App() {
           bar, and Copy / Paste / New are on the quick bar, the inspector, and
           the keyboard. Showing a one-item tab row cost 34px of canvas and a
           third copy of the same three buttons. */}
-      {view === 'plan' && !welcomeMode && planTabs.length >= 1 && (
+      {view === 'plan' && !welcomeMode && planTabs.length >= 2 && (
         <nav className="plan-document-tabs" aria-label="Open plans">
           <div className="plan-document-tabs-scroll" role="tablist">
             {planTabs.map((tab) => {
@@ -10415,7 +10483,7 @@ export function App() {
               type="button"
               onClick={() => void openPlanBeside('open')}
               disabled={busy}
-              title="Open a plan beside this one, in its own window (⌥⌘O)"
+              title={`Open a plan beside this one, in its own window (${api.platform === 'darwin' ? '⌥⌘O' : 'Ctrl+Alt+O'})`}
               aria-label="Open plan beside"
             >
               <IconSideBySide size={14} />
@@ -10435,7 +10503,7 @@ export function App() {
 
       <div
         className={`body${
-          railOpen && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
+          railOpen && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
         }${
           inspectorShown && !welcomeMode && !refineRoomOpen ? '' : ' is-inspector-hidden'
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
@@ -10719,7 +10787,7 @@ export function App() {
                   else showStatus('Click where the screen should sit; projector and throw follow', 5000);
                 },
               },
-            ]}
+            ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
           />
         )}
         <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
@@ -11740,7 +11808,7 @@ export function App() {
                   </button>
                 </div>
               )}
-              {doc.editable && selectedIds.length === 1 && !selectionIsMarkup && (
+              {doc.editable && quickHudsShown && selectedIds.length === 1 && !selectionIsMarkup && (
                 <div className="selection-repeat-hud" role="toolbar" aria-label="Array selection">
                   <span className="selection-repeat-hud-label">Array</span>
                   <div className="seg repeat-dirs" role="group" aria-label="1-row direction">
@@ -11793,7 +11861,7 @@ export function App() {
                   </button>
                 </div>
               )}
-              {doc.editable && planView === 'top' && selectedTableIds.length === 1 && (
+              {doc.editable && quickHudsShown && planView === 'top' && selectedTableIds.length === 1 && (
                 <div
                   className="table-quick-hud"
                   role="toolbar"
@@ -11848,6 +11916,7 @@ export function App() {
                     paper={paper}
                     selectedIds={selectedIds}
                     onSelect={setSelectedIds}
+                    onSeated={setSeated3d}
                     units={unitSystem}
                     warningIds={spaceWarningIds}
                     hiddenIds={hidden3dIds}
@@ -12610,7 +12679,9 @@ export function App() {
                           {printScale === 'fit'
                             ? 'Fits on one sheet, not to scale'
                             : printPreview.fits
-                              ? 'Fits at this scale'
+                              ? printLargest?.scaleId === printScale
+                                ? 'Largest scale that fits'
+                                : 'Fits at this scale'
                               : `Drawing will crop by about ${Math.max(1, Math.round((printPreview.overBy - 1) * 100))}%`}
                         </strong>
                         <small>
@@ -12621,6 +12692,19 @@ export function App() {
                               : 'Try a smaller scale, a bigger sheet, or Fit to page.'}
                         </small>
                       </span>
+                      {printScale !== 'fit' && printPreview.fits && printLargest && printLargest.scaleId !== printScale && (
+                        <span className="print-fit-actions">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPrintScale(printLargest.scaleId);
+                              setPrintLandscape(printLargest.landscape);
+                            }}
+                          >
+                            Use largest that fits
+                          </button>
+                        </span>
+                      )}
                       {printScale !== 'fit' && !printPreview.fits && (
                         <span className="print-fit-actions">
                           {printPreview.alternateFits && (
@@ -12671,7 +12755,14 @@ export function App() {
                       </div>
                       <div className="field">
                         <label htmlFor="p-scale" className="sr-only">Scale</label>
-                        <Select id="p-scale" value={printScale} onChange={(event) => setPrintScale(event.target.value)}>
+                        <Select
+                          id="p-scale"
+                          value={printScale}
+                          onChange={(event) => {
+                            printScaleChosenRef.current = true;
+                            setPrintScale(event.target.value);
+                          }}
+                        >
                           {PRINT_SCALES.map((scale) => (
                             <option value={scale.id} key={scale.id}>{scale.label}</option>
                           ))}
@@ -14292,7 +14383,7 @@ export function App() {
                         type="button"
                         onClick={duplicateSelection}
                         disabled={!doc.editable}
-                        title="Duplicate (⌘D)"
+                        title={`Duplicate (${api.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`}
                         aria-label="Duplicate"
                       >
                         <IconDuplicate size={15} />
@@ -15906,19 +15997,14 @@ export function App() {
         {view === 'plan' && doc && (
           <CursorReadout store={cursorStore} units={unitSystem} />
         )}
-        {view === 'plan' && doc && (
-          <span className={`status-snap num${snapStep ? ' is-on' : ''}`}>
-            <span className="status-snap-dot" aria-hidden />
-            {snapStep ? `Snap: grid${objectSnap ? ' + objects' : ''}` : 'Snap off'}
-          </span>
-        )}
+        {/* Snap has one home: the Grid / Objects toggles on the tool row. */}
         {view === 'plan' && doc && snapStep > 0 && (
           <span className="status-grid num">Grid {formatLength(snapStep, unitSystem)}</span>
         )}
         <span className="status-context" title={view === 'plan' ? doc?.path ?? undefined : gear?.path ?? undefined}>
           {view === 'plan'
             ? doc
-              ? ''
+              ? toolHintText
               : 'No plan open'
             : view === 'gear'
               ? gear?.path ?? gear?.lists[gearIndex]?.title ?? 'No gear list open'
@@ -15988,54 +16074,14 @@ export function App() {
           </button>
         )}
         {view === 'plan' && doc && (
-          <ShowHealthButton
+          <PlanCheckButton
             scene={doc.scene}
-            onJump={(issue) => {
-              setSelectionScope(null);
-              setSelectedIds(issue.ids);
-              setFocusRequest((r) => ({ x: issue.x, y: issue.y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: issue.ids }));
-            }}
-            onFix={() => runCommand('plan.fix-show')}
+            warnings={spaceWarnings}
+            open={spaceWarningsOpen}
+            onOpenChange={setSpaceWarningsOpen}
+            onShow={showPlanCheckRow}
+            onFix={fixPlanCheckRow}
           />
-        )}
-        {view === 'plan' && doc && spaceWarnings.length > 0 && (
-          <span className="status-space">
-            <button
-              type="button"
-              className="status-space-button"
-              aria-expanded={spaceWarningsOpen}
-              onClick={() => setSpaceWarningsOpen((open) => !open)}
-              title="Overloaded supports and gear that runs into other gear"
-            >
-              {spaceWarnings.length} {spaceWarnings.length === 1 ? 'warning' : 'warnings'}
-            </button>
-            {spaceWarningsOpen && (
-              <div className="status-space-list" role="dialog" aria-label="Plan warnings">
-                <div className="status-space-head">
-                  <span>Plan warnings</span>
-                  <span className="status-space-sub">Planning check, not a rigging sign-off</span>
-                </div>
-                <ul>
-                  {spaceWarnings.map((warning, index) => (
-                    <li key={`${warning.kind}-${warning.ids.join('-')}-${index}`}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectionScope(null);
-                          setSelectedIds(warning.ids);
-                        }}
-                      >
-                        <span className={`status-space-kind is-${warning.kind}`}>
-                          {warning.kind === 'load' ? 'Load' : 'Clash'}
-                        </span>
-                        <span>{warning.text}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </span>
         )}
         {view === 'plan' && doc && <span className="status-format num">RV4</span>}
         {view === 'plan' && selection && (

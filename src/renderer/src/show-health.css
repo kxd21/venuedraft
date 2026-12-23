@@ -15,7 +15,7 @@
   background: transparent;
   color: var(--sh-ink-3);
   font-family: var(--sh-mono);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
   cursor: pointer;
 }
@@ -97,7 +97,7 @@
 .show-health-sub {
   padding: 10px 14px 4px;
   color: var(--sh-ink-3);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -149,4 +149,95 @@
   font: inherit;
   font-weight: 500;
   cursor: pointer;
+}
+
+/* ── Plan check: health and warnings as one list ──────────────────────── */
+.app[data-theme] .statusbar .plan-check-chip {
+  font-family: var(--sh-font);
+}
+
+.app[data-theme] .statusbar .plan-check-chip.is-warn {
+  border-color: var(--sh-warn);
+  color: var(--sh-warn);
+}
+
+.plan-check-count {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+/* Fixed: the status bar clips its overflow. */
+.app[data-theme] .statusbar .plan-check-pop {
+  position: fixed;
+  right: 12px;
+  bottom: 30px;
+  width: 400px;
+  max-height: min(420px, 60vh);
+  white-space: normal;
+}
+
+.plan-check-rows {
+  flex: 1;
+  margin: 0;
+  padding: 0 6px 6px;
+  overflow-y: auto;
+  list-style: none;
+  border-top: 1px solid var(--sh-line-soft);
+}
+
+.plan-check-rows li {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: start;
+  padding: 8px;
+  border-radius: 6px;
+  line-height: 1.4;
+}
+
+.plan-check-rows li:hover {
+  background: var(--sh-fill-2);
+}
+
+.plan-check-tag {
+  color: var(--sh-warn);
+  font-weight: 600;
+}
+
+.plan-check-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  color: var(--sh-ink);
+}
+
+.plan-check-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.app[data-theme] .statusbar .plan-check-actions button {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid var(--sh-line);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--sh-ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.app[data-theme] .statusbar .plan-check-actions button:hover {
+  background: var(--sh-fill-2);
+}
+
+.app[data-theme] .statusbar .plan-check-actions .plan-check-fix {
+  border-color: var(--ds-primary);
+  background: var(--ds-primary);
+  color: var(--ds-primary-fg);
+}
+
+.app[data-theme] .statusbar .plan-check-actions .plan-check-fix:hover {
+  background: var(--ds-primary-hover);
 }

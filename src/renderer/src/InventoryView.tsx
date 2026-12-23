@@ -124,15 +124,25 @@ function sizeHint(system: UnitSystem): string {
     : 'Enter sizes like 4\', 48", 4\' 6" (or 120cm, 1.2m)';
 }
 
-type InventoryReadiness = 'all' | 'placeable' | 'needs-size' | 'needs-shape' | 'elevations';
+type InventoryReadiness = 'all' | 'placeable' | 'needs-look' | 'needs-size' | 'needs-shape' | 'elevations';
 
-const READINESS_FILTERS: Array<{ id: InventoryReadiness; label: string }> = [
+/**
+ * "Needs a look" gathers everything worth fixing (no size, no shape, a symbol
+ * file that went missing). The two narrower filters stay, but only show when
+ * they have something in them.
+ */
+const READINESS_FILTERS: Array<{ id: InventoryReadiness; label: string; hideWhenEmpty?: boolean }> = [
   { id: 'all', label: 'All' },
   { id: 'placeable', label: 'Ready to place' },
-  { id: 'needs-size', label: 'Needs size' },
-  { id: 'needs-shape', label: 'No symbol yet' },
+  { id: 'needs-look', label: 'Needs a look' },
+  { id: 'needs-size', label: 'Needs size', hideWhenEmpty: true },
+  { id: 'needs-shape', label: 'No shape yet', hideWhenEmpty: true },
   { id: 'elevations', label: 'Elevations' },
 ];
+
+/** News that something went right: shown once as a toast, never as a warning bar. */
+const GOOD_NEWS = /^(Loaded|Added|Merged|Gave|Imported|Starter equipment was already present)\b/;
+const toldNotices = new Set<string>();
 
 function isPlaceable(item: InventoryItem): boolean {
   return Boolean(
@@ -141,8 +151,9 @@ function isPlaceable(item: InventoryItem): boolean {
   );
 }
 
-function matchesReadiness(item: InventoryItem, filter: InventoryReadiness): boolean {
+function matchesReadiness(item: InventoryItem, filter: InventoryReadiness, needsLook?: ReadonlyMap<string, string[]>): boolean {
   if (filter === 'all') return true;
+  if (filter === 'needs-look') return needsLook?.has(item.id) ?? false;
   if (filter === 'placeable') return isPlaceable(item);
   if (filter === 'needs-size') return !item.width || !item.height;
   if (filter === 'needs-shape') {
@@ -181,11 +192,18 @@ function InventoryPreview({ item, photo }: { item: InventoryItem; photo?: string
       </svg>
     );
   }
+  // No drawn outline to show: a plain gray stand-in at the item's own
+  // proportions (dashed when there is nothing to place yet), never a colored dot.
+  const w = item.width && item.height ? item.width : 1;
+  const h = item.width && item.height ? item.height : 1;
+  const scale = 18 / Math.max(w, h);
+  const bw = Math.max(5, w * scale);
+  const bh = Math.max(5, h * scale);
   return (
-    <span
-      className={`inv-thumb-dot${item.symbolPath ? ' has-symbol' : ' missing'}`}
-      title={item.symbolPath ? 'Has plan symbol' : 'No outline'}
-    />
+    <svg className={`inv-thumb-standin${item.symbolPath ? '' : ' is-missing'}`} viewBox="-12 -12 24 24" aria-hidden>
+      <title>{item.symbolPath ? 'Has a plan symbol' : 'No shape yet'}</title>
+      <rect x={-bw / 2} y={-bh / 2} width={bw} height={bh} rx={1.5} />
+    </svg>
   );
 }
 
@@ -230,6 +248,27 @@ export function InventoryView({
   const [photos, setPhotos] = useState<Record<string, string | null>>({});
   const [health, setHealth] = useState<Awaited<ReturnType<typeof api.inventoryHealth>> | null>(null);
   const [readiness, setReadiness] = useState<InventoryReadiness>('all');
+  /** Items worth a look, and why (from the health report). */
+  const needsLook = useMemo(
+    () => new Map((health?.needsLook ?? []).map((row) => [row.id, row.reasons] as const)),
+    [health?.needsLook],
+  );
+  /** The row whose ⋯ menu is open. */
+  const [rowMenu, setRowMenu] = useState<string | null>(null);
+  useEffect(() => {
+    if (!rowMenu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !(event.target as HTMLElement).closest('.inv-row-menu')) {
+        setRowMenu(null);
+      }
+    };
+    window.addEventListener('pointerdown', close, true);
+    window.addEventListener('keydown', close);
+    return () => {
+      window.removeEventListener('pointerdown', close, true);
+      window.removeEventListener('keydown', close);
+    };
+  }, [rowMenu]);
   const [sort, setSort] = useState<InventorySort>(() => readSort());
   const [detailId, setDetailId] = useState<string | null>(null);
   const [mountFilter, setMountFilter] = useState<Mounting | 'all'>('all');
@@ -270,7 +309,7 @@ export function InventoryView({
   const filteredItems = useMemo(() => {
     const kept = items.filter(
       (item) =>
-        matchesReadiness(item, readiness) && (mountFilter === 'all' || groupOf.get(item.id)?.mounting === mountFilter),
+        matchesReadiness(item, readiness, needsLook) && (mountFilter === 'all' || groupOf.get(item.id)?.mounting === mountFilter),
     );
     if (sort === 'name') return kept;
     return [...kept].sort((a, b) => {
@@ -283,7 +322,7 @@ export function InventoryView({
         a.name.localeCompare(b.name, undefined, { numeric: true })
       );
     });
-  }, [items, readiness, sort, groupOf, mountFilter]);
+  }, [items, readiness, sort, groupOf, mountFilter, needsLook]);
   const mountCounts = useMemo(() => {
     const counts = { ground: 0, flown: 0 };
     for (const item of items) {
@@ -308,10 +347,10 @@ export function InventoryView({
   const readinessCounts = useMemo(() => {
     const counts = new Map<InventoryReadiness, number>();
     for (const filter of READINESS_FILTERS) {
-      counts.set(filter.id, items.filter((item) => matchesReadiness(item, filter.id)).length);
+      counts.set(filter.id, items.filter((item) => matchesReadiness(item, filter.id, needsLook)).length);
     }
     return counts;
-  }, [items]);
+  }, [items, needsLook]);
 
   useEffect(() => {
     let live = true;
@@ -327,6 +366,15 @@ export function InventoryView({
       live = false;
     };
   }, [inventory?.total, inventory?.path, inventory?.notice, items.length]);
+
+  // Good news from the library (starter gear loaded, shapes added) is a
+  // one-time toast, not a warning bar that sits there on every visit.
+  useEffect(() => {
+    const notice = inventory?.notice;
+    if (!notice || !GOOD_NEWS.test(notice) || toldNotices.has(notice)) return;
+    toldNotices.add(notice);
+    onStatus(notice.replace(/\bequipment\b/g, 'gear'));
+  }, [inventory?.notice, onStatus]);
 
   const mergeStarter = async () => {
     const reply = await api.inventoryMergeStarter();
@@ -714,22 +762,19 @@ export function InventoryView({
 
   return (
     <div className="gear">
-      {inventory.notice && (
+      {inventory.notice && !GOOD_NEWS.test(inventory.notice) && (
         <div className="recovery-notice" role="status">
           <IconWarning size={14} />
           <span>{inventory.notice}</span>
         </div>
       )}
       {harvestStatus}
-      {health && !health.ok && health.issues.length > 0 && health.issues[0] !== inventory.notice && (
+      {/* Only what stops work gets a bar: an empty library, or seating with no furniture.
+          Everything else waits quietly in the Needs a look filter. */}
+      {health && (health.total === 0 || !health.seatingReady) && health.issues[0] && (
         <div className="recovery-notice" role="status">
           <IconWarning size={14} />
           <span>{health.issues[0]}</span>
-          {health.missingOutline > 0 && readiness !== 'needs-shape' && (
-            <button type="button" className="btn-outline" onClick={() => setReadiness('needs-shape')}>
-              Show them
-            </button>
-          )}
         </div>
       )}
       <header className="inventory-workspace-head">
@@ -812,7 +857,9 @@ export function InventoryView({
       {showAddGear && addGearPanel(() => setShowAddGear(false))}
 
       <div className="inventory-readiness" aria-label="Inventory readiness filters">
-        {READINESS_FILTERS.map((filter) => (
+        {READINESS_FILTERS.filter(
+          (filter) => !filter.hideWhenEmpty || readiness === filter.id || (readinessCounts.get(filter.id) ?? 0) > 0,
+        ).map((filter) => (
           <button
             key={filter.id}
             type="button"
@@ -976,7 +1023,7 @@ export function InventoryView({
                     <span>{(item.view ?? 'plan').replace('front-side', 'front + side')}</span>
                     {item.department && <span>{item.department}</span>}
                     {item.quantityOwned != null && <span className="num">{item.quantityOwned} owned</span>}
-                    {item.symbolPath && (
+                    {item.symbolPath && !needsLook.get(item.id)?.includes('Symbol file missing') && (
                       <span
                         className={`inv-symbol${item.mappedBy === 'auto' ? ' is-auto' : ''}`}
                         title={
@@ -988,6 +1035,11 @@ export function InventoryView({
                         {item.mappedBy === 'auto' ? `Looks like ${item.symbolName}` : 'Symbol ready'}
                       </span>
                     )}
+                    {needsLook.get(item.id)?.map((reason) => (
+                      <span key={reason} className="inv-needs-look">
+                        {reason}
+                      </span>
+                    ))}
                   </span>
                 </span>
               )}
@@ -1063,22 +1115,44 @@ export function InventoryView({
                 >
                   <IconFit size={13} />
                 </button>
-                <button
-                  className="icon-btn"
-                  title="Make a variation of this item"
-                  aria-label={`Make a variation of ${item.name}`}
-                  onClick={() => duplicate(item)}
-                >
-                  <IconPlus size={13} />
-                </button>
-                <button
-                  className="icon-btn btn-danger"
-                  title="Remove from inventory"
-                  aria-label={`Remove ${item.name} from inventory`}
-                  onClick={() => remove(item)}
-                >
-                  <IconTrash size={13} />
-                </button>
+                <span className="inv-row-menu">
+                  <button
+                    className="icon-btn"
+                    title="More"
+                    aria-label={`More for ${item.name}`}
+                    aria-haspopup="menu"
+                    aria-expanded={rowMenu === item.id}
+                    onClick={() => setRowMenu((open) => (open === item.id ? null : item.id))}
+                  >
+                    <IconMore size={13} />
+                  </button>
+                  {rowMenu === item.id && (
+                    <span className="inventory-more-menu inv-row-menu-list" role="menu">
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          setRowMenu(null);
+                          void duplicate(item);
+                        }}
+                      >
+                        <IconPlus size={13} />
+                        Make a variation
+                      </button>
+                      <span className="inventory-menu-divider" />
+                      <button
+                        role="menuitem"
+                        className="is-danger"
+                        onClick={() => {
+                          setRowMenu(null);
+                          void remove(item);
+                        }}
+                      >
+                        <IconTrash size={13} />
+                        Remove from inventory…
+                      </button>
+                    </span>
+                  )}
+                </span>
               </span>
             </div>,
             ];

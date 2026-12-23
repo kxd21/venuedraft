@@ -1,4 +1,4 @@
-import { fittingPrintSetup } from '../src/renderer/src/print-fit.js';
+import { fittingPrintSetup, largestPrintSetup } from '../src/renderer/src/print-fit.js';
 
 const scales = [
   { id: '1/16', inchesPerFoot: 1 / 16 },
@@ -35,6 +35,20 @@ check('nothing fixed fits: Fit to page',
 check('Fit to page is left alone',
   fittingPrintSetup({ drawingWidth: ft(400), drawingHeight: ft(40), paper: tabloid, scales, scaleId: 'fit', landscape: false }),
   { scaleId: 'fit', landscape: false });
+
+// Export opens at the largest scale that fits, so a small room fills its sheet.
+check('a 60 x 40 ft room opens at 3/16 on landscape tabloid, not the old 1/8',
+  largestPrintSetup({ drawingWidth: ft(60), drawingHeight: ft(40), paper: tabloid, scales, landscape: true }),
+  { scaleId: '3/16', landscape: true });
+check('a tall room turns the sheet to get the bigger scale',
+  largestPrintSetup({ drawingWidth: ft(40), drawingHeight: ft(60), paper: tabloid, scales, landscape: true }),
+  { scaleId: '1/4', landscape: false });
+check('the Marriott ballroom gets 1/16 portrait',
+  largestPrintSetup({ drawingWidth: ft(137), drawingHeight: ft(140), paper: tabloid, scales, landscape: true }),
+  { scaleId: '1/16', landscape: false });
+check('nothing fixed fits: null',
+  largestPrintSetup({ drawingWidth: ft(400), drawingHeight: ft(400), paper: tabloid, scales, landscape: true }),
+  null);
 
 console.log(failed ? `${failed} failed` : 'all print-fit checks passed');
 process.exit(failed ? 1 : 0);
