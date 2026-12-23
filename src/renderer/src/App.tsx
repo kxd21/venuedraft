@@ -1578,6 +1578,18 @@ export function App() {
       .catch(() => undefined);
   }, [uiScale]);
 
+  // The Mac window buttons keep their size while the page zooms, so the steps
+  // beside them need the zoom to keep one gap (room.css, --page-zoom).
+  useEffect(() => {
+    if (api.platform !== 'darwin') return;
+    const read = () => {
+      if (window.innerWidth > 0) document.documentElement.style.setProperty('--page-zoom', (window.outerWidth / window.innerWidth).toFixed(3));
+    };
+    read();
+    window.addEventListener('resize', read);
+    return () => window.removeEventListener('resize', read);
+  }, []);
+
   useEffect(() => {
     localStorage.setItem('groundplan:tooltips', String(showTooltips));
     if (!showTooltips) clearHoverTip();

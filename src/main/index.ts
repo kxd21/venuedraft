@@ -5293,10 +5293,11 @@ function disposeLivePlan(): void {
 /**
  * Where the Mac window buttons go: level with the middle of the step tiles,
  * which start beside them (12 px down, 52 px tall, room.css). The page zooms
- * with Interface size and the buttons do not, so the middle moves with it.
+ * with Interface size and the buttons (14 pt tall) do not, so the middle moves
+ * with it.
  */
 function windowButtonPosition(zoom: number): { x: number; y: number } {
-  return { x: 18, y: Math.round(38 * zoom) - 5 };
+  return { x: 18, y: Math.round(38 * zoom) - 7 };
 }
 
 function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowConstructorOptions {

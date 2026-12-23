@@ -1453,6 +1453,12 @@
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge);
 }
 
+:is(.app, :root)[data-theme]:not(#vd) .welcome-start-card.is-primary {
+  background: var(--rm-on);
+  box-shadow: none;
+  color: var(--rm-on-ink);
+}
+
 :is(.app, :root)[data-theme]:not(#vd) .app:has(.welcome-home) .statusbar,
 .app[data-theme]:not(#vd):has(.welcome-home) .statusbar {
   display: none;
@@ -1743,9 +1749,10 @@
   left: calc(var(--in-l, 0px) + var(--rm-ruler) + 90px);
 }
 
-/* On a Mac the steps start beside the window's close and resize buttons. */
+/* On a Mac the steps start beside the window's close and resize buttons,
+   which end 78 pt in at every page zoom. */
 .app[data-platform='darwin'] .rs-top-row {
-  padding-left: 76px;
+  padding-left: calc(92px / var(--page-zoom, 1) - var(--rm-edge-gap));
 }
 
 .app[data-platform='darwin'].is-chrome-present .rs-strip {
