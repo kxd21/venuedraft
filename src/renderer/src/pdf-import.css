@@ -102,7 +102,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent-fill, #0b6ecb);
+  color: var(--accent-fill, #0a62b5);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -131,8 +131,8 @@
 
 .pdf-import-pages button.is-active,
 .pdf-import-pages button.is-active:hover:not(:disabled) {
-  border-color: var(--accent-fill, #0b6ecb);
-  background: var(--accent-fill, #0b6ecb);
+  border-color: var(--accent-fill, #0a62b5);
+  background: var(--accent-fill, #0a62b5);
   color: #fff;
 }
 

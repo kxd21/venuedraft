@@ -9978,6 +9978,7 @@ export function App() {
             active={activeStep}
             disabled={doc ? undefined : { room: true, seating: true, cables: true, check: true, paperwork: true }}
             badge={doc ? { check: planCheck.rows.length } : undefined}
+            bad={{ check: planCheck.rows.some((row) => row.bad) }}
             onPick={pickStep}
           />
           <div className="rs-title rs-bar" role="toolbar" aria-label="Plan">

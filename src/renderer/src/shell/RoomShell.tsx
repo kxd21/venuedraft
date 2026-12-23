@@ -25,10 +25,12 @@ interface StepTilesProps {
   disabled?: Partial<Record<StepId, boolean>>;
   /** Shown on the tile: how many things need a look. */
   badge?: Partial<Record<StepId, number>>;
+  /** Steps whose badge counts something bad (red), not only worth a look (yellow). */
+  bad?: Partial<Record<StepId, boolean>>;
   onPick: (step: StepId) => void;
 }
 
-export function StepTiles({ active, disabled, badge, onPick }: StepTilesProps) {
+export function StepTiles({ active, disabled, badge, bad, onPick }: StepTilesProps) {
   return (
     <nav className="rs-steps rs-bar" aria-label="Steps">
       {STEPS.map(({ id, label }) => {
@@ -51,7 +53,7 @@ export function StepTiles({ active, disabled, badge, onPick }: StepTilesProps) {
               {label}
             </span>
             {n > 0 && (
-              <span className="rs-badge num" aria-hidden>
+              <span className={`rs-badge num${bad?.[id] ? ' is-bad' : ''}`} aria-hidden>
                 {n > 99 ? '99+' : n}
               </span>
             )}

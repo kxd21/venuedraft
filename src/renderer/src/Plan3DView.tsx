@@ -1199,26 +1199,6 @@ function addLights(scene: THREE.Scene, bounds: THREE.Box3, quality: GraphicsQual
   scene.add(hemi, sun, sun.target, fill);
 }
 
-/** The app's backdrop (--rm-bg in room.css) behind the 3D room, one per theme. */
-const backdrops = new Map<boolean, THREE.CanvasTexture>();
-function backdrop(paper: boolean): THREE.CanvasTexture {
-  const known = backdrops.get(paper);
-  if (known) return known;
-  const canvas = document.createElement('canvas');
-  canvas.width = 2;
-  canvas.height = 512;
-  const g = canvas.getContext('2d')!;
-  const fill = g.createLinearGradient(0, 0, 0, canvas.height);
-  const stops = paper ? ['#f4efe1', '#d8d6c8', '#aab3af', '#d8dcd7'] : ['#33312b', '#292925', '#191d1c', '#232726'];
-  [0, 0.3, 0.66, 1].forEach((at, i) => fill.addColorStop(at, stops[i]!));
-  g.fillStyle = fill;
-  g.fillRect(0, 0, canvas.width, canvas.height);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  backdrops.set(paper, texture);
-  return texture;
-}
-
 export function Plan3DView(props: Props) {
   const { scene: planScene, ceiling, paper, selectedIds, onSelect, hiddenIds, warningIds } = props;
   const warningBoxes = useRef<THREE.Box3Helper[]>([]);
@@ -1898,7 +1878,7 @@ export function Plan3DView(props: Props) {
     const built = buildScene(room, ceiling, paper, hiddenIds, stacked, graphicsQuality(graphicsSetting3d), liftsFrom(live.current.props.elevations));
     built.scene.environment = st.env;
     built.scene.environmentIntensity = 0.35;
-    built.scene.background = backdrop(paper);
+    built.scene.background = new THREE.Color(paper ? '#ffffff' : '#000000');
     addLights(built.scene, built.bounds, graphicsQuality(graphicsSetting3d));
     addBeams(built, aims);
     addCables(built, planScene, live.current.props.cableRises, hiddenIds);

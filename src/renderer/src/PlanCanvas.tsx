@@ -1414,8 +1414,8 @@ export function PlanCanvas({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const sheet = paper ? '#f4f1e8' : '#1d201e';
-    // The sheet itself is CSS behind the canvas (room.css), so the light in the room runs under the plan.
+    const sheet = paper ? '#ffffff' : '#000000';
+    // The sheet itself is CSS behind the canvas (room.css).
     ctx.clearRect(0, 0, size.width, size.height);
 
     if (!scene) {
@@ -2037,7 +2037,7 @@ export function PlanCanvas({
             : marker.verdict === 'blocked'
               ? 'rgba(207, 34, 46, 0.65)'
               : marker.verdict === 'too-far' || marker.verdict === 'too-close'
-                ? 'rgba(210, 153, 34, 0.6)'
+                ? 'rgba(245, 200, 0, 0.75)'
                 : 'rgba(95, 95, 95, 0.5)';
         ctx.beginPath();
         ctx.fillStyle = fill;

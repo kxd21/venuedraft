@@ -212,7 +212,7 @@
 }
 
 .doc-state.is-edited .doc-state-dot {
-  background: #ff9f0a;
+  background: var(--rm-warn-fill);
 }
 
 .app[data-theme] .toolbar .ribbon-titlebar .brand {

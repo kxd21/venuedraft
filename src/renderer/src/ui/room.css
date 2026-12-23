@@ -14,10 +14,9 @@
 :root,
 :root[data-theme='dark'],
 .app[data-theme='dark'] {
-  /* The same four stops at night: warm shell, ash, deep sea grey, ash. */
-  --rm-bg: linear-gradient(180deg, #33312b 0%, #292925 30%, #191d1c 66%, #232726 100%);
-  --rm-base: #202422;
-  --rm-glass: rgba(84, 88, 83, 0.46);
+  /* Black room; the panels carry the oyster shell tones at night. */
+  --rm-bg: #000;
+  --rm-glass: rgba(52, 54, 49, 0.86);
   --rm-glass-solid: #2f322f;
   --rm-raised: #3d413d;
   --rm-line: rgba(244, 239, 225, 0.11);
@@ -30,37 +29,47 @@
   --rm-ink-3: rgba(251, 248, 239, 0.73);
   --rm-on: #f4efe1;
   --rm-on-ink: #1b1d1b;
-  --rm-warn: #ffb340;
-  --rm-ok: #8fd9a0;
+  /* Green is good, yellow is a warning, red is bad. */
+  --rm-ok: #4cd47a;
+  --rm-warn: #ffd60a;
+  --rm-bad: #ff7b72;
   --rm-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
 }
 
 :root[data-theme='light'],
 .app[data-theme='light'] {
-  /* Gofun, oyster shell pigment: four stops, top to bottom. */
-  --rm-bg: linear-gradient(180deg, #f4efe1 0%, #d8d6c8 30%, #aab3af 66%, #d8dcd7 100%);
-  --rm-base: #d8d6c8;
-  --rm-glass: rgba(250, 248, 241, 0.7);
-  --rm-glass-solid: #f4f1e8;
-  --rm-raised: #e6e3d8;
-  --rm-line: rgba(38, 44, 40, 0.13);
+  /* White room. The panels are Gofun, oyster shell pigment: #f4efe1,
+     #d8d6c8, #aab3af and #d8dcd7. */
+  --rm-bg: #fff;
+  --rm-glass: rgba(244, 239, 225, 0.92);
+  --rm-glass-solid: #f4efe1;
+  --rm-raised: #e4e1d4;
+  --rm-line: rgba(92, 100, 88, 0.26);
   --rm-edge: rgba(255, 253, 246, 0.8);
-  --rm-tile: rgba(38, 44, 40, 0.05);
-  --rm-hover: rgba(38, 44, 40, 0.1);
-  --rm-soft: rgba(38, 44, 40, 0.14);
+  --rm-tile: rgba(150, 146, 112, 0.13);
+  --rm-hover: rgba(120, 128, 112, 0.24);
+  --rm-soft: rgba(116, 132, 124, 0.38);
   --rm-ink: #181b19;
   --rm-ink-2: #343a36;
   --rm-ink-3: #454c48;
   --rm-on: #1f2321;
   --rm-on-ink: #f8f5ea;
-  --rm-warn: #8a4000;
-  --rm-ok: #125c31;
+  /* Green is good, yellow is a warning, red is bad. Yellow words are a dark
+     gold so they can be read; chips and dots use the bright one. */
+  --rm-ok: #0b6b32;
+  --rm-warn: #6b5200;
+  --rm-bad: #b3201a;
   --rm-shadow: 0 14px 40px rgba(38, 44, 40, 0.16);
 }
 
 :root[data-theme],
 .app[data-theme] {
   --rm-r: 2px;
+  --rm-ok-fill: #1f9d55;
+  --rm-warn-fill: #ffd21f;
+  --rm-warn-fill-ink: #1d1700;
+  --rm-bad-fill: #c4271f;
+  --rm-bad-fill-ink: #fff;
   --rm-edge-gap: 34px;
   --rm-gap: 10px;
   --rm-tiles: 52px;
@@ -103,6 +112,17 @@
   --sh-on-glow: none;
   --sh-shadow: var(--rm-shadow);
   --sh-canvas: transparent;
+
+  --sh-ok: var(--rm-ok);
+  --sh-warn: var(--rm-warn);
+  --gp-ok: var(--rm-ok);
+  --gp-warn: var(--rm-warn);
+  --ok: var(--rm-ok);
+  --ok-bg: color-mix(in srgb, var(--rm-ok-fill) 14%, transparent);
+  --warn: var(--rm-warn);
+  --warn-bg: color-mix(in srgb, var(--rm-warn-fill) 22%, transparent);
+  --danger: var(--rm-bad);
+  --danger-bg: color-mix(in srgb, var(--rm-bad-fill) 14%, transparent);
 
   /* The first stylesheets' names for the same things. */
   --bg: transparent;
@@ -148,7 +168,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd).app {
   position: relative;
-  background: var(--rm-bg), var(--rm-base);
+  background: var(--rm-bg);
   color: var(--rm-ink);
   overflow: hidden;
 }
@@ -276,8 +296,8 @@
   min-width: 17px;
   padding: 1px 4px;
   border-radius: 2px;
-  background: #ffb340;
-  color: #1a1200;
+  background: var(--rm-warn-fill);
+  color: var(--rm-warn-fill-ink);
   font-size: 12px;
   font-weight: 500;
   line-height: 14px;
@@ -341,11 +361,31 @@
   height: 8px;
   flex: none;
   border-radius: 50%;
-  background: var(--rm-ok);
+  background: var(--rm-ok-fill);
 }
 
 .rs-state.is-edited .rs-dot {
-  background: var(--rm-warn);
+  background: var(--rm-warn-fill);
+}
+
+.rs-badge.is-bad {
+  background: var(--rm-bad-fill);
+  color: var(--rm-bad-fill-ink);
+}
+
+/* What the check found: red is a clash or an overload, yellow is worth a look. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-check-tag {
+  align-self: start;
+  justify-self: start;
+  padding: 1px 5px;
+  border-radius: 2px;
+  background: var(--rm-warn-fill);
+  color: var(--rm-warn-fill-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-check-tag.is-bad {
+  background: var(--rm-bad-fill);
+  color: var(--rm-bad-fill-ink);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-title button.rs-icon {

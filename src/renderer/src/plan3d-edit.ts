@@ -610,7 +610,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
     if (clashGroup.parent) clashGroup.parent.remove(clashGroup);
   };
   // Seats a move would cost their view: amber boxes, found a beat after the pointer stops.
-  const sightMat = new THREE.LineBasicMaterial({ color: '#ff9f0a', transparent: true, opacity: 0.95, depthTest: false });
+  const sightMat = new THREE.LineBasicMaterial({ color: '#ffcc00', transparent: true, opacity: 0.95, depthTest: false });
   const sightGroup = new THREE.Group();
   sightGroup.renderOrder = 31;
   let sight: { key: string; seats: number[]; blocker?: string } | null = null;

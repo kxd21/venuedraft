@@ -550,7 +550,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Same sheet colours as the plan, so switching views does not flash.
-    const sheet = paper ? '#f4f1e8' : '#1d201e';
+    const sheet = paper ? '#ffffff' : '#000000';
     const ink = paper ? '#1b1b1b' : '#ececec';
     const ink2 = paper ? '#555555' : '#a8a8a8';
     const ink3 = paper ? '#8a8a8a' : '#6e6e6e';
@@ -558,7 +558,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     // light mode), which hid the selection. Blue means selected.
     const accent = readCssVar(wrap, '--gp-accent', paper ? '#0062cc' : '#0a84ff');
 
-    // The sheet itself is CSS behind the canvas (room.css), so the light in the room runs under the plan.
+    // The sheet itself is CSS behind the canvas (room.css).
     ctx.clearRect(0, 0, cssW, cssH);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';

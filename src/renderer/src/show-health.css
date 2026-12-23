@@ -187,7 +187,7 @@
 
 .plan-check-rows li {
   display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto;
+  grid-template-columns: 50px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
   padding: 8px;

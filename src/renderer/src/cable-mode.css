@@ -159,7 +159,7 @@
 }
 
 .cable-table tbody tr.is-active td {
-  background: color-mix(in srgb, var(--ds-selection, #0b6ecb) 10%, transparent);
+  background: color-mix(in srgb, var(--ds-selection, #0a62b5) 10%, transparent);
 }
 
 .cable-table .num {
@@ -335,7 +335,7 @@ tr:hover .cable-del,
 }
 
 .cable-dock-grip:hover {
-  background: color-mix(in srgb, var(--ds-selection, #0b6ecb) 35%, transparent);
+  background: color-mix(in srgb, var(--ds-selection, #0a62b5) 35%, transparent);
 }
 
 .cable-dock-measure {

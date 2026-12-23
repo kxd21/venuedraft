@@ -41,7 +41,7 @@
 
   --accent: #e8e8e8;
   /* Filled controls (primary / solid) need darker blue for white-text AA. */
-  --accent-fill: #0b6ecb;
+  --accent-fill: #0a62b5;
   --accent-soft: rgba(77, 148, 255, 0.16);
   --accent-line: rgba(77, 148, 255, 0.42);
 
@@ -456,8 +456,8 @@ button:disabled {
   --text-2: var(--ink-2);
   --ink-3: #696969;
   --muted: #696969;
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   --hover: rgba(22, 135, 248, 0.07);
   color: var(--ink);
   color-scheme: light;
@@ -1391,7 +1391,7 @@ button:disabled {
 /* The 5% accent wash already marks the selected state; the 3px edge said it a
    second time and hinged the panel on one side. */
 .selected-item-section.has-selection {
-  background: color-mix(in srgb, var(--accent, #0b6ecb) 5%, var(--surface, #fff));
+  background: color-mix(in srgb, var(--accent, #0a62b5) 5%, var(--surface, #fff));
 }
 
 .selected-item-empty {
@@ -2424,7 +2424,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 
 .layer-select:hover:not(:disabled),
 .layer-select:focus-visible {
-  color: var(--accent, #0b6ecb);
+  color: var(--accent, #0a62b5);
   background: var(--accent-soft, var(--rm-raised));
 }
 
@@ -2432,7 +2432,7 @@ button.text-action.is-danger:hover:not(:disabled) {
   flex: none;
   align-self: stretch;
   padding: 0 8px;
-  color: var(--accent, #0b6ecb);
+  color: var(--accent, #0a62b5);
   font-size: 12px;
   background: transparent;
   border: 0;
@@ -2618,7 +2618,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .layer-group-visibility:hover:not(:disabled) {
-  color: var(--accent, #0b6ecb);
+  color: var(--accent, #0a62b5);
   background: var(--accent-soft, var(--rm-raised));
 }
 
@@ -2680,7 +2680,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .layer-row-actions button:hover:not(:disabled) {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: var(--rm-raised);
 }
 
@@ -2763,7 +2763,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 .layer-item-panel-heading > .num {
   flex: none;
   padding: 2px 5px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   background: var(--rm-glass-solid);
   border-radius: 999px;
@@ -2799,7 +2799,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .layer-item-list button.is-selected {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #e4f1ff;
   box-shadow: inset 3px 0 #1687f8;
 }
@@ -2840,7 +2840,7 @@ button.text-action.is-danger:hover:not(:disabled) {
   justify-content: space-between;
   width: 100%;
   padding: 7px 9px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   background: var(--rm-raised);
   border: 0;
@@ -3482,13 +3482,13 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .statusbar .status-command {
-  color: #0b6ecb;
+  color: #0a62b5;
 }
 
 .statusbar .status-mode {
   padding: 1px 6px;
   border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--accent, #0b6ecb) 12%, transparent);
+  background: color-mix(in srgb, var(--accent, #0a62b5) 12%, transparent);
   color: #0b5aa8;
   font-weight: 650;
 }
@@ -3730,7 +3730,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 
 .inv-thumb-dot.has-icon,
 .inv-thumb-dot.has-symbol {
-  background: var(--accent, #0b6ecb);
+  background: var(--accent, #0a62b5);
 }
 
 .inv-thumb-dot.missing {
@@ -4225,7 +4225,7 @@ button.text-action.is-danger:hover:not(:disabled) {
   height: 32px;
   flex: none;
   place-items: center;
-  color: #0b6ecb;
+  color: #0a62b5;
   background: var(--rm-raised);
   border: 1px solid #dfdfdf;
   border-radius: var(--radius);
@@ -4516,7 +4516,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .is-info .print-fit-icon {
-  color: #0b6ecb;
+  color: #0a62b5;
 }
 
 .print-fit-copy {
@@ -4576,7 +4576,7 @@ button.text-action.is-danger:hover:not(:disabled) {
   height: 21px;
   flex: none;
   place-items: center;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   font-weight: 750;
   background: var(--rm-raised);
@@ -4634,7 +4634,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .print-orientation button.active {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #e4f1ff;
   border-color: #bcdcf8;
   box-shadow: 0 0 0 1px rgba(22, 135, 248, 0.08);
@@ -4671,7 +4671,7 @@ button.text-action.is-danger:hover:not(:disabled) {
   gap: 7px;
   min-width: 0;
   flex: 1;
-  color: #0b6ecb;
+  color: #0a62b5;
 }
 
 .print-layer-summary-copy > span {
@@ -4701,7 +4701,7 @@ button.text-action.is-danger:hover:not(:disabled) {
 .print-layer-summary > button {
   flex: none;
   padding: 3px 6px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   background: var(--rm-glass-solid);
   border: 1px solid #dedede;
@@ -5712,8 +5712,8 @@ button.text-action.is-danger:hover:not(:disabled) {
   --text-2: var(--ink-2);
   --ink-3: #696969;
   --muted: #696969;
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   display: flex;
   flex-direction: column;
   color: var(--ink);
@@ -5934,9 +5934,9 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .view-chip.is-on {
-  color: var(--accent, #0b6ecb);
+  color: var(--accent, #0a62b5);
   background: var(--accent-soft, rgba(11, 110, 203, 0.12));
-  border-color: color-mix(in srgb, var(--accent, #0b6ecb) 35%, var(--line));
+  border-color: color-mix(in srgb, var(--accent, #0a62b5) 35%, var(--line));
 }
 
 .item-editor-trace {
@@ -7024,7 +7024,7 @@ a,
 }
 
 .new-plan-foot .primary {
-  background: var(--accent-fill, #0b6ecb);
+  background: var(--accent-fill, #0a62b5);
   border-color: transparent;
   color: #fff;
 }
@@ -7264,7 +7264,7 @@ a,
 .create-dialog-head small {
   display: block;
   margin-bottom: 2px;
-  color: var(--accent, #0b6ecb);
+  color: var(--accent, #0a62b5);
   font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -8121,13 +8121,13 @@ a,
 }
 
 .btn-solid {
-  background: var(--accent-fill, #0b6ecb);
+  background: var(--accent-fill, #0a62b5);
   border-color: transparent;
   color: #fff;
 }
 
 .btn-solid:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--accent-fill, #0b6ecb) 88%, #000);
+  background: color-mix(in srgb, var(--accent-fill, #0a62b5) 88%, #000);
 }
 
 /* -------------------------------------------------------------------------
@@ -8169,8 +8169,8 @@ a,
   --text-2: #5f5f5f;
   --muted: #696969;
   --panel: var(--rm-glass-solid);
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   --hover: rgba(22, 135, 248, 0.07);
   --hover-strong: rgba(22, 135, 248, 0.12);
   --press: rgba(22, 135, 248, 0.16);
@@ -8678,7 +8678,7 @@ a,
 .toolbar .ribbon-advanced {
   align-self: stretch;
   padding: 0 8px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   font-weight: 600;
   background: transparent;
@@ -8718,7 +8718,7 @@ a,
   height: 34px;
   margin: 0 10px 0 0;
   color: #fff;
-  background: #0b6ecb;
+  background: #0a62b5;
   border-color: #095aa8;
   border-radius: var(--radius-xs);
   box-shadow: 0 1px 1px rgba(11, 75, 139, 0.15);
@@ -8928,8 +8928,8 @@ a,
   --text-2: var(--ink-2);
   --ink-3: #696969;
   --muted: #696969;
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   --hover: rgba(22, 135, 248, 0.07);
   --hover-strong: rgba(22, 135, 248, 0.12);
   --press: rgba(22, 135, 248, 0.16);
@@ -8964,7 +8964,7 @@ a,
 .inspector-tabs button.active {
   color: #095aa8;
   background: #e4f1ff;
-  box-shadow: inset 0 -2px #0b6ecb;
+  box-shadow: inset 0 -2px #0a62b5;
 }
 
 .inspector-tabs {
@@ -9002,7 +9002,7 @@ a,
   height: 28px;
   flex: none;
   place-items: center;
-  color: #0b6ecb;
+  color: #0a62b5;
   background: var(--rm-raised);
   border: 1px solid #dfdfdf;
   border-radius: var(--radius);
@@ -9144,7 +9144,7 @@ a,
 .inspector-context .link-btn {
   flex: none;
   padding: 3px 6px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
 }
 
@@ -9165,7 +9165,7 @@ a,
   width: 42px;
   height: 42px;
   place-items: center;
-  color: #0b6ecb;
+  color: #0a62b5;
   background: var(--rm-raised);
   border: 1px solid #dfdfdf;
   border-radius: var(--radius-lg);
@@ -9418,13 +9418,13 @@ a,
 }
 
 .equipment-recent-chip:hover:not(:disabled) {
-  border-color: var(--accent, #0b6ecb);
+  border-color: var(--accent, #0a62b5);
   color: var(--ink, #222222);
 }
 
 .equipment-recent-chip.is-armed {
-  border-color: var(--accent, #0b6ecb);
-  background: color-mix(in srgb, var(--accent, #0b6ecb) 12%, var(--rm-glass-solid));
+  border-color: var(--accent, #0a62b5);
+  background: color-mix(in srgb, var(--accent, #0a62b5) 12%, var(--rm-glass-solid));
   color: var(--ink, #222222);
 }
 
@@ -9546,7 +9546,7 @@ a,
 }
 
 .gear-palette-item.is-armed {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #e4f1ff;
   box-shadow: inset 3px 0 #1687f8;
 }
@@ -10178,7 +10178,7 @@ a,
 }
 
 .plan-tool-customizer-order button:hover:not(:disabled) {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: var(--rm-raised);
   border-color: #dedede;
 }
@@ -10197,7 +10197,7 @@ a,
 .plan-tool-customizer > footer button {
   width: 100%;
   padding: 6px 8px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   background: var(--rm-glass-solid);
   border: 1px solid #d9d9d9;
@@ -10758,7 +10758,7 @@ a,
 }
 
 .seating-placement-mode .seg.tabs button.active {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #fff;
   box-shadow: 0 1px 3px rgba(36, 36, 36, 0.12);
 }
@@ -11390,7 +11390,7 @@ a,
 }
 
 .seating-workflow > span.is-current {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #edf6ff;
   border-color: #c6e0f8;
 }
@@ -11895,7 +11895,7 @@ a,
   padding: 0;
   border: 0;
   background: none;
-  color: #0b6ecb;
+  color: #0a62b5;
   cursor: pointer;
   text-decoration: underline;
   font: inherit;
@@ -13578,12 +13578,12 @@ a,
   font-size: 12px;
 }
 .plan-document-tab-actions button:hover:not(:disabled) { color: #222222; background: var(--rm-raised); border-color: #c5c5c5; }
-.plan-document-tab-actions button.has-clipboard { color: #0b6ecb; border-color: #c5c5c5; }
+.plan-document-tab-actions button.has-clipboard { color: #0a62b5; border-color: #c5c5c5; }
 .plan-document-tab-actions small {
   min-width: 16px;
   padding: 0 4px;
   color: #fff;
-  background: #0b6ecb;
+  background: #0a62b5;
   border-radius: var(--radius);
   font-size: 12px;
   text-align: center;
@@ -13931,8 +13931,8 @@ a,
    * `.create-setup-pane` and `.rail` already follow, and it fixes every
    * descendant at once instead of one selector at a time.
    */
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   --accent-soft: rgba(11, 110, 203, 0.12);
   --accent-line: rgba(11, 110, 203, 0.4);
   --surface: var(--home-panel);
@@ -14007,8 +14007,8 @@ a,
   margin-bottom: 4px;
   color: #fff;
   /* Was #1687f8: white on it measures 3.59:1, under AA for this 13px label.
-     #0b6ecb is the accent the rest of the light chrome already uses. */
-  background: #0b6ecb;
+     #0a62b5 is the accent the rest of the light chrome already uses. */
+  background: #0a62b5;
   border-color: #0a66bd;
   font-weight: 700;
   font-size: 13px;
@@ -14393,7 +14393,7 @@ a,
 }
 
 .room-refine-gestures button.active {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #e4f1ff;
 }
 
@@ -14403,7 +14403,7 @@ a,
   display: grid;
   place-items: center;
   border-radius: var(--radius);
-  color: #0b6ecb;
+  color: #0a62b5;
   background: rgba(11, 110, 203, 0.1);
 }
 
@@ -15651,7 +15651,7 @@ a,
   align-items: baseline;
   gap: 6px;
   min-width: 0;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   white-space: nowrap;
 }
@@ -15668,7 +15668,7 @@ a,
 .wall-edit-hud-badge {
   padding: 1px 6px;
   border-radius: 999px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   font-weight: 700;
   background: #efefef;
@@ -15826,7 +15826,7 @@ a,
 }
 
 .room-layout-toolbar .seg button.is-on {
-  color: #0b6ecb;
+  color: #0a62b5;
   background: #e4f1ff;
 }
 
@@ -15855,7 +15855,7 @@ a,
 }
 
 .room-layout-wall-chip b {
-  color: #0b6ecb;
+  color: #0a62b5;
   font-weight: 700;
 }
 
@@ -15868,7 +15868,7 @@ a,
   font-style: normal;
   padding: 1px 6px;
   border-radius: 999px;
-  color: #0b6ecb;
+  color: #0a62b5;
   font-size: 12px;
   font-weight: 700;
   background: var(--rm-raised);
@@ -15891,9 +15891,9 @@ a,
 }
 
 .room-layout-toolbar > button.primary {
-  border-color: #0b6ecb;
+  border-color: #0a62b5;
   color: #fff;
-  background: #0b6ecb;
+  background: #0a62b5;
 }
 
 .app[data-theme='dark'] .room-layout-toolbar .seg {
@@ -16554,7 +16554,7 @@ a,
   height: 22px;
   place-items: center;
   border-radius: var(--radius-sm);
-  background: var(--accent-fill, #0b6ecb);
+  background: var(--accent-fill, #0a62b5);
   color: #fff;
   font-size: 12px;
   font-weight: 700;
@@ -17291,7 +17291,7 @@ a,
   --snappy-gap: 4px;
   --snappy-track-h: 6px;
   --snappy-mark-w: 1px;
-  --snappy-primary: var(--accent, #0b6ecb);
+  --snappy-primary: var(--accent, #0a62b5);
   display: flex;
   flex-direction: column;
   gap: var(--snappy-gap);
@@ -17526,7 +17526,7 @@ a,
 .toolbar .shell-mode-strip .ribbon-action.is-on {
   color: #095aa8;
   background: #e4f1ff;
-  box-shadow: inset 0 -2px #0b6ecb;
+  box-shadow: inset 0 -2px #0a62b5;
 }
 
 .app[data-theme='dark'] .toolbar .shell-mode-strip .ribbon-action.is-on {
@@ -17659,7 +17659,7 @@ a,
 
 .command-palette-item.is-active,
 .command-palette-item:hover {
-  background: color-mix(in srgb, var(--accent, #0b6ecb) 10%, transparent);
+  background: color-mix(in srgb, var(--accent, #0a62b5) 10%, transparent);
 }
 
 .command-palette-item-copy {
@@ -20325,8 +20325,8 @@ a,
     .plan-context-menu
   ) {
   --line-strong: rgba(40, 40, 40, 0.18);
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   --hover: rgba(22, 135, 248, 0.07);
   --hover-strong: rgba(22, 135, 248, 0.12);
   --press: rgba(22, 135, 248, 0.16);
@@ -20355,8 +20355,8 @@ a,
   --text-1: var(--ink);
   --text-2: var(--ink-2);
   --muted: #696969;
-  --accent: #0b6ecb;
-  --accent-fill: #0b6ecb;
+  --accent: #0a62b5;
+  --accent-fill: #0a62b5;
   --hover: rgba(22, 135, 248, 0.07);
   --hover-strong: rgba(22, 135, 248, 0.12);
   --press: rgba(22, 135, 248, 0.16);

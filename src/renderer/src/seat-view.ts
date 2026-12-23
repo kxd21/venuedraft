@@ -347,7 +347,7 @@ export const SEAT_START: SeatState = {
 };
 
 /** Seat rating colours: good, fair, poor. */
-export const GRADE_COLORS = ['#30a46c', '#f5a524', RED] as const;
+export const GRADE_COLORS = ['#30a46c', '#ffcc00', RED] as const;
 
 
 function ease(t: number): number {

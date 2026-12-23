@@ -14,8 +14,8 @@
   --uo-ink-3: #8e8e93;
   --uo-info: #4ea1ff;
   --uo-info-bg: rgba(10, 132, 255, 0.2);
-  --uo-warn: #ffb340;
-  --uo-warn-bg: rgba(255, 159, 10, 0.18);
+  --uo-warn: #ffd60a;
+  --uo-warn-bg: rgba(255, 214, 10, 0.16);
   --uo-ok: #4ade80;
   --uo-ok-bg: rgba(48, 209, 88, 0.14);
   --uo-primary: #f5f5f7;
@@ -48,8 +48,8 @@
   --uo-ink-3: #86868b;
   --uo-info: #2f6fed;
   --uo-info-bg: #eaf1fe;
-  --uo-warn: #b25e00;
-  --uo-warn-bg: #fff3e0;
+  --uo-warn: #6b5200;
+  --uo-warn-bg: #fdf3c4;
   --uo-ok: #1f7a4d;
   --uo-ok-bg: #eaf7ef;
   --uo-primary: #171717;

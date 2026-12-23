@@ -31,6 +31,8 @@ export interface PlanCheckRow {
   key: string;
   /** Short word for the kind of problem. */
   tag: string;
+  /** A clash or an overload (red), not only worth a look (yellow). */
+  bad?: boolean;
   /** What it is about (an item name), when the text does not already say. */
   name?: string;
   text: string;
@@ -57,6 +59,7 @@ export function planCheckRows(health: ShowHealth | null, warnings: SpaceWarning[
     rows.push({
       key: `w-${warning.kind}-${warning.ids.join('-')}-${index}`,
       tag: warning.kind === 'load' ? 'Load' : 'Clash',
+      bad: true,
       text: warning.text,
       ids: warning.ids,
       x: warning.x,
@@ -150,7 +153,7 @@ export function PlanCheckList({ check, onShow, onFix }: Props) {
     <ul className="plan-check-rows" aria-label="Plan check">
       {rows.map((row) => (
         <li key={row.key}>
-          <span className="plan-check-tag">{row.tag}</span>
+          <span className={row.bad ? 'plan-check-tag is-bad' : 'plan-check-tag'}>{row.tag}</span>
           <span className="plan-check-text">
             {row.name && <span className="show-health-name">{row.name}</span>}
             <span className={row.name ? 'show-health-note' : undefined}>{row.text}</span>
