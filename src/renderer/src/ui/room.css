@@ -2,7 +2,7 @@
  * The Room look (Dec 2026). Loaded last.
  *
  * The plan runs edge to edge; everything else floats over it as flat joined
- * tiles of clear glass: 2 px corners, hairlines, thin big numbers. Solid
+ * tiles of clear glass: soft corners, hairlines, thin big numbers. Solid
  * white (black in light) is kept for the step you are on and the one main
  * button; anything else that is on gets a soft wash. Blue still means
  * selected on the plan and snap, nothing else.
@@ -14,21 +14,21 @@
 :root,
 :root[data-theme='dark'],
 .app[data-theme='dark'] {
-  /* Black room; the panels carry the oyster shell tones at night. */
+  /* Black room, dark gray panels, white for what is on. */
   --rm-bg: #000;
-  --rm-glass: rgba(52, 54, 49, 0.86);
-  --rm-glass-solid: #2f322f;
-  --rm-raised: #3d413d;
-  --rm-line: rgba(244, 239, 225, 0.11);
-  --rm-edge: rgba(244, 239, 225, 0.15);
-  --rm-tile: rgba(244, 239, 225, 0.055);
-  --rm-hover: rgba(244, 239, 225, 0.12);
-  --rm-soft: rgba(244, 239, 225, 0.18);
-  --rm-ink: #fbf8ef;
-  --rm-ink-2: rgba(251, 248, 239, 0.87);
-  --rm-ink-3: rgba(251, 248, 239, 0.73);
-  --rm-on: #f4efe1;
-  --rm-on-ink: #1b1d1b;
+  --rm-glass: rgba(34, 34, 37, 0.94);
+  --rm-glass-solid: #1e1e20;
+  --rm-raised: #2b2b2e;
+  --rm-line: rgba(255, 255, 255, 0.13);
+  --rm-edge: rgba(255, 255, 255, 0.1);
+  --rm-tile: rgba(255, 255, 255, 0.06);
+  --rm-hover: rgba(255, 255, 255, 0.12);
+  --rm-soft: rgba(255, 255, 255, 0.17);
+  --rm-ink: #fafafa;
+  --rm-ink-2: rgba(250, 250, 250, 0.87);
+  --rm-ink-3: rgba(250, 250, 250, 0.72);
+  --rm-on: #fff;
+  --rm-on-ink: #111214;
   /* Green is good, yellow is a warning, red is bad. */
   --rm-ok: #4cd47a;
   --rm-warn: #ffd60a;
@@ -38,33 +38,35 @@
 
 :root[data-theme='light'],
 .app[data-theme='light'] {
-  /* White room. The panels are Gofun, oyster shell pigment: #f4efe1,
-     #d8d6c8, #aab3af and #d8dcd7. */
+  /* White room, white panels, black for what is on. */
   --rm-bg: #fff;
-  --rm-glass: rgba(244, 239, 225, 0.92);
-  --rm-glass-solid: #f4efe1;
-  --rm-raised: #e4e1d4;
-  --rm-line: rgba(92, 100, 88, 0.26);
-  --rm-edge: rgba(255, 253, 246, 0.8);
-  --rm-tile: rgba(150, 146, 112, 0.13);
-  --rm-hover: rgba(120, 128, 112, 0.24);
-  --rm-soft: rgba(116, 132, 124, 0.38);
-  --rm-ink: #181b19;
-  --rm-ink-2: #343a36;
-  --rm-ink-3: #454c48;
-  --rm-on: #1f2321;
-  --rm-on-ink: #f8f5ea;
+  --rm-glass: rgba(255, 255, 255, 0.94);
+  --rm-glass-solid: #fff;
+  --rm-raised: #f3f3f5;
+  --rm-line: rgba(20, 22, 28, 0.13);
+  --rm-edge: rgba(255, 255, 255, 0.8);
+  --rm-tile: rgba(20, 22, 28, 0.05);
+  --rm-hover: rgba(20, 22, 28, 0.08);
+  --rm-soft: rgba(20, 22, 28, 0.11);
+  --rm-ink: #111214;
+  --rm-ink-2: #393b41;
+  --rm-ink-3: #55575e;
+  --rm-on: #111214;
+  --rm-on-ink: #fff;
   /* Green is good, yellow is a warning, red is bad. Yellow words are a dark
      gold so they can be read; chips and dots use the bright one. */
   --rm-ok: #0b6b32;
   --rm-warn: #6b5200;
   --rm-bad: #b3201a;
-  --rm-shadow: 0 14px 40px rgba(38, 44, 40, 0.16);
+  --rm-shadow: 0 14px 40px rgba(20, 22, 28, 0.14);
 }
 
 :root[data-theme],
 .app[data-theme] {
-  --rm-r: 2px;
+  /* Corners: things you press, and the panels that hold them. */
+  --rm-r: 9px;
+  --rm-r-lg: 14px;
+  --rm-r-sm: 6px;
   --rm-ok-fill: #1f9d55;
   --rm-warn-fill: #ffd21f;
   --rm-warn-fill-ink: #1d1700;
@@ -81,9 +83,9 @@
   --rm-under-options: calc(var(--rm-under-tiles) + var(--rm-row) + var(--rm-gap));
   --rm-over-bottom: calc(var(--rm-status) + var(--rm-row) + var(--rm-gap));
 
-  --ds-radius-sm: 2px;
-  --ds-radius: 2px;
-  --ds-radius-lg: 2px;
+  --ds-radius-sm: var(--rm-r-sm);
+  --ds-radius: var(--rm-r);
+  --ds-radius-lg: var(--rm-r-lg);
   --ds-fg: var(--rm-ink);
   --ds-muted-fg: var(--rm-ink-3);
   --ds-bg: var(--rm-glass-solid);
@@ -156,12 +158,12 @@
 
 :root[data-theme='dark'],
 .app[data-theme='dark'] {
-  --ds-primary-hover: #dfd9c8;
+  --ds-primary-hover: #dcdce0;
 }
 
 :root[data-theme='light'],
 .app[data-theme='light'] {
-  --ds-primary-hover: #3a403c;
+  --ds-primary-hover: #35373d;
 }
 
 /* ------------------------------------------------------------------- frame */
@@ -177,7 +179,7 @@
 :is(.app, :root)[data-theme]:not(#vd)
   :is(.rs-bar, .body.is-plan-dock > :is(.rail, .inspector, .plan-tool-dock, .create-setup-pane)) {
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   -webkit-backdrop-filter: blur(30px) saturate(1.15);
   backdrop-filter: blur(30px) saturate(1.15);
@@ -295,7 +297,7 @@
   right: 5px;
   min-width: 17px;
   padding: 1px 4px;
-  border-radius: 2px;
+  border-radius: var(--rm-r-sm);
   background: var(--rm-warn-fill);
   color: var(--rm-warn-fill-ink);
   font-size: 12px;
@@ -330,7 +332,7 @@
 
 .rs-name-count {
   padding: 1px 5px;
-  border-radius: 2px;
+  border-radius: var(--rm-r-sm);
   background: var(--rm-soft);
   font-size: 12px;
 }
@@ -378,7 +380,7 @@
   align-self: start;
   justify-self: start;
   padding: 1px 5px;
-  border-radius: 2px;
+  border-radius: var(--rm-r-sm);
   background: var(--rm-warn-fill);
   color: var(--rm-warn-fill-ink);
 }
@@ -432,7 +434,7 @@
   margin: 0;
   padding: 0 6px;
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   -webkit-backdrop-filter: blur(30px) saturate(1.15);
   backdrop-filter: blur(30px) saturate(1.15);
@@ -713,11 +715,11 @@
 
 /* A sheet picked against the theme (dark screens, white paper) is solid. */
 :is(.app, :root)[data-theme='dark']:not(#vd) :is(.canvas-wrap, .elevation-canvas).is-paper {
-  background: #f4f1e8;
+  background: #fff;
 }
 
 :is(.app, :root)[data-theme='light']:not(#vd) :is(.canvas-wrap, .elevation-canvas).is-dark-sheet {
-  background: #1d201e;
+  background: #000;
 }
 
 /* --------------------------------------------------------------- the block */
@@ -994,7 +996,7 @@
   right: var(--rm-edge-gap);
   bottom: var(--rm-over-bottom);
   left: var(--rm-edge-gap);
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   -webkit-backdrop-filter: blur(30px) saturate(1.15);
   backdrop-filter: blur(30px) saturate(1.15);
@@ -1030,7 +1032,7 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-pop {
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
 }
@@ -1050,7 +1052,7 @@
   --cm-hover: var(--rm-soft);
   --cm-hover-ink: var(--rm-ink);
   padding: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   box-shadow: var(--rm-shadow);
 }
 
@@ -1064,12 +1066,12 @@
   bottom: calc(var(--in-b, 78px) + 6px);
   left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
   height: 40px;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
 }
 
-/* ------------------------------------------------------------ square things */
+/* -------------------------------------------------------------- soft corners */
 
-/* Everything you press or type in has the same 2 px corner. Round is left for
+/* Everything you press or type in has the same corner. Round is left for
    what is round: switches, radios, color dots. */
 :is(.app, :root)[data-theme]:not(#vd)
   :is(button:not([role='switch']), input:not([type='radio'], [type='range'], [type='checkbox']), select, textarea, .seg, .chip, .pill, .btn, .plan-context-menu, .toast, .sheet, dialog, [role='dialog'], [role='tablist'], [role='group'], [role='radiogroup'], [role='listbox']) {
@@ -1080,7 +1082,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .body:not(.is-plan-dock, .is-refine-open) > .stage {
   margin: 0 var(--rm-edge-gap);
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge);
 }
@@ -1130,7 +1132,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.seating-window, .space-calculator, .print-dialog, .sheet) {
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
   color: var(--rm-ink);
@@ -1175,7 +1177,7 @@
   height: auto;
   max-height: none;
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
 }
@@ -1188,7 +1190,7 @@
   left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
   max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 40px);
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
   color: var(--rm-ink);
@@ -1201,7 +1203,7 @@
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
   inset: calc(var(--in-t, 0px) + 4px) calc(var(--in-r, 0px) + 10px) auto calc(var(--in-l, 0px) + 34px);
   z-index: 8;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
 }
 
@@ -1241,13 +1243,13 @@
 :is(.app, :root)[data-theme]:not(#vd) .floors-stack {
   bottom: calc(var(--in-b, 0px) + 8px);
   left: calc(max(var(--in-l, 0px), 24px) + 10px);
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .floors-panel {
   bottom: calc(var(--in-b, 0px) + 8px);
   left: calc(max(var(--in-l, 0px), 24px) + 82px);
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d) :is(.floors-stack, .floors-panel) {
@@ -1258,7 +1260,7 @@
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud:not(.plan-3d-edit) {
   bottom: calc(var(--in-b, 0px) + 8px);
   left: calc(max(var(--in-l, 0px), 24px) + 10px);
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud.plan-3d-nav {
@@ -1268,7 +1270,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-note {
   inset: auto calc(var(--in-r, 0px) + 34px) calc(var(--in-b, 0px) + 60px) calc(max(var(--in-l, 0px), 24px) + 10px);
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top {
@@ -1309,7 +1311,7 @@
   width: 360px;
   height: auto;
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   -webkit-backdrop-filter: blur(30px) saturate(1.15);
   backdrop-filter: blur(30px) saturate(1.15);
@@ -1317,14 +1319,14 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.notice, .room-outline-guide, .room-edit-card, .setting-check, .new-plan-guest-row, .new-plan-brief, .new-plan-unit-badge, .calc-hint, .whats-new-banner, .gp-guide) {
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .seat-bar {
   gap: 1px;
   padding: 0;
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   -webkit-backdrop-filter: blur(30px) saturate(1.15);
   backdrop-filter: blur(30px) saturate(1.15);
@@ -1361,7 +1363,7 @@
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
   color: var(--rm-ink);
@@ -1384,8 +1386,8 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button.plan-3d-primary {
-  background: var(--rm-sel);
-  color: var(--rm-sel-ink);
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button.plan-3d-delete {
@@ -1426,7 +1428,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .welcome-nav {
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   -webkit-backdrop-filter: blur(30px) saturate(1.15);
   backdrop-filter: blur(30px) saturate(1.15);
@@ -1445,7 +1447,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.welcome-global-search, .welcome-ask, .welcome-recent-card, .welcome-start-card, .welcome-folder-empty, .welcome-content [class*='folder-card'], .welcome-content [class*='create-folder']) {
   border: 0;
-  border-radius: var(--rm-r);
+  border-radius: var(--rm-r-lg);
   background: var(--rm-glass);
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge);
 }
@@ -1610,4 +1612,121 @@
 /* The last plain whites. Printed paper stays white: that is the paper. */
 :is(.app, :root)[data-theme='light']:not(#vd) :is(.calc-field input, .seg > button.active, .prop-grid > div, .print-preview-meta > span, .print-preview-sheet-badge, .print-fit-icon) {
   background-color: var(--rm-glass-solid);
+}
+
+/* ------------------------------------------------------------ soft corners */
+
+/* What you press sits inside its bar with a little air around it, so the round
+   ends of a lit button follow the round ends of the bar. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar {
+  gap: 2px;
+  padding: 4px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-tools {
+  gap: 1px;
+  padding: 4px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps button {
+  height: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps {
+  height: var(--rm-tiles);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-modes {
+  gap: 2px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-view :is(.rs-view-slot, .rs-view-modes, .zoom-cluster),
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools .editor-tool-actions {
+  gap: 1px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-pop:is(.editor-rail-pop) {
+  padding: 6px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > :is(.rail, .inspector, .plan-tool-dock, .create-setup-pane) {
+  overflow: hidden;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs {
+  height: 44px;
+  gap: 2px;
+  padding: 5px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs > button {
+  padding: 0 12px;
+  border-radius: var(--rm-r);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions {
+  gap: 8px;
+  padding: 10px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action {
+  height: 46px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+:root[data-theme]:not(#vd) .plan-context-menu {
+  padding: 5px;
+}
+
+:root[data-theme]:not(#vd) .plan-context-menu button {
+  border-radius: var(--rm-r-sm);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar,
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud {
+  gap: 2px;
+  height: auto;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar button,
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button {
+  height: 32px;
+  border-radius: var(--rm-r);
+}
+
+/* Rows run edge to edge, so their hairlines stay straight. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-row.rs-row {
+  border-radius: 0;
+}
+
+@media (max-width: 1180px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom:not(.is-ask-only) .rs-ask-field {
+    display: none;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
+    flex: 1;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
+    height: auto;
+    min-height: var(--rm-row);
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options button {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+
+/* The options can take two lines here, so the left panel starts lower. */
+@media (max-width: 940px) {
+  :is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock.is-right-open > :is(.rail, .plan-tool-dock, .create-setup-pane) {
+    top: calc(var(--rm-under-options) + 38px);
+  }
 }

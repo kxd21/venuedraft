@@ -10,7 +10,7 @@
   --uo-panel: #232325;
   --uo-panel-rule: rgba(255, 255, 255, 0.07);
   --uo-ink: #f5f5f7;
-  --uo-ink-2: #b9bab2;
+  --uo-ink-2: #b9b9be;
   --uo-ink-3: #8e8e93;
   --uo-info: #4ea1ff;
   --uo-info-bg: rgba(10, 132, 255, 0.2);
@@ -44,7 +44,7 @@
   --uo-panel: var(--rm-raised);
   --uo-panel-rule: rgba(0, 0, 0, 0.08);
   --uo-ink: #111111;
-  --uo-ink-2: #565d59;
+  --uo-ink-2: #55575e;
   --uo-ink-3: #86868b;
   --uo-info: #2f6fed;
   --uo-info-bg: #eaf1fe;

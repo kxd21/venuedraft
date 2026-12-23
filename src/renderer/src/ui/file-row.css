@@ -10,7 +10,7 @@
   --vd-file-bg-hover: rgba(255, 255, 255, 0.04);
   --vd-file-bg-active: rgba(255, 255, 255, 0.08);
   --vd-file-ink: #f2f2f2;
-  --vd-file-ink-2: #b9bab2;
+  --vd-file-ink-2: #b9b9be;
   --vd-file-media: rgba(255, 255, 255, 0.08);
 }
 
@@ -21,7 +21,7 @@
   --vd-file-bg-hover: rgba(0, 0, 0, 0.025);
   --vd-file-bg-active: rgba(0, 0, 0, 0.05);
   --vd-file-ink: #1d1d1f;
-  --vd-file-ink-2: #565d59;
+  --vd-file-ink-2: #55575e;
   --vd-file-media: rgba(0, 0, 0, 0.05);
 }
 
@@ -33,7 +33,7 @@
   --vd-file-bg-hover: rgba(255, 255, 255, 0.04);
   --vd-file-bg-active: rgba(255, 255, 255, 0.08);
   --vd-file-ink: #f2f2f2;
-  --vd-file-ink-2: #b9bab2;
+  --vd-file-ink-2: #b9b9be;
   --vd-file-media: rgba(255, 255, 255, 0.08);
 }
 

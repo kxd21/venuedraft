@@ -435,7 +435,7 @@ function colorRefToCss(color: number, paper: boolean): string {
  * the upper tier still the lighter of the two.
  */
 function darkDeckFill(fill: string): string {
-  return fill === DECK_FILL_HIGH ? '#4a504b' : '#383d39';
+  return fill === DECK_FILL_HIGH ? '#48484c' : '#38383b';
 }
 
 /** Picks a grid step so lines land roughly `target` pixels apart. */
@@ -4683,7 +4683,7 @@ function drawRulers(
   paper: boolean,
   system: UnitSystem,
 ): void {
-  const bg = paper ? 'rgba(244,239,225,0.62)' : 'rgba(27,29,27,0.6)';
+  const bg = paper ? 'rgba(255,255,255,0.82)' : 'rgba(0,0,0,0.7)';
   const line = paper ? 'rgba(25,25,25,0.12)' : 'rgba(255,255,255,0.12)';
   const text = paper ? 'rgba(25,25,25,0.72)' : 'rgba(235,235,235,0.78)';
 
