@@ -72,13 +72,14 @@
   --rm-warn-fill-ink: #1d1700;
   --rm-bad-fill: #c4271f;
   --rm-bad-fill-ink: #fff;
-  --rm-edge-gap: 34px;
+  --rm-edge-gap: 12px;
   --rm-gap: 10px;
   --rm-tiles: 52px;
   --rm-row: 44px;
   --rm-status: 24px;
   /* Where the block and the left panel start and stop. */
-  --rm-top: 34px;
+  --rm-top: 12px;
+  --rm-ruler: 22px;
   --rm-under-tiles: calc(var(--rm-top) + var(--rm-tiles) + var(--rm-gap));
   --rm-under-options: calc(var(--rm-under-tiles) + var(--rm-row) + var(--rm-gap));
   --rm-over-bottom: calc(var(--rm-status) + var(--rm-row) + var(--rm-gap));
@@ -246,7 +247,7 @@
   position: absolute;
   z-index: 19;
   inset: 0 0 auto;
-  height: 28px;
+  height: calc(var(--rm-top) + var(--rm-tiles));
   -webkit-app-region: drag;
 }
 
@@ -1197,18 +1198,18 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud) {
-  top: calc(var(--in-t, 0px) + 4px);
+  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
-  inset: calc(var(--in-t, 0px) + 4px) calc(var(--in-r, 0px) + 10px) auto calc(var(--in-l, 0px) + 34px);
+  inset: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px) calc(var(--in-r, 0px) + 10px) auto calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
   z-index: 8;
   border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .stage.has-recovery .dimension-warning-banner {
-  top: calc(var(--in-t, 0px) + 52px);
+  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 56px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .stage:is(.has-recovery, .has-dimension-warning) .canvas-wrap {
@@ -1237,18 +1238,18 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .canvas-mode-chips {
   bottom: calc(var(--in-b, 0px) + 8px);
-  left: calc(max(var(--in-l, 0px), 34px) + 8px);
+  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .floors-stack {
   bottom: calc(var(--in-b, 0px) + 8px);
-  left: calc(max(var(--in-l, 0px), 24px) + 10px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
   border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .floors-panel {
   bottom: calc(var(--in-b, 0px) + 8px);
-  left: calc(max(var(--in-l, 0px), 24px) + 82px);
+  left: calc(max(var(--in-l, 0px), 2px) + 82px);
   border-radius: var(--rm-r-lg);
 }
 
@@ -1259,17 +1260,17 @@
 /* 3D: its own bars sit just above the bottom bar. */
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud:not(.plan-3d-edit) {
   bottom: calc(var(--in-b, 0px) + 8px);
-  left: calc(max(var(--in-l, 0px), 24px) + 10px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
   border-radius: var(--rm-r-lg);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud.plan-3d-nav {
-  right: calc(max(var(--in-r, 0px), 24px) + 10px);
+  right: calc(max(var(--in-r, 0px), 2px) + 10px);
   left: auto;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-note {
-  inset: auto calc(var(--in-r, 0px) + 34px) calc(var(--in-b, 0px) + 60px) calc(max(var(--in-l, 0px), 24px) + 10px);
+  inset: auto calc(var(--in-r, 0px) + 34px) calc(var(--in-b, 0px) + 60px) calc(max(var(--in-l, 0px), 2px) + 10px);
   border-radius: var(--rm-r-lg);
 }
 
@@ -1336,9 +1337,9 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top {
   right: auto;
-  left: calc(max(var(--in-l, 0px), 24px) + 10px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
   flex-wrap: wrap;
-  max-width: calc(100% - max(var(--in-l, 0px), 24px) - max(var(--in-r, 0px), 24px) - 20px);
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .seat-bar button:not(.is-on, .seat-primary) {
@@ -1728,5 +1729,37 @@
 @media (max-width: 940px) {
   :is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock.is-right-open > :is(.rail, .plan-tool-dock, .create-setup-pane) {
     top: calc(var(--rm-under-options) + 38px);
+  }
+}
+
+/* ------------------------------------------------------------------- edges */
+
+/* The floor list stands clear of the ruler; 3D has no ruler to clear. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:not(:has(.plan-3d)) .floors-stack {
+  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:not(:has(.plan-3d)) .floors-panel {
+  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 90px);
+}
+
+/* On a Mac the steps start beside the window's close and resize buttons. */
+.app[data-platform='darwin'] .rs-top-row {
+  padding-left: 76px;
+}
+
+.app[data-platform='darwin'].is-chrome-present .rs-strip {
+  height: 28px;
+}
+
+@media (display-mode: fullscreen) {
+  .app[data-platform='darwin'] .rs-top-row {
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 940px) {
+  :is(.app, :root)[data-theme]:not(#vd)[data-platform='darwin'] .rs-steps button {
+    width: 42px;
   }
 }

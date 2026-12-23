@@ -14,8 +14,8 @@ export interface ViewInsets {
 
 export const NO_INSETS: ViewInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 
-/** The plan's rulers run along the top and left edge; the bars start inside them. */
-export const SHELL_EDGE = 34;
+/** The bars sit this far in from the window's edge (--rm-edge-gap, --rm-top). */
+export const SHELL_EDGE = 12;
 /** Step tiles. */
 export const SHELL_TILES = 52;
 /** The options row under them, and the bar along the bottom. */
@@ -60,5 +60,21 @@ export function clearArea(width: number, height: number, insets: ViewInsets): { 
     y: down ? insets.top : 0,
     width: across ? w : width,
     height: down ? h : height,
+  };
+}
+
+/**
+ * Where the plan's rulers run: under the bars and beside the open panels, so
+ * they frame the part of the plan you can see and nothing covers them.
+ */
+export function rulerFrame(width: number, height: number, insets: ViewInsets): { x: number; y: number; right: number; bottom: number } {
+  const area = clearArea(width, height, insets);
+  const covered = (inset: number) => (inset ? SHELL_GAP : 0);
+  const across = area.width < width;
+  return {
+    x: area.x + (across ? covered(insets.left) : 0),
+    y: area.y,
+    right: area.x + area.width - (across ? covered(insets.right) : 0),
+    bottom: area.y + area.height,
   };
 }

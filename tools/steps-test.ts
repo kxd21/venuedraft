@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { STEPS, stepContent, type StepActions, type StepFacts, type StepState } from '../src/renderer/src/shell/steps.js';
-import { clearArea, NO_INSETS, shellInsets } from '../src/renderer/src/shell/insets.js';
+import { clearArea, NO_INSETS, rulerFrame, shellInsets } from '../src/renderer/src/shell/insets.js';
 import { MORE_TOOLS, QUICK_DRAW_STEPS, stepTile, TOOL_TOUR } from '../src/renderer/src/guide/guide-content.js';
 
 const facts: StepFacts = {
@@ -80,5 +80,10 @@ const open = shellInsets({ clear: false, leftOpen: true, rightWidth: 340, dock: 
 const area = clearArea(1440, 900, open);
 assert.ok(area.x >= 300 && area.x + area.width <= 1440 - 340 && area.y + area.height <= 900 - 200);
 assert.equal(clearArea(300, 200, open).width, 300, 'too small to split: use the whole view');
+
+// The rulers frame that clear part: under the bars, beside the panels, never behind them.
+const rulers = rulerFrame(1440, 900, open);
+assert.ok(rulers.y >= open.top && rulers.x > open.left && rulers.right < 1440 - open.right && rulers.bottom <= 900 - open.bottom);
+assert.deepEqual(rulerFrame(1440, 900, NO_INSETS), { x: 0, y: 0, right: 1440, bottom: 900 });
 
 console.log('steps: every feature has a place');

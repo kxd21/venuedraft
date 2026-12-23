@@ -4937,6 +4937,7 @@ function runCommandInWindow(
   return new Promise((resolve) => {
     const timeout = setTimeout(() => {
       ipcMain.removeListener('command:run-result', onResult);
+      ipcMain.removeListener('command:listening', onListening);
       resolve({ ok: false, reason: 'Command timed out waiting for the UI' });
     }, 10_000);
     const onResult = (
@@ -4949,8 +4950,16 @@ function runCommandInWindow(
       ipcMain.removeListener('command:run-result', onResult);
       resolve({ ok: Boolean(payload.ok), id: payload.id, reason: payload.reason });
     };
+    const send = () => win.webContents.send('command:run', { id, requestId });
+    // A window that is still starting would never hear it: hold it until it listens.
+    const onListening = (event: Electron.IpcMainEvent) => {
+      if (event.sender !== win.webContents) return;
+      ipcMain.removeListener('command:listening', onListening);
+      send();
+    };
     ipcMain.on('command:run-result', onResult);
-    win.webContents.send('command:run', { id, requestId });
+    if (commandListeners.has(win.webContents.id)) send();
+    else ipcMain.on('command:listening', onListening);
   });
 }
 
@@ -5290,6 +5299,8 @@ function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowC
     backgroundColor: '#141414',
     title: 'VenueDraft',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    // Level with the step tiles, which start beside the window buttons (room.css).
+    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 18, y: 30 } } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,

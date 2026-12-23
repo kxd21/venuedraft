@@ -29,7 +29,7 @@ import {
   type Point as JointPoint,
 } from './item-joints.js';
 import { IconPlus, IconMinus, IconFit, IconHand, IconRotateViewLeft, IconRotateViewRight } from './icons.js';
-import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
+import { clearArea, NO_INSETS, rulerFrame, type ViewInsets } from './shell/insets.js';
 import type { PlanPoint, PointerSpec } from './tool/machine.js';
 import type { EditablePointPath } from './PointEditor.js';
 import type { PlanBackground } from '../../format/companion.js';
@@ -1209,9 +1209,9 @@ export function PlanCanvas({
     const turned = targetRotationRef.current;
     const gutter = turned ? 0 : RULER;
     const area = clearArea(width, height, insetsRef.current);
-    // The ruler gutter only takes room where no panel already does.
-    const gutterX = Math.max(gutter - area.x, 0);
-    const gutterY = Math.max(gutter - area.y, 0);
+    const frame = rulerFrame(width, height, insetsRef.current);
+    const gutterX = gutter ? frame.x + gutter - area.x : 0;
+    const gutterY = gutter ? frame.y + gutter - area.y : 0;
     const slack = area.width === width && area.height === height ? 72 : 32;
     const padX = Math.max(area.width - gutterX - slack, 1);
     const padY = Math.max(area.height - gutterY - slack, 1);
@@ -1415,11 +1415,12 @@ export function PlanCanvas({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const sheet = paper ? '#ffffff' : '#000000';
+    const rulers = rulerFrame(size.width, size.height, insets);
     // The sheet itself is CSS behind the canvas (room.css).
     ctx.clearRect(0, 0, size.width, size.height);
 
     if (!scene) {
-      drawRulers(ctx, size, view, paper, units);
+      drawRulers(ctx, rulers, view, paper, units);
       return;
     }
 
@@ -1965,7 +1966,7 @@ export function PlanCanvas({
         guides,
         rotation
           ? { x0: box.x, y0: box.y, x1: box.x + box.width, y1: box.y + box.height }
-          : { x0: RULER, y0: RULER, x1: size.width, y1: size.height },
+          : { x0: rulers.x + RULER, y0: rulers.y + RULER, x1: rulers.right, y1: rulers.bottom },
         view,
       );
     }
@@ -2052,8 +2053,9 @@ export function PlanCanvas({
     // Rulers measure along the screen edges, which no longer run along the
     // plan's axes once the view is turned, so they step aside until it is
     // turned back. The compass in the zoom cluster says which way is north.
-    if (!rotation) drawRulers(ctx, size, view, paper, units);
+    if (!rotation) drawRulers(ctx, rulers, view, paper, units);
   }, [
+    insets,
     rotation,
     pivot,
     levelLabels,
@@ -4678,27 +4680,34 @@ function roundRect(
  */
 function drawRulers(
   ctx: CanvasRenderingContext2D,
-  size: { width: number; height: number },
+  frame: { x: number; y: number; right: number; bottom: number },
   view: View,
   paper: boolean,
   system: UnitSystem,
 ): void {
-  const bg = paper ? 'rgba(255,255,255,0.82)' : 'rgba(0,0,0,0.7)';
-  const line = paper ? 'rgba(25,25,25,0.12)' : 'rgba(255,255,255,0.12)';
+  const bg = paper ? '#ffffff' : '#000000';
+  const line = paper ? 'rgba(25,25,25,0.16)' : 'rgba(255,255,255,0.18)';
   const text = paper ? 'rgba(25,25,25,0.72)' : 'rgba(235,235,235,0.78)';
+  const { x: x0, y: y0, right, bottom } = frame;
+  // Where the ruled part starts: the inside corner of the two strips.
+  const inX = x0 + RULER;
+  const inY = y0 + RULER;
 
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, right - x0, bottom - y0);
+  ctx.clip();
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, size.width, RULER);
-  ctx.fillRect(0, RULER, RULER, size.height - RULER);
+  ctx.fillRect(x0, y0, right - x0, RULER);
+  ctx.fillRect(x0, inY, RULER, bottom - inY);
 
   ctx.strokeStyle = line;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(0, RULER + 0.5);
-  ctx.lineTo(size.width, RULER + 0.5);
-  ctx.moveTo(RULER + 0.5, 0);
-  ctx.lineTo(RULER + 0.5, size.height);
+  ctx.moveTo(x0, inY + 0.5);
+  ctx.lineTo(right, inY + 0.5);
+  ctx.moveTo(inX + 0.5, y0);
+  ctx.lineTo(inX + 0.5, bottom);
   ctx.stroke();
 
   const step = gridStepUnits(view.scale, 54, system);
@@ -4710,45 +4719,42 @@ function drawRulers(
 
   ctx.fillStyle = text;
   ctx.font = '9.5px "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
-  ctx.strokeStyle = line;
 
   // Horizontal ruler.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const firstX = Math.ceil((RULER - view.offsetX) / gap) * gap + view.offsetX;
-  for (let x = firstX; x < size.width; x += gap) {
+  const firstX = Math.ceil((inX - view.offsetX) / gap) * gap + view.offsetX;
+  for (let x = firstX; x < right; x += gap) {
     const logical = Math.round((x - view.offsetX) / view.scale / step) * step;
     ctx.beginPath();
-    ctx.moveTo(Math.round(x) + 0.5, RULER - 5);
-    ctx.lineTo(Math.round(x) + 0.5, RULER);
+    ctx.moveTo(Math.round(x) + 0.5, inY - 5);
+    ctx.lineTo(Math.round(x) + 0.5, inY);
     ctx.stroke();
-    ctx.fillText(rulerLabel(logical, system), Math.round(x) + 3, 11);
+    ctx.fillText(rulerLabel(logical, system), Math.round(x) + 3, y0 + 11);
   }
 
   // Vertical ruler, labels rotated to read along the edge.
-  const firstY = Math.ceil((RULER - view.offsetY) / gap) * gap + view.offsetY;
-  for (let y = firstY; y < size.height; y += gap) {
+  const firstY = Math.ceil((inY - view.offsetY) / gap) * gap + view.offsetY;
+  for (let y = firstY; y < bottom; y += gap) {
     const logical = Math.round(planY(view, y) / step) * step;
     ctx.beginPath();
-    ctx.moveTo(RULER - 5, Math.round(y) + 0.5);
-    ctx.lineTo(RULER, Math.round(y) + 0.5);
+    ctx.moveTo(inX - 5, Math.round(y) + 0.5);
+    ctx.lineTo(inX, Math.round(y) + 0.5);
     ctx.stroke();
     ctx.save();
-    ctx.translate(11, Math.round(y) + 3);
+    ctx.translate(x0 + 11, Math.round(y) + 3);
     ctx.rotate(-Math.PI / 2);
     ctx.fillText(rulerLabel(logical, system), 0, 0);
     ctx.restore();
   }
 
   // Mask the corner where the two rulers meet.
-  ctx.clearRect(0, 0, RULER, RULER);
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, RULER, RULER);
-  ctx.strokeStyle = line;
+  ctx.fillRect(x0, y0, RULER, RULER);
   ctx.beginPath();
-  ctx.moveTo(0, RULER + 0.5);
-  ctx.lineTo(RULER + 0.5, RULER + 0.5);
-  ctx.lineTo(RULER + 0.5, 0);
+  ctx.moveTo(x0, inY + 0.5);
+  ctx.lineTo(inX + 0.5, inY + 0.5);
+  ctx.lineTo(inX + 0.5, y0);
   ctx.stroke();
   ctx.restore();
 }
