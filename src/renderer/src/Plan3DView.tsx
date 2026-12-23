@@ -45,6 +45,7 @@ import { WALK_START, WalkView, type WalkState } from './walk-view.js';
 import { MAX_SAVED_VIEWS, newViewId, nextViewName, type SavedView } from '../../format/saved-views.js';
 import { seatControl } from './seat-control.js';
 import { attachPlanEdit, toggleKey, type Hanger, type PlanEdit } from './plan3d-edit.js';
+import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { snapPlanPoint } from './snap.js';
 import { Select } from './ui/Select.js';
 import type { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -59,6 +60,8 @@ import { M, planX, planY, worldZ, yawAlong, yawFacing } from './gear3d/frame.js'
 type WallMode = 'auto' | 'up' | 'low';
 
 interface Props {
+  /** What the bars and panels over the view cover. */
+  insets?: ViewInsets;
   scene: Scene;
   /** Ceiling height in plan units; 0 when the plan does not say. */
   ceiling: number;
@@ -1341,6 +1344,14 @@ export function Plan3DView(props: Props) {
   const [walkState, setWalkState] = useState<WalkState>(WALK_START);
   // Saved views live with the plan (its sidecar), so undo and reopen keep them.
   const [views, setViews] = useState<SavedView[]>([]);
+  const firstBuild = useRef(true);
+  const insetsRef = useRef<ViewInsets>(props.insets ?? NO_INSETS);
+  const resizeRef = useRef<() => void>(() => undefined);
+  const { top: inTop, right: inRight, bottom: inBottom, left: inLeft } = props.insets ?? NO_INSETS;
+  useEffect(() => {
+    insetsRef.current = { top: inTop, right: inRight, bottom: inBottom, left: inLeft };
+    resizeRef.current();
+  }, [inTop, inRight, inBottom, inLeft]);
   const viewsRef = useRef(views);
   viewsRef.current = views;
   // Seat view calls back into the latest props without re-creating the view.
@@ -1510,6 +1521,13 @@ export function Plan3DView(props: Props) {
     controls.addEventListener('start', () => moving(true));
     controls.addEventListener('end', () => moving(false));
 
+    /** How much further back the camera stands so the room fits the clear part. */
+    const coveredBy = () => {
+      const w = Math.max(1, wrap.clientWidth);
+      const h = Math.max(1, wrap.clientHeight);
+      const area = clearArea(w, h, insetsRef.current);
+      return Math.max(h / area.height, Math.min(w, h * 1.6) / area.width, 1);
+    };
     const fit = () => {
       const st = stateRef.current;
       if (!st?.built) return;
@@ -1520,7 +1538,7 @@ export function Plan3DView(props: Props) {
       // Back to the overview lens and orbit limits after a photo-match camera.
       camera.fov = 40;
       controls.maxPolarAngle = MAX_POLAR;
-      const dist = (r / Math.tan((camera.fov * Math.PI) / 360)) * (camera.aspect < 1 ? 1.1 / camera.aspect : 0.82);
+      const dist = (r / Math.tan((camera.fov * Math.PI) / 360)) * (camera.aspect < 1 ? 1.1 / camera.aspect : 0.82) * coveredBy();
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
       const dir = new THREE.Vector3(from.x, 0.72, from.y).normalize();
@@ -1579,7 +1597,8 @@ export function Plan3DView(props: Props) {
         else {
           // The items now sit mid-view, sized to about 1/1.6 of its height.
           const h = canvas.clientHeight;
-          setPulse((p) => ({ n: (p?.n ?? 0) + 1, x: canvas.clientWidth / 2, y: h / 2, d: Math.max(48, h / 1.6 + 24) }));
+          const clear = clearArea(canvas.clientWidth, h, insetsRef.current);
+          setPulse((p) => ({ n: (p?.n ?? 0) + 1, x: clear.x + clear.width / 2, y: clear.y + clear.height / 2, d: Math.max(48, h / 1.6 + 24) }));
         }
       };
       glide = requestAnimationFrame(step);
@@ -1683,14 +1702,23 @@ export function Plan3DView(props: Props) {
     const onPreview = () => setPreviewTick((t) => t + 1);
     wrap.addEventListener('plan3d-preview', onPreview);
 
+    let picturing = false;
     const resize = () => {
       const w = Math.max(1, wrap.clientWidth);
       const h = Math.max(1, wrap.clientHeight);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      // Slide the picture so what the camera looks at sits in the middle of the
+      // clear part, not behind a panel.
+      const area = clearArea(w, h, picturing ? NO_INSETS : insetsRef.current);
+      const dx = Math.round(w / 2 - (area.x + area.width / 2));
+      const dy = Math.round(h / 2 - (area.y + area.height / 2));
+      if (dx || dy) camera.setViewOffset(w, h, dx, dy, w, h);
+      else camera.clearViewOffset();
       camera.updateProjectionMatrix();
       request();
     };
+    resizeRef.current = resize;
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
 
@@ -1701,6 +1729,10 @@ export function Plan3DView(props: Props) {
         camera,
         controls,
         request,
+        picture: (on) => {
+          picturing = on;
+          resize();
+        },
         scene: () => stateRef.current?.built?.scene ?? null,
         pick: () => stateRef.current?.built?.pick ?? [],
         surfaces: () => stateRef.current?.built?.walls.map((w) => w.mesh) ?? [],
@@ -1790,6 +1822,8 @@ export function Plan3DView(props: Props) {
       renderer.dispose();
       releaseContext(renderer, canvas);
       stateRef.current = null;
+      // A new camera starts at the origin: frame the room again.
+      firstBuild.current = true;
     };
   }, []);
 
@@ -1824,7 +1858,6 @@ export function Plan3DView(props: Props) {
   }, []);
 
   // Build the scene whenever the plan changes.
-  const firstBuild = useRef(true);
   const focusSeen = useRef(props.focusRequest?.n ?? 0);
   const pendingFocus = useRef<number[] | null>(null);
   useEffect(() => {

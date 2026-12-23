@@ -991,7 +991,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'show_health',
     description:
-      'Show health, the score in the status bar: what an old plan still gets wrong, read the way the 3D view reads it. ' +
+      'Show health: what an old plan still gets wrong, read the way the 3D view reads it. ' +
       'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, gear with a 3D model, LED walls, and steps that meet ' +
       'the stage. guesses lists items placed on a guess (evidence): tell the user about them. ' +
       'needsALook lists each problem with the ids to select (select_objects) and where it is.',
@@ -1000,7 +1000,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'plan_check',
     description:
-      'Plan check, the chip in the status bar: everything in the plan that needs a look, as one list. It joins ' +
+      'Plan check, the Check step: everything in the plan that needs a look, as one list. It joins ' +
       'check_space (clashes, overloaded supports) and show_health (lone drape, chairs facing away, items drawn twice, ' +
       'gear with no 3D model). Each row has the ids, where it is, and, when a safe fix exists, the exact tool call ' +
       'that fixes it (fix.tool with fix.args). Gear drawn on a stage and chairs tucked at tables are not problems. ' +

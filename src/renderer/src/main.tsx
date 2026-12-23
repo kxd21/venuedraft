@@ -21,6 +21,8 @@ import './ui/design.css';
 import './ui/brand.css';
 import './ui/ease.css';
 import './ui/a11y.css';
+// The Room look. Must stay last.
+import './ui/room.css';
 import { installGlide } from './ui/glide.js';
 
 installGlide();

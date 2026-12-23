@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 import { platformText, type CommandId } from '../commands.js';
 import { IconCheck, IconClose, IconSearch } from '../icons.js';
 import {
+  MORE_TOOLS,
   QUICK_DRAW_STEPS,
   TOOL_TOUR,
   firstOpenStep,
@@ -171,7 +173,13 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
         onRunCommand(action.id);
         return;
       }
-      const el = document.querySelector(action.selector);
+      let el = document.querySelector(action.selector);
+      if (!el) {
+        // Folded away behind "More tools": open that first.
+        const more = document.querySelector<HTMLButtonElement>(`${MORE_TOOLS}[aria-expanded="false"]`);
+        if (more) flushSync(() => more.click());
+        el = document.querySelector(action.selector);
+      }
       if (el instanceof HTMLButtonElement && !el.disabled) el.click();
       else if (el instanceof HTMLButtonElement) notify('That tool is not available yet. Open a plan with a room first.');
       else notify('Open a plan first, then try again.');

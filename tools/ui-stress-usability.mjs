@@ -72,7 +72,7 @@ async function ensureApp() {
 
 const child = await ensureApp();
 const cdp = await connectCdp({ base: CDP });
-const { ev, clickAt, clickButton, shot, title, pageErrors, send, close, setInput, key } = cdp;
+const { ev, clickAt, clickButton, shot, title, pageErrors, send, close, setInput, key, showAllTools } = cdp;
 const click = (spec, label, opts) => clickButton(spec, label, record, opts);
 
 const measure = async (id, budget, fn) => {
@@ -88,25 +88,26 @@ console.log('title', await title());
 console.log('\n-- A. Shell / workspaces --');
 await shot(path.join(AUDIT, 'ui-usability-01-start.png'));
 record('shell:app mounted', await ev(`!!document.querySelector('.app')`));
-record('shell:toolbar present', await ev(`!!document.querySelector('.toolbar')`));
+record('shell:step tiles present', await ev(`document.querySelectorAll('.rs-steps button').length === 7`));
 
-for (const label of ['Plan', 'Gear', 'Inventory']) {
-  const match =
-    label === 'Plan' ? '/^\\s*Plan\\s*$/' : label === 'Gear' ? '/^\\s*Gear/' : '/^\\s*Inventory/';
-  await measure(`workspace-tab-${label}`, 900, async () => {
-    await click({ match }, `nav:workspace ${label}`);
+await measure('step-Gear', 900, async () => {
+  await click({ aria: 'Gear', root: '.rs-steps' }, 'nav:step Gear');
+  await sleep(200);
+});
+// The gear list and the inventory are options of the Gear step.
+for (const label of ['Gear list', 'Inventory']) {
+  const match = `/^\\s*${label}\\s*$/`;
+  await measure(`workspace-${label}`, 900, async () => {
+    await click({ match, root: '.rs-options' }, `nav:workspace ${label}`);
     await sleep(200);
   });
   record(
     `nav:workspace ${label} active`,
-    await ev(`([...document.querySelectorAll('[role=tab]')].some((t) => {
-      const text = (t.textContent || '').trim();
-      const hit = ${match}.test(text);
-      return hit && (t.getAttribute('aria-selected') === 'true' || t.classList.contains('active'));
-    }))`),
+    await ev(`[...document.querySelectorAll('.rs-options button')].some((b) =>
+      ${match}.test(b.textContent || '') && (b.getAttribute('aria-pressed') === 'true' || b.classList.contains('is-on')))`),
   );
 }
-await click({ match: '/^\\s*Plan\\s*$/' }, 'nav:back to Plan');
+await click({ match: '/^\\s*Plan\\s*$/', root: '.rs-modes' }, 'nav:back to Plan');
 await sleep(200);
 
 // ---------- A2. Open a blank plan so canvas/tools are live ----------
@@ -346,12 +347,13 @@ record(
 // ---------- C. Editor surfaces + direct tools ----------
 console.log('\n-- C. Editor surfaces + direct tools --');
 await measure('toggle-Files', 1000, async () => {
+  await showAllTools();
   await click({ match: '/^\\s*Files\\s*$/' }, 'surface:Files');
   await sleep(150);
 });
 await measure('toggle-Properties', 1000, async () => {
-  // The inspector's show/hide is the title bar's right-edge button now.
-  await click({ match: '/^(Show|Hide) inspector$/', root: '.ribbon-title-actions' }, 'surface:Properties');
+  // The inspector's show/hide is the title bar's panel button.
+  await click({ match: '/^(Show|Hide) inspector$/', root: '.rs-title' }, 'surface:Properties');
   await sleep(150);
 });
 await measure('arm-Line', 1000, async () => {
@@ -359,7 +361,8 @@ await measure('arm-Line', 1000, async () => {
   await sleep(150);
 });
 await measure('toggle-Assets', 1000, async () => {
-  await click({ match: '/^\\s*(Assets|Add gear)\\s*$/' }, 'surface:Assets');
+  await showAllTools();
+  await click({ aria: 'Add gear', root: '.editor-workspace-actions' }, 'surface:Assets');
   await sleep(150);
 });
 {
@@ -432,7 +435,7 @@ console.log('\n-- E. Inspector --');
     return r.width > 40 && r.height > 40;
   })()`);
   if (!open) {
-    await click({ aria: 'Show inspector', root: '.ribbon-title-actions' }, 'surface:Properties reopen');
+    await click({ aria: 'Show inspector', root: '.rs-title' }, 'surface:Properties reopen');
     await sleep(200);
   }
 }
@@ -457,7 +460,7 @@ for (const tab of ['Room', 'Properties']) {
 // ---------- E2. Ask AI ----------
 console.log('\n-- E2. Ask AI --');
 await measure('ask-ai-open', 800, async () => {
-  await click({ aria: 'Ask AI', root: '.ribbon-title-actions' }, 'ask-ai:open');
+  await click({ aria: 'Ask AI', root: '.rs-ask' }, 'ask-ai:open');
   await sleep(150);
 });
 {
@@ -477,7 +480,7 @@ for (const [name, match] of [
   ['Sight', '/Sightline grades/'],
 ]) {
   await measure(`toggle-${name}`, 800, async () => {
-    await click({ match: '/^\\s*View\\s*$/', root: '.plan-view-controls' }, 'view:menu');
+    await click({ match: '/^\\s*View\\s*$/', root: '.rs-show' }, 'view:menu');
     await sleep(120);
     await click({ match, root: '.plan-context-menu' }, `view:${name}`);
   });

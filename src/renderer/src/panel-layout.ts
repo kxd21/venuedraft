@@ -20,7 +20,7 @@ export const PANE_IDS: readonly PaneId[] = ['properties', 'layers', 'room'];
 export const PANE_LABELS: Record<PaneId, string> = {
   properties: 'Properties',
   layers: 'Layers',
-  room: 'Room',
+  room: 'Room details',
 };
 
 export interface PanelGroup {

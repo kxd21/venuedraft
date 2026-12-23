@@ -38,7 +38,7 @@ export const AI_FEATURES: readonly string[] = [
   'Heights: set_elevation hangs projectors, speakers and truss; Front/Side elevations and the 3D view show them.',
   'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA and PTZ cameras draw as themselves in Front/Side and 3D (get_object model3d).',
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
-  'Ask AI in the title bar: the user types a request there, sees each thing you do in plain words, and can undo all of it in one click.',
+  'The Ask box in the bottom bar: the user types a request there, sees each thing you do in plain words, and can undo all of it in one click.',
   'Plan check: one list of everything that needs a look, each with where it is and, when there is a safe one, the fix.',
   'Clashes and weight ratings: check_space finds 3D clashes and supports (lifts, decks, stands, tables, drape, truss) carrying more than they are rated for.',
   'Views: Top, Front, Side and 3D (set_view mode), aim the 3D camera, Present mode; get_plan_image view "3d" | "front" | "side" to look.',

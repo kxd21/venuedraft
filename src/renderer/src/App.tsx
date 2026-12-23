@@ -5,7 +5,10 @@ import { RenameNotice } from './RenameNotice.js';
 import { UpdateOfferDialog } from './UpdateOfferDialog.js';
 import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
-import { PlanCheckButton, type PlanCheckRow } from './PlanCheckButton.js';
+import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
+import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
+import { NO_INSETS, shellInsets } from './shell/insets.js';
+import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
@@ -146,7 +149,6 @@ import {
   IconHelp,
   IconLayers,
   IconLock,
-  IconMore,
   IconPaste,
   IconPlus,
   IconPointer,
@@ -157,8 +159,8 @@ import {
   IconRotateRight,
   IconRuler,
   IconSearch,
-  IconSidebarLeft,
   IconSidebarRight,
+  IconTiles,
   IconStageDeck,
   IconStar,
   IconText,
@@ -1019,7 +1021,8 @@ export function App() {
     for (const child of Array.from(control.children)) {
       if (!(child instanceof HTMLElement)) continue;
       if (child.matches('svg, img, [aria-hidden="true"], .num, .badge, .dot, .plan-tab-dirty')) continue;
-      if (isWordy(child.textContent ?? '')) return false;
+      // A caption hidden in a narrow window (step tiles) doesn't count.
+      if (isWordy(child.textContent ?? '') && getComputedStyle(child).fontSize !== '0px') return false;
     }
 
     const directText = Array.from(control.childNodes)
@@ -1128,7 +1131,6 @@ export function App() {
   );
   const [buildStageOpen, setBuildStageOpen] = useState(false);
   const [buildLedWallOpen, setBuildLedWallOpen] = useState(false);
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   /** Last structured action ID — shown in the status bar for agents and power users. */
   const [lastCommandId, setLastCommandId] = useState<CommandId | null>(null);
@@ -1147,9 +1149,6 @@ export function App() {
   const [kitsBusy, setKitsBusy] = useState(false);
   const [newItemEditor, setNewItemEditor] = useState<EditableInventoryItem | null>(null);
   const [newItemProvisional, setNewItemProvisional] = useState(false);
-  const [createMenuPos, setCreateMenuPos] = useState<{ top: number; left: number } | null>(null);
-  const createMenuRef = useRef<HTMLDivElement | null>(null);
-  const createMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   /* The ribbon's overflow. Open a folder, flip the theme, settings, shortcuts:
      four controls that a user touches once a session but that sat in the strip
      permanently, and were the first things pushed off the right edge on a
@@ -1159,13 +1158,10 @@ export function App() {
    * the right-click one, so every menu in the app reads and behaves alike.
    */
   const [toolbarMenu, setToolbarMenu] = useState<{
-    kind: 'view' | 'more' | 'help';
+    kind: 'view' | 'plan' | 'app' | 'help' | 'snap';
     at: { x: number; y: number };
     anchor: HTMLElement;
   } | null>(null);
-  const moreMenuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const helpMenuButtonRef = useRef<HTMLButtonElement | null>(null);
-  const viewMenuButtonRef = useRef<HTMLButtonElement | null>(null);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   /** Two-point site-plan calibrate: collect plan points, then scale underlay. */
   const [bgCalibratePoints, setBgCalibratePoints] = useState<Array<{ x: number; y: number }> | null>(
@@ -1312,7 +1308,22 @@ export function App() {
       /* only the remembered layout is lost */
     }
   }, [panelLayout]);
+  /** Which step of the plan the tiles and the block on the right are on. */
+  const [step, setStep] = useState<StepId>('seating');
+  /** The block on the right: the step itself, or the Properties, Layers and Room panels. */
+  const [workTab, setWorkTab] = useState<'step' | 'panes'>('step');
+  /** True once someone opens a panel by its tab, so clearing the selection leaves it up. */
+  const paneByHand = useRef(false);
+  /** The Cables step turned the patch list on, so leaving the step turns it off. */
+  const cablesByStep = useRef(false);
+  /** The next selection came from the step's own list (Show on a check, a cable row), so the list stays up. */
+  const keepStep = useRef(false);
+  /** Height of the patch list over the bottom bar, so the plan centers above it. */
+  const [cableDockHeight, setCableDockHeight] = useState(0);
+  const [zoomSlot, setZoomSlot] = useState<HTMLElement | null>(null);
   const setInspectorTab = useCallback((pane: InspectorTab) => {
+    setWorkTab('panes');
+    paneByHand.current = pane !== 'properties';
     setPanelLayout((layout) => showPane(layout, pane));
     if (pane === 'layers') {
       // Under Properties it may be below the fold.
@@ -1541,42 +1552,6 @@ export function App() {
     setWallPickIndex(null);
     dispatchWorkspace({ type: 'escape' });
   }, []);
-
-  useEffect(() => {
-    if (!createMenuOpen) {
-      setCreateMenuPos(null);
-      return;
-    }
-    const place = () => {
-      const button = createMenuButtonRef.current;
-      if (!button) return;
-      const rect = button.getBoundingClientRect();
-      if (rect.width <= 0 && rect.height <= 0) return;
-      setCreateMenuPos({
-        top: Math.round(rect.bottom + 6),
-        left: Math.max(8, Math.round(rect.left)),
-      });
-    };
-    place();
-    const onPointerDown = (event: PointerEvent) => {
-      const root = createMenuRef.current;
-      const button = createMenuButtonRef.current;
-      const target = event.target as Node;
-      if (root?.contains(target) || button?.contains(target)) return;
-      setCreateMenuOpen(false);
-    };
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setCreateMenuOpen(false);
-    };
-    window.addEventListener('pointerdown', onPointerDown, true);
-    window.addEventListener('keydown', onKey, true);
-    window.addEventListener('resize', place);
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown, true);
-      window.removeEventListener('keydown', onKey, true);
-      window.removeEventListener('resize', place);
-    };
-  }, [createMenuOpen]);
 
   useEffect(() => {
     localStorage.setItem('groundplan:appearance', appearance);
@@ -2223,7 +2198,6 @@ export function App() {
   const setShellMode = useCallback(
     (mode: ShellMode | 'none') => {
       if (view !== 'plan' || !doc) return;
-      setCreateMenuOpen(false);
       // One dispatch. Five branches each setting six booleans by hand is how a
       // panel got left behind; the reducer decides what closes and what stays.
       const next = mode === 'none' ? 'canvas' : (mode as WorkspaceMode);
@@ -2244,7 +2218,6 @@ export function App() {
 
   const openCreateDialog = useCallback(() => {
     setWallPickIndex(null);
-    setCreateMenuOpen(false);
     dispatchWorkspace({ type: 'enter', mode: 'setup' });
     void api.listLayoutKits().then(setLayoutKits).catch(() => undefined);
   }, []);
@@ -2254,14 +2227,12 @@ export function App() {
   }, []);
 
   const openNewShapeDialog = useCallback(() => {
-    setCreateMenuOpen(false);
     enterMode('canvas');
     setShapeWizardSeed(null);
     setShapeWizardOpen(true);
   }, []);
 
   const openNewItemDialog = useCallback(async () => {
-    setCreateMenuOpen(false);
     enterMode('canvas');
     try {
       const taken = new Set((inventory?.items ?? []).map((item) => item.name.trim().toLowerCase()));
@@ -6644,7 +6615,8 @@ export function App() {
 
   /** Overloads and 3D clashes, rechecked shortly after each edit. */
   const [spaceWarnings, setSpaceWarnings] = useState<Awaited<ReturnType<GroundplanApi['spaceWarnings']>>>([]);
-  const [spaceWarningsOpen, setSpaceWarningsOpen] = useState(false);
+  const spaceWarningsOpen = step === 'check' && workTab === 'step' && rightPanel;
+  const planCheck = usePlanCheck(doc?.scene, spaceWarnings);
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);
@@ -6669,6 +6641,7 @@ export function App() {
   );
   const runCommandRef = useRef<(id: CommandId) => void>(() => undefined);
   const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
+    keepStep.current = true;
     setSelectionScope(null);
     setSelectedIds(row.ids);
     if (row.x != null && row.y != null) {
@@ -6680,7 +6653,6 @@ export function App() {
     async (row: PlanCheckRow) => {
       if (!row.fix) return;
       if (row.fix.run === 'fix-show') {
-        setSpaceWarningsOpen(false);
         runCommandRef.current('plan.fix-show');
         return;
       }
@@ -7146,16 +7118,16 @@ export function App() {
   };
 
   /** Opens (or, on a second click, closes) a top-bar menu under its button. */
-  const toggleToolbarMenu = (kind: 'view' | 'more' | 'help', button: HTMLElement | null) => {
+  const toggleToolbarMenu = (kind: 'view' | 'plan' | 'app' | 'help' | 'snap', button: HTMLElement | null) => {
     if (!button) return;
     setToolbarMenu((open) => {
       if (open?.kind === kind) return null;
       const rect = button.getBoundingClientRect();
-      // View opens from its left edge; More sits at the window edge, so it
-      // opens leftward from its right edge (the menu flips when it would clip).
+      // From the button's left edge; the menu flips up or left where it would
+      // run off the window (the bottom bar, the right edge).
       return {
         kind,
-        at: { x: Math.round(kind === 'view' ? rect.left : rect.right), y: Math.round(rect.bottom + 6) },
+        at: { x: Math.round(rect.left), y: Math.round(rect.bottom + 6 > window.innerHeight - 120 ? rect.top - 6 : rect.bottom + 6) },
         anchor: button,
       };
     });
@@ -7275,16 +7247,20 @@ export function App() {
       },
     ];
   };
-  const renderPaneGroup = (group: PanelGroup, col: number, row: number, number: number, many: boolean): ReactNode => {
+  const renderPaneGroup = (group: PanelGroup, col: number, row: number, number: number, many: boolean, stepBlock: ReactNode): ReactNode => {
     const at = { col, row };
     const joinHere: PaneDropTarget = { kind: 'tab', col, row };
     const attachedHere = attachedLayersAt?.col === col && attachedLayersAt.row === row;
     const ownSlots = group.panes.filter((pane) => !(pane === 'layers' && attachedLayersAt));
     const isJoinTarget = sameDrop(paneDrop, joinHere);
+    // The step has the whole block to itself; the other panels wait behind their tabs.
+    const onStep = workTab === 'step';
+    const first = col === 0 && row === 0;
     const dropIndex = paneDrop?.kind === 'tab' && paneDrop.col === col && paneDrop.row === row ? paneDrop.index : undefined;
     return (
       <section
         key={group.panes.join('+')}
+        hidden={onStep && !first}
         className={`dock-group${isJoinTarget ? ' is-drop-target' : ''}`}
         aria-label={`${groupName(group)} panel`}
         onDragOver={(event) => offerDrop(event, joinHere)}
@@ -7306,13 +7282,24 @@ export function App() {
             dropPane({ kind: 'tab', col, row, index: tabDropIndex(event) });
           }}
         >
+          {first && (
+            <button
+              type="button"
+              data-step-tab={activeStep}
+              className={onStep ? 'active' : ''}
+              aria-current={onStep ? 'page' : undefined}
+              onClick={() => goToStep(activeStep)}
+            >
+              <span>{stepTitle}</span>
+            </button>
+          )}
           {/* While Layers sits under Properties it is not a tab as well. */}
-          {group.panes.filter((pane) => !(pane === 'layers' && attachedHere)).map((pane, ti, shownPanes) => (
+          {(onStep && first ? allGroups(panelLayout).flatMap((g) => g.panes) : group.panes).filter((pane) => !(pane === 'layers' && (onStep ? attachedLayersAt : attachedHere))).map((pane, ti, shownPanes) => (
             <button
               key={pane}
               type="button"
               data-pane-tab={pane}
-              className={`${group.active === pane ? 'active' : ''}${dropIndex === ti ? ' is-drop-before' : ''}${
+              className={`${!onStep && group.active === pane ? 'active' : ''}${dropIndex === ti ? ' is-drop-before' : ''}${
                 dropIndex === shownPanes.length && ti === shownPanes.length - 1 ? ' is-drop-after' : ''
               }${draggingPane === pane ? ' is-dragging' : ''}`}
               draggable
@@ -7328,12 +7315,15 @@ export function App() {
                 setDraggingPane(null);
                 setPaneDrop(null);
               }}
-              onClick={() => setInspectorTab(pane)}
+              onClick={() => {
+                paneByHand.current = true;
+                setInspectorTab(pane);
+              }}
               onContextMenu={(event) => {
                 event.preventDefault();
                 setPaneMenu({ pane, at: { x: event.clientX, y: event.clientY }, anchor: event.currentTarget });
               }}
-              aria-current={group.active === pane ? 'page' : undefined}
+              aria-current={!onStep && group.active === pane ? 'page' : undefined}
             >
               <span className="inspector-tab-icon" aria-hidden>
                 {paneIcon(pane)}
@@ -7343,11 +7333,12 @@ export function App() {
           ))}
         </nav>
         <div className="dock-group-body">
+          {onStep && first && stepBlock}
           {ownSlots.map((pane) => (
-            <div key={pane} ref={paneSlotRefs[pane]} className="dock-pane" data-pane={pane} hidden={group.active !== pane} />
+            <div key={pane} ref={paneSlotRefs[pane]} className="dock-pane" data-pane={pane} hidden={onStep || group.active !== pane} />
           ))}
           {attachedHere && (
-            <div className={`dock-attached${panelLayout.attachedLayersFolded ? ' is-folded' : ''}`}>
+            <div hidden={onStep} className={`dock-attached${panelLayout.attachedLayersFolded ? ' is-folded' : ''}`}>
               <div className="dock-attached-head">
                 <button
                   type="button"
@@ -7410,7 +7401,7 @@ export function App() {
       </section>
     );
   };
-  const renderPaneColumns = (): ReactNode => {
+  const renderPaneColumns = (stepBlock: ReactNode): ReactNode => {
     const many = allGroups(panelLayout).length > 1;
     let number = 0;
     return (
@@ -7419,8 +7410,8 @@ export function App() {
         data-columns={panelLayout.columns.length}
       >
         {panelLayout.columns.map((column, col) => (
-          <div key={column.map((g) => g.panes.join('+')).join('/')} className="dock-column">
-            {column.map((group, row) => renderPaneGroup(group, col, row, ++number, many))}
+          <div key={column.map((g) => g.panes.join('+')).join('/')} className="dock-column" hidden={workTab === 'step' && col > 0}>
+            {column.map((group, row) => renderPaneGroup(group, col, row, ++number, many, stepBlock))}
           </div>
         ))}
       </div>
@@ -7504,35 +7495,103 @@ export function App() {
     { id: 'help-ai', label: 'Ask AI…', shortcut: hint('ai.ask'), onSelect: () => openAskAi() },
   ];
 
-  const moreMenuItems = (): PlanMenuEntry[] => {
+  const snapMenuItems = (): PlanMenuEntry[] => [
+    { id: 'snap-grid', label: 'Grid', shortcut: 'S', checked: snapStep > 0, onSelect: toggleSnap },
+    { id: 'snap-objects', label: 'Other items', checked: objectSnap, onSelect: () => setObjectSnap((on) => !on) },
+    { id: 'sep-step', separator: true },
+    { id: 'step-heading', heading: 'Grid spacing' },
+    ...SNAP_STEPS.filter(([value]) => value > 0).map(([value, label]) => ({
+      id: `step-${value}`,
+      label,
+      checked: value === snapStep,
+      onSelect: () => commitSnapStep(value),
+    })),
+    ...(snapStep > 0 && !SNAP_STEPS.some(([value]) => value === snapStep)
+      ? [{ id: 'step-custom', label: formatLength(snapStep, unitSystem), checked: true }]
+      : []),
+  ];
+
+  /** The plan's name: everything about the file, and the other plans that are open. */
+  const fileMenuItems = (): PlanMenuEntry[] => {
     const onPlan = view === 'plan' && !!doc;
     return [
-      { id: 'file-heading', heading: 'File' },
+      ...(onPlan && doc
+        ? ([
+            { id: 'save', label: 'Save', shortcut: hint('plan.save'), disabled: !doc.editable, onSelect: () => runCommand('plan.save') },
+            { id: 'save-as', label: 'Save as…', shortcut: hint('plan.save-as'), onSelect: () => runCommand('plan.save-as') },
+            {
+              id: 'export',
+              label: 'Export',
+              submenu: [
+                { id: 'print', label: 'Plan PDF or print…', shortcut: hint('plan.print'), onSelect: () => runCommand('plan.print') },
+                { id: 'crew-packet', label: 'Crew packet…', onSelect: () => runCommand('plan.crew-packet') },
+                { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', onSelect: () => runCommand('plan.pull-sheet-pdf') },
+                { id: 'dxf', label: 'DXF for CAD…', shortcut: hint('plan.export-dxf'), onSelect: () => runCommand('plan.export-dxf') },
+                { id: 'svg', label: 'SVG…', shortcut: hint('plan.export-svg'), onSelect: () => runCommand('plan.export-svg') },
+              ],
+            },
+            { id: 'paste', label: 'Paste', shortcut: hint('edit.paste'), disabled: !doc.editable, onSelect: () => void pastePlanSelection() },
+            { id: 'sep-open', separator: true },
+            { id: 'open-heading', heading: planTabs.length > 1 ? 'Open plans' : 'This plan' },
+            ...planTabs.map((tab) => {
+              const active = tab.path === activePlanPath;
+              return {
+                id: `tab-${tab.path}`,
+                label: `${planTitle(tab.name)}${tab.dirty ? ' · edited' : ''}`,
+                checked: active,
+                submenu: [
+                  ...(active
+                    ? []
+                    : [
+                        { id: 'show', label: 'Show', onSelect: () => void switchPlanTab(tab.path) },
+                        {
+                          id: 'beside',
+                          label: 'Open in its own window',
+                          onSelect: () =>
+                            void openPlanBeside('open', tab.path).then((opened) => {
+                              if (opened) setPlanTabs((current) => current.filter((t) => t.path !== tab.path));
+                            }),
+                        },
+                      ]),
+                  { id: 'close', label: 'Close', onSelect: () => void closePlanTab(tab.path) },
+                ],
+              };
+            }),
+            { id: 'sep-file', separator: true },
+          ] as PlanMenuEntry[])
+        : []),
+      { id: 'new', label: 'New plan…', shortcut: hint('plan.new'), disabled: busy, onSelect: () => runCommand('plan.new') },
+      { id: 'open', label: 'Open…', shortcut: hint('plan.open'), disabled: busy, onSelect: () => runCommand('plan.open') },
+      { id: 'recent', label: 'Recent plans…', disabled: busy, onSelect: () => setOpenPlanChooserOpen(true) },
       { id: 'open-folder', label: 'Open folder…', shortcut: hint('plan.open-folder'), disabled: busy, onSelect: () => openFolder() },
-      { id: 'import-pdf', label: 'Build plan from PDF…', disabled: busy, onSelect: () => runCommand('plan.import-pdf') },
+      { id: 'import-pdf', label: 'Build from a PDF…', disabled: busy, onSelect: () => runCommand('plan.import-pdf') },
+      { id: 'open-beside', label: 'Open a plan beside this one…', shortcut: hint('window.open-beside'), disabled: busy, onSelect: () => runCommand('window.open-beside') },
       ...(onPlan
         ? ([
-            { id: 'save-as', label: 'Save as…', shortcut: hint('plan.save-as'), onSelect: () => runCommand('plan.save-as') },
-            { id: 'sep-export', separator: true },
-            { id: 'export-heading', heading: 'Export' },
-            { id: 'print', label: 'Print to PDF…', shortcut: hint('plan.print'), onSelect: () => setPrintOpen(true) },
-            { id: 'svg', label: 'Export as SVG…', shortcut: hint('plan.export-svg'), onSelect: () => exportSvg() },
-            { id: 'dxf', label: 'Export as DXF for CAD…', shortcut: hint('plan.export-dxf'), onSelect: () => void exportDxf() },
-            { id: 'crew-packet', label: 'Crew packet…', shortcut: hint('plan.crew-packet'), onSelect: () => runCommand('plan.crew-packet') },
-            { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', shortcut: hint('plan.pull-sheet-pdf'), onSelect: () => runCommand('plan.pull-sheet-pdf') },
-            { id: 'sep-templates', separator: true },
-            { id: 'templates', label: 'Templates…', shortcut: hint('plan.templates'), onSelect: () => runCommand('plan.templates') },
+            { id: 'sep-tidy', separator: true },
+            { id: 'templates', label: 'Templates…', onSelect: () => runCommand('plan.templates') },
+            { id: 'fix-show', label: 'Fix this show…', disabled: !doc?.editable, onSelect: () => runCommand('plan.fix-show') },
             { id: 'reload-gear', label: 'Reload gear', onSelect: () => runCommand('plan.reload-gear') },
           ] as PlanMenuEntry[])
         : []),
-      { id: 'sep-app', separator: true },
-      { id: 'app-heading', heading: 'VenueDraft' },
-      { id: 'appearance', label: 'Dark interface', checked: darkMode, shortcut: hint('view.appearance'), onSelect: () => setAppearance(darkMode ? 'light' : 'dark') },
-      { id: 'settings', label: 'Settings…', shortcut: hint('settings.open'), onSelect: () => setSettingsOpen(true) },
-      { id: 'shortcuts', label: 'Keyboard shortcuts', shortcut: '?', onSelect: () => void runCommand('help.shortcuts') },
-      { id: 'guide', label: 'Take the tour', onSelect: () => runCommand('guide.open') },
     ];
   };
+
+  /** The four squares: the app itself, your AI, and every way to learn it. */
+  const appMenuItems = (): PlanMenuEntry[] => [
+    { id: 'settings', label: 'Settings…', shortcut: hint('settings.open'), onSelect: () => runCommand('settings.open') },
+    { id: 'appearance', label: 'Dark interface', checked: darkMode, shortcut: hint('view.appearance'), onSelect: () => setAppearance(darkMode ? 'light' : 'dark') },
+    {
+      id: 'connect-ai',
+      label: 'Connect your AI…',
+      onSelect: () => {
+        setSettingsSection('ai');
+        setSettingsOpen(true);
+      },
+    },
+    { id: 'sep-learn', separator: true },
+    ...helpMenuItems(),
+  ];
 
   const planMenuItems = (menu: {
     plan: { x: number; y: number };
@@ -7877,7 +7936,7 @@ export function App() {
   const leftShown = planDock && !seatFullBleed && (railOpen || createDialogOpen || toolDockOpen);
   // One home per control: the floating Array and Table seating bars repeat
   // what Properties shows, so they appear only while Properties is closed.
-  const quickHudsShown = !inspectorShown;
+  const quickHudsShown = !inspectorShown || workTab === 'step';
   const dockOpen = planDock && (leftShown || inspectorShown);
   /**
    * Whether the contextual second row has anything to say.
@@ -7887,6 +7946,225 @@ export function App() {
    * row goes away and leaves its empty band behind.
    */
   const quickbarVisible = textEditingId != null || wallEditLive || selectedIds.length > 0;
+
+  /** The plan runs edge to edge; this is how much the bars and panels cover. */
+  const rightWidth = Math.min(Math.max(dockWidth, inspectorWidthFor(panelLayout)), Math.round(window.innerWidth * 0.62));
+  const cableDockShown = cableMode && planDock && chrome === 'normal' && !seatFullBleed;
+  const insets = useMemo(
+    () =>
+      shellInsets({
+        dock: cableDockShown ? cableDockHeight : 0,
+        clear: chrome === 'present' || seatFullBleed || (!planDock && !refineRoomOpen),
+        leftOpen: leftShown && chrome === 'normal',
+        // Whatever sits on the right now: the block, or a wider panel over it.
+        rightWidth:
+          chrome !== 'normal'
+            ? 0
+            : refineRoomOpen
+              ? 360
+              : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0, askOpen ? 360 : 0),
+      }),
+    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, askOpen, cableDockShown, cableDockHeight],
+  );
+  const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
+  /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
+  const shellVars = {
+    '--in-t': `${canvasInsets.top}px`,
+    '--in-r': `${canvasInsets.right}px`,
+    '--in-b': `${view === 'plan' ? canvasInsets.bottom : 78}px`,
+    '--in-l': `${canvasInsets.left}px`,
+  } as CSSProperties;
+
+  const layersShowing = paneShown('layers');
+  const activeStep: StepId = welcomeMode ? 'plans' : view !== 'plan' ? 'gear' : step;
+  const planEdited = !!doc && (doc.dirty || textEditDirty);
+  const titleText =
+    view === 'gear'
+      ? (gear?.lists[gearIndex]?.title ?? 'Gear list')
+      : view === 'inventory'
+        ? 'Inventory'
+        : doc
+          ? planTitle(doc.name)
+          : 'VenueDraft';
+
+  /** Opens a step: its options under the tiles and its block on the right. */
+  const goToStep = (next: StepId) => {
+    if (view !== 'plan') showWorkspace('plan');
+    if (chrome !== 'normal') setChrome('normal');
+    // Let go of what was picked, so the step's own options are the ones showing.
+    setSelectedIds([]);
+    // A step starts clean: the last step's left panel does not follow along.
+    if (next !== step && leftShown) enterMode('canvas');
+    if (next === 'cables') {
+      if (!cableMode) {
+        setCableMode(true);
+        cablesByStep.current = true;
+      }
+    } else if (cablesByStep.current) {
+      cablesByStep.current = false;
+      setCableMode(false);
+      setActivePatchId(null);
+    }
+    paneByHand.current = false;
+    setStep(next);
+    setWorkTab('step');
+    setRightPanel(true);
+  };
+  const pickStep = (next: StepId) => {
+    if (!doc) {
+      if (next === 'gear') showWorkspace(view === 'plan' ? 'inventory' : 'plan');
+      else if (next === 'plans') showWorkspace('plan');
+      return;
+    }
+    // The tile you are on folds its block away, and brings it back.
+    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown) {
+      setRightPanel(false);
+      if (workspace.mode === 'inspect') runCommand('mode.none');
+      return;
+    }
+    goToStep(next);
+  };
+
+  // A plan with no room starts at Room; any other starts at Seating.
+  const planKey = doc?.path ?? null;
+  useEffect(() => {
+    if (!planKey) return;
+    setStep(doc?.hasRoom ? 'seating' : 'room');
+    setWorkTab('step');
+    paneByHand.current = false;
+    cablesByStep.current = false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planKey]);
+
+  // Pick something and its Properties come up; let go and the step returns.
+  const picked = selectedIds.length > 0;
+  const pickedKey = selectedIds.length === 1 ? selectedIds[0] : selectedIds.length;
+  useEffect(() => {
+    if (keepStep.current) {
+      keepStep.current = false;
+      return;
+    }
+    if (picked) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
+    else if (!paneByHand.current) setWorkTab('step');
+  }, [picked, pickedKey]);
+  // The Properties tool asks for the panels by name.
+  useEffect(() => {
+    if (workspace.mode === 'inspect') setWorkTab('panes');
+  }, [workspace.mode]);
+
+  /** Room tool: draw the outline when there is none, otherwise edit the walls. */
+  const startRoom = () => {
+    if (!doc) return;
+    if (!doc.hasRoom) {
+      enterMode('canvas');
+      setAwaitingRoomOutline(true);
+      const { refusal } = dispatchTool({ type: 'pick', choice: roomOutlineChoice });
+      if (refusal) notify(refusal);
+      else showStatus('Click each room corner, then press Enter', 4500);
+      return;
+    }
+    toggleEditWalls();
+  };
+
+  /** 3D, ready to pick a chair. The view loads on first use, so wait for it. */
+  const sitInSeat = () => {
+    setPlanView('3d');
+    showStatus('Click a chair to sit in it', 4000);
+    const started = Date.now();
+    const timer = window.setInterval(() => {
+      if (seatControl.current?.ready()) seatControl.current.enter([]);
+      else if (Date.now() - started < 15000) return;
+      window.clearInterval(timer);
+    }, 150);
+  };
+
+  const planExtent = doc?.scene.roomExtent;
+  const openLeft: 'files' | 'gear' | 'lists' | 'pull' | 'setup' | 'draw' | null = !leftShown
+    ? null
+    : createDialogOpen
+      ? 'setup'
+      : toolDockOpen
+        ? 'draw'
+        : workspace.mode !== 'place'
+          ? 'files'
+          : equipmentSource === 'inventory'
+            ? 'gear'
+            : equipmentSource === 'gear'
+              ? 'lists'
+              : 'pull';
+  const stepView = stepContent(
+    activeStep,
+    {
+      editable: !!doc?.editable,
+      hasRoom: !!doc?.hasRoom,
+      roomSize:
+        doc?.hasRoom && planExtent
+          ? `${formatLength(planExtent.maxX - planExtent.minX, unitSystem)} × ${formatLength(planExtent.maxY - planExtent.minY, unitSystem)}`
+          : null,
+      ceiling: roomCeilingHeight > 0 ? formatLength(roomCeilingHeight, unitSystem) : null,
+      floors: floorsInfo.floors.length,
+      floorName: activeFloorName || null,
+      hasBackground: !!planBackground,
+      chairs: furnitureCounts.chairs,
+      tables: furnitureCounts.tables,
+      hasStage: setupState.stage,
+      items: (doc?.scene.inventory ?? []).reduce((n, item) => n + item.count, 0),
+      gearPieces: gear ? (gear.totals[gearIndex]?.pieces ?? 0) : null,
+      inventory: inventory?.total ?? 0,
+      missing: missingLibraryItems,
+      cables: patchReport?.cables.length ?? 0,
+      checks: planCheck.rows.length,
+      checksReady: planCheck.ready,
+      shapes: doc?.scene.primitives.length ?? 0,
+      fileSize: doc ? formatBytes(doc.byteLength) : '',
+      openPlans: planTabs.map((tab) => ({
+        path: tab.path,
+        title: planTitle(tab.name),
+        active: tab.path === activePlanPath,
+        dirty: tab.dirty,
+      })),
+    },
+    {
+      view,
+      panel: openLeft,
+      walls: wallsEditArmed,
+      outline: isPressed(tool, roomOutlineChoice),
+      seating: seatingOpen,
+      sightlines: showSightlineMarkers,
+      floorsOpen,
+      calculator: calculatorOpen,
+      cableMode,
+      tool: isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'signal' : null,
+    },
+    {
+      command: (id) => runCommand(id),
+      hint,
+      room: startRoom,
+      roomPanel: () => setInspectorTab('room'),
+      background: () => setBackgroundOpen(true),
+      gearPanel: (which) => {
+        if (openLeft === which && view === 'plan') {
+          enterMode('canvas');
+          return;
+        }
+        if (view !== 'plan') showWorkspace('plan');
+        setEquipmentSource(which === 'gear' ? 'inventory' : which === 'lists' ? 'gear' : 'plan');
+        enterMode('place');
+      },
+      setup: () => runCommand(workspace.mode === 'setup' ? 'mode.none' : 'mode.setup'),
+      files: () => runCommand(openLeft === 'files' ? 'mode.none' : 'mode.browse'),
+      cable: (which) => {
+        enterMode('canvas');
+        const { refusal } = dispatchTool({ type: 'toggle', choice: which === 'power' ? powerCableChoice : signalCableChoice });
+        if (refusal) notify(refusal);
+      },
+      askToFix: () => openAskAi(FIX_PLAN_ASK),
+      switchPlan: (path) => void switchPlanTab(path),
+      view: (which) => showWorkspace(which),
+      sitInSeat,
+    },
+  );
+  const stepTitle = STEPS.find((entry) => entry.id === activeStep)?.label ?? '';
 
   /**
    * The plan has something drawn on it besides the room itself.
@@ -8526,6 +8804,18 @@ export function App() {
       else showStatus(reply.how === 'opened' ? `Ready in ${target}. Press send there.` : `Copied. Paste it into ${target}.`, 6000);
     });
   };
+  const askBox = (
+    <AskBox
+      askName={assistant.app ? shortAppName(assistant.app) : 'your AI'}
+      working={assistant.working}
+      workingText={assistant.last ? `${sentence(assistant.name)}: ${assistant.last.label}` : `${sentence(assistant.name)} is working`}
+      askOpen={askOpen}
+      shortcutSearch={shortcut('K')}
+      shortcutAsk={shortcut('J')}
+      onSearch={() => setCommandPaletteOpen(true)}
+      onAsk={() => (askOpen ? setAskOpen(false) : openAskAi())}
+    />
+  );
   const undoAssistantRun = () => {
     void api.agentUndoRun().then((raw) => {
       const reply = raw as { undone: number; doc: Doc } | null;
@@ -8734,7 +9024,8 @@ export function App() {
         refreshPlanFolders();
         return { reloaded: true };
       case 'plancheck.open':
-        setSpaceWarningsOpen(args.open !== false);
+        if (args.open !== false) goToStep('check');
+        else if (spaceWarningsOpen) goToStep('seating');
         return { open: args.open !== false };
       case 'drawing.svg': {
         if (!scene) throw new Error('no plan is open');
@@ -9072,6 +9363,7 @@ export function App() {
 
   return (
     <div
+      style={shellVars}
       className={`app${chrome !== 'normal' && doc && view === 'plan' ? ` is-chrome-${chrome}` : ''}`}
       data-platform={api.platform}
       data-theme={darkMode ? 'dark' : 'light'}
@@ -9679,175 +9971,122 @@ export function App() {
           </div>
         </div>
       )}
-      <header
-        className={`toolbar is-plan-toolbar${view === 'plan' ? '' : ` is-${view}-toolbar`}${welcomeMode ? ' is-welcome-toolbar' : ''}${view === 'plan' && toolDockOpen ? ' is-tool-dock-open' : ''}${view === 'plan' && doc && !welcomeMode ? ' has-plan-doc' : ''}${!welcomeMode && (view !== 'plan' || !quickbarVisible) ? ' is-single-row' : ''}`}
-      >
-        <div className="ribbon-titlebar">
-          {view === 'plan' && doc && !welcomeMode ? (
-            <div className="titlebar-doc">
-              <button
-                type="button"
-                className="titlebar-sidebar-toggle"
-                aria-label={leftShown ? 'Hide library' : 'Show library'}
-                aria-pressed={leftShown}
-                data-tooltip={leftShown ? 'Hide library' : 'Show library'}
-                onClick={() => runCommand(leftShown ? 'mode.none' : 'mode.place')}
-              >
-                <IconSidebarLeft size={16} />
-              </button>
-              <div className="doc-title">
-                <strong>{planTitle(doc.name)}</strong>
-                {!doc.editable ? (
-                  <span className="doc-state is-readonly" title="This file does not reproduce byte for byte, so it cannot be saved">
-                    <IconLock size={10} />
-                    Read only · Room Viewer RV4
-                  </span>
-                ) : doc.dirty || textEditDirty ? (
-                  <button
-                    type="button"
-                    className="doc-state is-edited"
-                    onClick={() => save(false)}
-                    data-tooltip={`Save plan (${shortcut('S')})`}
-                  >
-                    <span className="doc-state-dot" aria-hidden />
-                    Edited · Save {shortcut('S')}
-                  </button>
-                ) : (
-                  <span className="doc-state is-saved">
-                    <span className="doc-state-dot" aria-hidden />
-                    Saved · Room Viewer RV4
-                  </span>
-                )}
-              </div>
-              {planTabs.length < 2 && (
-                <button
-                  type="button"
-                  className="titlebar-close-plan"
-                  onClick={() => void closePlanTab(doc.path)}
-                  aria-label="Close plan"
-                  data-tooltip="Close plan"
-                  disabled={busy}
-                >
-                  ×
-                </button>
-              )}
-            </div>
-          ) : view === 'gear' && gear ? (
-            <div className="titlebar-doc">
-              <div className="doc-title">
-                <strong>{gear.lists[gearIndex]?.title.replace(/^\d{8}-\d{2}_/, '') ?? 'Gear list'}</strong>
-                <span className={`doc-state ${gear.dirty ? 'is-edited' : 'is-saved'}`}>
-                  <span className="doc-state-dot" aria-hidden />
-                  {gear.dirty ? 'Edited' : 'Saved'} · Gear list
-                </span>
-              </div>
-            </div>
-          ) : (
-            <div className="brand">
-              <BrandTile size={18} />
-              <span>VenueDraft</span>
-            </div>
-          )}
-
-          <div className="seg tabs workspace-tabs" role="tablist" aria-label="Workspace">
-            <button
-              role="tab"
-              data-tooltip="Plan workspace"
-              aria-selected={view === 'plan'}
-              className={view === 'plan' ? 'active' : ''}
-              onClick={() => showWorkspace('plan')}
-            >
-              Plan
-            </button>
-            <button
-              role="tab"
-              data-tooltip="The gear list for this show"
-              aria-selected={view === 'gear'}
-              className={view === 'gear' ? 'active' : ''}
-              onClick={() => showWorkspace('gear')}
-            >
-              Gear list
-              {gear && <span className="num">{gear.totals[gearIndex]?.pieces ?? 0}</span>}
-            </button>
-            <button
-              role="tab"
-              data-tooltip="All the gear you own"
-              aria-selected={view === 'inventory'}
-              className={view === 'inventory' ? 'active' : ''}
-              onClick={() => showWorkspace('inventory')}
-            >
-              Inventory
-            </button>
-          </div>
-
-          <div className="ribbon-title-actions">
-            <button
-              type="button"
-              className={`titlebar-pill titlebar-ai${askOpen ? ' is-on' : ''}${assistant.working ? ' is-working' : ''}`}
-              data-tooltip={`${assistant.working ? `${sentence(assistant.name)} is working` : 'Tell your own AI what to draw'} (${shortcut('J')})`}
-              aria-pressed={askOpen}
-              aria-label="Ask AI"
-              onClick={() => runCommand('ai.ask')}
-            >
-              <Sparkle size={14} />
-              <span>Ask AI</span>
-            </button>
-            <button
-              type="button"
-              className="titlebar-search command-palette-trigger"
-              aria-label="Open command palette"
-              data-tooltip={`Search commands, tools and gear (${shortcut('K')})`}
-              onClick={() => setCommandPaletteOpen(true)}
-            >
-              <IconSearch size={13} />
-              <span className="titlebar-search-label">Search</span>
-              <kbd className="command-palette-trigger-label">{shortcut('K')}</kbd>
-            </button>
-            <button
-              ref={helpMenuButtonRef}
-              type="button"
-              className={`titlebar-sidebar-toggle gp-guide-launcher titlebar-help${guideSeen ? '' : ' has-dot'}${guideOpen || toolbarMenu?.kind === 'help' ? ' is-on' : ''}`}
-              data-tooltip="Help: tour, shortcuts and quick actions"
-              aria-label="Help"
-              aria-haspopup="menu"
-              aria-expanded={toolbarMenu?.kind === 'help'}
-              onClick={() => toggleToolbarMenu('help', helpMenuButtonRef.current)}
-            >
-              <IconHelp size={16} />
-            </button>
-            {view === 'inventory' ? (
-              <span className="autosave-label" role="status">Changes save automatically</span>
-            ) : view === 'gear' ? (
-              <button
-                className="btn-primary titlebar-primary"
-                onClick={() => saveGear(false)}
-                disabled={!gear?.dirty}
-                data-tooltip={`Save gear list (${shortcut('S')})`}
-              >
-                Save
-              </button>
+      {api.platform === 'darwin' && <div className="rs-strip" aria-hidden />}
+      <header className={`rs-top${view === 'plan' && doc ? ' is-over-plan' : ''}`}>
+        <div className="rs-top-row">
+          <StepTiles
+            active={activeStep}
+            disabled={doc ? undefined : { room: true, seating: true, cables: true, check: true, paperwork: true }}
+            badge={doc ? { check: planCheck.rows.length } : undefined}
+            onPick={pickStep}
+          />
+          <div className="rs-title rs-bar" role="toolbar" aria-label="Plan">
+            {view === 'plan' && !doc ? (
+              <span className="rs-brand">
+                <BrandTile size={16} />
+                VenueDraft
+              </span>
             ) : (
               <button
-                className="btn-primary titlebar-primary"
-                onClick={() => runCommand('plan.print')}
-                disabled={!doc}
-                data-tooltip={`Export a PDF, print, DXF or SVG (${shortcut('P')})`}
+                type="button"
+                className={`rs-name${toolbarMenu?.kind === 'plan' ? ' is-on' : ''}`}
+                aria-label={`Plan menu: ${titleText}`}
+                aria-haspopup="menu"
+                aria-expanded={toolbarMenu?.kind === 'plan'}
+                data-tooltip="Save, open and switch plans"
+                onClick={(event) => toggleToolbarMenu('plan', event.currentTarget)}
               >
-                Export
+                <strong>{titleText}</strong>
+                {planTabs.length > 1 && view === 'plan' && <span className="rs-name-count num">{planTabs.length}</span>}
+                <IconChevronDown size={11} />
               </button>
             )}
-            {/* The inspector's show/hide sits at the right edge of the title
-                bar, mirroring the library toggle at the left edge — the way
-                Finder, Xcode and Keynote place their sidebar buttons. It used
-                to be a "Properties" entry in the tool rail, where it read as
-                a fourth copy of the inspector's own Properties tab. */}
-            {view === 'plan' && doc && !welcomeMode && (
+            {view === 'plan' && doc && (
+              <>
+                {!doc.editable ? (
+                  <span className="rs-state" title="This file does not reproduce byte for byte, so it cannot be saved">
+                    <IconLock size={12} />
+                    Read only
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    className={`rs-state${planEdited ? ' is-edited' : ''}`}
+                    disabled={!planEdited}
+                    aria-label={planEdited ? 'Save plan' : 'Saved'}
+                    data-tooltip={planEdited ? `Save plan (${shortcut('S')})` : undefined}
+                    onClick={() => save(false)}
+                  >
+                    <span className="rs-dot" aria-hidden />
+                    {planEdited ? 'Save' : 'Saved'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="rs-icon"
+                  onClick={undo}
+                  disabled={!doc.canUndo}
+                  data-tooltip={`Undo (${shortcut('Z')})`}
+                  aria-label="Undo plan edit"
+                >
+                  <IconUndo />
+                </button>
+                <button
+                  type="button"
+                  className="rs-icon"
+                  onClick={redo}
+                  disabled={!doc.canRedo}
+                  data-tooltip={`Redo (${shortcut('Z', true)})`}
+                  aria-label="Redo plan edit"
+                >
+                  <IconRedo />
+                </button>
+              </>
+            )}
+            {view === 'inventory' && (
+              <span className="rs-state" role="status">
+                <span className="rs-dot" aria-hidden />
+                Saves by itself
+              </span>
+            )}
+            {view === 'gear' && (
               <button
                 type="button"
-                className="titlebar-sidebar-toggle is-right"
+                className={`rs-state${gear?.dirty ? ' is-edited' : ''}`}
+                onClick={() => saveGear(false)}
+                disabled={!gear?.dirty}
+                aria-label={gear?.dirty ? 'Save gear list' : 'Saved'}
+                data-tooltip={gear?.dirty ? `Save gear list (${shortcut('S')})` : undefined}
+              >
+                <span className="rs-dot" aria-hidden />
+                {gear?.dirty ? 'Save' : 'Saved'}
+              </button>
+            )}
+            {(doc || view !== 'plan') && (
+              <div className="rs-modes" role="group" aria-label="Workspace">
+                <button type="button" aria-pressed={view === 'plan'} className={view === 'plan' ? 'is-on' : ''} onClick={() => showWorkspace('plan')}>
+                  Plan
+                </button>
+                <button
+                  type="button"
+                  disabled={!doc}
+                  data-tooltip={`Show the room with no panels (${hint('view.present') ?? 'F'})`}
+                  onClick={() => {
+                    showWorkspace('plan');
+                    runCommand('view.present');
+                  }}
+                >
+                  Present
+                </button>
+              </div>
+            )}
+            {view === 'plan' && doc && (
+              <button
+                type="button"
+                className={`rs-icon${inspectorShown ? ' is-on' : ''}`}
                 aria-label={inspectorShown ? 'Hide inspector' : 'Show inspector'}
                 aria-pressed={inspectorShown}
-                data-tooltip={inspectorShown ? 'Hide properties and layers' : 'Show properties and layers'}
+                data-tooltip={inspectorShown ? 'Hide the side panel' : 'Show the side panel'}
                 onClick={() => {
                   if (inspectorShown) {
                     setRightPanel(false);
@@ -9860,285 +10099,24 @@ export function App() {
                 <IconSidebarRight size={16} />
               </button>
             )}
-          </div>
-        </div>
-
-        <div className={`ribbon-panel${quickbarVisible ? '' : ' is-single-row'}`}>
-        {view === 'plan' && doc && !welcomeMode && (
-          <div className="tool-options" aria-label="Tool options">
-            <span className="tool-options-name">
-              {tool.tool.kind === 'stamp'
-                ? 'Place'
-                : tool.tool.kind === 'hand'
-                  ? 'Pan'
-                  : tool.tool.kind === 'direct-select'
-                    ? 'Edit points'
-                    : tool.tool.kind === 'path'
-                      ? tool.tool.path.what === 'room'
-                        ? 'Room outline'
-                        : tool.tool.path.what === 'arc'
-                          ? 'Arc'
-                          : 'Run'
-                      : tool.tool.kind === 'span'
-                        ? tool.tool.span.what === 'measure'
-                          ? 'Measure'
-                          : tool.tool.span.what === 'dimension'
-                            ? 'Dimension'
-                            : tool.tool.span.shape === 'line'
-                              ? 'Line'
-                              : tool.tool.span.shape === 'rect'
-                                ? 'Rectangle'
-                                : tool.tool.span.shape === 'ellipse'
-                                  ? 'Ellipse'
-                                  : 'Draw'
-                        : 'Select'}
-            </span>
-            <span className="tool-options-sep" aria-hidden />
-            <span className="tool-options-snap-label">Snap</span>
-            <span className="tool-options-seg" role="group" aria-label="Snap to">
-              <button
-                type="button"
-                className={snapStep ? 'is-on' : ''}
-                aria-pressed={snapStep > 0}
-                onClick={toggleSnap}
-                data-tooltip={`Snap to the grid (S)`}
-              >
-                Grid
-              </button>
-              <button
-                type="button"
-                className={objectSnap ? 'is-on' : ''}
-                aria-pressed={objectSnap}
-                onClick={() => setObjectSnap((on) => !on)}
-                data-tooltip="Snap to edges and centers of other objects"
-              >
-                Objects
-              </button>
-            </span>
-            {/* After the toggles, so they stay put. Gives way to the selection's own controls. */}
-            {snapStep > 0 && !selectedIds.length && (
-              <Select
-                className="tool-options-step"
-                value={SNAP_STEPS.some(([value]) => value === snapStep) ? snapStep : 'custom'}
-                onChange={(e) => e.target.value !== 'custom' && commitSnapStep(Number(e.target.value))}
-                data-tooltip="Grid spacing"
-                aria-label="Snap step"
-              >
-                {SNAP_STEPS.filter(([value]) => value > 0).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-                {!SNAP_STEPS.some(([value]) => value === snapStep) && (
-                  <option value="custom">{formatLength(snapStep, unitSystem)}</option>
-                )}
-              </Select>
-            )}
-            {tool.tool.kind === 'stamp' && (
-              <>
-                <span className="tool-options-label">Item</span>
-                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
-                <span className="tool-options-label">Rotation</span>
-                <button
-                  type="button"
-                  className="tool-options-chip is-mono"
-                  onClick={() => turnWhilePlacing(15)}
-                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
-                >
-                  {placeTurn}°
-                </button>
-                <label className="tool-options-check">
-                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
-                  Keep placing
-                </label>
-              </>
-            )}
-            <span className="tool-options-hint">
-              {tool.tool.kind === 'stamp'
-                ? `Click to place · drag a tile onto the plan · ${shortcut('Z')} to undo`
-                : ''}
-            </span>
-          </div>
-        )}
-        <div className="seg ribbon-group file-controls" aria-label="File">
-          <div className="ribbon-create">
             <button
-              ref={createMenuButtonRef}
-              className={`icon-btn ribbon-action${createMenuOpen ? ' is-on' : ''}`}
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                const nextOpen = !createMenuOpen;
-                if (nextOpen) {
-                  setCreateMenuPos({
-                    top: Math.round(rect.bottom + 6),
-                    left: Math.max(8, Math.round(rect.left)),
-                  });
-                }
-                setCreateMenuOpen(nextOpen);
-              }}
-              disabled={busy}
-              data-tooltip="New plan, shape, or inventory item"
-              aria-label="New"
+              type="button"
+              className={`rs-icon gp-guide-launcher${guideSeen ? '' : ' has-dot'}${toolbarMenu?.kind === 'app' ? ' is-on' : ''}`}
+              aria-label="Menu"
               aria-haspopup="menu"
-              aria-expanded={createMenuOpen}
+              aria-expanded={toolbarMenu?.kind === 'app'}
+              data-tooltip="Settings, your AI, help and tours"
+              onClick={(event) => toggleToolbarMenu('app', event.currentTarget)}
             >
-              <IconPlus />
-              <span>New</span>
+              <IconTiles />
             </button>
-            {createMenuOpen &&
-              createMenuPos &&
-              createPortal(
-                <div
-                  ref={createMenuRef}
-                  className="ribbon-create-menu"
-                  role="menu"
-                  aria-label="New"
-                  style={{ top: createMenuPos.top, left: createMenuPos.left }}
-                >
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setCreateMenuOpen(false);
-                      void openNewPlanDialog();
-                    }}
-                  >
-                    <span>New plan…</span>
-                    <kbd>{shortcut('N')}</kbd>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => openNewShapeDialog()}
-                  >
-                    <span>New shape…</span>
-                    <small>Draw or trace an outline</small>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => void openNewItemDialog()}
-                  >
-                    <span>New item…</span>
-                    <small>Add to inventory</small>
-                  </button>
-                </div>,
-                document.body,
-              )}
           </div>
-          <button
-            className="icon-btn ribbon-action"
-            onClick={openFile}
-            disabled={busy}
-            data-tooltip={`Open plan (${shortcut('O')})`}
-            aria-label="Open plan"
-          >
-            <IconFile />
-            <span>Open</span>
-          </button>
         </div>
-
-            {view === 'plan' && (
-          <>
-            <div className="seg ribbon-group history-controls" aria-label="Plan history">
-              <button
-                className="icon-btn ribbon-action"
-                onClick={undo}
-                disabled={!doc?.canUndo}
-                data-tooltip={`Undo (${shortcut('Z')})`}
-                aria-label="Undo plan edit"
-              >
-                <IconUndo />
-                <span>Undo</span>
-              </button>
-              <button
-                className="icon-btn ribbon-action"
-                onClick={redo}
-                disabled={!doc?.canRedo}
-                data-tooltip={`Redo (${shortcut('Z', true)})`}
-                aria-label="Redo plan edit"
-              >
-                <IconRedo />
-                <span>Redo</span>
-              </button>
-              {/* Paste is the one clipboard action that works with nothing
-                  selected, so it belongs with the other always-available edit
-                  controls rather than in the contextual row below, which is
-                  now only on screen when there IS a selection. */}
-              <button
-                className="icon-btn ribbon-action"
-                onClick={() => void pastePlanSelection()}
-                disabled={!doc?.editable}
-                data-tooltip={
-                  planClipboard
-                    ? `Paste ${planClipboard.count} copied item${planClipboard.count === 1 ? '' : 's'} (${shortcut('V')})`
-                    : `Paste copied shapes (${shortcut('V')})`
-                }
-                aria-label="Paste copied shapes"
-              >
-                <IconPaste />
-                <span>Paste</span>
-              </button>
-            </div>
-
-            <div className="seg ribbon-group plan-view-controls" aria-label="Plan view controls">
-              <div className="seg tabs plan-view-mode" role="radiogroup" aria-label="Top, front, side, or 3D view">
-                {(['top', 'front', 'side', '3d'] as const).map((view) => (
-                  <button
-                    key={view}
-                    type="button"
-                    role="radio"
-                    aria-checked={planView === view}
-                    className={planView === view ? 'active' : ''}
-                    disabled={!doc}
-                    title={planViewLabel(view)}
-                    onClick={() => {
-                      setPlanView(view);
-                      showStatus(`${planViewLabel(view)} view`, 2200);
-                    }}
-                  >
-                    {planViewLabel(view)}
-                  </button>
-                ))}
-              </div>
-              {/* Zoom to fit is not here any more. The floating zoom control
-                  over the plan already carries it, right next to the zoom
-                  percentage it changes, and this copy was 64px of a row that
-                  had run out of room — "More" was being cut off at the window
-                  edge to keep a second Fit button. It is still on the zoom
-                  control, still on the command palette, and still on ⌘0. */}
-              {/* Sheet, site plan, grid, stack markers and sightlines used to be
-                  five unlabelled icons here. They are one named menu now, with
-                  a tick beside whatever is on; the keys still work as before. */}
-              <button
-                ref={viewMenuButtonRef}
-                type="button"
-                className={`ribbon-menu-button${toolbarMenu?.kind === 'view' ? ' is-on' : ''}`}
-                onClick={() => toggleToolbarMenu('view', viewMenuButtonRef.current)}
-                disabled={!doc}
-                data-tooltip="Grid, markers, sheet color, site plan and view turning"
-                aria-label="View options"
-                aria-haspopup="menu"
-                aria-expanded={toolbarMenu?.kind === 'view'}
-              >
-                <IconEye size={14} />
-                <span>View</span>
-                <IconChevronDown size={11} />
-              </button>
-            </div>
-
-            {/* Event layout, drawing tools, and wall edit live in Setup / Draw / room.edit — not the ribbon. */}
-
-            {/* The second row is contextual or it is not there.
-                It used to be permanent, and permanently mixed: selection
-                actions that were all disabled, three export buttons, a layer
-                strip, a Show grid checkbox duplicating the Grid button above
-                it, and an Advanced link. Thirty-eight pixels of the drawing,
-                every second the application was open, for a row that answered
-                no question. Now it appears when there is something for it to
-                act on — text being edited, a wall being moved, or a selection —
-                and the plan gets those pixels back the rest of the time. */}
-            {quickbarVisible && (
+        {(doc || view !== 'plan') && (
+          <div className="rs-options-row">
+            {view === 'plan' && quickbarVisible ? (
+              <div className="toolbar rs-context">
+            {(
             <div className={`ribbon-quickbar${textEditingId != null ? ' is-text-editing' : ''}${wallEditLive && textEditingId == null ? ' is-room-layout' : ''}${wallEditLive && selectedIds.length > 0 && textEditingId == null ? ' is-shared-context' : ''}`}>
             {textEditingId != null ? (
               <div className="text-context-toolbar" aria-label="Quick text formatting">
@@ -10489,28 +10467,32 @@ export function App() {
             )}
             </div>
             )}
-          </>
+              </div>
+            ) : view === 'plan' && tool.tool.kind === 'stamp' ? (
+              <div className="toolbar rs-context">
+              <div className="tool-options rs-bar" role="group" aria-label="Placing">
+                <span className="tool-options-label">Item</span>
+                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
+                <span className="tool-options-label">Rotation</span>
+                <button
+                  type="button"
+                  className="tool-options-chip is-mono"
+                  onClick={() => turnWhilePlacing(15)}
+                  data-tooltip="Turn the next copy 15° (R). Shift+R turns back, [ ] turns 90°"
+                >
+                  {placeTurn}°
+                </button>
+                <label className="tool-options-check">
+                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
+                  Keep placing
+                </label>
+              </div>
+              </div>
+            ) : (
+              <OptionRow label={stepTitle} options={stepView.options} />
+            )}
+          </div>
         )}
-
-        {/* Pinned to the right edge and out of the scroll, so the session
-            controls a user does reach for are never the ones cut off. */}
-        <div className="seg ribbon-group utility-controls" aria-label="More">
-          <button
-            ref={moreMenuButtonRef}
-            type="button"
-            className={`icon-btn ribbon-action${toolbarMenu?.kind === 'more' ? ' is-on' : ''}`}
-            onClick={() => toggleToolbarMenu('more', moreMenuButtonRef.current)}
-            data-tooltip="File, export, appearance, settings and shortcuts"
-            aria-label="More"
-            aria-haspopup="menu"
-            aria-expanded={toolbarMenu?.kind === 'more'}
-          >
-            <IconMore />
-            <span>More</span>
-          </button>
-        </div>
-
-        </div>
       </header>
 
       {hoverTip && (
@@ -10521,83 +10503,6 @@ export function App() {
         >
           {hoverTip.text}
         </div>
-      )}
-
-      {/* One open plan needs no tab strip: the filename is already in the title
-          bar, and Copy / Paste / New are on the quick bar, the inspector, and
-          the keyboard. Showing a one-item tab row cost 34px of canvas and a
-          third copy of the same three buttons. */}
-      {view === 'plan' && !welcomeMode && planTabs.length >= 2 && (
-        <nav className="plan-document-tabs" aria-label="Open plans">
-          <div className="plan-document-tabs-scroll" role="tablist">
-            {planTabs.map((tab) => {
-              const active = activePlanPath === tab.path;
-              return (
-                <div className={`plan-document-tab${active ? ' is-active' : ''}`} key={tab.path}>
-                  <button
-                    type="button"
-                    className="plan-document-tab-main"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => void switchPlanTab(tab.path)}
-                    title={tab.path}
-                    disabled={busy}
-                  >
-                    {tab.dirty ? <span className="plan-tab-dirty" title="Unsaved changes" /> : <IconFile size={13} />}
-                    <span title={tab.name}>{planTitle(tab.name)}</span>
-                    {!tab.editable && <IconLock size={11} />}
-                  </button>
-                  {!active && (
-                    <button
-                      type="button"
-                      className="plan-document-tab-beside"
-                      onClick={() =>
-                        void openPlanBeside('open', tab.path).then((opened) => {
-                          if (opened) setPlanTabs((current) => current.filter((t) => t.path !== tab.path));
-                        })
-                      }
-                      aria-label={`Open ${tab.name} in a window beside this one`}
-                      title="Open beside, in its own window"
-                      disabled={busy}
-                    >
-                      <IconSideBySide size={12} />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="plan-document-tab-close"
-                    onClick={() => void closePlanTab(tab.path)}
-                    aria-label={`Close ${tab.name}`}
-                    title={`Close ${tab.name}`}
-                    disabled={busy}
-                  >
-                    ×
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          <div className="plan-document-tab-actions">
-            <button
-              type="button"
-              onClick={() => void openPlanBeside('open')}
-              disabled={busy}
-              title={`Open a plan beside this one, in its own window (${api.platform === 'darwin' ? '⌥⌘O' : 'Ctrl+Alt+O'})`}
-              aria-label="Open plan beside"
-            >
-              <IconSideBySide size={14} />
-            </button>
-            <button
-              type="button"
-              onClick={() => setOpenPlanChooserOpen(true)}
-              disabled={busy}
-              title="New plan, browse, or open a recent show"
-              aria-label="New plan, browse, or open a recent show"
-            >
-              <IconPlus size={14} />
-            </button>
-          </div>
-        </nav>
       )}
 
       <div
@@ -10614,7 +10519,7 @@ export function App() {
           planDock
             ? ({
                 '--dock-w': `${Math.round(dockWidth)}px`,
-                '--inspector-w': `${inspectorWidthFor(panelLayout)}px`,
+                '--inspector-w': `${rightWidth}px`,
               } as CSSProperties)
             : undefined
         }
@@ -10641,9 +10546,30 @@ export function App() {
             }}
           />
         )}
-        {planDock && doc && (
+        {view === 'plan' && doc && (
+          <div className="rs-bottom">
+          <div className="rs-view rs-bar" role="group" aria-label="View">
+            <div ref={setZoomSlot} className="rs-view-slot" />
+            <div className="rs-view-modes" role="radiogroup" aria-label="Top, front, side, or 3D view">
+              {(['top', 'front', 'side', '3d'] as const).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  role="radio"
+                  aria-checked={planView === id}
+                  className={planView === id ? 'is-on' : ''}
+                  data-no-tooltip
+                  onClick={() => {
+                    setPlanView(id);
+                    showStatus(`${planViewLabel(id)} view`, 2200);
+                  }}
+                >
+                  {planViewLabel(id)}
+                </button>
+              ))}
+            </div>
+          </div>
           <EditorToolRail
-            showAll={guideOpen}
             workspaces={[
               {
                 id: 'layouts',
@@ -10665,17 +10591,7 @@ export function App() {
                 icon: <IconRoomOutline size={17} />,
                 active: workspace.mode === 'room-layout' || wallsEditArmed,
                 disabled: !doc.editable,
-                onClick: () => {
-                  if (!doc.hasRoom) {
-                    enterMode('canvas');
-                    setAwaitingRoomOutline(true);
-                    const { refusal } = dispatchTool({ type: 'pick', choice: roomOutlineChoice });
-                    if (refusal) notify(refusal);
-                    else showStatus('Click each room corner, then press Enter', 4500);
-                    return;
-                  }
-                  toggleEditWalls();
-                },
+                onClick: startRoom,
                 secondary: doc.hasRoom
                   ? {
                       label: 'Room layout',
@@ -10901,7 +10817,69 @@ export function App() {
               },
             ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
           />
+          <div className="rs-show rs-bar" role="group" aria-label="On the plan">
+            <button
+              type="button"
+              className={snapStep > 0 || objectSnap ? 'is-on' : ''}
+              aria-haspopup="menu"
+              aria-expanded={toolbarMenu?.kind === 'snap'}
+              data-tooltip="Snap to the grid and to other items (S)"
+              onClick={(event) => toggleToolbarMenu('snap', event.currentTarget)}
+            >
+              Snap
+            </button>
+            <button
+              type="button"
+              className={workTab === 'panes' && inspectorShown && layersShowing ? 'is-on' : ''}
+              data-tooltip="Show, hide and lock parts of the plan"
+              onClick={() => {
+                setRightPanel(true);
+                paneByHand.current = true;
+                setInspectorTab('layers');
+              }}
+            >
+              Layers
+            </button>
+            <button
+              type="button"
+              aria-label="View options"
+              aria-haspopup="menu"
+              aria-expanded={toolbarMenu?.kind === 'view'}
+              data-tooltip="Grid, floors, sheet color and turning the view"
+              onClick={(event) => toggleToolbarMenu('view', event.currentTarget)}
+            >
+              View
+            </button>
+          </div>
+          {askBox}
+          </div>
         )}
+        {cableDockShown && doc && (
+          <div className="rs-cables">
+            <CablePanel
+            onHeight={setCableDockHeight}
+            report={patchReport}
+            editable={doc.editable}
+            activeId={activePatchId}
+            onActive={(id, row) => {
+              setActivePatchId(id);
+              // Show the user both ends of the cable on the plan.
+              const ids = [row?.fromId, row?.toId].filter((v): v is number => typeof v === 'number');
+              if (ids.length && planView === 'top') {
+                keepStep.current = true;
+                setSelectionScope(null);
+                setSelectedIds(ids);
+              }
+            }}
+            onReport={setPatchReport}
+            onStatus={(message) => showStatus(message, 3000)}
+            onError={notify}
+            onExportPullSheet={() => void exportPullSheet()}
+            onClose={() => runCommand('view.cable-mode')}
+          />
+          </div>
+        )}
+        {view !== 'plan' && <div className="rs-bottom is-ask-only">{askBox}</div>}
         <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
           {planDock && (
             <div className="panel-tabs" role="tablist" aria-label="Library">
@@ -10938,6 +10916,15 @@ export function App() {
                   </button>
                 );
               })}
+              <button
+                type="button"
+                className="panel-tabs-close"
+                aria-label="Hide library"
+                data-tooltip="Close"
+                onClick={() => runCommand('mode.none')}
+              >
+                <IconClose size={12} />
+              </button>
             </div>
           )}
           <div className="dock-body">
@@ -12023,6 +12010,7 @@ export function App() {
               {planView === '3d' && doc ? (
                 <Suspense fallback={<div className="plan-3d" aria-busy="true" />}>
                   <Plan3DView
+                    insets={canvasInsets}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
                     paper={paper}
@@ -12107,6 +12095,7 @@ export function App() {
                 </Suspense>
               ) : planView !== 'top' && doc ? (
                 <ElevationCanvas
+                  insets={canvasInsets}
                   planView={planView as 'front' | 'side'}
                   focusRequest={focusRequest}
                   paper={paper}
@@ -12128,6 +12117,8 @@ export function App() {
                 />
               ) : (
               <PlanCanvas
+              insets={canvasInsets}
+              zoomSlot={zoomSlot}
               patchLines={patchLines}
               lockedLayers={lockedLayers}
               onLockedClick={showLockedNotice}
@@ -12559,27 +12550,6 @@ export function App() {
               />
               </div>
             </div>
-            {cableMode && (
-              <CablePanel
-                report={patchReport}
-                editable={doc.editable}
-                activeId={activePatchId}
-                onActive={(id, row) => {
-                  setActivePatchId(id);
-                  // Show the user both ends of the cable on the plan.
-                  const ids = [row?.fromId, row?.toId].filter((v): v is number => typeof v === 'number');
-                  if (ids.length && planView === 'top') {
-                    setSelectionScope(null);
-                    setSelectedIds(ids);
-                  }
-                }}
-                onReport={setPatchReport}
-                onStatus={(message) => showStatus(message, 3000)}
-                onError={notify}
-                onExportPullSheet={() => void exportPullSheet()}
-                onClose={() => runCommand('view.cable-mode')}
-              />
-            )}
             </>
           ) : (
             <WelcomeHome
@@ -13726,7 +13696,7 @@ export function App() {
                     selection. With nothing selected it repeated "Nothing
                     selected" above every tab, Layers and Room included, and
                     the Properties tab already says so in its own words. */}
-                {(inspectorShowsTool || selectedIds.length > 0) && (
+                {(inspectorShowsTool || (selectedIds.length > 0 && workTab === 'panes')) && (
                 <div
                   className={`inspector-context${inspectorShowsTool ? ' is-tool-active' : ''}`}
                   aria-live="polite"
@@ -13793,7 +13763,11 @@ export function App() {
                 </div>
                 )}
               </div>
-              {renderPaneColumns()}
+              {renderPaneColumns(
+                <StepPanel title={stepTitle} content={stepView}>
+                  {step === 'check' && <PlanCheckList check={planCheck} onShow={showPlanCheckRow} onFix={(row) => void fixPlanCheckRow(row)} />}
+                </StepPanel>,
+              )}
 
               {paneSlots.properties && paneShown('properties') && createPortal(
                 <>
@@ -16024,8 +15998,8 @@ export function App() {
             at={toolbarMenu.at}
             anchorEl={toolbarMenu.anchor}
             onClose={() => setToolbarMenu(null)}
-            label={toolbarMenu.kind === 'view' ? 'View' : toolbarMenu.kind === 'help' ? 'Help' : 'More'}
-            items={toolbarMenu.kind === 'view' ? viewMenuItems() : toolbarMenu.kind === 'help' ? helpMenuItems() : moreMenuItems()}
+            label={{ view: 'View', help: 'Help', plan: 'Plan', app: 'Menu', snap: 'Snap' }[toolbarMenu.kind]}
+            items={{ view: viewMenuItems, help: helpMenuItems, plan: fileMenuItems, app: appMenuItems, snap: snapMenuItems }[toolbarMenu.kind]()}
           />
         )}
 
@@ -16173,20 +16147,6 @@ export function App() {
           >
             {`${missingLibraryItems} not found · Reload gear`}
           </button>
-        )}
-        {view === 'plan' && doc && (
-          <PlanCheckButton
-            scene={doc.scene}
-            warnings={spaceWarnings}
-            open={spaceWarningsOpen}
-            onOpenChange={setSpaceWarningsOpen}
-            onShow={showPlanCheckRow}
-            onFix={fixPlanCheckRow}
-            onAsk={() => {
-              setSpaceWarningsOpen(false);
-              openAskAi(FIX_PLAN_ASK);
-            }}
-          />
         )}
         {/* Zoom lives on the floating canvas pill, which shows the same number
             and can change it. A second read-only copy here was chrome. */}

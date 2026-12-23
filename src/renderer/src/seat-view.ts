@@ -108,6 +108,8 @@ export interface SeatHost {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   request: () => void;
+  /** True while a picture or video is made: the room sits mid-frame, not beside the panels. */
+  picture?: (on: boolean) => void;
   scene: () => THREE.Scene | null;
   pick: () => THREE.Object3D[];
   /** Walls and other surfaces a measurement can start or end on. */
@@ -868,8 +870,10 @@ export class SeatView {
       this.onFrame = () => {
         this.onFrame = null;
         this.composite(out, 3840);
+        this.host.picture?.(false);
         out.toBlob((b) => (b ? resolve(b) : reject(new Error('the picture could not be made'))), 'image/png');
       };
+      this.host.picture?.(true);
       this.host.request();
     });
   }
@@ -893,6 +897,7 @@ export class SeatView {
     const stopped = new Promise<void>((r) => (rec.onstop = () => r()));
     this.tourStop = false;
     this.set({ recording: true });
+    this.host.picture?.(true);
     this.onFrame = () => this.composite(out, 1920);
     let live = true;
     const pump = () => {
@@ -920,6 +925,7 @@ export class SeatView {
       rec.stop();
       await stopped;
       this.set({ recording: false });
+      this.host.picture?.(false);
     }
     return { blob: new Blob(chunks, { type: type.split(';')[0] }), ext: type.startsWith('video/mp4') ? 'mp4' : 'webm' };
   }

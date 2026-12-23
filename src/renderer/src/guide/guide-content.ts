@@ -3,13 +3,14 @@
  * tool. Pure data so it can be tested without a DOM and reused by the AI
  * drawing assistant (which can read the same steps to explain what it did).
  *
- * Targets are CSS selectors for the control a step talks about. The rail's
- * canvas tools carry a stable `data-tool-id`; workspace buttons are found by
- * their label. A target that is not on screen (no plan open, panel closed)
+ * Targets are CSS selectors for the control a step talks about. Canvas tools
+ * carry a stable `data-tool-id`, step tiles a `data-step`. A tool that sits
+ * behind "More tools" points at that button instead. A target that is not on screen (no plan open, panel closed)
  * simply gets no spotlight: the step text still says where to look.
  */
 
 import type { CommandId } from '../commands.js';
+import type { StepId } from '../shell/steps.js';
 
 /** What the Guide can see about the editor, passed in from App. */
 export interface GuideContext {
@@ -45,9 +46,13 @@ export interface GuideStep {
   done?: (ctx: GuideContext, start: GuideContext) => boolean;
 }
 
+/** The button that opens the tools used less often. */
+export const MORE_TOOLS = '.editor-tool-rail .editor-rail-more';
 export const railTool = (id: string): string => `.editor-tool-rail [data-tool-id="${id}"]`;
-export const railWorkspace = (label: string): string =>
-  `.editor-workspace-actions [aria-label="${label}"]`;
+/** Where to look for a tool: its button, or "More tools" while it is folded away. */
+export const railToolSpot = (id: string): string => `${railTool(id)}, ${MORE_TOOLS}`;
+/** One of the step tiles along the top. */
+export const stepTile = (id: StepId): string => `.rs-steps [data-step="${id}"]`;
 
 const drewSomething = (ctx: GuideContext, start: GuideContext): boolean =>
   ctx.hasDoc && ctx.revision > start.revision;
@@ -80,8 +85,8 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
       'Hold Shift to keep a wall square to the last one.',
       'Room → Edit walls lets you drag, lengthen or curve a wall after.',
     ],
-    target: railWorkspace('Room'),
-    action: { kind: 'click', selector: railWorkspace('Room') },
+    target: stepTile('room'),
+    action: { kind: 'click', selector: stepTile('room') },
     actionLabel: 'Open Room',
     done: (ctx) => ctx.hasRoom,
   },
@@ -91,11 +96,11 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     body: 'Airwalls are straight lines across the room. Pick Line, click where the wall starts and click again where it ends.',
     tips: [
       'Hold Shift for a perfectly straight or 45° line.',
-      'Snap (toolbar) keeps ends on the grid so sections line up. Dragged items also catch on nearby edges, centers, walls and line ends; hold ⌘ (Ctrl on Windows) to drag past them, or Alt to drag freely.',
+      'Snap (bottom bar) keeps ends on the grid so sections line up. Dragged items also catch on nearby edges, centers, walls and line ends; hold ⌘ (Ctrl on Windows) to drag past them, or Alt to drag freely.',
       'Draw one, then ⌘D duplicates it for the next section.',
     ],
     shortcut: 'L',
-    target: railTool('line'),
+    target: railToolSpot('line'),
     action: { kind: 'click', selector: railTool('line') },
     actionLabel: 'Pick Line',
     done: drewSomething,
@@ -105,7 +110,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     title: 'Add doors from the library',
     body: 'Doors, columns and other fixed features come from the asset library. Search "door", pick single or double, then click on a wall to place it.',
     tips: ['With the door selected, ] and [ turn it 90° so it faces into the room.'],
-    target: railWorkspace('Add gear'),
+    target: stepTile('gear'),
     action: { kind: 'command', id: 'insert.open' },
     actionLabel: 'Find a door',
     done: drewSomething,
@@ -116,7 +121,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     body: 'Pick Text and click inside each section to type its letter (A, B, C…). Use the same tool for notes like ceiling heights.',
     tips: ['Change size, color and boldness in Properties after placing.'],
     shortcut: 'T',
-    target: railTool('add-text'),
+    target: railToolSpot('add-text'),
     action: { kind: 'command', id: 'tool.text' },
     actionLabel: 'Pick Text',
     done: drewSomething,
@@ -126,7 +131,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     title: 'Mark fixtures such as chandeliers',
     body: 'Pick Ellipse and click two corners to draw one. Hold Shift for a true circle.',
     tips: ['Select it and press ⌘D to copy it into the next section.'],
-    target: railTool('ellipse'),
+    target: railToolSpot('ellipse'),
     action: { kind: 'click', selector: railTool('ellipse') },
     actionLabel: 'Pick Ellipse',
     done: drewSomething,
@@ -141,7 +146,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
       'Measure (M) checks a distance without drawing anything.',
     ],
     shortcut: 'D',
-    target: railTool('dimension'),
+    target: railToolSpot('dimension'),
     action: { kind: 'command', id: 'tool.dimension' },
     actionLabel: 'Pick Dimension',
     done: drewSomething,
@@ -175,42 +180,45 @@ export interface ToolTourGroup {
 }
 
 /**
- * Every tool, grouped the way the screen is laid out: the workspaces at the
- * top of the left rail, the canvas tools under them, then editing and view
- * commands that live in menus and the command palette.
+ * Every tool, grouped the way the screen is laid out: the steps along the top,
+ * the canvas tools in the bottom bar, then editing and view commands that live
+ * in menus and the command palette.
  */
 export const TOOL_TOUR: ToolTourGroup[] = [
   {
     id: 'workspaces',
-    title: 'Workspaces',
-    blurb: 'The big buttons on the left. Each one opens a panel for a whole job.',
+    title: 'Steps',
+    blurb: 'The tiles along the top. Pick one for its options and a panel for the whole job.',
     tools: [
-      { id: 'files', name: 'Files', what: 'Recent plans, folders and opening files.', shortcut: '⌘B', target: railWorkspace('Files'), action: { kind: 'command', id: 'mode.browse' } },
-      { id: 'assets', name: 'Add gear', what: 'The library of tables, chairs, staging, AV and doors. Search, then click the plan to place.', target: railWorkspace('Add gear'), action: { kind: 'command', id: 'mode.place' } },
-      { id: 'room', name: 'Room', what: 'Draw or reshape the room outline: resize, add cut-outs, curve walls.', shortcut: 'W', target: railWorkspace('Room'), action: { kind: 'click', selector: railWorkspace('Room') } },
-      { id: 'stage', name: 'Stage', what: 'Build a stage from deck sizes with skirting and steps.', target: railWorkspace('Stage'), action: { kind: 'command', id: 'stage.build' } },
-      { id: 'seating', name: 'Seating', what: 'Fill the floor with rounds, theatre or classroom seating from a head count.', target: railWorkspace('Seating'), action: { kind: 'command', id: 'seating.planner' } },
-      { id: 'setup', name: 'Show Setup', what: 'The show brief and a checklist of what the plan still needs.', target: railWorkspace('Show Setup'), action: { kind: 'command', id: 'mode.setup' } },
-      { id: 'properties', name: 'Properties', what: 'Size, color, text style, layer and rotation of whatever is selected.', shortcut: '⌘⇧B', target: railWorkspace('Properties'), action: { kind: 'command', id: 'mode.inspect' } },
-      { id: 'calculate', name: 'Calculate', what: 'Capacity and space maths: how many fit, how much room is left.', target: railWorkspace('Calculate'), action: { kind: 'command', id: 'calc.open' } },
+      { id: 'files', name: 'Plans', what: 'Save, switch and open plans. Your files are here too.', shortcut: '⌘B', target: stepTile('plans'), action: { kind: 'command', id: 'mode.browse' } },
+      { id: 'assets', name: 'Gear', what: 'The library of tables, chairs, staging, AV and doors. Search, then click the plan to place. The gear list and inventory are here too.', target: stepTile('gear'), action: { kind: 'command', id: 'mode.place' } },
+      { id: 'room', name: 'Room', what: 'Draw or reshape the room outline: resize, add cut-outs, curve walls.', shortcut: 'W', target: stepTile('room'), action: { kind: 'click', selector: stepTile('room') } },
+      { id: 'stage', name: 'Stage', what: 'Under Seating. Build a stage from deck sizes with skirting and steps.', target: stepTile('seating'), action: { kind: 'command', id: 'stage.build' } },
+      { id: 'seating', name: 'Seating', what: 'Fill the floor with rounds, theater or classroom seating from a head count.', target: stepTile('seating'), action: { kind: 'command', id: 'seating.planner' } },
+      { id: 'cables', name: 'Cables', what: 'The patch list, and power and signal runs on the plan.', target: stepTile('cables'), action: { kind: 'click', selector: stepTile('cables') } },
+      { id: 'check', name: 'Check', what: 'What needs a look, with a fix where there is one.', target: stepTile('check'), action: { kind: 'click', selector: stepTile('check') } },
+      { id: 'paperwork', name: 'Paperwork', what: 'PDFs, the crew packet, pull sheet and CAD files.', target: stepTile('paperwork'), action: { kind: 'click', selector: stepTile('paperwork') } },
+      { id: 'setup', name: 'Show setup', what: 'Under Seating. The show brief and a checklist of what the plan still needs.', target: stepTile('seating'), action: { kind: 'command', id: 'mode.setup' } },
+      { id: 'properties', name: 'Properties', what: 'Size, color, text style, layer and rotation of whatever is selected.', shortcut: '⌘⇧B', target: '.rs-title [aria-label$="inspector"]', action: { kind: 'command', id: 'mode.inspect' } },
+      { id: 'calculate', name: 'Calculators', what: 'Under Check. Capacity and space math: how many fit, how much room is left.', target: stepTile('check'), action: { kind: 'command', id: 'calc.open' } },
     ],
   },
   {
     id: 'canvas',
     title: 'Canvas tools',
-    blurb: 'The small grid under "Tools". A tool decides what your next click on the plan does.',
+    blurb: 'In the bottom bar. The three dots show the rest. A tool decides what your next click on the plan does.',
     tools: [
-      { id: 'select', name: 'Select / move', what: 'Click to select, drag to move, drag a box to select many. Shift-click adds.', shortcut: 'Esc', target: railTool('select'), action: { kind: 'command', id: 'tool.select' } },
-      { id: 'direct-select', name: 'Edit points', what: 'Drag the individual corners and curve handles of a shape or wall.', shortcut: 'A', target: railTool('direct-select'), action: { kind: 'click', selector: railTool('direct-select') } },
-      { id: 'hand', name: 'Pan canvas', what: 'Drag to move around the plan. Space held down does the same.', shortcut: 'H', target: railTool('hand'), action: { kind: 'command', id: 'tool.hand' } },
-      { id: 'line', name: 'Line', what: 'Two clicks draw a line: airwalls, soffits, leader lines.', target: railTool('line'), action: { kind: 'click', selector: railTool('line') } },
-      { id: 'rect', name: 'Rectangle', what: 'Two corners draw a box. Shift makes a square.', target: railTool('rect'), action: { kind: 'click', selector: railTool('rect') } },
-      { id: 'ellipse', name: 'Ellipse', what: 'Two corners draw an oval. Shift makes a circle.', target: railTool('ellipse'), action: { kind: 'click', selector: railTool('ellipse') } },
-      { id: 'text', name: 'Text', what: 'Click to type a label or note anywhere on the plan.', shortcut: 'T', target: railTool('add-text'), action: { kind: 'command', id: 'tool.text' } },
-      { id: 'power', name: 'Power run', what: 'Click along a route to lay a power cable and get its length.', target: railTool('power-cable'), action: { kind: 'click', selector: railTool('power-cable') } },
-      { id: 'signal', name: 'Signal run', what: 'Same as Power run, for audio, video and data cable.', target: railTool('signal-cable'), action: { kind: 'click', selector: railTool('signal-cable') } },
-      { id: 'measure', name: 'Measure', what: 'Click two points to read a distance. Nothing is added to the plan.', shortcut: 'M', target: railTool('measure'), action: { kind: 'command', id: 'tool.measure' } },
-      { id: 'dimension', name: 'Dimension', what: 'Click two points to add a dimension line that prints with the plan.', shortcut: 'D', target: railTool('dimension'), action: { kind: 'command', id: 'tool.dimension' } },
+      { id: 'select', name: 'Select / move', what: 'Click to select, drag to move, drag a box to select many. Shift-click adds.', shortcut: 'Esc', target: railToolSpot('select'), action: { kind: 'command', id: 'tool.select' } },
+      { id: 'direct-select', name: 'Edit points', what: 'Drag the individual corners and curve handles of a shape or wall.', shortcut: 'A', target: railToolSpot('direct-select'), action: { kind: 'click', selector: railTool('direct-select') } },
+      { id: 'hand', name: 'Pan canvas', what: 'Drag to move around the plan. Space held down does the same.', shortcut: 'H', target: railToolSpot('hand'), action: { kind: 'command', id: 'tool.hand' } },
+      { id: 'line', name: 'Line', what: 'Two clicks draw a line: airwalls, soffits, leader lines.', target: railToolSpot('line'), action: { kind: 'click', selector: railTool('line') } },
+      { id: 'rect', name: 'Rectangle', what: 'Two corners draw a box. Shift makes a square.', target: railToolSpot('rect'), action: { kind: 'click', selector: railTool('rect') } },
+      { id: 'ellipse', name: 'Ellipse', what: 'Two corners draw an oval. Shift makes a circle.', target: railToolSpot('ellipse'), action: { kind: 'click', selector: railTool('ellipse') } },
+      { id: 'text', name: 'Text', what: 'Click to type a label or note anywhere on the plan.', shortcut: 'T', target: railToolSpot('add-text'), action: { kind: 'command', id: 'tool.text' } },
+      { id: 'power', name: 'Power run', what: 'Click along a route to lay a power cable and get its length.', target: railToolSpot('power-cable'), action: { kind: 'click', selector: railTool('power-cable') } },
+      { id: 'signal', name: 'Signal run', what: 'Same as Power run, for audio, video and data cable.', target: railToolSpot('signal-cable'), action: { kind: 'click', selector: railTool('signal-cable') } },
+      { id: 'measure', name: 'Measure', what: 'Click two points to read a distance. Nothing is added to the plan.', shortcut: 'M', target: railToolSpot('measure'), action: { kind: 'command', id: 'tool.measure' } },
+      { id: 'dimension', name: 'Dimension', what: 'Click two points to add a dimension line that prints with the plan.', shortcut: 'D', target: railToolSpot('dimension'), action: { kind: 'command', id: 'tool.dimension' } },
     ],
   },
   {

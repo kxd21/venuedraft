@@ -76,7 +76,20 @@ function stop() {
 function ensureDisplay() {
   if (process.platform !== 'linux' || process.env.DISPLAY) return;
   const socket = `/tmp/.X11-unix/X${DISPLAY.replace(':', '')}`;
-  if (existsSync(socket)) return;
+  const lock = `/tmp/.X${DISPLAY.replace(':', '')}-lock`;
+  if (existsSync(socket)) {
+    // A display that was killed leaves its socket behind. Only trust one whose owner still runs.
+    let owner = 0;
+    try {
+      owner = Number(readFileSync(lock, 'utf8').trim());
+      process.kill(owner, 0);
+      return;
+    } catch (error) {
+      if (!owner || error.code !== 'ESRCH') return;
+      rmSync(socket, { force: true });
+      rmSync(lock, { force: true });
+    }
+  }
   const xvfb = spawn('Xvfb', [DISPLAY, '-screen', '0', '1920x1200x24', '-nolisten', 'tcp'], { detached: true, stdio: 'ignore' });
   xvfb.unref();
   for (let i = 0; i < 50 && !existsSync(socket); i++) execSync('sleep 0.1');
