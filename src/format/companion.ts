@@ -39,6 +39,7 @@ import { parsePins, parseSavedViews, type SavedPin, type SavedView } from './sav
 import type { SeatingStyle } from './seating-plan.js';
 import type { Rail, Ramp, StageBuild, StageLevel, Stair, StairEdge } from './stage.js';
 import type { UnitSystem } from './units.js';
+import { parsePatchList, type PatchList } from './patch.js';
 import { cleanSets } from './sets.js';
 import { parseFloors, type Floor } from './floors.js';
 
@@ -165,6 +166,8 @@ export interface CompanionDocument {
   savedViews?: SavedView[];
   /** Measurements kept on screen in the 3D view. */
   seatPins?: SavedPin[];
+  /** Cable mode's patch list: which cable goes from which output to which input. */
+  patches?: PatchList;
   /** Levels of a multi-floor plan (floors.ts); items say theirs in overrides. */
   floors?: Floor[];
   /**
@@ -681,6 +684,7 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
   const seating = parseCompanionSeating(value.seating);
   // Absent on every plan predating the brief, which must still open.
   const showBrief = parseShowBrief(value.showBrief);
+  const patches = parsePatchList(value.patches);
   let savedViews = parseSavedViews(value.savedViews);
   let seatPins = parsePins(value.seatPins);
   if (value.world3d !== WORLD3D && (savedViews.length || seatPins.length)) {
@@ -708,6 +712,7 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
     ...(showBrief ? { showBrief } : {}),
     ...(savedViews.length ? { savedViews } : {}),
     ...(seatPins.length ? { seatPins } : {}),
+    ...(patches ? { patches } : {}),
     ...(floors.length ? { floors } : {}),
     ...(savedViews.length || seatPins.length ? { world3d: WORLD3D } : {}),
   };

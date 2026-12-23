@@ -182,6 +182,8 @@ interface Props {
   placeOnParentId?: number | null;
   /** Items with an overload or a clash (status bar warnings): drawn with a red outline. */
   warningIds?: number[];
+  /** Cable mode: a line per pair of patched gear, colored by cable type. */
+  patchLines?: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean; route: number[] | null }>;
   placeOnLabel?: string | null;
   /** Linked stack set for the current selection (parent + children). */
   stackSet?: Array<{ id: number; name: string; elevation: number; kind: string }> | null;
@@ -468,6 +470,7 @@ export function PlanCanvas({
   showStackPeek = true,
   placeOnParentId = null,
   warningIds,
+  patchLines,
   placeOnLabel = null,
   stackSet = null,
   onMoveSelection,
@@ -873,6 +876,7 @@ export function PlanCanvas({
     }
     return result;
   }, [prepared, visibleLayers]);
+
 
   /**
    * Walls, free lines and dimension ends a drag or a drawing click can snap
@@ -1665,6 +1669,7 @@ export function PlanCanvas({
 
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
+    if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view);
 
     // One editable object in select mode gets the real transform frame; every
     // other case keeps the plain highlight.
@@ -2031,6 +2036,7 @@ export function PlanCanvas({
     placeOnParentId,
     placeOnLabel,
     warningIds,
+    patchLines,
     stackSet,
     showStackPeek,
     handlesLive,
@@ -4245,6 +4251,131 @@ function drawTransformFrame(
     ctx.textBaseline = 'middle';
     ctx.textAlign = 'left';
     ctx.fillText(label, chipX + 7, chipY + chipH / 2);
+  }
+  ctx.restore();
+}
+
+/**
+ * Cable mode: each cable along the run the app worked out for it
+ * (format/patch-routes.ts): square to the room, round gear and seating,
+ * bundled into shared runs. Where several types share a run they sit side by
+ * side in fixed lanes, one per color. A count shows where several cables share
+ * one pair of gear.
+ */
+function drawPatchLines(
+  ctx: CanvasRenderingContext2D,
+  bounds: Map<number, { minX: number; minY: number; maxX: number; maxY: number }>,
+  lines: Array<{ fromId: number; toId: number; color: string; count: number; active: boolean; route: number[] | null }>,
+  view: View,
+): void {
+  const centre = (id: number) => {
+    const b = bounds.get(id);
+    return b ? { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 } : null;
+  };
+  const pathOf = (line: (typeof lines)[number]): Array<{ x: number; y: number }> | null => {
+    if (line.route && line.route.length >= 4) {
+      const out: Array<{ x: number; y: number }> = [];
+      for (let i = 0; i + 1 < line.route.length; i += 2) out.push({ x: line.route[i]!, y: line.route[i + 1]! });
+      return out;
+    }
+    const a = centre(line.fromId);
+    const b = centre(line.toId);
+    return a && b ? [a, b] : null;
+  };
+  const routes = new Map(lines.map((line) => [line, pathOf(line)] as const));
+  const LANE = 3;
+  const toScreen = (p: { x: number; y: number }) => ({ x: p.x * view.scale + view.offsetX, y: screenY(view, p.y) });
+
+  // Lanes: runs on the same street (same x for uprights, same y for
+  // crossings) get one lane per color, centered on the street.
+  const segKey = (p: { x: number; y: number }, q: { x: number; y: number }) =>
+    Math.abs(p.x - q.x) < 1e-6 ? `v${Math.round(p.x)}` : Math.abs(p.y - q.y) < 1e-6 ? `h${Math.round(p.y)}` : '';
+  const colorsOn = new Map<string, string[]>();
+  for (const line of lines) {
+    const path = routes.get(line);
+    if (!path) continue;
+    for (let i = 1; i < path.length; i++) {
+      const key = segKey(path[i - 1]!, path[i]!);
+      if (!key) continue;
+      const list = colorsOn.get(key) ?? [];
+      if (!list.includes(line.color)) list.push(line.color);
+      colorsOn.set(key, list);
+    }
+  }
+  for (const list of colorsOn.values()) list.sort();
+  const lane = (key: string, color: string) => {
+    const list = colorsOn.get(key);
+    if (!list || list.length < 2) return 0;
+    return (list.indexOf(color) - (list.length - 1) / 2) * LANE;
+  };
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const ordered = [...lines].sort((p, q) => Number(p.active) - Number(q.active));
+  for (const line of ordered) {
+    const path = routes.get(line);
+    if (!path || path.length < 2) continue;
+    const c = line.color;
+    // Offset each leg sideways by its lane; corners take both offsets.
+    const legs = path.slice(1).map((q, i) => {
+      const p = path[i]!;
+      const key = segKey(p, q);
+      return { vertical: key.startsWith('v'), off: key ? lane(key, c) : 0 };
+    });
+    const pts = path.map((p, i) => {
+      const s = toScreen(p);
+      const before = legs[i - 1];
+      const after = legs[i];
+      for (const leg of [before, after]) {
+        if (!leg) continue;
+        if (leg.vertical) s.x += leg.off;
+        else s.y += leg.off;
+      }
+      return s;
+    });
+    ctx.globalAlpha = line.active ? 1 : 0.8;
+    ctx.strokeStyle = c;
+    ctx.lineWidth = line.active ? 3.5 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(pts[0]!.x, pts[0]!.y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const p = pts[i]!;
+      const next = pts[i + 1]!;
+      const prev = pts[i - 1]!;
+      const room = Math.min(Math.hypot(p.x - prev.x, p.y - prev.y), Math.hypot(next.x - p.x, next.y - p.y)) / 2;
+      ctx.arcTo(p.x, p.y, next.x, next.y, Math.min(6, room));
+    }
+    const last = pts[pts.length - 1]!;
+    ctx.lineTo(last.x, last.y);
+    ctx.stroke();
+    ctx.fillStyle = c;
+    for (const p of [pts[0]!, last]) {
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, line.active ? 4 : 2.25, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (line.count > 1) {
+      // On the run's longest leg, where it is easiest to read.
+      let best = 0;
+      for (let i = 1; i < pts.length - 1; i++) {
+        const len = Math.hypot(pts[i + 1]!.x - pts[i]!.x, pts[i + 1]!.y - pts[i]!.y);
+        if (len > Math.hypot(pts[best + 1]!.x - pts[best]!.x, pts[best + 1]!.y - pts[best]!.y)) best = i;
+      }
+      const mx = (pts[best]!.x + pts[best + 1]!.x) / 2;
+      const my = (pts[best]!.y + pts[best + 1]!.y) / 2;
+      const text = `×${line.count}`;
+      ctx.font = '600 10px -apple-system, "Segoe UI", system-ui, sans-serif';
+      const w = ctx.measureText(text).width + 8;
+      ctx.globalAlpha = 1;
+      ctx.beginPath();
+      ctx.roundRect(mx - w / 2, my - 7, w, 14, 7);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(text, mx, my + 0.5);
+    }
   }
   ctx.restore();
 }
