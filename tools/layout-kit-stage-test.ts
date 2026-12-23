@@ -12,7 +12,12 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { isLayoutRecipe, type LayoutRecipe } from '../src/inventory/layout-recipe.js';
+import { UNITS_PER_FOOT } from '../src/format/constants.js';
+import { createBlankPlan } from '../src/format/blank.js';
+import { indexDocument } from '../src/format/edit.js';
+import { loadBuffer } from '../src/format/index.js';
+import { addSeating } from '../src/format/seating.js';
+import { isLayoutRecipe, seatingRequestFromBlock, type LayoutRecipe } from '../src/inventory/layout-recipe.js';
 
 const FIXTURES = join(dirname(fileURLToPath(import.meta.url)), 'fixtures');
 /** Chair depth plus a little push-back room, beyond the table edge. */
@@ -60,6 +65,65 @@ for (const file of readdirSync(FIXTURES).filter((f) => f.endsWith('-layout-recip
     }
     check(`stage ${i + 1} clear of round tables and their chairs`, !clashes.length, clashes.join(' '));
   }
+}
+
+/** Which way a row block's chairs look, plan axes (y up the page, 0 degrees looks up). */
+const look = (r: { angle?: number; faceDown?: boolean }): [number, number] => {
+  const a = ((r.angle ?? 0) * Math.PI) / 180 + (r.faceDown ? Math.PI : 0);
+  return [-Math.sin(a), Math.cos(a)];
+};
+
+console.log('\nchairs look at the stage\n');
+for (const file of readdirSync(FIXTURES).filter((f) => f.endsWith('-layout-recipe.json')).sort()) {
+  const recipe = JSON.parse(readFileSync(join(FIXTURES, file), 'utf8')) as LayoutRecipe;
+  if (!isLayoutRecipe(recipe)) continue;
+  const stage = recipe.stage?.[0];
+  const front = stage
+    ? { x: stage.xFt + stage.widthFt / 2, y: stage.yFt + (stage.depthFt + (stage.back?.depthFt ?? 0)) / 2 }
+    : { x: 0, y: -(recipe.room?.depthFt ?? 0) / 2 };
+  const away = recipe.seating.filter((block) => {
+    if (block.kind === 'round') return false;
+    const [lx, ly] = look(seatingRequestFromBlock(block, 0, 0, stage));
+    return lx * (front.x - block.xFt) + ly * (front.y - block.yFt) <= 0;
+  });
+  check(file, !away.length, `${away.length} of ${recipe.seating.length} blocks look away`);
+}
+
+{
+  const bank = { xFt: 0, yFt: 0, chair: 'Chair', table: 'Classroom', kind: 'schoolroom' as const, rows: 1, perRow: 1, expectCount: 1 };
+  const deck = { xFt: -8, widthFt: 16, depthFt: 8 };
+  const top = seatingRequestFromBlock(bank, 0, 0, { ...deck, yFt: 20 });
+  const bottom = seatingRequestFromBlock(bank, 0, 0, { ...deck, yFt: -28 });
+  check('a stage at the top of the page turns the same rows up', look(top)[1] > 0 && look(bottom)[1] < 0);
+  for (const [name, request] of [['up', top], ['down', bottom]] as const) {
+    const blank = createBlankPlan({ room: { width: 60 * UNITS_PER_FOOT, depth: 60 * UNITS_PER_FOOT } });
+    const doc = loadBuffer(blank.file!, 'classroom.rv4').document;
+    const size = { width: 1.7 * UNITS_PER_FOOT, height: 1.9 * UNITS_PER_FOOT };
+    const placed = addSeating(doc, indexDocument(doc), {
+      ...request,
+      chairSize: size,
+      tableSize: { width: 6 * UNITS_PER_FOOT, height: 1.5 * UNITS_PER_FOOT },
+    });
+    const y = (id: number | undefined): number => {
+      const b = indexDocument(doc).byId.get(id!)!.bounds;
+      return (b.top + b.bottom) / 2;
+    };
+    const [table, chair] = placed.created ?? [];
+    check(`classroom chairs facing ${name} have their table in front`, placed.ok && (y(table) - y(chair)) * look(request)[1] > 0, placed.reason);
+  }
+}
+
+{
+  // Every chair is copied from the first, which is already turned.
+  const blank = createBlankPlan({ room: { width: 60 * UNITS_PER_FOOT, depth: 60 * UNITS_PER_FOOT } });
+  const doc = loadBuffer(blank.file!, 'bank.rv4').document;
+  const placed = addSeating(doc, indexDocument(doc), {
+    kind: 'theatre', x: 0, y: 0, chair: 'Chair', angle: 20, faceDown: true, rows: 2, perRow: 4,
+    chairSize: { width: 1.7 * UNITS_PER_FOOT, height: 1.9 * UNITS_PER_FOOT },
+  });
+  const nodes = indexDocument(doc).byId;
+  const turns = (placed.created ?? []).map((id) => Math.round(((-(nodes.get(id)?.angle ?? 0) * 180) / Math.PI + 720) % 360));
+  check('every chair in a turned bank is turned once', turns.length === 8 && turns.every((t) => t === 200), turns.join(' '));
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -47,6 +47,8 @@ export const CHANGELOG: ReleaseEntry[] = [
       { kind: 'improved', text: 'Fix this show turns those drawings round in plans that already use them.' },
       { kind: 'fixed', text: 'Drape beside a wall, stage or screen is no longer flagged as standing alone, and gear on a stage no longer counts as a clash.' },
       { kind: 'fixed', text: 'Drape named with its height is that tall in sightline and space checks.' },
+      { kind: 'fixed', text: 'Chairs in templates face the stage, and classroom chairs face their tables.' },
+      { kind: 'fixed', text: 'A copy of gear that is already turned no longer comes out turned twice.' },
       { kind: 'fixed', text: 'New plans with accents or symbols in the name open again.' },
     ],
   },

@@ -611,6 +611,21 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     }
   }
 
+  // A stage's steps are one item, so with steps at both ends their box covers
+  // the whole deck. Gear standing on that deck is not in the steps.
+  const onDeckOf = (stairs: SpatialItem, id: number): boolean =>
+    items.some(
+      (deck) =>
+        deck.category === 'riser' &&
+        stairs.name === `Stairs · ${deck.name}` &&
+        carried.get(deck.id)?.some(({ item }) => item.id === id),
+    );
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (let i = conflicts.length - 1; i >= 0; i--) {
+    const { a, b } = conflicts[i]!;
+    if (onDeckOf(byId.get(a)!, b) || onDeckOf(byId.get(b)!, a)) conflicts.splice(i, 1);
+  }
+
   // Gear hung from truss is held by the truss, not by a lift it happens to be over.
   const onTruss = new Set<number>();
   for (const support of items) {

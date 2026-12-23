@@ -124,6 +124,16 @@ check('the columns of a curved LED wall, and a wing meeting a flat wall, are not
 report = spatialCheck([box("White Carpet (12' X 32')", undefined, 0, 0, 32, 12, 2, 2.1), box('Barstool', 'chair', 5, 5, 1.5, 1.5, 2, 5)]);
 check('gear standing on carpet is not a clash', report.conflicts.length === 0, report.conflicts);
 
+// One stairs item with steps at both ends of a deck.
+{
+  const deck = box("Stage 32' x 14' x 24\"", 'riser', 3, 0, 32, 14, 0, 2);
+  const steps = box("Stairs · Stage 32' x 14' x 24\"", 'stairs', 0, 5, 38, 4, 0, 2);
+  const podium = box('Podium/Lectern', 'podium', 28, 6, 2, 2, 0, 3.8);
+  const beside = box('Podium/Lectern', 'podium', 0.5, 6, 2, 2, 0, 3.8);
+  check('a podium on the deck is not in the steps at its ends', spatialCheck([deck, steps, podium]).conflicts.length === 0, spatialCheck([deck, steps, podium]).conflicts);
+  check('a podium on the steps still clashes', spatialCheck([deck, steps, beside]).conflicts.length === 1);
+}
+
 // A drape wing at 45 degrees: its axis box covers a light standing clear of it.
 {
   const wing = box("White Drape 30'H x 10'W", 'drape', 0, 0, 7.1, 7.1, 0, 30);

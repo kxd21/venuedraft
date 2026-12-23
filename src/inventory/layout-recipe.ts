@@ -38,6 +38,7 @@ export interface LayoutRecipeSeatingBlock {
   /** Block centre in feet. */
   xFt: number;
   yFt: number;
+  /** Turns the rows. The chairs in them always look at the stage, whichever end it is. */
   angleDeg?: number;
   /**
    * Stamp kind. Defaults to theatre (row banks).
@@ -301,10 +302,28 @@ export function validateLayoutRecipe(
   return { ok: true };
 }
 
+/**
+ * Whether a row block looks down the page to see the stage.
+ *
+ * Chairs at 0 degrees face up the page, but a recipe's stage is usually at the
+ * bottom, so taking the block angle as the chair angle sat every audience with
+ * its back to the show. The recipe's first stage is the main one. With no
+ * stage, the front of the room is the bottom of the page.
+ */
+function looksDown(block: LayoutRecipeSeatingBlock, stage: LayoutRecipeStage | undefined): boolean {
+  if (!stage) return true;
+  const turn = ((block.angleDeg ?? 0) * Math.PI) / 180;
+  const depth = stage.depthFt + (stage.back?.depthFt ?? 0);
+  const dx = stage.xFt + stage.widthFt / 2 - block.xFt;
+  const dy = stage.yFt + depth / 2 - block.yFt;
+  return -dx * Math.sin(turn) + dy * Math.cos(turn) < 0;
+}
+
 export function seatingRequestFromBlock(
   block: LayoutRecipeSeatingBlock,
   x: number,
   y: number,
+  stage?: LayoutRecipeStage,
 ): SeatingRequest {
   const kind = block.kind ?? 'theatre';
   return {
@@ -315,6 +334,7 @@ export function seatingRequestFromBlock(
     table: block.table,
     seats: block.seats,
     angle: block.angleDeg,
+    faceDown: looksDown(block, stage),
     seatSpacing: (block.seatSpacingFt ?? 2) * UNITS_PER_FOOT,
     rowSpacing: (block.rowSpacingFt ?? (kind === 'schoolroom' ? 5 : 3)) * UNITS_PER_FOOT,
     rowLengths: block.rowLengths,
@@ -341,6 +361,7 @@ export function applyLayoutRecipeSeating(
       block,
       block.xFt * UNITS_PER_FOOT,
       block.yFt * UNITS_PER_FOOT,
+      recipe.stage?.[0],
     );
     const result = addSeating(doc, live, request);
     seating.push(result);

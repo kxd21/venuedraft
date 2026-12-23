@@ -23,13 +23,16 @@
         "depthFt": 12,
         "heightIn": 36
       },
-      "stairs": ["left", "right"]
+      "stairs": [
+        "left",
+        "right"
+      ]
     }
   ],
   "seating": [
     {
-      "xFt": -55,
-      "yFt": -8,
+      "xFt": -56,
+      "yFt": 6,
       "angleDeg": 25,
       "kind": "theatre",
       "chair": "Chair 20.5W X 23.23D",
@@ -41,7 +44,7 @@
     },
     {
       "xFt": 0,
-      "yFt": -5,
+      "yFt": 18,
       "angleDeg": 0,
       "kind": "theatre",
       "chair": "Chair 20.5W X 23.23D",
@@ -52,8 +55,8 @@
       "expectCount": 280
     },
     {
-      "xFt": 55,
-      "yFt": -8,
+      "xFt": 56,
+      "yFt": 6,
       "angleDeg": -25,
       "kind": "theatre",
       "chair": "Chair 20.5W X 23.23D",
@@ -65,19 +68,52 @@
     }
   ],
   "gear": [
-    { "name": "Podium/Lectern", "xFt": 0, "yFt": -40 },
-    { "name": "Speaker", "xFt": -28, "yFt": -36 },
-    { "name": "Speaker", "xFt": 28, "yFt": -36 },
-    { "name": "Mixer", "xFt": 0, "yFt": 42 }
+    {
+      "name": "Podium/Lectern",
+      "xFt": 0,
+      "yFt": -40
+    },
+    {
+      "name": "Speaker",
+      "xFt": -28,
+      "yFt": -36
+    },
+    {
+      "name": "Speaker",
+      "xFt": 28,
+      "yFt": -36
+    },
+    {
+      "name": "Mixer",
+      "xFt": 0,
+      "yFt": 47
+    }
   ],
   "labels": [
-    { "text": "STAGE", "xFt": 0, "yFt": -52 },
-    { "text": "FOH", "xFt": 0, "yFt": 48 },
-    { "text": "BARRICADE", "xFt": 0, "yFt": -32 }
+    {
+      "text": "STAGE",
+      "xFt": 0,
+      "yFt": -52
+    },
+    {
+      "text": "FOH",
+      "xFt": 0,
+      "yFt": 52
+    },
+    {
+      "text": "BARRICADE",
+      "xFt": 0,
+      "yFt": -9
+    }
   ],
   "dimensions": [],
   "expectations": {
     "chairs": 664,
-    "requireGearNames": ["Podium/Lectern", "Speaker", "Mixer", "Chair 20.5W X 23.23D"]
+    "requireGearNames": [
+      "Podium/Lectern",
+      "Speaker",
+      "Mixer",
+      "Chair 20.5W X 23.23D"
+    ]
   }
 }
