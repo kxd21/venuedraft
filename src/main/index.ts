@@ -2533,6 +2533,7 @@ function applyUiScale(win: BrowserWindow): { mode: UiScaleMode; zoom: number; au
   const content = win.getContentBounds();
   const zoom = uiZoomFor(mode, width, height, content.width, content.height);
   if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom);
+  if (process.platform === 'darwin' && planContexts.has(win.webContents.id)) win.setWindowButtonPosition(windowButtonPosition(zoom));
   return { mode, zoom, auto: autoUiScale(width, height) };
 }
 
@@ -5289,6 +5290,15 @@ function disposeLivePlan(): void {
   liveContext = null;
 }
 
+/**
+ * Where the Mac window buttons go: level with the middle of the step tiles,
+ * which start beside them (12 px down, 52 px tall, room.css). The page zooms
+ * with Interface size and the buttons do not, so the middle moves with it.
+ */
+function windowButtonPosition(zoom: number): { x: number; y: number } {
+  return { x: 18, y: Math.round(38 * zoom) - 5 };
+}
+
 function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowConstructorOptions {
   return {
     width: bounds?.width ?? 1440,
@@ -5299,8 +5309,7 @@ function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowC
     backgroundColor: '#141414',
     title: 'VenueDraft',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
-    // Level with the step tiles, which start beside the window buttons (room.css).
-    ...(process.platform === 'darwin' ? { trafficLightPosition: { x: 18, y: 30 } } : {}),
+    ...(process.platform === 'darwin' ? { trafficLightPosition: windowButtonPosition(1) } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
