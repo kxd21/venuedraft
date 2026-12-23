@@ -29,6 +29,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { loadBuffer } from '../format/index.js';
 import { createLabel, createDimension } from '../format/annotate.js';
 import type { IncomingItem, Inventory, InventoryItem } from './model.js';
+import type { PatchList } from '../format/patch.js';
 
 export const LAYOUT_RECIPE_FORMAT = 'groundplan-layout-recipe' as const;
 export const LAYOUT_RECIPE_VERSION = 1 as const;
@@ -108,6 +109,19 @@ export interface LayoutRecipe {
   gear?: LayoutRecipeGear[];
   labels?: LayoutRecipeLabel[];
   dimensions?: LayoutRecipeDimension[];
+  /**
+   * What kind of setup this template is ("Theater", "Classroom", "Banquet"),
+   * for the template library. Free text.
+   */
+  setup?: string;
+  /** One line on what the template is for, shown in the template library. */
+  description?: string;
+  /**
+   * The cable package: the show's patch list (H2R Gear columns), with each
+   * device's area. Applying the template adds it to the plan's patch list, and
+   * the crew packet draws it as signal flow.
+   */
+  cables?: PatchList;
   expectations: {
     chairs: number;
     /** Exact gear names that must resolve (optional presence check). */

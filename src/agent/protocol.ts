@@ -1534,13 +1534,24 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Write the plan to a file without any dialog: pdf (the printed sheet with title block), svg, dxf (for CAD), ' +
       'png (a picture), csv (the item schedule with positions), pull-sheet (CSV of gear to pull, against the stock ' +
-      'owned), hang-plot (CSV of flown items with heights and weights) or report (Markdown: room, seating, gear, ' +
+      'owned), pull-sheet-pdf (the pull sheet in the company layout: job header, QTY / S-QTY to sub-rent, departments, ' +
+      'weight +30%), crew-packet (one PDF: cover, show info, plan, Front/Side, signal flow, patch list, pull sheet; ' +
+      'sections picks parts; show info comes from set_show_info), hang-plot (CSV of flown items with heights and weights) or report (Markdown: room, seating, gear, ' +
       'load, sight lines). Layers that are hidden or left off printing are left out of pictures. ' +
       'path is the full file path to write; ask the user where if they did not say.',
     inputSchema: {
       type: 'object',
       properties: {
-        format: { type: 'string', enum: ['pdf', 'svg', 'dxf', 'png', 'csv', 'pull-sheet', 'hang-plot', 'report'] },
+        format: {
+          type: 'string',
+          enum: ['pdf', 'svg', 'dxf', 'png', 'csv', 'pull-sheet', 'pull-sheet-pdf', 'crew-packet', 'hang-plot', 'report'],
+        },
+        sections: {
+          type: 'array',
+          items: { type: 'string', enum: ['cover', 'info', 'plan', 'elevations', 'signal-flow', 'patch', 'pull-sheet'] },
+          description: 'crew-packet: only these parts (default all that have content)',
+        },
+        company: str('pull-sheet-pdf / crew-packet: company name for the header (remembered)'),
         path: str('Full path of the file to write; the extension is added if missing'),
         scale: str('pdf/svg: drawing scale, e.g. "1/8" (1/8in = 1ft), "1/4", "1/16", or "fit"'),
         paper: str('pdf/svg: Letter, Legal, Tabloid, ARCH C, ARCH D, A4, A3 … (default: the plan\'s print setting)'),
@@ -1791,21 +1802,22 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'layout_kits',
     description:
-      'Saved layouts (kits): a whole room setup of stage, seating, gear and notes that can be dropped into any plan. ' +
-      'action "list" shows the kits and, when a plan is open, the suggested one for its brief and room, "apply" builds one into the open plan (fitted to the room; set replaceSeating / ' +
-      'replaceGear to clear what is there first), "save" saves the open plan as a kit named name.',
+      'Templates (layout kits): a whole room setup of stage, seating, gear, notes and an optional cable package (patch list) that can be dropped into any plan. ' +
+      'action "list" shows them with their setup (Theater, Classroom, Banquet, General Session), counts and cables, and, when a plan is open, the suggested one for its brief and room; ' +
+      '"apply" builds one into the open plan (fitted to the room; set replaceSeating / replaceGear to clear what is there first; its cables join the patch list unless include leaves out "cables"); ' +
+      '"save" saves the open plan, with its patch list, as a template named name; "delete" moves one of the user\'s own templates (id) to the Trash (ask the user first).',
     inputSchema: {
       type: 'object',
       properties: {
-        action: { type: 'string', enum: ['list', 'apply', 'save'] },
-        id: str('Kit id from list, to apply'),
+        action: { type: 'string', enum: ['list', 'apply', 'save', 'delete'] },
+        id: str('Template id from list, to apply or delete'),
         name: str('Name for the kit when saving'),
         replaceSeating: { type: 'boolean', description: 'apply: remove the plan\'s seating first' },
         replaceGear: { type: 'boolean', description: 'apply: remove the plan\'s gear first' },
         include: {
           type: 'array',
-          items: { type: 'string', enum: ['stage', 'seating', 'gear', 'notes'] },
-          description: 'apply: only these parts of the kit (default all)',
+          items: { type: 'string', enum: ['stage', 'seating', 'gear', 'notes', 'cables'] },
+          description: 'apply: only these parts of the template (default all; cables = its cable package)',
         },
       },
       required: ['action'],

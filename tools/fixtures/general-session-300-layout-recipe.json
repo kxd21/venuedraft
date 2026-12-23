@@ -1,0 +1,474 @@
+{
+  "format": "groundplan-layout-recipe",
+  "version": 1,
+  "setup": "General Session",
+  "description": "General session for 300: stage, two screens, IMAG cameras, FOH and video world.",
+  "identity": {
+    "event": "General Session · Theater 300",
+    "venue": "Ballroom",
+    "roomLabel": "90' × 70'",
+    "capacityGuests": 300
+  },
+  "room": {
+    "widthFt": 90,
+    "depthFt": 70
+  },
+  "stage": [
+    {
+      "xFt": -16,
+      "yFt": -35,
+      "widthFt": 32,
+      "depthFt": 12,
+      "heightIn": 24,
+      "stairs": [
+        "left",
+        "right"
+      ]
+    }
+  ],
+  "seating": [
+    {
+      "xFt": -16.5,
+      "yFt": 2.5,
+      "angleDeg": 0,
+      "chair": "Chair 20.5W X 23.23D",
+      "seatSpacingFt": 1.79,
+      "rowSpacingFt": 3.5,
+      "rows": 10,
+      "perRow": 15,
+      "expectCount": 150
+    },
+    {
+      "xFt": 16.5,
+      "yFt": 2.5,
+      "angleDeg": 0,
+      "chair": "Chair 20.5W X 23.23D",
+      "seatSpacingFt": 1.79,
+      "rowSpacingFt": 3.5,
+      "rows": 10,
+      "perRow": 15,
+      "expectCount": 150
+    }
+  ],
+  "gear": [
+    {
+      "name": "Podium/Lectern",
+      "xFt": 11,
+      "yFt": -27
+    },
+    {
+      "name": "Speaker",
+      "xFt": -19,
+      "yFt": -25
+    },
+    {
+      "name": "Speaker",
+      "xFt": 19,
+      "yFt": -25
+    },
+    {
+      "name": "Confidence Monitor - 21\"",
+      "xFt": -4,
+      "yFt": -21.5
+    },
+    {
+      "name": "Confidence Monitor - 21\"",
+      "xFt": 4,
+      "yFt": -21.5
+    },
+    {
+      "name": "Camera",
+      "xFt": -6,
+      "yFt": 24
+    },
+    {
+      "name": "Camera",
+      "xFt": 6,
+      "yFt": 24
+    },
+    {
+      "name": "Mixer",
+      "xFt": 0,
+      "yFt": 29
+    }
+  ],
+  "labels": [
+    {
+      "text": "SCREEN L",
+      "xFt": -30,
+      "yFt": -31
+    },
+    {
+      "text": "SCREEN R",
+      "xFt": 30,
+      "yFt": -31
+    },
+    {
+      "text": "STAGE",
+      "xFt": 0,
+      "yFt": -30
+    },
+    {
+      "text": "CAMERA RISER",
+      "xFt": 0,
+      "yFt": 22
+    },
+    {
+      "text": "FOH",
+      "xFt": 0,
+      "yFt": 31.5
+    },
+    {
+      "text": "VIDEO WORLD",
+      "xFt": -36,
+      "yFt": 31
+    },
+    {
+      "text": "300 Chairs",
+      "xFt": 36,
+      "yFt": 31
+    }
+  ],
+  "dimensions": [],
+  "cables": {
+    "cables": [
+      {
+        "id": "pmxzaf8m12nc3",
+        "type": "HDMI",
+        "from": {
+          "item": "Keynote Main",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator MD-HX 1",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "pmxzaf8m12ooc",
+        "type": "HDMI",
+        "from": {
+          "item": "Keynote Backup",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator MD-HX 2",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "pmxzaf8m12ppy",
+        "type": "HDMI",
+        "from": {
+          "item": "Playback PC",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Decimator MD-HX 3",
+          "port": "In HDMI"
+        }
+      },
+      {
+        "id": "pmxzaf8m12qzy",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator MD-HX 1",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "pmxzaf8m12rg7",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator MD-HX 2",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 2"
+        }
+      },
+      {
+        "id": "pmxzaf8m12s5a",
+        "type": "SDI",
+        "from": {
+          "item": "Decimator MD-HX 3",
+          "port": "Out SDI 1"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 3"
+        }
+      },
+      {
+        "id": "pmxzaf8m12tdt",
+        "type": "SDI",
+        "from": {
+          "item": "Camera 1",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 4"
+        }
+      },
+      {
+        "id": "pmxzaf8m12udn",
+        "type": "SDI",
+        "from": {
+          "item": "Camera 2",
+          "port": "SDI"
+        },
+        "to": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "In 5"
+        }
+      },
+      {
+        "id": "pmxzaf8m12vkb",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "AUX 1"
+        },
+        "to": {
+          "item": "Projector L",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "pmxzaf8m12wn2",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "AUX 2"
+        },
+        "to": {
+          "item": "Projector R",
+          "port": "SDI"
+        }
+      },
+      {
+        "id": "pmxzaf8m12xqn",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "AUX 3"
+        },
+        "to": {
+          "item": "Decimator MD-LX",
+          "port": "In SDI"
+        }
+      },
+      {
+        "id": "pmxzaf8m12yyk",
+        "type": "HDMI",
+        "from": {
+          "item": "Decimator MD-LX",
+          "port": "HDMI"
+        },
+        "to": {
+          "item": "Confidence Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "pmxzaf8m12zbs",
+        "type": "SDI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "PGM"
+        },
+        "to": {
+          "item": "HyperDeck",
+          "port": "SDI In"
+        }
+      },
+      {
+        "id": "pmxzaf8m130sb",
+        "type": "HDMI",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "MV 1"
+        },
+        "to": {
+          "item": "Multiview Monitor",
+          "port": "HDMI 1"
+        }
+      },
+      {
+        "id": "pmxzaf8m131pg",
+        "type": "Ethernet",
+        "from": {
+          "item": "ATEM 2 M/E Constellation HD",
+          "port": "Network"
+        },
+        "to": {
+          "item": "Network Switch",
+          "port": "LAN 1"
+        }
+      },
+      {
+        "id": "pmxzaf8m1328i",
+        "type": "Ethernet",
+        "from": {
+          "item": "ATEM Camera Control Panel",
+          "port": "Network"
+        },
+        "to": {
+          "item": "Network Switch",
+          "port": "LAN 2"
+        }
+      },
+      {
+        "id": "pmxzaf8m133x2",
+        "type": "XLR",
+        "from": {
+          "item": "Wireless Receiver",
+          "port": "Out 1"
+        },
+        "to": {
+          "item": "Audio Console",
+          "port": "In 1"
+        }
+      },
+      {
+        "id": "pmxzaf8m13471",
+        "type": "XLR",
+        "from": {
+          "item": "Podium Mic",
+          "port": "XLR"
+        },
+        "to": {
+          "item": "Audio Console",
+          "port": "In 2"
+        }
+      },
+      {
+        "id": "pmxzaf8m1358o",
+        "type": "XLR",
+        "from": {
+          "item": "Audio Console",
+          "port": "Mix L"
+        },
+        "to": {
+          "item": "Speaker L",
+          "port": "In"
+        }
+      },
+      {
+        "id": "pmxzaf8m136wq",
+        "type": "XLR",
+        "from": {
+          "item": "Audio Console",
+          "port": "Mix R"
+        },
+        "to": {
+          "item": "Speaker R",
+          "port": "In"
+        }
+      }
+    ],
+    "devices": [
+      {
+        "name": "Keynote Main",
+        "zone": "Playback"
+      },
+      {
+        "name": "Keynote Backup",
+        "zone": "Playback"
+      },
+      {
+        "name": "Playback PC",
+        "zone": "Playback"
+      },
+      {
+        "name": "Decimator MD-HX 1",
+        "zone": "Playback"
+      },
+      {
+        "name": "Decimator MD-HX 2",
+        "zone": "Playback"
+      },
+      {
+        "name": "Decimator MD-HX 3",
+        "zone": "Playback"
+      },
+      {
+        "name": "Camera 1",
+        "zone": "Cameras"
+      },
+      {
+        "name": "Camera 2",
+        "zone": "Cameras"
+      },
+      {
+        "name": "ATEM 2 M/E Constellation HD",
+        "zone": "Video World"
+      },
+      {
+        "name": "Decimator MD-LX",
+        "zone": "Video World"
+      },
+      {
+        "name": "HyperDeck",
+        "zone": "Video World"
+      },
+      {
+        "name": "Multiview Monitor",
+        "zone": "Video World"
+      },
+      {
+        "name": "Network Switch",
+        "zone": "Video World"
+      },
+      {
+        "name": "ATEM Camera Control Panel",
+        "zone": "Video World"
+      },
+      {
+        "name": "Projector L",
+        "zone": "Projection"
+      },
+      {
+        "name": "Projector R",
+        "zone": "Projection"
+      },
+      {
+        "name": "Confidence Monitor",
+        "zone": "Stage"
+      },
+      {
+        "name": "Podium Mic",
+        "zone": "Stage"
+      },
+      {
+        "name": "Speaker L",
+        "zone": "Stage"
+      },
+      {
+        "name": "Speaker R",
+        "zone": "Stage"
+      },
+      {
+        "name": "Audio Console",
+        "zone": "FOH"
+      },
+      {
+        "name": "Wireless Receiver",
+        "zone": "FOH"
+      }
+    ]
+  },
+  "expectations": {
+    "chairs": 300,
+    "requireGearNames": [
+      "Podium/Lectern",
+      "Chair 20.5W X 23.23D"
+    ]
+  }
+}

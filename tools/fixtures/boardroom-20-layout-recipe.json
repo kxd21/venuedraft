@@ -1,6 +1,7 @@
 {
   "format": "groundplan-layout-recipe",
   "version": 1,
+  "setup": "Boardroom",
   "identity": {
     "event": "Boardroom for 20",
     "venue": "Small meeting suite",

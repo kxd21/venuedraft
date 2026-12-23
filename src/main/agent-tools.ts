@@ -91,6 +91,16 @@ export interface AgentHostContext {
   scheduleCsv?(): Promise<string>;
   /** Pull sheet, hang plot (CSV) or plan report (Markdown), counted against the stock the user owns. */
   paperwork?(kind: 'pull-sheet' | 'hang-plot' | 'report', show?: Record<string, string | undefined>): Promise<string>;
+  /** Crew packet PDF (cover, info, plan, Front/Side, signal flow, patch list, pull sheet). */
+  crewPacket?(request: {
+    sections?: string[];
+    planSvg?: string;
+    elevations?: Array<{ label: string; dataUrl: string }>;
+    company?: string;
+    path: string;
+  }): Promise<{ ok: boolean; reason?: string; path?: string; sections?: string[]; skipped?: Array<{ section: string; reason: string }> }>;
+  /** Pull sheet PDF in the company's standard layout. */
+  pullSheetPdf?(path: string, company?: string): Promise<{ ok: boolean; reason?: string; path?: string; lines?: number }>;
   savePlanAs?(path: string): Promise<{ ok: boolean; reason?: string; path?: string; cancelled?: boolean }>;
   commands?(): Array<{ id: string; title: string; section?: string }>;
   runCommand?(id: string): Promise<{ ok: boolean; reason?: string }>;
@@ -2099,6 +2109,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               },
             };
           }
+          if (args.action === 'delete') {
+            if (typeof args.id !== 'string' || !args.id) throw new Error('id is required: call layout_kits list first');
+            const reply = (await ctx.invoke('plan:delete-layout-kit', args.id)) as { ok: boolean; reason?: string };
+            if (!reply?.ok) throw new Error(reply?.reason ?? 'could not delete the template');
+            return { ok: true, result: { ok: true, deleted: args.id } };
+          }
           needPlan();
           if (args.action === 'save') {
             const name = typeof args.name === 'string' ? args.name.trim() : '';
@@ -2119,10 +2135,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 includeSeating: has('seating'),
                 includeGear: has('gear'),
                 includeAnnotations: has('notes'),
+                includeCables: has('cables'),
               }),
             );
           }
-          throw new Error('action must be list, apply or save');
+          throw new Error('action must be list, apply, save or delete');
         }
 
         case 'edit_gear': {
@@ -2649,8 +2666,34 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             await ctx.writeFile(path, await ctx.paperwork(kind, show));
             return { ok: true, result: { ok: true, path } };
           }
+          if (format === 'pull-sheet-pdf') {
+            if (!ctx.pullSheetPdf) throw new Error('exporting needs the VenueDraft app');
+            const company = typeof args.company === 'string' ? args.company : undefined;
+            const reply = await ctx.pullSheetPdf(ctx.outputPath(args.path, 'pdf'), company);
+            if (!reply.ok) throw new Error(reply.reason ?? 'could not write the pull sheet');
+            return { ok: true, result: reply };
+          }
+          if (format === 'crew-packet') {
+            if (!ctx.crewPacket) throw new Error('exporting needs the VenueDraft app');
+            const path = ctx.outputPath(args.path, 'pdf');
+            const sections = Array.isArray(args.sections) ? args.sections.map(String) : undefined;
+            const want = (s: string) => !sections || sections.includes(s);
+            const drawn = want('plan') ? await ui('drawing.svg', { sheet: true, scale: 'fit' }).catch(() => ({}) as Record<string, unknown>) : {};
+            const elev = want('elevations')
+              ? await ui('elevations.png', {}).catch(() => ({}) as Record<string, unknown>)
+              : {};
+            const reply = await ctx.crewPacket({
+              sections,
+              planSvg: typeof drawn.svg === 'string' ? drawn.svg : undefined,
+              elevations: Array.isArray(elev.views) ? (elev.views as Array<{ label: string; dataUrl: string }>) : undefined,
+              company: typeof args.company === 'string' ? args.company : undefined,
+              path,
+            });
+            if (!reply.ok) throw new Error(reply.reason ?? 'could not write the crew packet');
+            return { ok: true, result: reply };
+          }
           if (!['pdf', 'svg', 'dxf', 'png', 'csv'].includes(format)) {
-            throw new Error('format must be pdf, svg, dxf, png, csv, pull-sheet, hang-plot or report');
+            throw new Error('format must be pdf, svg, dxf, png, csv, pull-sheet, pull-sheet-pdf, crew-packet, hang-plot or report');
           }
           const path = ctx.outputPath(args.path, format);
           if (format === 'dxf') {

@@ -1102,7 +1102,7 @@ export function parseArchive(buf: Buffer, start: number): RVDocument {
   // for a tail that is not a trailer — a shape library ends differently.
   const trailerStrings =
     r.pos < buf.length
-      ? (decodeTrailer(buf, r.pos) ?? harvestStrings(buf, r.pos, buf.length))
+      ? (decodeTrailer(buf, r.pos, false) ?? harvestStrings(buf, r.pos, buf.length))
       : [];
 
   return {

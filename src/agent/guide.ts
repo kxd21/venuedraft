@@ -24,7 +24,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 3. Build with the specific tools, and batch with run_steps (up to 100 calls in one round trip, each still its own Undo).
 4. Look at your work: get_plan_image returns a picture of the drawing. Give region to zoom in and labelIds: true to print ids on every object so you can fix the right one. Do this after every major step; it catches what numbers do not.
 5. Check the numbers: get_report kind "seating" (chairs, tables, target), "counts", "load", "cables", "av", "brief", "allocation" (needs against owned stock).
-6. save_plan when the user is happy (path makes a copy), export_plan for pdf/svg/dxf/png/csv, pull-sheet, hang-plot or report without dialogs.
+6. save_plan when the user is happy (path makes a copy), export_plan for pdf/svg/dxf/png/csv, pull-sheet, pull-sheet-pdf, crew-packet, hang-plot or report without dialogs.
 
 ## Which tool for which job
 - Plans: new_plan, open_plan (list_recent_plans gives paths), save_plan. plan_versions save before a big change so the user can go back; restore brings a snapshot back as one Undo step; rename and delete tidy them.
@@ -36,7 +36,8 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 - Saved seating looks: seating_presets list, or delete one by name.
 - Teaching the user: point them to Help in the title bar (the tour, every tool, keyboard shortcuts, Quick actions, connecting their AI). run_command guide.open opens the tour; help.shortcuts opens the shortcut list.
 - Schedule fields: schedule_field fills purpose, channel, power or notes on an item's schedule row.
-- Layout kits (the app calls them ready-made layouts; the rail's Add gear panel places single pieces): layout_kits list (its suggested kit matches the brief's headcount and layout, else the biggest kit that fits the room), apply {id} builds a saved setup into this room, save {name} keeps this plan's setup for reuse.
+- Templates (layout kits; the app's Templates window, More menu → Templates…): layout_kits list (each has its setup, counts and cables; its suggested kit matches the brief's headcount and layout, else the biggest kit that fits the room), apply {id} builds a saved setup into this room and adds its cable package to the patch list (include without "cables" leaves it out), save {name} keeps this plan's setup and patch list for reuse, delete {id} trashes one of the user's own (ask first). Built-in ones include General Session 300 (stage, two theater banks, cameras, a 20-cable package), Card Party (its H2R cable package), Classroom 96, Banquet 120 and Boardroom 20.
+- Crew packet: export_plan {format: "crew-packet", path} writes one PDF in the shop's show-book order: cover, General Show Info, the plan, Front and Side, the signal flow (drawn in the H2R Gear style from the patch list), the patch list and the pull sheet. sections picks parts (cover, info, plan, elevations, signal-flow, patch, pull-sheet); company prints on the cover and pull sheet. Parts with nothing in them are skipped and listed. export_plan {format: "pull-sheet-pdf"} writes only the pull sheet in the LEMG layout (QTY, S-QTY red when short, Product Name, Part Number, PO#, by department, total weight and +30%). Fill the show brief first (dates, venue, PM) so the header is complete.
 - Plan folders: plan_folders list/create/rename/move/remove, add-current files the open plan; files never leave the disk.
 - Gear inventory: edit_gear add/update/duplicate/remove changes the shop's own list; quantityOwned drives pull sheet shortfalls. Ask before removing.
 - Room: new_plan (rectangle, rounded, circle, L, U), set_room, set_room_outline (any polygon), add_columns, draw_arc for curved walls, dimension_room.

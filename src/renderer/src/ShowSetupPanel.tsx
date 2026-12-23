@@ -55,6 +55,10 @@ export interface ShowKitInfo {
   hasStage?: boolean;
   extentFt?: { width: number; depth: number };
   variantOf?: string;
+  /** Template library: setup kind, one line, and cables in its cable package. */
+  setup?: string;
+  description?: string;
+  cables?: number;
 }
 
 interface Props {
@@ -93,6 +97,8 @@ interface Props {
     parts?: { includeStage?: boolean; includeSeating?: boolean; includeGear?: boolean },
   ) => void;
   onImportKit?: () => void;
+  /** Opens the Templates library. */
+  onBrowseTemplates?: () => void;
   onExportRecipe?: () => void;
   /** Saves the open plan as a layout kit under the name typed in the panel. */
   onSaveAsKit?: (name: string) => void;
@@ -158,6 +164,7 @@ export default function ShowSetupPanel({
   onRefreshKits,
   onApplyKit,
   onImportKit,
+  onBrowseTemplates,
   onExportRecipe,
   onSaveAsKit,
   kitNameSuggestion = '',
@@ -451,6 +458,7 @@ export default function ShowSetupPanel({
               <button type="button" disabled={!editable || !hasRoom || !selectedKit || kitsBusy} onClick={() => selectedKit && onApplyKit?.(selectedKit, { includeStage: false, includeSeating: true, includeGear: false })}>Replace seating</button>
               <button type="button" disabled={!editable || !hasRoom || !selectedKit || kitsBusy} onClick={() => selectedKit && onApplyKit?.(selectedKit, { includeStage: true, includeSeating: false, includeGear: false })}>Add stage only</button>
               <button type="button" disabled={!editable || !hasRoom || kitsBusy} aria-expanded={kitName != null} onClick={() => setKitName((current) => (current == null ? kitNameSuggestion.trim() || 'My layout' : null))}>Save as layout…</button>
+              {onBrowseTemplates && <button type="button" disabled={kitsBusy} onClick={onBrowseTemplates}>Browse templates…</button>}
               <button type="button" disabled={kitsBusy} onClick={() => onImportKit?.()}>Import layout…</button>
               <button type="button" disabled={!hasRoom || kitsBusy} onClick={() => onExportRecipe?.()}>Export recipe…</button>
               <button type="button" disabled={kitsBusy} onClick={() => onRefreshKits?.()}>Refresh layouts</button>

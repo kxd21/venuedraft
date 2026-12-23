@@ -1,0 +1,196 @@
+/* Templates library and Crew packet sheets. Colors come from the design
+   tokens (ui/design.css), so light and dark both work. */
+
+.sheet.crew-packet-sheet {
+  width: min(520px, calc(100vw - 48px));
+}
+
+.crew-packet-parts {
+  margin: var(--ds-space-3, 12px) 0 0;
+  padding: 0;
+  border: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.crew-packet-parts legend {
+  padding: 0;
+  margin-bottom: var(--ds-space-2, 8px);
+  font-size: var(--ds-font-sm, 13px);
+  font-weight: 600;
+  color: var(--ds-fg, inherit);
+}
+
+.crew-packet-parts .check-row,
+.template-detail .check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+.crew-packet-parts .check-row span,
+.template-detail .check-row span {
+  display: grid;
+  gap: 1px;
+}
+
+.crew-packet-parts .check-row strong,
+.template-detail .check-row strong {
+  font-weight: 500;
+  color: var(--ds-fg, inherit);
+}
+
+.crew-packet-parts .check-row small,
+.template-detail .check-row small {
+  color: var(--ds-muted-fg, #6b6b6b);
+  font-size: var(--ds-font-xs, 12px);
+}
+
+.crew-packet-parts .check-row.is-empty {
+  cursor: default;
+  opacity: 0.7;
+}
+
+.crew-packet-actions,
+.template-library-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2, 8px);
+}
+
+.crew-packet-spacer {
+  flex: 1;
+}
+
+.sheet.template-library-sheet {
+  width: min(760px, calc(100vw - 48px));
+}
+
+.template-library-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 280px) 1fr;
+  gap: var(--ds-space-5, 20px);
+  min-height: 340px;
+}
+
+.template-list {
+  display: grid;
+  align-content: start;
+  gap: var(--ds-space-3, 12px);
+  max-height: min(56vh, 520px);
+  overflow-y: auto;
+  padding-right: 4px;
+  border-right: 1px solid var(--ds-border, rgba(0, 0, 0, 0.1));
+}
+
+.template-group {
+  display: grid;
+  gap: 2px;
+}
+
+.template-group h3 {
+  margin: 0 0 4px;
+  font-size: var(--ds-font-xs, 12px);
+  font-weight: 600;
+  color: var(--ds-muted-fg, #6b6b6b);
+}
+
+.template-row {
+  display: grid;
+  gap: 1px;
+  width: 100%;
+  margin-right: var(--ds-space-3, 12px);
+  padding: 7px 10px;
+  text-align: left;
+  border: 0;
+  border-radius: var(--ds-radius-sm, 6px);
+  background: transparent;
+  color: var(--ds-fg, inherit);
+  cursor: pointer;
+}
+
+.template-row strong {
+  font-weight: 500;
+  font-size: var(--ds-font-sm, 13px);
+}
+
+.template-row small {
+  font-size: var(--ds-font-xs, 12px);
+  color: var(--ds-muted-fg, #6b6b6b);
+}
+
+.template-row:hover:not(:disabled) {
+  background: var(--ds-muted, rgba(0, 0, 0, 0.05));
+}
+
+.template-row.is-selected,
+.template-row.is-selected:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--ds-selection, #0a84ff) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ds-selection, #0a84ff) 45%, transparent);
+}
+
+.template-detail {
+  display: grid;
+  align-content: start;
+  gap: var(--ds-space-2, 8px);
+}
+
+.template-detail h3 {
+  margin: 0;
+  font-size: var(--ds-font-title, 16px);
+  font-weight: 600;
+  color: var(--ds-fg, inherit);
+}
+
+.template-facts {
+  margin: 0;
+  color: var(--ds-muted-fg, #6b6b6b);
+  font-size: var(--ds-font-sm, 13px);
+}
+
+.template-detail-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--ds-space-2, 8px);
+  margin-top: var(--ds-space-3, 12px);
+}
+
+.template-name-form {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2, 8px);
+  flex: 1;
+}
+
+.template-name-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+/* The packet's parts read as one bordered list with hairlines, so all seven
+   fit without scrolling (design.css gives each tick row its own box). */
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts {
+  gap: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row {
+  margin: 0;
+  padding: 6px var(--ds-space-4, 16px);
+  border: 1px solid var(--ds-border);
+  border-radius: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row + .check-row {
+  border-top: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row:first-of-type {
+  border-radius: var(--ds-radius) var(--ds-radius) 0 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .sheet.crew-packet-sheet .crew-packet-parts .check-row:last-of-type {
+  border-radius: 0 0 var(--ds-radius) var(--ds-radius);
+}

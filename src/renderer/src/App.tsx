@@ -71,6 +71,9 @@ import { LINE_ARRAY, MAX_LINE_ARRAY_BOXES, lineArrayBoxes, withLineArrayBoxes } 
 import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
 import { chairFrontFromOutline } from '../../format/footprint.js';
+import CrewPacketDialog from './CrewPacketDialog.js';
+import TemplateLibrary from './TemplateLibrary.js';
+import { elevationPictures } from './elevation-snapshot.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
@@ -1380,6 +1383,10 @@ export function App() {
   /** Last non-zero snap, so the magnet toggle can restore Off ↔ step. */
   const lastSnapStepRef = useRef(FOOT);
   const [printOpen, setPrintOpen] = useState(false);
+  const [crewPacketOpen, setCrewPacketOpen] = useState(false);
+  const [crewPacketBusy, setCrewPacketBusy] = useState(false);
+  const [crewPacketCables, setCrewPacketCables] = useState(0);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [printBusy, setPrintBusy] = useState(false);
   const [printScale, setPrintScale] = useState('1/8');
   const [printPaper, setPrintPaper] = useState('Tabloid');
@@ -4536,6 +4543,150 @@ export function App() {
     return base.filter((id) => !otherFloorSet.has(id));
   }, [otherFloorSet, isolationFocusIds, doc]);
   const floorBase = useMemo(() => floorBases(floorsInfo), [floorsInfo]);
+  /** The standing things on the plan, one box per object, for the Front and Side views. */
+  const elevationItemsFor = (scene: Scene): ElevationItem[] => {
+    const byOwner = new Map<number, ElevationItem>();
+    const bounds = new Map<number, [number, number, number, number]>();
+    // Outlines of turned items, to read a chair's front from its turn.
+    const turns = scene.turns ?? {};
+    const outlines = new Map<number, number[]>();
+    for (const prim of scene.primitives) {
+      if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
+        continue;
+      }
+      const id = prim.selectId || prim.nodeId;
+      if (!id) continue;
+      // Flat drawing (bare lines, rectangles, arcs) and cable
+      // runs lie on the floor; they have nothing to stand up.
+      if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
+      const pts = prim.pts;
+      if (!pts || pts.length < 4) continue;
+      if (turns[id] != null) {
+        const o = outlines.get(id);
+        if (o) o.push(...pts);
+        else outlines.set(id, [...pts]);
+      }
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (let i = 0; i + 1 < pts.length; i += 2) {
+        const x = pts[i]!;
+        const y = pts[i + 1]!;
+        if (x < minX) minX = x;
+        if (y < minY) minY = y;
+        if (x > maxX) maxX = x;
+        if (y > maxY) maxY = y;
+      }
+      if (!Number.isFinite(minX)) continue;
+      // One object can be drawn as several pieces (a straight
+      // LED wall is a strip of column rectangles): it stands
+      // up as the union of all of them, not its biggest piece.
+      const existing = byOwner.get(id);
+      const seen = bounds.get(id);
+      if (seen) {
+        minX = Math.min(minX, seen[0]);
+        minY = Math.min(minY, seen[1]);
+        maxX = Math.max(maxX, seen[2]);
+        maxY = Math.max(maxY, seen[3]);
+      }
+      bounds.set(id, [minX, minY, maxX, maxY]);
+      const width = Math.max(120, maxX - minX);
+      const height = Math.max(120, maxY - minY);
+      byOwner.set(id, {
+        id,
+        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
+        x: (minX + maxX) / 2,
+        y: (minY + maxY) / 2,
+        width,
+        height,
+        elevation: elevations3d.get(id) ?? 0,
+        floorBase: floorBase.get(id) ?? 0,
+      });
+    }
+    for (const [id, item] of byOwner) {
+      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
+      if (front != null) item.facing = front;
+    }
+    return [...byOwner.values()];
+  };
+
+  // Crew packet and pull sheet PDF. The window draws the plan and the Front and
+  // Side pictures; the main process lays out the pages and writes the PDF.
+  const openCrewPacket = () => {
+    if (!doc) return;
+    setCrewPacketCables(patchReport?.cables.length ?? 0);
+    void api.patches().then((report) => setCrewPacketCables(report?.cables.length ?? 0)).catch(() => undefined);
+    setCrewPacketOpen(true);
+  };
+
+  const loadPaperworkCompany = async () => {
+    const value = (await api.settingsGet().catch(() => null)) as { print?: { company?: string } } | null;
+    return value?.print?.company ?? '';
+  };
+
+  const saveCrewPacket = async (sections: string[], company: string) => {
+    if (!doc) return;
+    setCrewPacketBusy(true);
+    try {
+      const shown = hiddenObjectIds.size
+        ? { ...doc.scene, primitives: doc.scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
+        : doc.scene;
+      const planSvg = sections.includes('plan')
+        ? toSvg(shown, printableLayers, 'fit', planBackground, { paper: printPaper, landscape: true })
+        : undefined;
+      const elevations = sections.includes('elevations')
+        ? await elevationPictures({
+            items: elevationItemsFor(doc.scene),
+            room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
+            units: unitSystem,
+            inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
+          }).catch(() => undefined)
+        : undefined;
+      const reply = await api.crewPacket({
+        sections,
+        planSvg,
+        elevations,
+        company,
+        drawnBy: printDrawnBy.trim() || undefined,
+        revision: printRevision.trim() || undefined,
+      });
+      if (reply.ok) {
+        setCrewPacketOpen(false);
+        const skipped = reply.skipped?.length ? ` · skipped ${reply.skipped.map((s) => s.section).join(', ')}` : '';
+        showStatus(`Saved ${reply.path?.split(/[\\/]/).pop() ?? 'crew packet'}${skipped}`, 5000);
+      } else if (!reply.cancelled) {
+        notify(reply.reason ?? 'Could not save the crew packet');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCrewPacketBusy(false);
+    }
+  };
+
+  const savePullSheetPdf = async (company?: string) => {
+    if (!doc) return;
+    setCrewPacketBusy(true);
+    try {
+      const reply = await api.pullSheetPdf(company === undefined ? undefined : { company });
+      if (reply.ok) {
+        setCrewPacketOpen(false);
+        showStatus(`Saved ${reply.path?.split(/[\\/]/).pop() ?? 'pull sheet'} · ${reply.lines ?? 0} lines`, 5000);
+      } else if (!reply.cancelled) {
+        notify(reply.reason ?? 'Could not save the pull sheet');
+      }
+    } catch (err) {
+      notify(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCrewPacketBusy(false);
+    }
+  };
+
+  const openTemplates = () => {
+    refreshLayoutKits();
+    setTemplatesOpen(true);
+  };
 
   const activeFloorName = floorsInfo.floors.find((f) => f.id === floorsInfo.active)?.name ?? '';
   const floorArea = useMemo(() => {
@@ -5323,6 +5474,16 @@ export function App() {
           setPrintOpen(false);
           return;
         }
+        if (crewPacketOpen) {
+          e.preventDefault();
+          if (!crewPacketBusy) setCrewPacketOpen(false);
+          return;
+        }
+        if (templatesOpen) {
+          e.preventDefault();
+          if (!kitsBusy) setTemplatesOpen(false);
+          return;
+        }
         if (newPlanOpen) {
           e.preventDefault();
           setNewPlanOpen(false);
@@ -5752,6 +5913,10 @@ export function App() {
     groupPlanSelection,
     ungroupPlanSelection,
     printOpen,
+    crewPacketOpen,
+    crewPacketBusy,
+    templatesOpen,
+    kitsBusy,
     newPlanOpen,
     createDialogOpen,
     shellMode,
@@ -6547,6 +6712,7 @@ export function App() {
         includeStage?: boolean;
         includeSeating?: boolean;
         includeGear?: boolean;
+        includeCables?: boolean;
       },
     ) => {
       if (applyingKitRef.current) return false;
@@ -6594,6 +6760,7 @@ export function App() {
           includeSeating,
           includeGear,
           includeAnnotations: includeSeating || includeGear,
+          includeCables: options?.includeCables,
         });
         if (reply.ok && reply.doc) {
           setDoc(reply.doc as Doc);
@@ -7280,6 +7447,10 @@ export function App() {
             { id: 'print', label: 'Print to PDF…', shortcut: hint('plan.print'), onSelect: () => setPrintOpen(true) },
             { id: 'svg', label: 'Export as SVG…', shortcut: hint('plan.export-svg'), onSelect: () => exportSvg() },
             { id: 'dxf', label: 'Export as DXF for CAD…', shortcut: hint('plan.export-dxf'), onSelect: () => void exportDxf() },
+            { id: 'crew-packet', label: 'Crew packet…', shortcut: hint('plan.crew-packet'), onSelect: () => runCommand('plan.crew-packet') },
+            { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', shortcut: hint('plan.pull-sheet-pdf'), onSelect: () => runCommand('plan.pull-sheet-pdf') },
+            { id: 'sep-templates', separator: true },
+            { id: 'templates', label: 'Templates…', shortcut: hint('plan.templates'), onSelect: () => runCommand('plan.templates') },
           ] as PlanMenuEntry[])
         : []),
       { id: 'sep-app', separator: true },
@@ -7791,6 +7962,15 @@ export function App() {
           return;
         case 'plan.export-svg':
           if (view === 'plan') void exportSvg();
+          return;
+        case 'plan.crew-packet':
+          if (view === 'plan' && doc) openCrewPacket();
+          return;
+        case 'plan.pull-sheet-pdf':
+          if (view === 'plan' && doc) void savePullSheetPdf();
+          return;
+        case 'plan.templates':
+          openTemplates();
           return;
         case 'workspace.plan':
           setPlanFolderWorkspaceOpen(false);
@@ -8445,6 +8625,16 @@ export function App() {
             tilePages: true,
           },
         };
+      }
+      case 'elevations.png': {
+        if (!doc) throw new Error('no plan is open');
+        const views = await elevationPictures({
+          items: elevationItemsFor(doc.scene),
+          room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
+          units: unitSystem,
+          inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
+        });
+        return { views };
       }
       case 'seat.export': {
         // The 3D view's picture, a video through the saved views, or the seat
@@ -11753,72 +11943,7 @@ export function App() {
                     name: item.name,
                     view: item.view,
                   }))}
-                  items={(() => {
-                    const byOwner = new Map<number, ElevationItem>();
-                    const bounds = new Map<number, [number, number, number, number]>();
-                    // Outlines of turned items, to read a chair's front from its turn.
-                    const turns = doc.scene.turns ?? {};
-                    const outlines = new Map<number, number[]>();
-                    for (const prim of doc.scene.primitives) {
-                      if (prim.layer === 'walls' || prim.layer === 'region' || prim.layer === 'annotation') {
-                        continue;
-                      }
-                      const id = prim.selectId || prim.nodeId;
-                      if (!id) continue;
-                      // Flat drawing (bare lines, rectangles, arcs) and cable
-                      // runs lie on the floor; they have nothing to stand up.
-                      if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
-                      const pts = prim.pts;
-                      if (!pts || pts.length < 4) continue;
-                      if (turns[id] != null) {
-                        const o = outlines.get(id);
-                        if (o) o.push(...pts);
-                        else outlines.set(id, [...pts]);
-                      }
-                      let minX = Infinity;
-                      let minY = Infinity;
-                      let maxX = -Infinity;
-                      let maxY = -Infinity;
-                      for (let i = 0; i + 1 < pts.length; i += 2) {
-                        const x = pts[i]!;
-                        const y = pts[i + 1]!;
-                        if (x < minX) minX = x;
-                        if (y < minY) minY = y;
-                        if (x > maxX) maxX = x;
-                        if (y > maxY) maxY = y;
-                      }
-                      if (!Number.isFinite(minX)) continue;
-                      // One object can be drawn as several pieces (a straight
-                      // LED wall is a strip of column rectangles): it stands
-                      // up as the union of all of them, not its biggest piece.
-                      const existing = byOwner.get(id);
-                      const seen = bounds.get(id);
-                      if (seen) {
-                        minX = Math.min(minX, seen[0]);
-                        minY = Math.min(minY, seen[1]);
-                        maxX = Math.max(maxX, seen[2]);
-                        maxY = Math.max(maxY, seen[3]);
-                      }
-                      bounds.set(id, [minX, minY, maxX, maxY]);
-                      const width = Math.max(120, maxX - minX);
-                      const height = Math.max(120, maxY - minY);
-                      byOwner.set(id, {
-                        id,
-                        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
-                        x: (minX + maxX) / 2,
-                        y: (minY + maxY) / 2,
-                        width,
-                        height,
-                        elevation: elevations3d.get(id) ?? 0,
-                        floorBase: floorBase.get(id) ?? 0,
-                      });
-                    }
-                    for (const [id, item] of byOwner) {
-                      const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
-                      if (front != null) item.facing = front;
-                    }
-                    return [...byOwner.values()];
-                  })()}
+                  items={elevationItemsFor(doc.scene)}
                 />
               ) : (
               <PlanCanvas
@@ -12318,6 +12443,75 @@ export function App() {
               </span>
             </div>
           )}
+          {crewPacketOpen && doc && (
+            <CrewPacketDialog
+              planName={doc.name}
+              cables={crewPacketCables}
+              busy={crewPacketBusy}
+              onClose={() => setCrewPacketOpen(false)}
+              onExport={(sections, company) => void saveCrewPacket(sections, company)}
+              onPullSheet={(company) => void savePullSheetPdf(company)}
+              loadCompany={loadPaperworkCompany}
+            />
+          )}
+
+          {templatesOpen && (
+            <TemplateLibrary
+              kits={layoutKits}
+              busy={kitsBusy}
+              canApply={!!doc?.editable}
+              canSave={!!doc}
+              onClose={() => setTemplatesOpen(false)}
+              onApply={(kitId, includeCables) => {
+                void applyShowKit(kitId, { includeCables }).then((ok) => {
+                  if (ok) setTemplatesOpen(false);
+                });
+              }}
+              onSave={(name) => {
+                void (async () => {
+                  const reply = await api.saveOpenPlanAsKit(name);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'Could not save the template');
+                    return;
+                  }
+                  refreshLayoutKits();
+                  showStatus(`Saved template “${name}”`, 4000);
+                })();
+              }}
+              onDelete={(kit) => {
+                void (async () => {
+                  const ok = await api.confirm({
+                    title: 'Delete this template?',
+                    message: `“${kit.name}” moves to the Trash.`,
+                    detail: 'Plans made from it are not changed.',
+                    confirmLabel: 'Delete',
+                    danger: true,
+                  });
+                  if (ok !== true) return;
+                  const reply = await api.deleteLayoutKit(kit.id);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'Could not delete the template');
+                    return;
+                  }
+                  refreshLayoutKits();
+                  showStatus(`Deleted template “${kit.name}”`, 3500);
+                })();
+              }}
+              onImport={() => {
+                void (async () => {
+                  const reply = await api.importLayoutKit();
+                  if (reply.cancelled) return;
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'Could not import the template');
+                    return;
+                  }
+                  refreshLayoutKits();
+                  showStatus('Template imported', 3500);
+                })();
+              }}
+            />
+          )}
+
           {printOpen && doc && printPreview && (
             <div
               className="print-backdrop"
@@ -12577,6 +12771,17 @@ export function App() {
                         >
                           SVG…
                         </button>
+                        <button
+                          type="button"
+                          disabled={printBusy}
+                          data-tooltip="Plan, Front/Side, signal flow, patch list and pull sheet in one PDF"
+                          onClick={() => {
+                            setPrintOpen(false);
+                            openCrewPacket();
+                          }}
+                        >
+                          Crew packet…
+                        </button>
                       </>
                     )}
                   </div>
@@ -12821,6 +13026,7 @@ export function App() {
               : undefined
           }
           onRefreshKits={refreshLayoutKits}
+          onBrowseTemplates={openTemplates}
           onApplyKit={(kitId, parts) => void applyShowKit(kitId, parts)}
           onImportKit={() => {
             void (async () => {
