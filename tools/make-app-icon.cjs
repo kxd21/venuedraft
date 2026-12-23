@@ -138,7 +138,7 @@ app.whenReady().then(async () => {
   writeFileSync(path.join(BUILD, 'icon.svg.png'), mac[1024]);
 
   // The system rounds the corners and adds the shadow, so the background is a
-  // full black square.
+  // full square of the same black gradient.
   const layers = path.join(BUILD, 'icon.icon', 'Assets');
   writeFileSync(path.join(layers, 'mark.png'), await render(1024, LAYER_VIEWBOX, '#tile{display:none}'));
   writeFileSync(
