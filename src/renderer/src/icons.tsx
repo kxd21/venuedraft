@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react';
+import { useId, type CSSProperties } from 'react';
 
 /**
  * Icon set, inline.
@@ -334,39 +334,45 @@ export function IconSidebarRight({ size = 16, className }: IconProps) {
 
 /**
  * The VenueDraft mark, same drawing as the app icon (build/icon.svg): a snow
- * crystal of six rounded n shapes around one dot, all in currentColor, so it is
- * black or white with the theme.
+ * crystal of six rounded n shapes around one dot. It is currentColor, so black
+ * or white with the theme; `gradient` paints it in the icon's Gofun colors.
+ * The six arms are one path so the gradient runs across the whole mark.
  */
-const MARK_ARMS = [0, 60, 120, 180, 240, 300];
+const MARK_PATH =
+  'M-7.60 -20.50L-7.60 -31.50A7.6 7.6 0 0 1 7.60 -31.50L7.60 -20.50M13.95 -16.83L23.48 -22.33A7.6 7.6 0 0 1 31.08 -9.17L21.55 -3.67M21.55 3.67L31.08 9.17A7.6 7.6 0 0 1 23.48 22.33L13.95 16.83M7.60 20.50L7.60 31.50A7.6 7.6 0 0 1 -7.60 31.50L-7.60 20.50M-13.95 16.83L-23.48 22.33A7.6 7.6 0 0 1 -31.08 9.17L-21.55 3.67M-21.55 -3.67L-31.08 -9.17A7.6 7.6 0 0 1 -23.48 -22.33L-13.95 -16.83';
 
-export function Mark({ size = 18, className }: IconProps) {
+export function Mark({ size = 18, className, gradient = false }: IconProps & { gradient?: boolean }) {
+  const id = useId();
+  const paint = gradient ? `url(#${id})` : 'currentColor';
   return (
     <svg
       width={size}
       height={size}
       viewBox="-42.2 -42.2 84.4 84.4"
       fill="none"
-      stroke="currentColor"
-      strokeWidth="6.2"
-      strokeLinecap="round"
       className={className}
       aria-hidden
       focusable={false}
     >
-      {MARK_ARMS.map((angle) => (
-        <path key={angle} d="M-7.6-20.5V-31.5A7.6 7.6 0 0 1 7.6-31.5V-20.5" transform={`rotate(${angle})`} />
-      ))}
-      <circle r="8.2" fill="currentColor" stroke="none" />
+      {gradient && (
+        <linearGradient id={id} gradientUnits="userSpaceOnUse" x1="0" y1="-42.2" x2="0" y2="42.2">
+          <stop offset="0" stopColor="#f4efe1" />
+          <stop offset="0.3" stopColor="#d8d6c8" />
+          <stop offset="0.66" stopColor="#aab3af" />
+          <stop offset="1" stopColor="#d8dcd7" />
+        </linearGradient>
+      )}
+      <path d={MARK_PATH} stroke={paint} strokeWidth="6.2" strokeLinecap="round" />
+      <circle r="8.2" fill={paint} />
     </svg>
   );
 }
 
 /**
- * The app icon in miniature: the mark in black on the
- * Gofun gradient tile (cream to gray-green). Colors come from ui/brand.css
- * (--vd-*). Used where the app shows its own identity: the title bar, Home, the
- * rename splash and empty states. The mark fills more of a small tile, like
- * build/icon-small.svg.
+ * The app icon in miniature: the mark in the Gofun gradient (cream to
+ * gray-green) on a black tile, styled in ui/brand.css (--vd-*). Used where the
+ * app shows its own identity: the title bar, Home, the rename splash and empty
+ * states. The mark fills more of a small tile, like build/icon-small.svg.
  */
 export function BrandTile({ size = 24, className }: IconProps) {
   const mark = Math.round(size * (size <= 32 ? 0.8 : 0.68));
@@ -376,7 +382,7 @@ export function BrandTile({ size = 24, className }: IconProps) {
       style={{ width: size, height: size, borderRadius: Math.round(size * 0.225), '--vd-mark': `${mark}px` } as CSSProperties}
       aria-hidden
     >
-      <Mark size={mark} />
+      <Mark size={mark} gradient />
     </span>
   );
 }

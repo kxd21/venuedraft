@@ -32,7 +32,7 @@ export const CHANGELOG: ReleaseEntry[] = [
     date: '2026-12-23',
     title: 'A new VenueDraft logo',
     changes: [
-      { kind: 'new', text: 'New app icon and logo: a black snow crystal on soft cream and gray-green.' },
+      { kind: 'new', text: 'New app icon and logo: a snow crystal in soft cream and gray-green on black.' },
     ],
   },
   {

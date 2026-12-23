@@ -96,7 +96,13 @@ async function captureShareCard(win) {
   await win.webContents.executeJavaScript(
     `document.open(); document.write(${JSON.stringify(html)}); document.close();`,
   );
-  await delay(250);
+  // Wait for the card itself to be painted; otherwise the capture can still show
+  // the download page from the step before.
+  await win.webContents.executeJavaScript(
+    "document.fonts.ready.then(() => document.querySelector('.mark').decode()).then(() => new Promise((r) => setTimeout(r, 300)))",
+  );
+  win.webContents.invalidate();
+  await delay(700);
   const shot = await win.webContents.capturePage();
   writeFileSync(SHARE, shot.resize({ width, height, quality: 'best' }).toPNG());
 }
