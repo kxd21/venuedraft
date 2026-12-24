@@ -38,6 +38,8 @@ export const CHANGELOG: ReleaseEntry[] = [
       { kind: 'improved', text: 'Side-by-side panels stack in a small window, so the plan keeps its room.' },
       { kind: 'improved', text: 'Presenting in 3D is for looking: Edit steps aside, and nothing moves by accident.' },
       { kind: 'fixed', text: 'Bars no longer cover each other in Present, in a seat, while walking, or in small windows.' },
+      { kind: 'fixed', text: 'Menus open beside their button and stay whole inside the window.' },
+      { kind: 'fixed', text: 'Sitting in a seat ends a walk, and Present puts down the item you were placing.' },
     ],
   },
   {

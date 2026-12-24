@@ -212,6 +212,9 @@ export function FileMoreButton({
   const [ownAt, setOwnAt] = useState<{ x: number; y: number } | null>(null);
   const at = controlledAt !== undefined ? controlledAt : ownAt;
   const setAt = onAt ?? setOwnAt;
+  // Opened by the button, the menu stands beside it; by a right-click, at the pointer.
+  const byButton = useRef(false);
+  if (!at) byButton.current = false;
   return (
     <>
       <button
@@ -226,12 +229,13 @@ export function FileMoreButton({
           event.stopPropagation();
           const rect = ref.current?.getBoundingClientRect();
           if (!rect) return;
-          setAt(at ? null : { x: Math.max(8, rect.right - 220), y: rect.bottom + 4 });
+          byButton.current = !at;
+          setAt(at ? null : { x: rect.left, y: rect.bottom });
         }}
       >
         <IconMore size={15} />
       </button>
-      {at && <PlanContextMenu at={at} items={items} onClose={() => setAt(null)} label={`${name} actions`} anchorEl={ref.current} />}
+      {at && <PlanContextMenu at={at} items={items} onClose={() => setAt(null)} label={`${name} actions`} anchorEl={ref.current} atPointer={!byButton.current} />}
     </>
   );
 }

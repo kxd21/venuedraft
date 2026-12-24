@@ -1749,6 +1749,7 @@ export function Plan3DView(props: Props) {
         camera,
         controls,
         request,
+        beforeSit: () => stateRef.current?.walk.exitRequest?.(),
         picture: (on) => {
           picturing = on;
           resize();
@@ -1842,6 +1843,9 @@ export function Plan3DView(props: Props) {
       renderer.dispose();
       releaseContext(renderer, canvas);
       stateRef.current = null;
+      // The walk and the seat went with the old view, and so do their bars.
+      setWalkState(WALK_START);
+      setSeatState(SEAT_START);
       // A new camera starts at the origin: frame the room again.
       firstBuild.current = true;
     };
@@ -2236,6 +2240,14 @@ export function Plan3DView(props: Props) {
       app?.style.removeProperty('--own-b');
     };
   }, [failed, seatState.mode, walkState.active, inLeft, inRight]);
+
+  // A bar or panel came, went or moved: the labels step out of its way, now and
+  // again once it has stopped moving.
+  useEffect(() => {
+    stateRef.current?.request();
+    const settled = window.setTimeout(() => stateRef.current?.request(), 320);
+    return () => window.clearTimeout(settled);
+  }, [narrow, editing, props.placing, props.lookOnly, seatState.mode, seatState.presenting, seatState.measuring, seatState.texting, walkState.active, inLeft, inRight, props.insets?.top, props.insets?.bottom]);
 
   return (
     <div

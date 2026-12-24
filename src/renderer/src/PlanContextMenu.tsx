@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { placeMenu, type MenuPlace } from './menu-place.js';
 
 export interface PlanMenuItem {
   id: string;
@@ -66,9 +67,9 @@ interface Props {
    * the menu here first and letting the same click open it again.
    */
   anchorEl?: HTMLElement | null;
+  /** The menu came from a right-click, so it opens at the pointer, not at the button. */
+  atPointer?: boolean;
 }
-
-const MARGIN = 8;
 
 const isItem = (entry: PlanMenuEntry): entry is PlanMenuItem =>
   !('separator' in entry) && !('heading' in entry);
@@ -89,7 +90,7 @@ function tidy(entries: PlanMenuEntry[]): PlanMenuEntry[] {
 interface PanelProps {
   entries: PlanMenuEntry[];
   /** For the root panel the click point; for a submenu its parent row. */
-  anchor: { x: number; y: number; parent?: DOMRect };
+  anchor: { x: number; y: number; parent?: DOMRect; button?: HTMLElement };
   depth: number;
   label: string;
   onClose: () => void;
@@ -101,35 +102,23 @@ interface PanelProps {
 function MenuPanel({ entries, anchor, depth, label, onClose, onBack, autoFocus }: PanelProps) {
   const ref = useRef<HTMLDivElement | null>(null);
   const items = tidy(entries);
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  const [position, setPosition] = useState<MenuPlace | null>(null);
   const [openSub, setOpenSub] = useState<{ id: string; rect: DOMRect; focus: boolean } | null>(null);
   const hoverTimer = useRef<number | null>(null);
 
-  /*
-   * Flip rather than clip. A menu opened near the right or bottom edge comes
-   * back inside the window; a submenu that would run off the right opens to
-   * the left of its parent instead. Measured before paint so it never jumps.
-   */
+  // Measured before paint so it never jumps, and by its laid-out size: the
+  // drawn size is smaller while the menu is still growing in.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const box = el.getBoundingClientRect();
-    let left: number;
-    let top: number;
-    if (anchor.parent) {
-      left = anchor.parent.right - 2;
-      if (left + box.width > window.innerWidth - MARGIN) left = anchor.parent.left - box.width + 2;
-      top = anchor.parent.top - 6;
-    } else {
-      left = anchor.x;
-      top = anchor.y;
-      if (left + box.width > window.innerWidth - MARGIN) left = anchor.x - box.width;
-    }
-    // Too tall to open downward: slide up just enough to fit, as macOS and
-    // Windows do, rather than flipping the whole menu above the pointer.
-    if (top + box.height > window.innerHeight - MARGIN) top = window.innerHeight - MARGIN - box.height;
-    setPosition({ left: Math.max(MARGIN, left), top: Math.max(MARGIN, top) });
-  }, [anchor.x, anchor.y, anchor.parent]);
+    setPosition(
+      placeMenu(
+        { width: el.offsetWidth, height: el.offsetHeight },
+        { width: window.innerWidth, height: window.innerHeight },
+        anchor.parent ? { row: anchor.parent } : anchor.button ? { button: anchor.button.getBoundingClientRect() } : { point: anchor },
+      ),
+    );
+  }, [anchor.x, anchor.y, anchor.parent, anchor.button]);
 
   // A submenu opened from the keyboard starts on its first row. The root menu
   // takes focus itself, without a highlighted row, so the arrow keys move
@@ -227,11 +216,13 @@ function MenuPanel({ entries, anchor, depth, label, onClose, onBack, autoFocus }
         tabIndex={-1}
         style={
           position
-            ? { left: position.left, top: position.top }
+            ? position
             : { left: anchor.parent?.right ?? anchor.x, top: anchor.parent?.top ?? anchor.y, visibility: 'hidden' }
         }
         onContextMenu={(event) => event.preventDefault()}
         onKeyDown={onKeyDown}
+        // A submenu hangs off its row, so it goes when the row scrolls away.
+        onScroll={() => setOpenSub(null)}
         onMouseLeave={(event) => {
           // Leaving the menu clears the highlight, unless the pointer went
           // into this row's open submenu.
@@ -350,7 +341,7 @@ function MenuPanel({ entries, anchor, depth, label, onClose, onBack, autoFocus }
   );
 }
 
-export default function PlanContextMenu({ at, items, onClose, label = 'Plan actions', anchorEl }: Props) {
+export default function PlanContextMenu({ at, items, onClose, label = 'Plan actions', anchorEl, atPointer = false }: Props) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -384,7 +375,7 @@ export default function PlanContextMenu({ at, items, onClose, label = 'Plan acti
   return createPortal(
     <MenuPanel
       entries={items}
-      anchor={at}
+      anchor={!atPointer && anchorEl ? { ...at, button: anchorEl } : at}
       depth={0}
       label={label}
       onClose={onClose}

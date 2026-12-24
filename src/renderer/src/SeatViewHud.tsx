@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from 'react';
 import { GRADE_COLORS, type DistanceKinds, type SeatState } from './seat-view.js';
 import type { SavedView } from '../../format/saved-views.js';
 import './seat-view.css';
+import { keepInside } from './menu-place.js';
 
 export interface SeatActions {
   enter: () => void;
@@ -282,7 +283,7 @@ function ViewsButton({ state, act, views }: Props) {
         <Chevron dir="down" />
       </button>
       {open ? (
-        <div className="seat-menu is-views" role="menu" aria-label="Saved views">
+        <div ref={keepInside} className="seat-menu is-views" role="menu" aria-label="Saved views">
           <form
             className="seat-view-save"
             onSubmit={(e) => {
@@ -380,7 +381,7 @@ function ShareButton({ state, act, views }: Props) {
         <Chevron dir="down" />
       </button>
       {open ? (
-        <div className="seat-menu" role="menu" aria-label="Share">
+        <div ref={keepInside} className="seat-menu" role="menu" aria-label="Share">
           {items.map(([label, about, run, enabled]) => (
             <button
               key={label}
@@ -445,7 +446,7 @@ function DistancesButton({ state, act }: Props) {
         <Chevron dir="down" />
       </button>
       {open ? (
-        <div className="seat-menu" role="menu" aria-label="Which distances">
+        <div ref={keepInside} className="seat-menu" role="menu" aria-label="Which distances">
           {kinds.map(([key, label, about]) => (
             <label key={key} className="seat-menu-item">
               <input

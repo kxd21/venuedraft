@@ -336,17 +336,6 @@ canvas.item-view-3d:active { cursor: grabbing; }
   }
 }
 
-.inv-row-menu {
-  position: relative;
-  display: inline-flex;
-}
-
-.inv-row-menu-list {
-  top: calc(100% + 4px);
-  right: 0;
-  min-width: 210px;
-}
-
 .inventory-more-menu button.is-danger,
 .inventory-more-menu button.is-danger:hover:not(:disabled) {
   color: var(--ds-destructive, #b42318);

@@ -17,6 +17,7 @@ import ItemViews from './ItemViews.js';
 import { gearGroup, gearGroupRank } from '../../inventory/groups.js';
 import { MOUNTING_LABELS, mountingOf, mountingRank, type Mounting } from '../../inventory/mounting.js';
 import AddGearPanel from './AddGearPanel.js';
+import PlanContextMenu from './PlanContextMenu.js';
 
 const api = window.groundplan;
 const PAGE_SIZE = 200;
@@ -254,21 +255,7 @@ export function InventoryView({
     [health?.needsLook],
   );
   /** The row whose ⋯ menu is open. */
-  const [rowMenu, setRowMenu] = useState<string | null>(null);
-  useEffect(() => {
-    if (!rowMenu) return;
-    const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !(event.target as HTMLElement).closest('.inv-row-menu')) {
-        setRowMenu(null);
-      }
-    };
-    window.addEventListener('pointerdown', close, true);
-    window.addEventListener('keydown', close);
-    return () => {
-      window.removeEventListener('pointerdown', close, true);
-      window.removeEventListener('keydown', close);
-    };
-  }, [rowMenu]);
+  const [rowMenu, setRowMenu] = useState<{ id: string; button: HTMLElement } | null>(null);
   const [sort, setSort] = useState<InventorySort>(() => readSort());
   const [detailId, setDetailId] = useState<string | null>(null);
   const [mountFilter, setMountFilter] = useState<Mounting | 'all'>('all');
@@ -1115,44 +1102,32 @@ export function InventoryView({
                 >
                   <IconFit size={13} />
                 </button>
-                <span className="inv-row-menu">
-                  <button
-                    className="icon-btn"
-                    title="More"
-                    aria-label={`More for ${item.name}`}
-                    aria-haspopup="menu"
-                    aria-expanded={rowMenu === item.id}
-                    onClick={() => setRowMenu((open) => (open === item.id ? null : item.id))}
-                  >
-                    <IconMore size={13} />
-                  </button>
-                  {rowMenu === item.id && (
-                    <span className="inventory-more-menu inv-row-menu-list" role="menu">
-                      <button
-                        role="menuitem"
-                        onClick={() => {
-                          setRowMenu(null);
-                          void duplicate(item);
-                        }}
-                      >
-                        <IconPlus size={13} />
-                        Make a variation
-                      </button>
-                      <span className="inventory-menu-divider" />
-                      <button
-                        role="menuitem"
-                        className="is-danger"
-                        onClick={() => {
-                          setRowMenu(null);
-                          void remove(item);
-                        }}
-                      >
-                        <IconTrash size={13} />
-                        Remove from inventory…
-                      </button>
-                    </span>
-                  )}
-                </span>
+                <button
+                  className="icon-btn"
+                  title="More"
+                  aria-label={`More for ${item.name}`}
+                  aria-haspopup="menu"
+                  aria-expanded={rowMenu?.id === item.id}
+                  onClick={(event) => {
+                    const button = event.currentTarget;
+                    setRowMenu((open) => (open?.id === item.id ? null : { id: item.id, button }));
+                  }}
+                >
+                  <IconMore size={13} />
+                </button>
+                {rowMenu?.id === item.id && (
+                  <PlanContextMenu
+                    at={{ x: 0, y: 0 }}
+                    anchorEl={rowMenu.button}
+                    label={`${item.name} actions`}
+                    onClose={() => setRowMenu(null)}
+                    items={[
+                      { id: 'variation', label: 'Make a variation', icon: <IconPlus size={13} />, onSelect: () => void duplicate(item) },
+                      { id: 'rule', separator: true },
+                      { id: 'remove', label: 'Remove from inventory…', icon: <IconTrash size={13} />, danger: true, onSelect: () => void remove(item) },
+                    ]}
+                  />
+                )}
               </span>
             </div>,
             ];

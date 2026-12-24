@@ -108,6 +108,8 @@ export interface SeatHost {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   request: () => void;
+  /** Called before a seat is chosen or taken, so a walk ends first. */
+  beforeSit?: () => void;
   /** True while a picture or video is made: the room sits mid-frame, not beside the panels. */
   picture?: (on: boolean) => void;
   scene: () => THREE.Scene | null;
@@ -354,6 +356,10 @@ function ease(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
+/** What floats over the 3D view: its own bars, the app's, and the status line. */
+const COVERS =
+  '.seat-bar, .plan-3d-hud, .seat-banner, .plan-3d-walk, .rs-bar, .rs-options-row > *, .rail, .inspector, .statusbar, .arming, .canvas-mode-chip, .floors-stack';
+
 export class SeatView {
   private host: SeatHost;
   private onChange: (s: SeatState) => void;
@@ -470,6 +476,7 @@ export class SeatView {
       this.set({ mode: 'off', hint: 'This plan has no chairs yet, so add seating first.' });
       return;
     }
+    this.host.beforeSit?.();
     const chosen = selected.map((id) => this.seats.find((s) => s.id === id)).find(Boolean);
     if (chosen) this.sit(chosen);
     else this.set({ mode: 'pick', hint: 'Click a chair to sit in it.' });
@@ -1253,11 +1260,13 @@ export class SeatView {
     this.onFrame?.();
   }
 
-  /** The bars over the view: a tag behind one could not be read. */
+  /** Every bar and panel over the view: a tag behind one could not be read. */
   private barBoxes(): TagBox[] {
-    return [...this.host.wrap.querySelectorAll<HTMLElement>('.seat-bar, .plan-3d-hud, .seat-banner')].map((bar) => {
-      const left = bar.offsetLeft;
-      return { x: left + bar.offsetWidth / 2, y: bar.offsetTop + bar.offsetHeight, w: bar.offsetWidth, h: bar.offsetHeight };
+    const view = this.host.wrap.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>(COVERS)].flatMap((bar) => {
+      const r = bar.getBoundingClientRect();
+      if (!r.width || !r.height) return [];
+      return [{ x: (r.left + r.right) / 2 - view.left, y: r.bottom - view.top, w: r.width, h: r.height }];
     });
   }
 
@@ -1330,6 +1339,7 @@ export class SeatView {
   }
 
   private sit(seat: Seat): void {
+    this.host.beforeSit?.();
     this.clearHover();
     const { camera, controls } = this.host;
     if (!this.home) {

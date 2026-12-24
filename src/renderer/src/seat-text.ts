@@ -149,10 +149,13 @@ export class TextTags {
       shown.push({ el: t.el, far, box: { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, w: words.offsetWidth, h: words.offsetHeight } });
     }
     shown.sort((a, b) => a.far - b.far);
-    const ups = spreadTags(shown.map((s) => s.box), this.host.taken?.());
+    const taken = this.host.taken?.() ?? [];
+    const ups = spreadTags(shown.map((s) => s.box), taken);
     shown.forEach(({ el, box }, i) => {
       const up = ups[i];
-      el.style.visibility = '';
+      // A dot under a bar, or on the status line, says nothing.
+      const covered = up == null && taken.some((t) => Math.abs(t.x - box.x) < t.w / 2 && box.y > t.y - t.h && box.y < t.y + 4);
+      el.style.visibility = covered ? 'hidden' : '';
       el.classList.toggle('is-dot', up == null);
       // Its line runs behind the tags below it.
       el.style.zIndex = up == null ? '0' : String(1 + MAX_ROWS - Math.round(up / (box.h + TAG_GAP)));

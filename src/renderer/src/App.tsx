@@ -7187,13 +7187,8 @@ export function App() {
     setToolbarMenu((open) => {
       if (open?.kind === kind) return null;
       const rect = button.getBoundingClientRect();
-      // From the button's left edge; the menu flips up or left where it would
-      // run off the window (the bottom bar, the right edge).
-      return {
-        kind,
-        at: { x: Math.round(rect.left), y: Math.round(rect.bottom + 6 > window.innerHeight - 120 ? rect.top - 6 : rect.bottom + 6) },
-        anchor: button,
-      };
+      // The menu stands beside its button, above or below (menu-place.ts).
+      return { kind, at: { x: rect.left, y: rect.bottom }, anchor: button };
     });
   };
 
@@ -8539,6 +8534,8 @@ export function App() {
           setChrome((current) => (current === 'normal' ? 'hidden' : 'normal'));
           return;
         case 'view.present':
+          // Presenting is for looking, so an item on the pointer is put down first.
+          if (chrome !== 'present' && tool.tool.kind === 'stamp') finishPlacement();
           setChrome((current) => (current === 'present' ? 'normal' : 'present'));
           return;
         case 'view.panels-reset':
@@ -8831,6 +8828,9 @@ export function App() {
       addFloorLink,
       selectedIds,
       jumpToItems,
+      chrome,
+      tool.tool.kind,
+      finishPlacement,
     ],
   );
   runCommandRef.current = runCommand;

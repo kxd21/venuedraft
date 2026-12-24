@@ -1208,7 +1208,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud) {
   /* 3D has no rulers but a bar of its own, which Plan3DView measures. */
-  top: calc(var(--in-t, 0px) + max(var(--rm-ruler), var(--own-t, 0px)) + 8px);
+  top: calc(max(var(--in-t, 0px) + var(--rm-ruler), max(var(--in-t, 0px), 12px) + var(--own-t, 0px)) + 8px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
@@ -2026,4 +2026,26 @@
 
 :is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seat-editing) .ai-pill-live {
   bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 64px);
+}
+
+/* Messages in 3D stand over whatever is lowest: the room bar, the Edit row, a
+   note, or the seat's bar. */
+.app[data-theme]:not(#vd) .stage:has(.plan-3d) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 58px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.plan-3d:not(.is-seated) :is(.plan-3d-edit, .seat-banner)) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 112px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.seat-bar.is-seated) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 14px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.plan-3d.is-seat-editing) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 64px);
+}
+
+.app[data-theme]:not(#vd):has(.plan-3d):has(.toast) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 170px);
 }
