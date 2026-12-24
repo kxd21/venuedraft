@@ -248,6 +248,7 @@ import {
 import type { CustomRoomPrefs } from './custom-room.js';
 import type { GearList, GearTotals } from '../../gear/model.js';
 import type { GroundplanApi } from '../../preload/index.js';
+import type { ViewSpot } from './view-spot.js';
 import { formatViewAngle, normalizeDegrees, nudgeForView, settleTwist } from './view-rotation.js';
 import { Select } from './ui/Select.js';
 import { FileRow } from './ui/FileRow.js';
@@ -831,6 +832,8 @@ export function App() {
     }
   });
   const [fitToken, setFitToken] = useState(0);
+  /** The part of the plan being worked on, carried between Top and 3D. */
+  const viewSpot = useRef<ViewSpot | null>(null);
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
   /**
@@ -1833,6 +1836,7 @@ export function App() {
     setBackgroundOpen(false);
     // A newly opened plan starts the right way up.
     turnView(0);
+    viewSpot.current = null;
     if (autoFitOnOpen) setFitToken((t) => t + 1);
 
     // Where the plan lands. A tab you already had open keeps the mode you left
@@ -9087,7 +9091,19 @@ export function App() {
       case 'view.camera': {
         // Plan3DView listens for this; it is only mounted in the 3D view.
         if (planView !== '3d') throw new Error('the 3D view is not showing; call set_view with mode "3d" first');
-        window.dispatchEvent(new CustomEvent(PLAN_3D_CAMERA_EVENT, { detail: args }));
+        await new Promise<void>((resolve) => {
+          // 3D loads the first time it opens, so ask until it answers. A
+          // picture then waits for the room to be drawn; aiming alone does not.
+          const detail: Record<string, unknown> = { ...args, onDrawn: args.peek === true ? resolve : undefined };
+          const started = Date.now();
+          const ask = () => {
+            window.dispatchEvent(new CustomEvent(PLAN_3D_CAMERA_EVENT, { detail }));
+            if (detail.heard && args.peek !== true) resolve();
+            else if (!detail.heard && Date.now() - started < 12000) window.setTimeout(ask, 120);
+          };
+          ask();
+          window.setTimeout(resolve, 15000);
+        });
         return { mode: planView, present: chrome === 'present' };
       }
       case 'settings.reload':
@@ -12098,6 +12114,9 @@ export function App() {
                   <Plan3DView
                     zoomSlot={zoomSlot}
                     insets={canvasInsets}
+                    spot={viewSpot}
+                    fitToken={fitToken}
+                    viewRotation={viewRotation}
                     selectionBar={chrome === 'normal'}
                     placing={tool.tool.kind === 'stamp'}
                     lookOnly={chrome === 'present'}
@@ -12253,6 +12272,7 @@ export function App() {
               background={planBackground}
               sightlineMarkers={sightlineMarkers}
               fitToken={fitToken}
+              spot={viewSpot}
               zoomRequest={zoomRequest}
               focusRequest={focusRequest}
               viewRotation={viewRotation}

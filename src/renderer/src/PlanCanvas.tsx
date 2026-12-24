@@ -66,6 +66,7 @@ import {
   twoFingerView,
   bearingDegrees,
 } from './view-rotation.js';
+import type { ViewSpot } from './view-spot.js';
 
 const UNITS_PER_FOOT = 120;
 const UNITS_PER_INCH = 10;
@@ -136,6 +137,8 @@ interface Props {
   /** The active floor's part of the room (a balcony, a mezzanine): a dashed outline with its name. */
   floorArea?: { x: number; y: number; width: number; height: number; label: string } | null;
   fitToken: number;
+  /** Where you were working, kept for the next view (view-spot.ts). */
+  spot?: { current: ViewSpot | null };
   /** What the bars and panels over the plan cover; fits and jumps use the clear part. */
   insets?: ViewInsets;
   /** Where the zoom and turn buttons go; over the plan without one. */
@@ -487,6 +490,7 @@ export function PlanCanvas({
   sightlineMarkers = [],
   floorArea = null,
   fitToken,
+  spot,
   insets = NO_INSETS,
   zoomSlot,
   zoomRequest,
@@ -1324,8 +1328,43 @@ export function PlanCanvas({
     if (!scene) return;
     // Only record the token once a fit actually happened, so a canvas that has
     // no size yet is fitted on the render that gives it one.
-    if (fitRef.current()) fittedFor.current = fitToken;
-  }, [fitToken, scene, size.width]);
+    if (fitRef.current()) {
+      // Back from 3D: the same part of the plan as you left it.
+      const was = fittedFor.current == null ? spot?.current : null;
+      const el = wrapRef.current;
+      if (was && !was.whole && was.fit === fitToken && el) {
+        const area = clearArea(el.clientWidth, el.clientHeight, insetsRef.current);
+        const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+        const at = screenToFrame(middle, { x: el.clientWidth / 2, y: el.clientHeight / 2 }, targetRotationRef.current);
+        const scale = Math.min(4, Math.max(0.0015, area.height / was.span));
+        const next = { scale, offsetX: at.x - was.x * scale, offsetY: at.y + was.y * scale };
+        viewRef.current = next;
+        setView(next);
+      }
+      fittedFor.current = fitToken;
+    }
+  }, [fitToken, scene, size.width, spot]);
+
+  // Closing (3D, Front, another page): remember what was in view.
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    return () => {
+      if (!spot || !el || fittedFor.current == null) return;
+      const { width, height } = sheetSizeRef.current;
+      if (width < 10 || height < 10) return;
+      const v = viewRef.current;
+      const area = clearArea(width, height, insetsRef.current);
+      const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+      const at = screenToFrame(middle, { x: width / 2, y: height / 2 }, targetRotationRef.current);
+      spot.current = {
+        x: (at.x - v.offsetX) / v.scale,
+        y: (v.offsetY - at.y) / v.scale,
+        span: area.height / v.scale,
+        whole: v === fittedRef.current,
+        fit: fittedFor.current,
+      };
+    };
+  }, [spot]);
 
   useEffect(() => {
     onZoom?.(view.scale);

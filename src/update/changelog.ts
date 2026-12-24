@@ -32,6 +32,7 @@ export const CHANGELOG: ReleaseEntry[] = [
     date: '2026-12-24',
     title: 'Nothing covers anything else',
     changes: [
+      { kind: 'improved', text: '3D opens on the part of the plan you were working on, and Top brings you back to it.' },
       { kind: 'improved', text: 'Labels in 3D keep off each other. Where they are too close, one moves up on a line, or shows as a dot until you move closer.' },
       { kind: 'improved', text: 'Placing gear shows one message, clear of the other bars.' },
       { kind: 'improved', text: 'Turn, Arrange, Duplicate and Delete show once in 3D. Shift-click Turn for 15°.' },

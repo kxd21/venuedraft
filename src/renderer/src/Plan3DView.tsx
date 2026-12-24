@@ -57,7 +57,9 @@ import { rateSeats, screenTargets, seatEye, type Moved } from './seat-sightlines
 import type { SeatRating } from './seat-ratings.js';
 import './plan3d-edit.css';
 
-import { M, planX, planY, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
+import { rotateVector } from './view-rotation.js';
+import { spotFor3d, type ViewSpot } from './view-spot.js';
+import { M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
 
 type WallMode = 'auto' | 'up' | 'low';
 
@@ -72,6 +74,11 @@ interface Props {
   selectionBar?: boolean;
   /** Gear is being placed: its own message leads, so the Edit bar steps aside. */
   placing?: boolean;
+  /** Where you were working on the plan: 3D opens there, and leaves its own spot for the plan. */
+  spot?: { current: ViewSpot | null };
+  /** The plan's current fit, and how far its view is turned (degrees clockwise). */
+  fitToken?: number;
+  viewRotation?: number;
   /** Presenting to someone: look around and measure, but nothing moves. */
   lookOnly?: boolean;
   /** Where the zoom buttons go: the bar along the bottom, as in the plan. */
@@ -148,6 +155,8 @@ interface Props {
   }) => void;
 }
 
+/** Metres of the plan shown round the seat or the spot you walked to. */
+const SPOT_AROUND_EYE = 15;
 const EDIT_KEY = 'venuedraft.3d.edit';
 /** Orbiting stops just short of level, so the camera never dips under the floor. */
 const MAX_POLAR = Math.PI * 0.495;
@@ -1338,6 +1347,10 @@ export function Plan3DView(props: Props) {
     selection: Array<THREE.Box3Helper | THREE.Mesh | Line2>;
     request: () => void;
     fit: () => void;
+    /** Frames the part of the plan being worked on; false when that is the whole room. */
+    openAtSpot: () => boolean;
+    /** Leaves your spot on the plan alone: the camera is moved for a picture only. */
+    peek: () => void;
     view: (preset: ViewPreset) => void;
     nudge: (yaw: number, zoom: number) => void;
     frameIds: (ids: number[]) => boolean;
@@ -1519,6 +1532,8 @@ export function Plan3DView(props: Props) {
         st.retired = null;
       }
       st.seat.afterRender();
+      onDrawn.current?.();
+      onDrawn.current = null;
       if (movingFrames >= 3 && !slow && (took > 14 || gpuBehind > 0)) slow = true;
       if (motion || settle-- > 0) frame = requestAnimationFrame(draw);
       else {
@@ -1542,11 +1557,16 @@ export function Plan3DView(props: Props) {
     controls.addEventListener('end', () => moving(false));
 
     /** How much further back the camera stands so the room fits the clear part. */
+    let cover = 1;
+    let coverDown = 1;
     const coveredBy = () => {
+      // Closing, the view has no size any more: what it was still counts.
+      if (!wrap.clientWidth || !wrap.clientHeight) return cover;
       const w = Math.max(1, wrap.clientWidth);
       const h = Math.max(1, wrap.clientHeight);
       const area = clearArea(w, h, insetsRef.current);
-      return Math.max(h / area.height, Math.min(w, h * 1.6) / area.width, 1);
+      coverDown = Math.max(1, h / area.height);
+      return (cover = Math.max(coverDown, Math.min(w, h * 1.6) / area.width, 1));
     };
     const fit = () => {
       const st = stateRef.current;
@@ -1568,7 +1588,69 @@ export function Plan3DView(props: Props) {
       camera.far = dist * 20;
       camera.updateProjectionMatrix();
       controls.update();
+      home = { spot: null, position: camera.position.clone(), target: controls.target.clone() };
       request();
+    };
+
+    // Opens on the part of the plan you were working on, looked at the way the
+    // plan was turned: the plan tilted back, not the room from the audience.
+    // Returns false when the whole room was showing.
+    const openAtSpot = (): boolean => {
+      const st = stateRef.current;
+      const { spot, fitToken = 0, viewRotation = 0, selectedIds: ids } = live.current.props;
+      const was = spot?.current ?? null;
+      arrived = was;
+      if (!st?.built || !was || was.fit !== fitToken) return false;
+      const box = new THREE.Box3();
+      for (const id of ids) {
+        const b = st.built.footprints.get(id);
+        if (b) box.union(b);
+      }
+      const picked = box.isEmpty() ? null : { minX: planX(box.min.x), maxX: planX(box.max.x), minY: planY(box.max.z), maxY: planY(box.min.z) };
+      const to = spotFor3d(was, picked);
+      if (!to) return false;
+      // Where the bottom of the page was: page down is world +z before a turn.
+      const down = rotateVector({ x: 0, y: 1 }, -viewRotation);
+      const dir = new THREE.Vector3(down.x, 1, down.y).normalize();
+      controls.target.set(worldX(to.x), 0.6, worldZ(to.y));
+      camera.position.copy(controls.target).addScaledVector(dir, spanDistance(to.span * M));
+      camera.near = Math.max(0.05, camera.position.distanceTo(controls.target) / 400);
+      camera.updateProjectionMatrix();
+      controls.update();
+      home = { spot: was, position: camera.position.clone(), target: controls.target.clone() };
+      request();
+      return true;
+    };
+    /** How far back the camera stands to show `span` metres in the clear part of the view. */
+    const spanDistance = (span: number) => {
+      coveredBy();
+      return (span / 2 / Math.tan((camera.fov * Math.PI) / 360)) * coverDown;
+    };
+    /** The pose 3D last opened or was fitted at, and the spot it stands for. */
+    let home: { spot: ViewSpot | null; position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+    /** The spot 3D opened from, and whether an AI assistant only came for a picture. */
+    let arrived: ViewSpot | null = null;
+    let peeking = false;
+    controls.addEventListener('start', () => (peeking = false));
+    const peek = () => void (peeking = true);
+    const leaveSpot = () => {
+      const { spot, fitToken = 0 } = live.current.props;
+      const st = stateRef.current;
+      if (!spot || !st?.built || !home) return;
+      if (peeking) {
+        spot.current = arrived;
+        return;
+      }
+      const inside = st.seat.seated || st.walk.active;
+      // Not moved since it opened: the plan comes back exactly as it was.
+      if (!inside && camera.position.distanceTo(home.position) < 0.05 && controls.target.distanceTo(home.target) < 0.05) {
+        spot.current = home.spot && { ...home.spot, fit: fitToken };
+        return;
+      }
+      // In a seat or walking, you are where the eye is.
+      const at = inside ? camera.position : controls.target;
+      const span = inside ? SPOT_AROUND_EYE : (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(controls.target)) / coverDown;
+      spot.current = { x: planX(at.x), y: planY(at.z), span: span / M, whole: false, fit: fitToken };
     };
 
     // Take the user to items: keep the angle, glide in until they fill
@@ -1800,7 +1882,7 @@ export function Plan3DView(props: Props) {
       const info = live.current.props.floors;
       if (floor && info && info.floors.length > 1 && floor !== info.active) live.current.props.onFloor?.(floor);
     };
-    stateRef.current = { renderer, camera, controls, env, built: null, retired: null, room: null, seat, walk, selection: [], request, fit, view, nudge, frameIds };
+    stateRef.current = { renderer, camera, controls, env, built: null, retired: null, room: null, seat, walk, selection: [], request, fit, openAtSpot, peek, view, nudge, frameIds };
     seatControl.walk = walk;
     // Development builds expose the camera so screenshot scripts can frame a shot.
     if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __plan3d?: unknown }).__plan3d = {
@@ -1824,6 +1906,7 @@ export function Plan3DView(props: Props) {
       };
     resize();
     return () => {
+      leaveSpot();
       ro.disconnect();
       wrap.removeEventListener('plan3d-preview', onPreview);
       edit.detach();
@@ -1852,13 +1935,27 @@ export function Plan3DView(props: Props) {
   }, []);
 
   // The user's AI assistant aims the camera (set_view camera / turnDeg / zoom / walls3d).
+  const pendingCamera = useRef<Event | null>(null);
+  /** Called once the aimed view is on screen, for a picture of it. */
+  const onDrawn = useRef<(() => void) | null>(null);
+  const aimCamera = useRef<(event: Event) => void>(() => undefined);
   useEffect(() => {
     const onCamera = (event: Event) => {
       const detail = ((event as CustomEvent).detail ?? {}) as Record<string, unknown>;
+      detail.heard = true;
       if (detail.walls3d === 'auto' || detail.walls3d === 'up' || detail.walls3d === 'low') setWallMode(detail.walls3d);
       const st = stateRef.current;
-      if (!st) return;
+      // The room is still being built: aim once it stands.
+      if (!st?.built) {
+        pendingCamera.current = event;
+        return;
+      }
       // Photo-match camera: stand where the photographer stood (set_view xFt/yFt).
+      if (detail.peek === true) st.peek();
+      if (typeof detail.onDrawn === 'function') {
+        onDrawn.current = detail.onDrawn as () => void;
+        st.request();
+      }
       const pose = detail.pose as Partial<PhotoPose> | undefined;
       if (pose && isTriple(pose.position) && isTriple(pose.target) && Number.isFinite(pose.fov)) {
         const offset = new THREE.Vector3(...pose.position).sub(new THREE.Vector3(...pose.target));
@@ -1877,6 +1974,7 @@ export function Plan3DView(props: Props) {
       const zoom = Number(detail.zoom);
       if (Number.isFinite(zoom) && zoom > 0 && zoom !== 1) st.nudge(0, 1 / zoom);
     };
+    aimCamera.current = onCamera;
     window.addEventListener(PLAN_3D_CAMERA_EVENT, onCamera);
     return () => window.removeEventListener(PLAN_3D_CAMERA_EVENT, onCamera);
   }, []);
@@ -1924,6 +2022,9 @@ export function Plan3DView(props: Props) {
     if (firstBuild.current) {
       firstBuild.current = false;
       st.fit();
+      st.openAtSpot();
+      if (pendingCamera.current) aimCamera.current(pendingCamera.current);
+      pendingCamera.current = null;
     }
     if (pendingFocus.current && st.frameIds(pendingFocus.current)) pendingFocus.current = null;
     st.request();
@@ -1938,6 +2039,14 @@ export function Plan3DView(props: Props) {
     if (st?.built) st.frameIds(focus.ids);
     else pendingFocus.current = focus.ids;
   }, [props.focusRequest]);
+
+  // Zoom to fit, or another plan opened: the whole room.
+  const fitSeen = useRef(props.fitToken);
+  useEffect(() => {
+    if (fitSeen.current === props.fitToken) return;
+    fitSeen.current = props.fitToken;
+    stateRef.current?.fit();
+  }, [props.fitToken]);
 
   const frameKey = props.frame ? JSON.stringify(props.frame) : '';
   // Selection: a thin accent box around each selected item.

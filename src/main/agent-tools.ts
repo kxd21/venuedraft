@@ -960,6 +960,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const before = await ui('view.set', {});
             await ui('view.set', { mode: args.view });
             // Elevations draw at once; 3D builds its scene and eases the camera.
+            // 3D opens where the person was working. A picture for you shows the
+            // whole room, and leaves their spot on the plan as it was.
+            if (args.view === '3d' && before.mode !== '3d') {
+              await pause(300);
+              await ui('view.camera', { camera: 'fit', peek: true });
+            }
             await pause(args.view === '3d' ? 1500 : 600);
             const png = await ctx.capturePng();
             if (args.keepView !== true && before.mode && before.mode !== args.view) await ui('view.set', { mode: before.mode });
@@ -1099,7 +1105,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 look: { turnDeg: camera.turnDeg, tiltDeg: camera.tiltDeg },
                 fovDeg: (2 * Math.atan(halfTan) * 180) / Math.PI,
               });
-              await ui('view.camera', { pose, now: true });
+              await ui('view.camera', { pose, now: true, peek: before.mode !== '3d' });
               await pause(300);
               const shot = await ui('seat.export', { what: 'picture' });
               layers.render = { ...ctx.shrinkPicture(Buffer.from(String(shot.base64 ?? ''), 'base64'), 1600), halfTan };
