@@ -144,6 +144,13 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc && c.workspace === 'plan',
   },
   {
+    id: 'plan.room-app',
+    title: 'Export to Room App…',
+    section: 'Plan',
+    keywords: ['export', 'screens', 'led', 'video', 'show room', '3d', 'glb', 'pixels'],
+    when: (c) => c.hasDoc && c.workspace === 'plan',
+  },
+  {
     id: 'plan.pull-sheet-pdf',
     title: 'Pull sheet PDF…',
     section: 'Plan',

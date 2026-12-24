@@ -585,6 +585,40 @@ function nameWidth(name: string): number | null {
   return unit === 'mm' ? v / 1000 : unit === 'm' ? v : /in|"|”/.test(unit) ? v * IN : v * FT;
 }
 
+/** Where a curved LED wall's picture runs, in the item's own frame (see curvedLedWall). */
+function curvedLedFace(w: number, d: number, name: string, curve: number) {
+  const half = Math.abs(curve) / 2;
+  // Chord over arc length for this bend.
+  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
+  const named = nameWidth(name);
+  // Trust the name unless it disagrees with the drawn chord (an edited item).
+  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const count = Math.max(1, Math.round(length / 0.5));
+  const pts = arcCentreLine(length, curve, count);
+  // The face line's frontmost point sits just inside the front of the box
+  // (the face plate and seams stand proud of it).
+  const shift = d / 2 - 0.008 - Math.max(...pts.map((p) => p.y));
+  return { half, length, count, pts, shift };
+}
+
+/**
+ * The floor line of an LED wall's picture in the item's own frame, metres:
+ * x across from the viewer's left to right, z toward the viewer. A straight
+ * wall is two points, a curved one a point at every column edge.
+ */
+export function ledFaceLine(w: number, d: number, name: string): { line: Array<[number, number]>; height: number; named: boolean } {
+  const height = heightFromName(name);
+  const curve = ledCurveFromName(name);
+  const line: Array<[number, number]> =
+    curve == null
+      ? [
+          [-w / 2, d / 2],
+          [w / 2, d / 2],
+        ]
+      : (({ pts, shift }) => pts.map((p) => [p.x, p.y + shift] as [number, number]))(curvedLedFace(w, d, name, (curve * Math.PI) / 180));
+  return { line, height: height ?? 9 * FT, named: height != null };
+}
+
 /**
  * A curved LED wall drawn from one plan item ("SL LED Wing 19.7' W x 13.1' H
  * Curved 40°"): real 500mm cabinet columns laid along the arc, each turned to
@@ -596,20 +630,9 @@ function nameWidth(name: string): number | null {
  * along the face.
  */
 function curvedLedWall(k: Kit, w: number, d: number, name: string, h: number, curve: number): void {
-  const half = Math.abs(curve) / 2;
-  // Chord over arc length for this bend.
-  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
-  const named = nameWidth(name);
-  // Trust the name unless it disagrees with the drawn chord (an edited item).
-  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const { half, length, count, pts, shift } = curvedLedFace(w, d, name, curve);
   const tile = 0.5;
-  const count = Math.max(1, Math.round(length / tile));
-  const pts = arcCentreLine(length, curve, count);
   const cab = 0.08;
-  // The face line's frontmost point sits just inside the front of the box
-  // (the face plate and seams stand proud of it).
-  const frontY = Math.max(...pts.map((p) => p.y));
-  const shift = d / 2 - 0.008 - frontY;
   for (let i = 0; i < count; i++) {
     const a = pts[i]!;
     const b = pts[i + 1]!;

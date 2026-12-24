@@ -41,6 +41,7 @@ import type { Rail, Ramp, StageBuild, StageLevel, Stair, StairEdge } from './sta
 import type { UnitSystem } from './units.js';
 import { parsePatchList, type PatchList } from './patch.js';
 import { cleanSets } from './sets.js';
+import { parseScreenRecord } from './room-show.js';
 import { parseFloors, type Floor } from './floors.js';
 
 export const COMPANION_FORMAT = 'groundplan-companion';
@@ -592,6 +593,8 @@ function parseOverride(value: unknown): InstanceOverride | null {
   if (value.link === 'stair' || value.link === 'elevator') override.link = value.link;
   const sets = cleanSets(value.sets);
   if (sets.length) override.sets = sets;
+  const screen = parseScreenRecord(value.screen);
+  if (screen) override.screen = screen;
   if (Array.isArray(value.rise) && value.rise.every((n) => typeof n === 'number' && Number.isFinite(n))) {
     override.rise = (value.rise as number[]).map((n) => Math.max(0, n));
   }

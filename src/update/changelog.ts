@@ -28,6 +28,16 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.15',
+    date: '2026-12-24',
+    title: 'Your screens, live in the Room App',
+    changes: [
+      { kind: 'new', text: 'Export to Room App: every LED wall, screen and monitor with its pixels, plus the 3D room, in one folder.' },
+      { kind: 'fixed', text: 'Save picture and Save video in 3D no longer stop with "payload is too large".' },
+      { kind: 'fixed', text: 'Heights set by hand stay with their items if you close a plan without saving your last moves.' },
+    ],
+  },
+  {
     version: '1.4.13',
     date: '2026-12-24',
     title: 'A new look, your AI up front, and a faster first plan',

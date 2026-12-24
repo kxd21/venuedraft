@@ -177,7 +177,7 @@ function footprintFromName(name: string): { w: number; d: number } {
   return { w: 3 * FT, d: 3 * FT };
 }
 
-interface Built {
+export interface Built {
   scene: THREE.Scene;
   items: THREE.Group;
   walls: Array<{ mesh: THREE.Mesh; mid: THREE.Vector3; out: THREE.Vector3 }>;
@@ -818,6 +818,8 @@ export function buildScene(
         mesh.applyMatrix4(placeAt);
         mesh.castShadow = castsShadow(piece.material);
         mesh.receiveShadow = true;
+        // The Room App export leaves this picture out when the screen itself is exported.
+        mesh.userData.cutScreen = { x: centre.x, z: centre.z };
         itemsGroup.add(mesh);
       }
     }
@@ -967,7 +969,7 @@ export function buildScene(
 }
 
 /** A run the cable tool drew ends in its kind's short label: "Power run (PWR)". */
-const CABLE_NAME = new RegExp(`\\((${CABLE_KINDS.map((k) => k.shortLabel).join('|')})\\)\\s*$`, 'i');
+export const CABLE_NAME = new RegExp(`\\((${CABLE_KINDS.map((k) => k.shortLabel).join('|')})\\)\\s*$`, 'i');
 
 /** Seat ratings for the room as built, kept until it is rebuilt. */
 const baselines = new WeakMap<object, Map<number, SeatRating>>();
@@ -1054,7 +1056,7 @@ function sightlineCheck(
  * where the run rises to a truss or gear, and bends round its corners. Each
  * run can be clicked to select it.
  */
-function addCables(
+export function addCables(
   built: Built,
   planScene: Scene,
   rises: ReadonlyMap<number, readonly number[]> | undefined,
