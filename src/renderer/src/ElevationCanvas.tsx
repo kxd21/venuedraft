@@ -176,6 +176,39 @@ export function standingHeight(name: string): number | null {
   return nameHeight(name);
 }
 
+function nearBox(x: number, y: number, box: ElevationItem, pad: number): boolean {
+  return Math.abs(x - box.x) <= box.width / 2 + pad && Math.abs(y - box.y) <= box.height / 2 + pad;
+}
+
+/**
+ * Which edges of a drape section, as this view shows it, another section
+ * carries on from (end to end or round a corner).
+ */
+export function drapeJoins(item: ElevationItem, drapes: readonly ElevationItem[], planView: 'front' | 'side'): { left: boolean; right: boolean; near: boolean } {
+  const REACH = 8 * IN;
+  // A section drawn at an angle fills its box corner to corner.
+  const angled = (it: ElevationItem) => Math.min(it.width, it.height) > 2 * FT;
+  const ends = (it: ElevationItem): Array<[number, number]> => {
+    const w = it.width / 2;
+    const h = it.height / 2;
+    if (angled(it)) return [[it.x - w, it.y - h], [it.x - w, it.y + h], [it.x + w, it.y - h], [it.x + w, it.y + h]];
+    return it.width >= it.height ? [[it.x - w, it.y], [it.x + w, it.y]] : [[it.x, it.y - h], [it.x, it.y + h]];
+  };
+  const others = drapes.filter((d) => d.id !== item.id && (d.floorBase ?? 0) === (item.floorBase ?? 0) && (d.elevation ?? 0) === (item.elevation ?? 0));
+  const meets = ([x, y]: [number, number]) =>
+    others.some((d) => (angled(d) ? ends(d).some(([ex, ey]) => Math.hypot(ex - x, ey - y) <= REACH) : nearBox(x, y, d, REACH)));
+  const mine = ends(item);
+  const axisY = elevationAxis(planView) === 'y';
+  const along = (p: [number, number]) => (axisY ? p[1] - item.y : p[0] - item.x);
+  // Towards the viewer: larger plan y from the front, smaller plan x from the side.
+  const toward = (p: [number, number]) => (axisY ? item.x - p[0] : p[1] - item.y);
+  return {
+    left: mine.some((p) => along(p) < -1 && meets(p)),
+    right: mine.some((p) => along(p) > 1 && meets(p)),
+    near: mine.some((p) => toward(p) > 1 && meets(p)),
+  };
+}
+
 export function placeItems(
   items: ElevationItem[],
   planView: 'front' | 'side',
@@ -226,6 +259,7 @@ export function placeItems(
   const tables = items.filter((item) => /^table-/.test(elevationCategory(item.name)));
   const onTable = (item: ElevationItem): boolean =>
     tables.some((t) => t.id !== item.id && (t.floorBase ?? 0) === (item.floorBase ?? 0) && Math.abs(item.x - t.x) < t.width / 2 && Math.abs(item.y - t.y) < t.height / 2);
+  const drapes = items.filter((item) => elevationCategory(item.name) === 'drape');
   const placed = items.map((item) => {
     const along = axis === 'y' ? item.y : item.x;
     const span = Math.max(axis === 'y' ? item.height : item.width, IN);
@@ -242,7 +276,7 @@ export function placeItems(
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
     // Chairs and steps show face-on or edge-on depending on their saved turn.
     const seat = (category === 'chair' || category === 'stairs') && item.facing != null ? chairElevation(item.facing, planView) : null;
-    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given), held });
+    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given), held, ...(category === 'drape' ? { joined: drapeJoins(item, drapes, planView) } : {}) });
     const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
     // speakers draw themselves at trim, so they move down by that much rather
@@ -279,6 +313,15 @@ export function placeItems(
       if (pipe) p.bottom = pipe.p.bottom + trimHeight - PIPE_OD - p.profile.height;
     });
   }
+  // An upright placed on a drape line stands behind the cloth.
+  items.forEach((item, i) => {
+    if (elevationCategory(item.name) !== 'drape-upright') return;
+    for (const d of drapes) {
+      if ((d.floorBase ?? 0) !== (item.floorBase ?? 0) || !nearBox(item.x, item.y, d, 6 * IN)) continue;
+      const cloth = placed[items.indexOf(d)]!;
+      placed[i]!.depth = Math.min(placed[i]!.depth, cloth.depth - 1);
+    }
+  });
   // Farthest first, so nearer gear paints over it.
   placed.sort((a, b) => a.depth - b.depth);
   return placed;
@@ -687,6 +730,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
           ctx.globalAlpha = alpha;
         }
         const isThin = (op.k === 'line' || op.k === 'circle') && op.thin;
+        if (op.k === 'shape' && op.bare) continue;
         ctx.strokeStyle = isThin && !p.selected ? ink2 : color;
         ctx.lineWidth = isThin ? 0.35 + 0.35 * near : p.selected ? 1.8 : weight;
         ctx.stroke();

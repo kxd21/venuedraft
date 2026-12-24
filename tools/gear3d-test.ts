@@ -13,7 +13,7 @@ import * as THREE from 'three';
 import { Kit } from '../src/renderer/src/gear3d/kit.js';
 import { arcCentreLine, arcChord, arcSag } from '../src/format/led.js';
 import { isMouseWheel, orbitBy, panBy, panGrab, zoomAt } from '../src/renderer/src/plan3d-nav.js';
-import { chainDrape, ledTowerColumns, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
+import { behindDrape, chainDrape, faceWrapsOut, joinCorners, ledTowerColumns, mergeCollinear, minAreaRect, readRoom, throwRatio } from '../src/renderer/src/gear3d/placement.js';
 import { chairFrontFromTurn } from '../src/format/footprint.js';
 import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
@@ -295,6 +295,72 @@ assert.equal(throwRatio('Projector'), 1.5);
       if (piece.material.startsWith('metal:')) assert.ok(bb.max.z < -0.02, `${piece.material} hidden behind the drape`);
       if (piece.material.startsWith('fabric:')) assert.ok(Math.abs(bb.max.y - (3 + 0.3048)) < 0.01, 'cloth reaches the drape top');
     }
+  }
+
+  // Prince (Dec 24): no poles in the middle of a drape line. The cloth runs
+  // edge to edge, and an upright is built only where the line ends.
+  {
+    const metal = (ends: { start: boolean; end: boolean }, corners = {}) => {
+      const k = new Kit();
+      drapeSection(k, 3, 2.4, [], ends, 'fabric:velour', corners);
+      const model = k.build();
+      const box = (prefix: string) => {
+        const bb = new THREE.Box3();
+        for (const piece of model.pieces) {
+          if (!piece.material.startsWith(prefix)) continue;
+          piece.geometry.computeBoundingBox();
+          bb.union(piece.geometry.boundingBox!);
+        }
+        return bb;
+      };
+      return { cloth: box('fabric:'), metal: box('metal:') };
+    };
+    const middle = metal({ start: false, end: false });
+    assert.ok(Math.abs(middle.cloth.min.x) < 1e-6 && Math.abs(middle.cloth.max.x - 3) < 1e-6, 'no slit between joined sections');
+    assert.ok(middle.metal.min.y > 2, 'a middle section has no upright, only the pipe at the top');
+    assert.ok(metal({ start: true, end: false }).metal.min.y < 0.01, 'the open end keeps its upright');
+    assert.ok(metal({ start: false, end: false }, { end: true }).metal.max.x < 2.9, 'the pipe stops clear of a corner');
+  }
+
+  // Two legs 3" short of each other close at the corner; the far ends stay open.
+  {
+    const run = (joints: Array<[number, number]>, id: number, name = "Black Velour Drape 5'H x 5'W") => ({
+      joints, sectionIds: [id], sectionNames: [name], openings: [], tech: false,
+    }) as import('../src/renderer/src/gear3d/placement.js').DrapeRun;
+    const a = run([[0, 0], [10 * FT, 0]], 1);
+    const b = run([[10 * FT + 30, 20], [10 * FT + 30, 10 * FT]], 2);
+    joinCorners([a, b]);
+    assert.deepEqual(a.joints[1], [10 * FT + 30, 0]);
+    assert.deepEqual(b.joints[0], [10 * FT + 30, 0]);
+    assert.deepEqual([a.corners, b.corners], [{ start: false, end: true }, { start: true, end: false }]);
+
+    // An upright drawn on the line steps behind the cloth (the face is on the run's left, +y here).
+    const back = behindDrape(5 * FT, 0, [a])!;
+    assert.ok(back[1] < -10 * IN && Math.abs(back[0]) < 1e-6);
+    assert.equal(behindDrape(5 * FT, 5 * FT, [a]), null, 'one away from the drape stays put');
+
+    // Three low sides round a riser all face out, whichever way each was run.
+    const face = (r: typeof a, p: [number, number]) =>
+      -(p[0] - r.joints[0]![0]) * (r.joints[1]![1] - r.joints[0]![1]) + (p[1] - r.joints[0]![1]) * (r.joints[1]![0] - r.joints[0]![0]);
+    const wrap = (name?: string) => [
+      run([[0, 0], [5 * FT, 0]], 1, name),
+      run([[0, 0], [0, 5 * FT]], 2, name),
+      run([[5 * FT, 0], [5 * FT, 5 * FT]], 3, name),
+    ];
+    const u = wrap();
+    joinCorners(u);
+    faceWrapsOut(u);
+    for (const r of u) assert.ok(face(r, [2.5 * FT, 2.5 * FT]) < 0, 'cloth faces out of the wrap');
+    // Tall drape round a stage keeps facing the audience.
+    const tall = wrap("Black Velour Drape 16'H x 5'W");
+    joinCorners(tall);
+    faceWrapsOut(tall);
+    assert.deepEqual(tall[0]!.joints[0], [0, 0]);
+    // A zigzag wraps nothing.
+    const z = [run([[0, 0], [5 * FT, 0]], 1), run([[0, -5 * FT], [0, 0]], 2), run([[5 * FT, 0], [5 * FT, 5 * FT]], 3)];
+    joinCorners(z);
+    faceWrapsOut(z);
+    assert.deepEqual(z[0]!.joints[0], [0, 0]);
   }
 
   // The run and its screen build.
