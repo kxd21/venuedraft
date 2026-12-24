@@ -64,7 +64,14 @@ type WallMode = 'auto' | 'up' | 'low';
 /** Height of the 3D view's own bars, with their gap. */
 const OWN_BAR = 50;
 
+/** Narrower than this between the panels, the lower bar drops its captions. */
+const NARROW = 640;
+
 interface Props {
+  /** The bar at the top already has Turn, Arrange, Duplicate and Delete. */
+  selectionBar?: boolean;
+  /** Gear is being placed: its own message leads, so the Edit bar steps aside. */
+  placing?: boolean;
   /** Where the zoom buttons go: the bar along the bottom, as in the plan. */
   zoomSlot?: HTMLElement | null;
   /** What the bars and panels over the view cover. */
@@ -2199,9 +2206,35 @@ export function Plan3DView(props: Props) {
     </div>
   );
 
+  // Full screen and seat view have no bar at the top, so the tools stay here.
+  const barHasEdits = !!props.selectionBar && !seatState.presenting && seatState.mode !== 'seated' && !walkState.active;
+
+  // How tall this view's own top bar is: it takes a second row in a narrow
+  // view, and the message over the view has to start under it (room.css).
+  const topBarShown = !failed && seatState.mode !== 'seated' && !walkState.active;
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const stage = wrap?.closest<HTMLElement>('.stage');
+    if (!wrap) return;
+    const bar = topBarShown ? wrap.querySelector<HTMLElement>('.seat-bar.is-top') : null;
+    const measure = () => {
+      stage?.style.setProperty('--own-t', `${bar?.offsetHeight ?? 0}px`);
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(wrap);
+    if (bar) watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      stage?.style.removeProperty('--own-t');
+    };
+  }, [topBarShown, inLeft, inRight]);
+
   return (
     <div
-      className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
+      className={`plan-3d${narrow ? ' is-narrow' : ''}${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
       ref={wrapRef}
       role="application"
       aria-label="3D view of the plan"
@@ -2307,7 +2340,7 @@ export function Plan3DView(props: Props) {
           Graphics reset. Redrawing…
         </div>
       ) : null}
-      {canEdit && !failed ? (
+      {canEdit && !failed && !props.placing ? (
         <div className={`plan-3d-hud plan-3d-edit${editing ? ' is-on' : ''}`} role="toolbar" aria-label="Edit in 3D">
           <button
             type="button"
@@ -2377,13 +2410,17 @@ export function Plan3DView(props: Props) {
           ) : editing ? (
             <>
               <span className="plan-3d-sep" aria-hidden="true" />
-              <button type="button" title="Turn 15° left · Shift-click for 90° · [ turns 90°" aria-label="Turn selection left" onClick={(e) => void props.onRotate?.(e.shiftKey ? -90 : -15)}>
-                ↺ 15°
-              </button>
-              <button type="button" title="Turn 15° right · Shift-click for 90° · ] turns 90°" aria-label="Turn selection right" onClick={(e) => void props.onRotate?.(e.shiftKey ? 90 : 15)}>
-                ↻ 15°
-              </button>
-              <span className="plan-3d-sep" aria-hidden="true" />
+              {barHasEdits ? null : (
+                <>
+                  <button type="button" title="Turn 15° left · Shift-click for 90° · [ turns 90°" aria-label="Turn selection left" onClick={(e) => void props.onRotate?.(e.shiftKey ? -90 : -15)}>
+                    ↺ 15°
+                  </button>
+                  <button type="button" title="Turn 15° right · Shift-click for 90° · ] turns 90°" aria-label="Turn selection right" onClick={(e) => void props.onRotate?.(e.shiftKey ? 90 : 15)}>
+                    ↻ 15°
+                  </button>
+                  <span className="plan-3d-sep" aria-hidden="true" />
+                </>
+              )}
               <label className="plan-3d-height" title="Height of the underside above the floor. Empty or 0 puts it on the floor.">
                 <span>Height</span>
                 <input
@@ -2403,8 +2440,8 @@ export function Plan3DView(props: Props) {
                   }}
                 />
               </label>
-              <span className="plan-3d-sep" aria-hidden="true" />
-              {selectedIds.length > 1 && props.onArrange && (
+              {barHasEdits ? null : <span className="plan-3d-sep" aria-hidden="true" />}
+              {!barHasEdits && selectedIds.length > 1 && props.onArrange && (
                 <Select
                   className="plan-3d-arrange"
                   aria-label="Arrange the selection"
@@ -2427,14 +2464,18 @@ export function Plan3DView(props: Props) {
                   Clear aim
                 </button>
               )}
-              <button type="button" title={`Duplicate (${window.groundplan?.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`} onClick={() => props.onDuplicate?.()}>
-                Duplicate
-              </button>
-              <button type="button" className="plan-3d-delete" title="Delete (Delete key)" aria-label="Delete selection" onClick={() => props.onDelete?.()}>
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
-                </svg>
-              </button>
+              {barHasEdits ? null : (
+                <>
+                  <button type="button" title={`Duplicate (${window.groundplan?.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`} onClick={() => props.onDuplicate?.()}>
+                    Duplicate
+                  </button>
+                  <button type="button" className="plan-3d-delete" title="Delete (Delete key)" aria-label="Delete selection" onClick={() => props.onDelete?.()}>
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
+                    </svg>
+                  </button>
+                </>
+              )}
             </>
           ) : null}
         </div>

@@ -26,10 +26,45 @@ export interface TextHost {
   /** Adds a plan label at a plan point (plan units). Missing: read-only plan. */
   addText?: (text: string, x: number, y: number) => Promise<unknown> | void;
   request: () => void;
+  /** Other labels already on the picture, which tags keep clear of. */
+  taken?: () => TagBox[];
+}
+
+/** Tags are drawn this far apart, and moved up at most this many rows. */
+const TAG_GAP = 3;
+const MAX_ROWS = 3;
+
+export interface TagBox {
+  /** Where the tag points (the middle of its bottom edge), in pixels. */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * Keeps tags off each other. Boxes come nearest first; each one keeps its spot
+ * if it is free, else moves up a row or more. The answer is how far up each
+ * one moved in pixels, or null where there is no room (it shows as a dot until
+ * you move closer).
+ */
+export function spreadTags(boxes: TagBox[], taken: TagBox[] = []): Array<number | null> {
+  const placed = [...taken];
+  return boxes.map((b) => {
+    for (let row = 0; row <= MAX_ROWS; row++) {
+      const up = row * (b.h + TAG_GAP);
+      const y = b.y - up;
+      const hit = placed.some((p) => Math.abs(p.x - b.x) < (p.w + b.w) / 2 + TAG_GAP && y > p.y - p.h - 1 && y - b.h < p.y + 1);
+      if (hit) continue;
+      placed.push({ ...b, y });
+      return up;
+    }
+    return null;
+  });
 }
 
 /** Tags farther than this (metres) are left off: they would only clutter. */
-const FAR = 70;
+const FAR = 200;
 const MAX_TAGS = 200;
 
 /** Where a plan text's tag sits in 3D: on top of what is there, else the floor. */
@@ -86,7 +121,9 @@ export class TextTags {
     for (const t of roomTexts(texts, room, this.host.footprints())) {
       const el = document.createElement('div');
       el.className = 'seat-text-tag';
-      el.textContent = t.text;
+      const words = document.createElement('span');
+      words.textContent = t.text;
+      el.appendChild(words);
       this.host.layer.appendChild(el);
       this.tags.push({ el, at: t.at });
     }
@@ -99,13 +136,29 @@ export class TextTags {
     const w = canvas.clientWidth;
     const h = canvas.clientHeight;
     const v = new THREE.Vector3();
-    const put = (el: HTMLElement, at: THREE.Vector3) => {
-      v.copy(at).project(camera);
-      const off = v.z > 1 || v.z < -1 || camera.position.distanceTo(at) > FAR;
-      el.style.display = off ? 'none' : '';
-      if (!off) el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;
-    };
-    for (const t of this.tags) put(t.el, t.at);
+    const shown: Array<{ el: HTMLElement; far: number; box: TagBox }> = [];
+    // All sizes are read before anything is written, so this stays one layout.
+    for (const t of this.tags) {
+      v.copy(t.at).project(camera);
+      const far = camera.position.distanceTo(t.at);
+      if (v.z > 1 || v.z < -1 || far > FAR) {
+        t.el.style.visibility = 'hidden';
+        continue;
+      }
+      const words = t.el.firstElementChild as HTMLElement;
+      shown.push({ el: t.el, far, box: { x: ((v.x + 1) / 2) * w, y: ((1 - v.y) / 2) * h, w: words.offsetWidth, h: words.offsetHeight } });
+    }
+    shown.sort((a, b) => a.far - b.far);
+    const ups = spreadTags(shown.map((s) => s.box), this.host.taken?.());
+    shown.forEach(({ el, box }, i) => {
+      const up = ups[i];
+      el.style.visibility = '';
+      el.classList.toggle('is-dot', up == null);
+      // Its line runs behind the tags below it.
+      el.style.zIndex = String(MAX_ROWS - Math.round((up ?? 0) / (box.h + TAG_GAP)));
+      el.style.setProperty('--up', `${up ?? 0}px`);
+      el.style.transform = `translate(${box.x}px, ${box.y - (up ?? 0)}px) translate(-50%, -100%)`;
+    });
     if (this.box) {
       v.copy(this.box.at).project(camera);
       this.box.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -100%)`;

@@ -39,7 +39,7 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import { formatLength, type UnitSystem } from '../../format/units.js';
 import { IN } from './gear3d/kit.js';
 import { M, planX, planY, worldZ } from './gear3d/frame.js';
-import { TextTags } from './seat-text.js';
+import { TextTags, type TagBox } from './seat-text.js';
 import type { Item3D, Room3D } from './gear3d/placement.js';
 import { seatControl } from './seat-control.js';
 import type { SavedPin, SavedView } from '../../format/saved-views.js';
@@ -372,6 +372,8 @@ export class SeatView {
   private overlay = new THREE.Group();
   private hover: THREE.Box3Helper | null = null;
   private labels: Array<{ el: HTMLDivElement; at: THREE.Vector3 }> = [];
+  /** Where the distance labels sit on screen, so the plan's tags keep clear. */
+  private labelBoxes: TagBox[] = [];
   private layer: HTMLDivElement;
   private drag: {
     id: number;
@@ -425,6 +427,7 @@ export class SeatView {
       texts: () => host.labels?.() ?? [],
       addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
       request: host.request,
+      taken: () => this.labelBoxes,
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -1251,6 +1254,7 @@ export class SeatView {
   }
 
   private placeLabels(): void {
+    this.labelBoxes = [];
     if (!this.labels.length) return;
     const { camera, canvas } = this.host;
     const w = canvas.clientWidth;
@@ -1260,7 +1264,20 @@ export class SeatView {
       v.copy(l.at).project(camera);
       const behind = v.z > 1 || v.z < -1;
       l.el.style.display = behind ? 'none' : '';
-      if (!behind) l.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`;
+      if (behind) continue;
+      const x = ((v.x + 1) / 2) * w;
+      const y = ((1 - v.y) / 2) * h;
+      l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      this.labelBoxes.push({ x, y, w: 0, h: 0 });
+    }
+    // Sizes last, in one go: reading them between writes would lay out each time.
+    let i = 0;
+    for (const l of this.labels) {
+      if (l.el.style.display === 'none') continue;
+      const box = this.labelBoxes[i++]!;
+      box.w = l.el.offsetWidth;
+      box.h = l.el.offsetHeight;
+      box.y += box.h / 2;
     }
   }
 

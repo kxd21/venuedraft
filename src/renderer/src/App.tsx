@@ -7,7 +7,7 @@ import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
 import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
 import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
-import { NO_INSETS, shellInsets } from './shell/insets.js';
+import { NO_INSETS, SHELL_EDGE, SHELL_LEFT, shellInsets } from './shell/insets.js';
 import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
@@ -43,6 +43,8 @@ import {
   DOCK_SIDES,
   groupAt,
   groupOf,
+  COLUMN_WIDTH,
+  columnsFit,
   inspectorWidthFor,
   isDefaultPanelLayout,
   isPaneShowing,
@@ -1290,6 +1292,12 @@ export function App() {
    * between launches; `setInspectorTab` brings a panel to the front of
    * whichever column holds it.
    */
+  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [panelLayout, setPanelLayout] = useState<PanelLayout>(() => loadPanelLayout(window.localStorage));
   useEffect(() => {
     try {
@@ -1411,7 +1419,7 @@ export function App() {
    * the options bar, so here the card keeps showing the selection instead of
    * repeating the prompt a third time.
    */
-  const inspectorShowsTool = tool.tool.kind !== 'select' && tool.tool.kind !== 'span' && tool.tool.kind !== 'path';
+  const inspectorShowsTool = tool.tool.kind !== 'select' && tool.tool.kind !== 'span' && tool.tool.kind !== 'path' && tool.tool.kind !== 'stamp';
   const armedGearDescription =
     tool.tool.kind === 'stamp' && tool.tool.stamp.what === 'gear' ? tool.tool.stamp.description : null;
   const [annotationDraft, setAnnotationDraft] = useState('');
@@ -8007,7 +8015,11 @@ export function App() {
   const quickbarVisible = textEditingId != null || wallEditLive || selectedIds.length > 0;
 
   /** The plan runs edge to edge; this is how much the bars and panels cover. */
-  const rightWidth = Math.min(Math.max(dockWidth, inspectorWidthFor(panelLayout)), Math.round(window.innerWidth * 0.62));
+  // Side-by-side columns stack where they would leave the plan a sliver, and a
+  // step has one column, so it takes the width of one.
+  const stackColumns = !columnsFit(panelLayout, viewportWidth - (leftShown && chrome === 'normal' ? SHELL_EDGE + SHELL_LEFT : 0));
+  const columnsWidth = stackColumns || workTab === 'step' ? COLUMN_WIDTH : inspectorWidthFor(panelLayout);
+  const rightWidth = Math.min(Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, columnsWidth), Math.round(viewportWidth * 0.62));
   const cableDockShown = cableMode && planDock && chrome === 'normal' && !seatFullBleed;
   const insets = useMemo(
     () =>
@@ -10182,7 +10194,7 @@ export function App() {
           </div>
         </div>
         {(doc || view !== 'plan') && (
-          <div className="rs-options-row">
+          <div className={`rs-options-row${viewportWidth - canvasInsets.right < 700 ? ' is-tight' : ''}`}>
             {view === 'plan' && quickbarVisible ? (
               <div className="toolbar rs-context">
             {(
@@ -10288,18 +10300,18 @@ export function App() {
                 <span className="object-tools-caption" aria-hidden>Turn</span>
                 <button
                   className="icon-btn"
-                  onClick={() => void rotateSelection(-90)}
+                  onClick={(event) => void rotateSelection(event.shiftKey ? -15 : -90)}
                   disabled={!doc?.editable || !selectedIds.length}
-                  data-tooltip="Turn left 90° ([)"
+                  data-tooltip="Turn left 90° ([). Shift-click: 15°"
                   aria-label="Rotate anticlockwise"
                 >
                   <IconRotateLeft />
                 </button>
                 <button
                   className="icon-btn"
-                  onClick={() => void rotateSelection(90)}
+                  onClick={(event) => void rotateSelection(event.shiftKey ? 15 : 90)}
                   disabled={!doc?.editable || !selectedIds.length}
-                  data-tooltip="Turn right 90° (])"
+                  data-tooltip="Turn right 90° (]). Shift-click: 15°"
                   aria-label="Rotate clockwise"
                 >
                   <IconRotateRight />
@@ -10552,8 +10564,6 @@ export function App() {
             ) : view === 'plan' && tool.tool.kind === 'stamp' ? (
               <div className="toolbar rs-context">
               <div className="tool-options rs-bar" role="group" aria-label="Placing">
-                <span className="tool-options-label">Item</span>
-                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
                 <span className="tool-options-label">Rotation</span>
                 <button
                   type="button"
@@ -10563,10 +10573,6 @@ export function App() {
                 >
                   {placeTurn}°
                 </button>
-                <label className="tool-options-check">
-                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
-                  Keep placing
-                </label>
               </div>
               </div>
             ) : (
@@ -10595,7 +10601,7 @@ export function App() {
           refineRoomOpen ? ' is-refine-open' : ''
         }${planDock ? ' is-plan-dock' : ''}${planDock && !dockOpen ? ' is-dock-closed' : ''}${
           planDock && leftShown ? ' is-left-open' : ''
-        }${planDock && inspectorShown ? ' is-right-open' : ''}`}
+        }${planDock && inspectorShown ? ' is-right-open' : ''}${stackColumns ? ' is-columns-stacked' : ''}`}
         style={
           planDock
             ? ({
@@ -11567,7 +11573,6 @@ export function App() {
                       onPlaceStock={armInsertLeaf}
                       armedInventoryId={armedInventoryId}
                       armedStockName={armedGearDescription}
-                      onStopPlacement={cancelPlacement}
                       onCreateItem={() => void openNewItemDialog()}
                       onManageInventory={() => setView('inventory')}
                       units={unitSystem}
@@ -12093,6 +12098,8 @@ export function App() {
                   <Plan3DView
                     zoomSlot={zoomSlot}
                     insets={canvasInsets}
+                    selectionBar={chrome === 'normal' && !seatFullBleed}
+                    placing={tool.tool.kind === 'stamp'}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
                     paper={paper}
@@ -13060,13 +13067,14 @@ export function App() {
           )}
           {toolBannerState && !bgCalibratePoints && !(doc && ((awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice))) && !(planView === '3d' && (isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice))) && (
             <div
-              className={`arming${tool.tool.kind === 'path' ? ' is-path' : ''}${
+              className={`arming${tool.tool.kind === 'path' ? ' is-path' : ''}${tool.tool.kind === 'stamp' ? ' is-placing' : ''}${
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure' ? ' is-measure' : ''
               }`}
               role="status"
               aria-live="polite"
             >
-              {toolBannerState.badge && (
+              {/* Placing says so in its own words under the name. */}
+              {toolBannerState.badge && tool.tool.kind !== 'stamp' && (
                 <span
                   className={`tool-state-badge ${
                     toolBannerState.badge.tone === 'temporary' ? 'is-temporary' : 'is-persistent'
@@ -13076,7 +13084,7 @@ export function App() {
                 </span>
               )}
               <span className="tool-state-message">
-                {toolBannerState.message}
+                {tool.tool.kind === 'stamp' ? null : toolBannerState.message}
                 {toolBannerState.emphasis && <strong>{toolBannerState.emphasis}</strong>}
                 {tool.tool.kind === 'span' && tool.tool.span.what === 'measure' && hasMeasurement(tool.readout) && (
                   <span className="tool-state-measure" data-testid="measure-total">
@@ -13088,7 +13096,7 @@ export function App() {
                 )}
                 {tool.tool.kind === 'stamp' && (
                   <small className="tool-state-hint">
-                    {placeTurn ? `Turned ${placeTurn}° · ` : ''}R turns 15° · [ ] 90°
+                    {placeTurn ? `Turned ${placeTurn}°` : 'Click to place'} · R turns 15° · [ ] 90°
                   </small>
                 )}
               </span>
@@ -13786,9 +13794,7 @@ export function App() {
                   <span className="inspector-context-marker" aria-hidden />
                   <span className="inspector-context-copy">
                     <strong>
-                      {tool.tool.kind === 'stamp'
-                        ? 'Placing'
-                        : tool.tool.kind === 'direct-select'
+                      {tool.tool.kind === 'direct-select'
                             ? 'Edit points active'
                           : tool.tool.kind === 'hand'
                             ? 'Hand tool active'
@@ -13799,11 +13805,7 @@ export function App() {
                               : 'Nothing selected'}
                     </strong>
                     <small>
-                      {tool.tool.kind === 'stamp'
-                        ? placeTurn
-                          ? `Click to place more, turned ${placeTurn}° · R turns 15° · [ ] 90°`
-                          : 'Click to place more · R turns 15° · [ ] 90° · drag a placed piece to adjust it'
-                        : tool.tool.kind === 'direct-select'
+                      {tool.tool.kind === 'direct-select'
                             ? selectedIds.length
                               ? 'Drag blue anchors on the plan or enter exact coordinates below'
                               : 'Select an item to reveal its anchors and Bézier handles'
@@ -13825,10 +13827,6 @@ export function App() {
                           setSelectedIds([]);
                           return;
                         }
-                        if (tool.tool.kind === 'stamp') {
-                          finishPlacement();
-                          return;
-                        }
                         // Leaving the path tool mid-outline must not drop the
                         // New Plan "save once the room exists" promise.
                         dispatchTool({ type: 'pick', choice: SELECT });
@@ -13837,9 +13835,7 @@ export function App() {
                     >
                       {!inspectorShowsTool
                         ? 'Clear'
-                        : tool.tool.kind === 'stamp'
-                          ? 'Done placing'
-                          : 'Done'}
+                        : 'Done'}
                     </button>
                   )}
                 </div>

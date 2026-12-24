@@ -9,6 +9,7 @@ import {
   activatePane,
   attachedLayersGroup,
   canDropPane,
+  columnsFit,
   defaultPanelLayout,
   inspectorWidthFor,
   isDefaultPanelLayout,
@@ -133,6 +134,13 @@ check('broken JSON loads the default', isDefaultPanelLayout(loadPanelLayout({ ge
 const reset = resetPanelLayout(above);
 check('reset goes back to one group', isDefaultPanelLayout(reset));
 check('reset keeps the front panel of the first group', reset.columns[0][0].active === 'room');
+
+const single = defaultPanelLayout();
+const oneRow = single.columns[0]!;
+const double = { ...single, columns: [oneRow, oneRow] };
+check('one column always fits', columnsFit(single, 300));
+check('two columns fit a normal window', columnsFit(double, 1300));
+check('two columns stack rather than crush the plan', !columnsFit(double, 700));
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

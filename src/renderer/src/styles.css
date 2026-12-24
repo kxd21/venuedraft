@@ -20612,54 +20612,6 @@ a,
    workspace. Both use the same quiet preview / metadata rhythm, while their
    primary actions stay different: Place here, edit there. */
 
-.add-placement-status {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 8px;
-  margin: 9px 10px 0;
-  padding: 8px;
-  color: var(--ink);
-  background: color-mix(in srgb, var(--accent) 9%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
-  border-radius: var(--radius);
-}
-
-.add-placement-status-icon {
-  display: grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  color: #fff;
-  background: var(--accent-fill);
-  border-radius: 50%;
-}
-
-.add-placement-status-copy {
-  display: grid;
-  min-width: 0;
-  gap: 1px;
-}
-
-.add-placement-status-copy strong,
-.add-placement-status-copy small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.add-placement-status-copy strong { font-size: 12px; }
-.add-placement-status-copy small { color: var(--ink-3); font-size: 12px; }
-
-.add-placement-status > button {
-  padding: 4px 7px;
-  color: var(--ink-2);
-  font-size: 12px;
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-xs);
-}
-
 .equipment-recent-chip {
   display: inline-flex;
   align-items: center;
@@ -21017,7 +20969,6 @@ svg.add-item-preview {
 
 .editor-tool-action.is-active .editor-tool-shortcut { opacity: .9; }
 
-.app[data-theme='dark'] .add-placement-status,
 .app[data-theme='dark'] .add-item-row.is-armed,
 .app[data-theme='dark'] .inventory-readiness button.active {
   background: color-mix(in srgb, #fff 8%, var(--rm-glass-solid));

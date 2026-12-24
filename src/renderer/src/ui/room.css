@@ -1207,7 +1207,8 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud) {
-  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px);
+  /* 3D has no rulers but a bar of its own, which Plan3DView measures. */
+  top: calc(var(--in-t, 0px) + max(var(--rm-ruler), var(--own-t, 0px)) + 8px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
@@ -1894,4 +1895,95 @@
 /* Red on the yellow recovery notice is hard to read; ink is not. */
 :is(.app, :root)[data-theme]:not(#vd) .recovery-panel .recovery-actions .btn-danger {
   color: var(--rm-ink);
+}
+
+/* Placing: the name on one line, however little room there is. */
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing {
+  width: max-content;
+  flex-wrap: wrap;
+}
+
+/* The buttons drop to a second row before the name gets too short to read. */
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message {
+  flex: 1 1 210px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message > :is(strong, small) {
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing button {
+  flex: none;
+}
+
+/* A narrow 3D view keeps the buttons and drops the words in front of them. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud[role='radiogroup'] > span:not(.plan-3d-sep) {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud button {
+  flex: none;
+  padding: 0 6px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud .plan-3d-sep {
+  flex: none;
+  margin: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-context > .tool-options .tool-options-label:first-child {
+  padding-left: 8px;
+}
+
+/* Pickers on the 3D bar match the buttons beside them. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud :is(select, .plan-3d-arrange) {
+  height: 32px;
+  border: 0;
+  border-radius: var(--rm-r);
+  background-color: var(--rm-tile);
+  color: var(--rm-ink);
+}
+
+/* Edit's tools sit in a row of their own, so the room bar has the full width
+   then; else it takes a second row rather than hide a button. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud:not(.plan-3d-edit, .plan-3d-nav) {
+  flex-wrap: wrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d:has(.plan-3d-edit.is-on) .plan-3d-hud:not(.plan-3d-edit, .plan-3d-nav) {
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
+}
+
+/* Bars over the plan's labels, and the AI note over the Edit row. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud {
+  z-index: 3;
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d-edit.is-on) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 78px) + 104px);
+}
+
+/* Little width beside the panel: the selection bar keeps every button and
+   drops the words, so Delete never runs off the end. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-options-row.is-tight :is(.object-tools-caption, .object-tools-text-btn > svg + span) {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-options-row.is-tight .object-tools-count {
+  flex: none;
+}
+
+@media (max-width: 1080px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field > span {
+    display: none;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field,
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
+    padding: 0 12px;
+  }
 }
