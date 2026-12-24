@@ -46,7 +46,7 @@ import { mainWallOf, planPerimeter, SIDES, type Side } from '../format/perimeter
 import { cleanSets, isInSet, neverTogether, setNames } from '../format/sets.js';
 import { focalPxToLens, meetSightLines, mirrorSightLine, photoPointHeight, photoPointToPlan, projectPoint, sightLine, solvePhoto, type PhotoMark, type SightLine } from '../format/photo-match.js';
 import { coverHalfTan, photoSvg, type PhotoLayers, type PlanBox } from './photo-overlay.js';
-import { buildStableSchedule, setItemSources } from './schedule-metadata.js';
+import { scheduleEntriesById, setItemSources } from './schedule-metadata.js';
 import { toCsv, walkItems, type GearItem, type GearList } from '../gear/model.js';
 import { compareNames, GENERIC_ROW_WORDS, isModelToken, matchScore, searchTokens } from '../gear/match.js';
 import { sameGear } from '../gear/same-gear.js';
@@ -61,9 +61,12 @@ import { kindForWords } from '../inventory/classify.js';
 import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type Conflict, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
+import { assumedWords, isPixels, type RoomScreen, type RoomShow } from '../format/room-show.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
 import { showGear } from '../gear/show-gear.js';
+import { displayStand } from '../format/display-stand.js';
+import { standDisplay } from '../renderer/src/elevation-profiles.js';
 import { gearModel } from '../renderer/src/gear-models.js';
 import { PHONE_LENS_MM, STANDING_EYE_FT, describePose, lensFovDeg, photoCameraPose, type PhotoLook } from '../renderer/src/photo-camera.js';
 
@@ -640,7 +643,19 @@ export function spatialItems(session: Session): SpatialItem[] {
   const out: SpatialItem[] = [];
   // Items on an upper floor stand that much higher, so they never clash with the floor below.
   const base = floorMembership(session)?.base;
-  for (const item of placedItems(session.loaded.document)) {
+  const placed = placedItems(session.loaded.document);
+  const decks = placed.filter((item) => classify(item.name).category === 'riser');
+  /** A display's height counts to its picture, so its top is the picture's, not a whole stand above that. */
+  const topOf = (item: (typeof placed)[number]): number => {
+    if (item.elevation <= 0 || standDisplay(item.name) !== 'flat-panel') return item.top;
+    const floor = base?.get(item.nodeId) ?? 0;
+    const deck = Math.max(0, ...decks
+      .filter((d) => (base?.get(d.nodeId) ?? 0) === floor && Math.abs(d.x - item.x) < d.width / 2 && Math.abs(d.y - item.y) < d.depth / 2)
+      .map((d) => d.top));
+    const held = displayStand(item.name, 'flat-panel', item.elevation, deck);
+    return held.base + held.bottom > item.elevation ? item.top : Math.min(item.top, item.elevation + (Math.max(item.width, item.depth) * 9) / 16);
+  };
+  for (const item of placed) {
     const node = session.index.byId.get(item.nodeId);
     const box = node ? worldAabb(node) : null;
     if (!box) continue;
@@ -654,7 +669,7 @@ export function spatialItems(session: Session): SpatialItem[] {
       maxX: box.maxX,
       maxY: box.maxY,
       bottom: item.elevation + (base?.get(item.nodeId) ?? 0),
-      top: Math.max(item.top, item.elevation) + (base?.get(item.nodeId) ?? 0),
+      top: Math.max(topOf(item), item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
       corners: node ? turnedCorners(node, box) : undefined,
       sets: item.sets,
@@ -811,19 +826,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
   };
 
   /** Schedule rows of placed items, by object id: the rows have ids of their own. */
-  const scheduleRows = async (session: Session): Promise<Map<number, ScheduleEntry>> => {
-    const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    const at = new Map<string, ScheduleEntry[]>();
-    const spot = (i: { name: string; x: number; y: number }) => `${i.name}@${i.x},${i.y}`;
-    for (const entry of schedule.groups.flatMap((group) => group.entries)) at.set(spot(entry), [...(at.get(spot(entry)) ?? []), entry]);
-    const out = new Map<number, ScheduleEntry>();
-    for (const item of placedItems(session.loaded.document)) {
-      const rows = at.get(spot(item));
-      const row = rows?.[Number(/#(\d+)$/.exec(item.key)?.[1] ?? 1) - 1] ?? rows?.[0];
-      if (row) out.set(item.nodeId, row);
-    }
-    return out;
-  };
+  const scheduleRows = (session: Session): Promise<Map<number, ScheduleEntry>> =>
+    scheduleEntriesById(session.loaded.document, session.path, placedItems(session.loaded.document));
 
   /** Notes where items came from. Returns the ids that have no schedule row. */
   const markSource = async (list: number[], source: ItemSource | 'clear', note: string): Promise<number[]> => {
@@ -1578,6 +1582,52 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             await ctx.printHtml(made.html, path);
           } else await ctx.writeFile(path, Buffer.from(String(made.base64 ?? ''), 'base64'));
           return { ok: true, result: { ok: true, path, ...(made.views ? { views: made.views } : {}) } };
+        }
+
+        case 'export_room_app': {
+          needPlan();
+          const preview = args.preview === true;
+          if (!preview && (typeof args.path !== 'string' || !args.path.trim())) {
+            throw new Error('path is required: the full path of the folder to write, e.g. /Users/name/Desktop/Show Room App (or preview: true)');
+          }
+          const choices = (Array.isArray(args.screens) ? args.screens : []).map((row: Record<string, unknown>) => {
+            const screen = finite(row?.objectId) ? row.objectId : typeof row?.screen === 'string' ? row.screen.trim() : '';
+            if (screen === '') throw new Error('each entry in screens needs screen (its id or name) or objectId');
+            if (row.pixels !== undefined && !isPixels(row.pixels)) throw new Error('pixels must be two whole numbers: [wide, high]');
+            return { screen, ...(typeof row.include === 'boolean' ? { include: row.include } : {}), ...(row.pixels ? { pixels: row.pixels } : {}) };
+          });
+          const made = (await ui('room.export', { stageEnd: args.stageEnd, room3d: args.room3d, screens: choices, preview })) as {
+            show: RoomShow;
+            stageEnd: string;
+            screens: RoomScreen[];
+            records: unknown;
+            base64?: string;
+          };
+          const out = {
+            show: made.show.show,
+            roomM: { width: made.show.room.width_m, depth: made.show.room.depth_m },
+            stageEnd: made.stageEnd,
+            screens: made.screens.map((s) => ({
+              id: s.id,
+              name: s.name,
+              objectIds: s.nodeIds,
+              kind: s.kind,
+              included: s.include,
+              pixels: s.pixels,
+              pixelsFrom: s.pixelsFrom,
+              notMeasured: s.assumed.length ? assumedWords(s.assumed) : undefined,
+            })),
+          };
+          if (preview) return { ok: true, result: { ok: true, preview: true, ...out } };
+          if (!made.show.surfaces.length) return { ok: false, reason: 'no screens to export: add an LED wall, screen or monitor first' };
+          const reply = (await ctx.invoke('plan:room-show-save', {
+            show: made.show,
+            glb: made.base64 ? new Uint8Array(Buffer.from(made.base64, 'base64')) : null,
+            records: made.records,
+            path: args.path,
+          })) as { ok: boolean; reason?: string; path?: string; files?: string[] };
+          if (!reply.ok) return { ok: false, reason: reply.reason ?? 'could not export' };
+          return { ok: true, result: { ok: true, path: reply.path, files: reply.files, ...out } };
         }
 
         case 'list_views': {

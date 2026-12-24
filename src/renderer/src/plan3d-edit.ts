@@ -69,6 +69,8 @@ export interface EditableBuilt {
   fixtures?: Set<number>;
   /** Item names, for warnings. */
   names?: Map<number, string>;
+  /** Displays and screens, drawn at their set height already: the picture's underside (metres). */
+  underside?: Map<number, number>;
   /** Items a drag may cross without a warning (drape, doors). */
   noClash?: Set<number>;
   /** Space kept clear in front of and behind each door (plan units, rotated rects). */
@@ -286,7 +288,7 @@ export interface PlanEdit {
   /** Call when the selection or Edit mode changes. */
   refresh: () => void;
   /** Where each item stands now (world metres), for the height field. */
-  baseOf: (id: number) => number;
+  undersideOf: (id: number) => number;
   /** Selection boxes after any preview transform. */
   boxOf: (id: number) => THREE.Box3 | null;
   /** Start drawing a cable run: click points on the floor, gear or truss; Enter or double-click finishes. */
@@ -779,6 +781,8 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
   };
 
   const baseOf = (id: number): number => host.built()?.footprints.get(id)?.min.y ?? 0;
+  /** What an item's height counts to: its lowest point, or a display's picture above its stand. */
+  const undersideOf = (id: number): number => host.built()?.underside?.get(id) ?? baseOf(id);
 
   /** Turn about a world pivot by plan degrees (plan +x towards +y is a world yaw of +degrees). */
   const turnMatrix = (pivot: THREE.Vector3, degrees: number): THREE.Matrix4 => {
@@ -1290,7 +1294,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
         const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(n, c);
         const at = ray.ray.intersectPlane(plane, new THREE.Vector3());
         if (!at) return;
-        const base = Math.min(...ids.map(baseOf));
+        const base = Math.min(...ids.map(undersideOf));
         drag = { kind: 'lift', ids, plane, startY: at.y, base, elevation: base / M, moved: false };
       }
     } else {
@@ -1814,7 +1818,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       const touched = new Set<THREE.InstancedMesh>();
       for (const [id, list] of drawn) {
         const box = built.footprints.get(id);
-        if (!list.length || !box) continue;
+        if (!list.length || !box || built.underside?.has(id)) continue;
         // A hand-set height is where the underside goes; flown gear that the
         // room already hangs at trim moves by the difference.
         const want = lifts.has(id) ? lifts.get(id)! * M : origin.get(id) ?? box.min.y;
@@ -1850,7 +1854,7 @@ export function attachPlanEdit(host: EditHost, actions: EditActions, wrap: HTMLE
       placeHandles();
       host.request();
     },
-    baseOf,
+    undersideOf,
     boxOf,
     detach() {
       wrap.removeEventListener('pointerdown', onDown, true);

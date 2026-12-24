@@ -18,6 +18,7 @@
  *     they are held here and persisted beside it.
  */
 
+import { randomUUID } from 'node:crypto';
 import { classify } from '../inventory/classify.js';
 import { allocate, summariseAllocation, type Allocation } from '../format/allocation.js';
 import { createDimension } from '../format/annotate.js';
@@ -154,7 +155,8 @@ import {
   type FloorItem,
   type FloorsInfo,
 } from '../format/floors.js';
-import { companionPathFor, loadCompanion, saveCompanion } from './companion-store.js';
+import { parseScreenRecord, type ScreenFacts, type ScreenRecord } from '../format/room-show.js';
+import { companionPathFor, loadCompanion, readCompanionFile, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
 import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
 import {
@@ -177,8 +179,17 @@ import type { Scene } from '../format/scene.js';
 // State that belongs to the open document
 // ---------------------------------------------------------------------------
 
+/** An exported screen and where it was seen last. Undo can hand an item id out again, so the id alone is not proof. */
+interface ExportedScreen {
+  record: ScreenRecord;
+  name: string;
+  spot: string;
+}
+
 interface PlanModelState {
   companion: CompanionDocument | null;
+  /** Screens as they were last exported, by item id: undo must not forget them. */
+  exported?: ReadonlyMap<number, ExportedScreen>;
   freshness: 'fresh' | 'stale' | 'missing';
   reason?: string;
   derived: boolean;
@@ -286,10 +297,31 @@ export function captureModelForUndo(): PlanModelUndoState {
   }
 }
 
-/** Puts back a model copied by captureModelForUndo, keeping today's background. */
-export function restoreModelFromUndo(saved: PlanModelUndoState): boolean {
+/**
+ * Puts back a model copied by captureModelForUndo, keeping today's background
+ * and the ids the Room App was given: an export is not undone. `doc` is the
+ * plan as undo has put it back.
+ */
+export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument): boolean {
   const background = state.companion?.background;
+  const showId = state.companion?.showId;
   const next = structuredClone(saved.state);
+  next.exported = state.exported;
+  if (doc && (showId || next.exported?.size)) {
+    next.companion ??= createCompanion(doc, 'imperial');
+    if (showId) next.companion.showId = showId;
+    const seen = new Map(next.exported);
+    const records = new Map<number, ScreenRecord>();
+    for (const item of seen.size ? placedItems(doc) : []) {
+      const was = seen.get(item.nodeId);
+      // One step moves or renames an item, never both.
+      if (!was || (was.name !== item.name && was.spot !== spotOf(item))) continue;
+      records.set(item.nodeId, was.record);
+      seen.set(item.nodeId, { record: was.record, name: item.name, spot: spotOf(item) });
+    }
+    if (records.size) putScreenRecords(next.companion, doc, records);
+    next.exported = seen;
+  }
   if (next.companion) {
     if (background) next.companion.background = background;
     else delete next.companion.background;
@@ -418,6 +450,7 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
     !!companion.patches?.cables.length ||
     !!companion.patches?.devices?.length ||
     !!companion.floors?.length ||
+    !!companion.showId ||
     companion.overrides.length > 0 ||
     companion.library.length > 0;
   if (!worthKeeping) return;
@@ -593,11 +626,7 @@ export async function updatePlanBackground(
   if (value != null && !background) return { ok: false, reason: 'that background image is invalid' };
   if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
   state.companion.background = background ?? undefined;
-  state.companion.roomIsDerived = state.derived;
-  // Fingerprint the last disk revision, never dirty in-memory edits — otherwise
-  // a background-only write would claim the companion matches unsaved RV bytes.
-  await saveCompanion(session.path, session.savedArchiveBody(), state.companion);
-  state.freshness = 'fresh';
+  await persistSidecar(session);
   return { ok: true, background };
 }
 
@@ -2268,6 +2297,12 @@ export function carryOverrides(session: Session, copies: ReadonlyMap<number, Ins
     companion.overrides = companion.overrides.filter((o) => o.key !== item.key);
     // A copy goes on the floor being edited (tagNewItemsWithFloor), not its source's.
     const { floor: _floor, toFloor: _toFloor, link: _link, ...rest } = structuredClone(from);
+    // A copied screen keeps its pixels and panels, but is a new screen to the Room App.
+    if (rest.screen) {
+      const { id: _id, name: _name, from: _from, ...screen } = rest.screen;
+      if (Object.keys(screen).length) rest.screen = screen;
+      else delete rest.screen;
+    }
     companion.overrides.push({ ...rest, ...own, key: item.key });
     carried++;
   }
@@ -2967,6 +3002,19 @@ export function addLedWall(
     else state.companion.library.push(spec);
   }
 
+  // The panels each wall is built from, kept on the wall itself: a rename or a
+  // second wall of the same name must not lose its pixels (Room App export).
+  const keys = new Map(placedItems(doc).map((item) => [item.nodeId, item.key] as const));
+  pieces.forEach(({ solved }, i) => {
+    const key = keys.get(created[i]!);
+    if (!key) return;
+    const companion = state.companion!;
+    companion.overrides = [
+      ...companion.overrides.filter((o) => o.key !== key),
+      { key, screen: { panel: solved.panel.id, columns: solved.columns, rows: solved.rows } },
+    ];
+  });
+
   const wings = pieces.length > 1 ? pieces[1]!.solved : null;
   const buildList = wallBuildList(wall);
   if (wings) {
@@ -3047,13 +3095,113 @@ export async function setSeatPins(session: Session, pins: unknown, units: UnitSy
  */
 export async function persistSavedViews(session: Session): Promise<void> {
   if (!state.companion) return;
-  state.companion.roomIsDerived = state.derived;
   try {
-    await saveCompanion(session.path, session.savedArchiveBody(), state.companion);
-    state.freshness = 'fresh';
+    await persistSidecar(session);
   } catch {
     // Kept in memory; the next save tries again.
   }
+}
+
+/** Sidecar details that do not depend on where anything stands on the plan. */
+const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPins', 'world3d', 'patches', 'showId'] as const;
+
+/**
+ * Writes the sidecar between plan saves.
+ *
+ * Heights, floors and the like are kept by each item's name and position. With
+ * unsaved moves in the plan those positions are not the ones in the file on
+ * disk, so writing them now would strand every hand-set height of a moved item
+ * if the user then closed without saving. While the plan has unsaved changes
+ * only the details that stand on their own go to disk; the rest go with the
+ * next save. The fingerprint is always the last saved plan's.
+ */
+async function persistSidecar(session: Session): Promise<void> {
+  const companion = state.companion;
+  if (!companion) return;
+  companion.roomIsDerived = state.derived;
+  let next = companion;
+  if (session.dirty) {
+    const saved = await readCompanionFile(session.path);
+    next = saved ?? { ...companion, overrides: [], stage: undefined, seating: undefined };
+    for (const key of SIDECAR_ONLY) {
+      if (companion[key] === undefined) delete next[key];
+      else Object.assign(next, { [key]: companion[key] });
+    }
+  }
+  await saveCompanion(session.path, session.savedArchiveBody(), next);
+  state.freshness = 'fresh';
+}
+
+/* ── Screens for the Room App export ─────────────────────────────────────── */
+
+/** What the plan knows about its placed items that the export asks for: saved record and LED note. */
+export function planScreenFacts(session: Session): ScreenFacts[] {
+  const records = new Map((state.companion?.overrides ?? []).flatMap((o) => (o.screen ? [[o.key, o.screen] as const] : [])));
+  const notes = new Map((state.companion?.library ?? []).flatMap((spec) => (spec.notes ? [[spec.name.toLowerCase(), spec.notes] as const] : [])));
+  return placedItems(session.loaded.document).map((item) => {
+    const record = records.get(item.key);
+    const note = notes.get(item.name.toLowerCase());
+    return { nodeId: item.nodeId, ...(record ? { record } : {}), ...(note ? { notes: note } : {}) };
+  });
+}
+
+/**
+ * Keeps the ids, names and typed pixels screens were exported with, so the
+ * next export calls them the same. Like the 3D pins this only remembers: it is
+ * not an undo step. With unsaved plan changes they go to disk with the save.
+ */
+export async function keepScreenRecords(
+  session: Session,
+  records: Array<{ nodeIds: number[]; record: ScreenRecord }>,
+  units: UnitSystem,
+): Promise<void> {
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  const companion = state.companion;
+  const byId = new Map(records.flatMap(({ nodeIds, record }) => nodeIds.map((id) => [id, record] as const)));
+  const exported = new Map(state.exported);
+  for (const item of placedItems(session.loaded.document)) {
+    const record = byId.get(item.nodeId);
+    if (record) exported.set(item.nodeId, { record, name: item.name, spot: spotOf(item) });
+  }
+  state.exported = exported;
+  const changed = putScreenRecords(companion, session.loaded.document, byId);
+  if (changed && !session.dirty) await persistSavedViews(session);
+}
+
+const spotOf = (item: { x: number; y: number }): string => `${Math.round(item.x)},${Math.round(item.y)}`;
+
+/** Writes screen records beside their items. The panels a wall is built from stay as the plan has them. */
+function putScreenRecords(companion: CompanionDocument, doc: RVDocument, records: ReadonlyMap<number, ScreenRecord>): boolean {
+  let changed = false;
+  for (const { nodeId, key } of placedItems(doc)) {
+    const record = records.get(nodeId);
+    if (!record) continue;
+    const prior = companion.overrides.find((o) => o.key === key);
+    const { panel, columns, rows } = prior?.screen ?? {};
+    const screen = parseScreenRecord({ panel, columns, rows, ...record });
+    if (JSON.stringify(screen) === JSON.stringify(prior?.screen)) continue;
+    changed = true;
+    const next: InstanceOverride = { ...(prior ?? {}), key };
+    if (screen) next.screen = screen;
+    else delete next.screen;
+    companion.overrides = [...companion.overrides.filter((o) => o.key !== key), next];
+  }
+  return changed;
+}
+
+/** The id the Room App knows this show by. Made once, at the first export, and written beside the plan. */
+export async function roomShowId(session: Session, units: UnitSystem): Promise<string> {
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  if (!state.companion.showId) {
+    state.companion.showId = randomUUID();
+    await persistSavedViews(session);
+  }
+  return state.companion.showId;
+}
+
+/** A plan saved as a copy is another show; the original keeps the id. */
+export function forgetRoomShowId(): void {
+  if (state.companion) delete state.companion.showId;
 }
 
 /* ── The show brief ──────────────────────────────────────────────────────── */
@@ -3113,10 +3261,8 @@ export function setShowBrief(
  */
 export async function persistShowBrief(session: Session): Promise<void> {
   if (!state.companion?.showBrief) return;
-  state.companion.roomIsDerived = state.derived;
   try {
-    await saveCompanion(session.path, session.savedArchiveBody(), state.companion);
-    state.freshness = 'fresh';
+    await persistSidecar(session);
   } catch {
     // A sidecar that cannot be written must not fail the edit — the brief is
     // still in memory and the next save will try again.

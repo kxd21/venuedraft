@@ -15,6 +15,7 @@
  */
 
 import { LED_WALL, ledCurveFromName } from '../../format/led.js';
+import { CONFIDENCE_MONITOR, type DisplayStand } from '../../format/display-stand.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, lineArrayBoxes, mountingOf } from '../../inventory/mounting.js';
@@ -31,7 +32,7 @@ const FT = 12 * IN;
 
 export type ProfileOp =
   /** Closed outline, filled with the sheet colour (or ink) before stroking. */
-  | { k: 'shape'; pts: number[]; fill?: 'sheet' | 'ink' }
+  | { k: 'shape'; pts: number[]; fill?: 'sheet' | 'ink'; /** Fill only: the outline is drawn by other ops. */ bare?: boolean }
   /** Open polyline, stroked only. */
   | { k: 'line'; pts: number[]; thin?: boolean }
   | { k: 'circle'; cx: number; cy: number; r: number; fill?: 'sheet' | 'ink'; thin?: boolean };
@@ -56,6 +57,27 @@ export interface ProfileInput {
   trimHeight?: number;
   /** On a material lift's forks, or a console on a table: drawn without its own stand or desk. */
   mounted?: boolean;
+  /** A display or screen with a set height: its picture's underside above the profile's base, and what holds it. */
+  held?: Pick<DisplayStand, 'bottom' | 'stand'>;
+  /**
+   * Drape: which edges (as seen) another section carries on from. The cloth
+   * runs through there and the upright inside it is not drawn. `near` is the
+   * end towards the viewer, for a section seen edge-on.
+   */
+  joined?: { left?: boolean; right?: boolean; near?: boolean };
+}
+
+/** A display or screen on its own stand or legs, whose set height is its picture's underside. */
+export function standDisplay(name: string): 'flat-panel' | 'screen' | null {
+  const category = elevationCategory(name);
+  if (category !== 'flat-panel' && category !== 'screen') return null;
+  if (LED_WALL.test(name) || CONFIDENCE_MONITOR.test(name) || showGear(name) || smallGear(name)) return null;
+  return category;
+}
+
+/** Whether a drape section shows its cloth in this view (else it is seen edge-on). */
+export function drapeShowsCloth(span: number, across: number, facing: 'front' | 'side'): boolean {
+  return span >= 2 * FT || span > across * 2 || (facing === 'front' && span >= across);
 }
 
 /** A console set 18" to 4' up sits on a table, so it needs no desk of its own. */
@@ -626,7 +648,7 @@ export function elevationProfile(input: ProfileInput): Profile {
     ops.push(line(s0 - 0.2 * IN, 10 * IN, s1 + 0.2 * IN, 10 * IN)); // footrest
     if (!/backless/i.test(name)) ops.push(rect(facing === 'front' ? s0 + 1 * IN : s1 - 2 * IN, seat, facing === 'front' ? s1 - 1 * IN : s1 - 1 * IN, seat + 12 * IN, 'sheet'));
     cat = 'chair';
-  } else if (/\bfloor stands?\b/i.test(name)) {
+  } else if (/\bfloor stands?\b/i.test(name) && !input.held) {
     // Low wooden stand: a ledge on the floor holding a flat panel in
     // landscape, leaning back ~30° toward the presenter, braced from behind.
     // Set in a row along the stage edge as confidence monitors.
@@ -753,9 +775,13 @@ export function elevationProfile(input: ProfileInput): Profile {
     case 'screen': {
       const aspect = aspectFor(name);
       if (facing === 'front') {
-        const bottom = 48 * IN;
+        const bottom = input.held?.bottom ?? 48 * IN;
         const legW = Math.max(1.5 * IN, span * 0.015);
         const surf = screenSurface(legW, span - legW, bottom, aspect);
+        if (input.held && input.held.stand !== 'floor') {
+          ops.push(...surf.ops);
+          break;
+        }
         ops.push(rect(0, 0, legW, surf.top + 2 * IN, 'sheet'), rect(span - legW, 0, span, surf.top + 2 * IN, 'sheet'));
         ops.push(line(0, surf.top + 2 * IN, span, surf.top + 2 * IN));
         ops.push(...surf.ops);
@@ -763,28 +789,38 @@ export function elevationProfile(input: ProfileInput): Profile {
         ops.push(rect(-6 * IN, 0, legW + 6 * IN, 1.5 * IN, 'sheet'), rect(span - legW - 6 * IN, 0, span + 6 * IN, 1.5 * IN, 'sheet'));
       } else {
         // Edge-on: the leg, with a rear brace and a foot.
-        const top = 48 * IN + input.across / aspect;
+        const bottom = input.held?.bottom ?? 48 * IN;
+        const top = bottom + input.across / aspect;
         const leg = mid;
+        if (input.held && input.held.stand !== 'floor') {
+          ops.push(rect(leg - 1.5 * IN, bottom, leg + 0.75 * IN, top, 'sheet'));
+          break;
+        }
         ops.push(rect(leg - 0.75 * IN, 0, leg + 0.75 * IN, top, 'sheet'));
-        ops.push(rect(leg - 1.5 * IN, 48 * IN, leg + 0.75 * IN, top - 1 * IN, 'sheet')); // surface edge
+        ops.push(rect(leg - 1.5 * IN, bottom, leg + 0.75 * IN, top - 1 * IN, 'sheet')); // surface edge
         ops.push(line(leg, top * 0.7, leg + Math.max(span * 0.45, 36 * IN), 0));
         ops.push(rect(leg - 12 * IN, 0, leg + 12 * IN, 1.5 * IN, 'sheet'));
       }
       break;
     }
     case 'flat-panel': {
-      const bottom = 48 * IN;
+      const bottom = input.held?.bottom ?? 48 * IN;
+      const stand = input.held?.stand ?? 'floor';
+      const pole = stand !== 'none';
+      const foot = stand === 'foot' ? 1 * IN : 2 * IN;
       if (facing === 'front') {
         const h = span / (16 / 9);
-        ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet')); // pole
-        ops.push(rect(mid - Math.max(15 * IN, span * 0.3), 0, mid + Math.max(15 * IN, span * 0.3), 2 * IN, 'sheet')); // base
+        const half = stand === 'foot' ? Math.min(span * 0.23, 10 * IN) : Math.max(15 * IN, span * 0.3);
+        if (pole) ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet'));
+        if (pole) ops.push(rect(mid - half, 0, mid + half, foot, 'sheet')); // base
         ops.push(rect(0, bottom, span, bottom + h, 'sheet'));
         ops.push(rect(0.6 * IN, bottom + 0.6 * IN, span - 0.6 * IN, bottom + h - 0.6 * IN));
         ops.push(circle(mid, bottom + 1 * IN, 0.25 * IN)); // power LED
       } else {
         const h = across / (16 / 9);
-        ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet'));
-        ops.push(rect(mid - Math.max(14 * IN, span * 0.45), 0, mid + Math.max(14 * IN, span * 0.45), 2 * IN, 'sheet'));
+        const half = stand === 'foot' ? 5 * IN : Math.max(14 * IN, span * 0.45);
+        if (pole) ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet'));
+        if (pole) ops.push(rect(mid - half, 0, mid + half, foot, 'sheet'));
         ops.push({ k: 'shape', fill: 'sheet', pts: [mid - 4 * IN, bottom, mid - 1.5 * IN, bottom, mid - 1.5 * IN, bottom + h, mid - 4 * IN, bottom + h] });
         ops.push(rect(mid - 1.5 * IN, bottom + h * 0.4, mid + 1.5 * IN, bottom + h * 0.6, 'sheet')); // mount plate
       }
@@ -1031,13 +1067,31 @@ export function elevationProfile(input: ProfileInput): Profile {
     case 'drape': {
       const h = drapeHeight(name);
       const foot = 18 * IN;
-      if (facing === 'front' || span > across * 2) {
-        ops.push(rect(-foot / 2, 0, foot / 2, 0.75 * IN, 'sheet'), rect(span - foot / 2, 0, span + foot / 2, 0.75 * IN, 'sheet'));
-        ops.push({ k: 'shape', fill: 'sheet', pts: [1 * IN, 0.75 * IN, span - 1 * IN, 0.75 * IN, span - 1 * IN, h, 1 * IN, h] });
+      const { left = false, right = false, near = false } = input.joined ?? {};
+      if (drapeShowsCloth(span, across, facing)) {
+        if (!left) ops.push(rect(-foot / 2, 0, foot / 2, 0.75 * IN, 'sheet'));
+        if (!right) ops.push(rect(span - foot / 2, 0, span + foot / 2, 0.75 * IN, 'sheet'));
+        // The cloth runs on past a joined edge, so no line is drawn there.
+        const c0 = left ? 0 : 1 * IN;
+        const c1 = right ? span : span - 1 * IN;
+        ops.push({ k: 'shape', fill: 'sheet', bare: true, pts: [c0, 0.75 * IN, c1, 0.75 * IN, c1, h, c0, h] });
+        ops.push(line(c0, 0.75 * IN, c1, 0.75 * IN));
+        if (!left) ops.push(line(c0, 0.75 * IN, c0, h));
+        if (!right) ops.push(line(c1, 0.75 * IN, c1, h));
         // Folds.
         for (let x = 4 * IN; x < span - 3 * IN; x += 4 * IN) ops.push(thin(x, 1 * IN, x + (x % 8 === 0 ? 0.6 : -0.6) * IN, h - 1.5 * IN));
-        ops.push(line(-0.75 * IN, 0.75 * IN, -0.75 * IN, h + 1 * IN), line(span + 0.75 * IN, 0.75 * IN, span + 0.75 * IN, h + 1 * IN));
-        ops.push(rect(-1 * IN, h - 0.5 * IN, span + 1 * IN, h + 1 * IN, 'sheet')); // crossbar
+        if (!left) ops.push(line(-0.75 * IN, 0.75 * IN, -0.75 * IN, h + 1 * IN));
+        if (!right) ops.push(line(span + 0.75 * IN, 0.75 * IN, span + 0.75 * IN, h + 1 * IN));
+        // Crossbar.
+        const b0 = left ? 0 : -1 * IN;
+        const b1 = right ? span : span + 1 * IN;
+        ops.push({ k: 'shape', fill: 'sheet', bare: true, pts: [b0, h - 0.5 * IN, b1, h - 0.5 * IN, b1, h + 1 * IN, b0, h + 1 * IN] });
+        ops.push(line(b0, h - 0.5 * IN, b1, h - 0.5 * IN), line(b0, h + 1 * IN, b1, h + 1 * IN));
+        if (!left) ops.push(line(b0, h - 0.5 * IN, b0, h + 1 * IN));
+        if (!right) ops.push(line(b1, h - 0.5 * IN, b1, h + 1 * IN));
+      } else if (near) {
+        // Edge-on with more drape in front of it: only the cloth's edge.
+        ops.push(rect(mid - 1.5 * IN, 0.75 * IN, mid + 1.5 * IN, h, 'sheet'));
       } else {
         ops.push(rect(mid - foot / 2, 0, mid + foot / 2, 0.75 * IN, 'sheet'));
         ops.push(rect(mid - 0.75 * IN, 0.75 * IN, mid + 0.75 * IN, h + 1 * IN, 'sheet'));

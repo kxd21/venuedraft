@@ -79,9 +79,20 @@ import AddPanel from './AddPanel.js';
 import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
 import { chairFrontFromOutline } from '../../format/footprint.js';
 import CrewPacketDialog from './CrewPacketDialog.js';
+import RoomAppDialog from './RoomAppDialog.js';
+import { draftRoomApp, finishRoomApp, type RoomAppPlan } from './room-app.js';
+import { applyChoices, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
+/** Bytes for the main process, which takes only plain values in an answer to an assistant. */
+async function blobToBase64(blob: Blob): Promise<string> {
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+
 const Plan3DView = lazy(() => import('./Plan3DView.js').then((m) => ({ default: m.Plan3DView })));
 import { InspectorSection, classifySelectionKind } from './InspectorSections.js';
 import { useCollapsibleGroups } from './useCollapsibleGroups.js';
@@ -1439,6 +1450,8 @@ export function App() {
   const lastSnapStepRef = useRef(FOOT);
   const [printOpen, setPrintOpen] = useState(false);
   const [crewPacketOpen, setCrewPacketOpen] = useState(false);
+  const [roomAppOpen, setRoomAppOpen] = useState(false);
+  const [roomAppBusy, setRoomAppBusy] = useState(false);
   const [crewPacketBusy, setCrewPacketBusy] = useState(false);
   const [crewPacketCables, setCrewPacketCables] = useState(0);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -4743,6 +4756,12 @@ export function App() {
     setCrewPacketOpen(true);
   };
 
+  /** What the Room App export draws from: the plan as the 3D view shows it. */
+  const roomAppPlan = useMemo<RoomAppPlan | null>(
+    () => (doc ? { scene: doc.scene, ceiling: roomCeilingHeight, hiddenIds: hidden3dIds, floors: multiFloor ? floorsInfo : undefined } : null),
+    [doc, roomCeilingHeight, hidden3dIds, multiFloor, floorsInfo],
+  );
+
   const loadPaperworkCompany = async () => {
     const value = (await api.settingsGet().catch(() => null)) as { print?: { company?: string } } | null;
     return value?.print?.company ?? '';
@@ -5604,6 +5623,11 @@ export function App() {
           if (!crewPacketBusy) setCrewPacketOpen(false);
           return;
         }
+        if (roomAppOpen) {
+          e.preventDefault();
+          if (!roomAppBusy) setRoomAppOpen(false);
+          return;
+        }
         if (templatesOpen) {
           e.preventDefault();
           if (!kitsBusy) setTemplatesOpen(false);
@@ -6047,6 +6071,8 @@ export function App() {
     printOpen,
     crewPacketOpen,
     crewPacketBusy,
+    roomAppOpen,
+    roomAppBusy,
     templatesOpen,
     kitsBusy,
     newPlanOpen,
@@ -7657,6 +7683,7 @@ export function App() {
                 { id: 'crew-packet', label: 'Crew packet…', onSelect: () => runCommand('plan.crew-packet') },
                 { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', onSelect: () => runCommand('plan.pull-sheet-pdf') },
                 { id: 'dxf', label: 'DXF for CAD…', shortcut: hint('plan.export-dxf'), onSelect: () => runCommand('plan.export-dxf') },
+                { id: 'room-app', label: 'Room App…', onSelect: () => runCommand('plan.room-app') },
                 { id: 'svg', label: 'SVG…', shortcut: hint('plan.export-svg'), onSelect: () => runCommand('plan.export-svg') },
               ],
             },
@@ -8479,6 +8506,9 @@ export function App() {
         case 'plan.crew-packet':
           if (view === 'plan' && doc) openCrewPacket();
           return;
+        case 'plan.room-app':
+          if (view === 'plan' && doc) setRoomAppOpen(true);
+          return;
         case 'plan.pull-sheet-pdf':
           if (view === 'plan' && doc) void savePullSheetPdf();
           return;
@@ -9269,13 +9299,7 @@ export function App() {
           await new Promise((r) => setTimeout(r, 100));
         const seat = seatControl.current;
         if (!seat) throw new Error('the 3D view did not open (this computer may not have WebGL)');
-        const toBase64 = async (blob: Blob) => {
-          const bytes = new Uint8Array(await blob.arrayBuffer());
-          let text = '';
-          for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-          return btoa(text);
-        };
-        if (args.what === 'picture') return { ext: 'png', base64: await toBase64(await seat.snapshot()) };
+        if (args.what === 'picture') return { ext: 'png', base64: await blobToBase64(await seat.snapshot()) };
         if (args.what === 'video') {
           const all = seatControl.views?.list() ?? [];
           const names = Array.isArray(args.views) ? args.views.map(String) : null;
@@ -9283,13 +9307,25 @@ export function App() {
           if (!chosen.length) throw new Error(names ? 'none of those views are saved (list_views shows them)' : 'save a view first');
           const hold = typeof args.holdSeconds === 'number' && args.holdSeconds > 0 ? Math.min(30, args.holdSeconds) * 1000 : undefined;
           const { blob, ext } = await seat.recordTour(chosen, hold);
-          return { ext, base64: await toBase64(blob), views: chosen.map((v) => v.name) };
+          return { ext, base64: await blobToBase64(blob), views: chosen.map((v) => v.name) };
         }
         if (args.what === 'ratings') {
           const name = (doc?.name ?? 'Plan').replace(/\.[^.]+$/, '');
           return { ext: 'pdf', html: seat.reportHtml(name) };
         }
         throw new Error('what must be picture, video or ratings');
+      }
+      case 'room.export': {
+        // The Room App folder's contents; the main process writes them.
+        if (!roomAppPlan) throw new Error('no plan is open');
+        const draft = await draftRoomApp(roomAppPlan, args.stageEnd as StageEnd | undefined);
+        try {
+          const screens = applyChoices(draft.screens, (args.screens ?? []) as ScreenChoice[]);
+          const { glb, ...rest } = await finishRoomApp(draft, screens, args.room3d !== false && args.preview !== true);
+          return { ...rest, stageEnd: draft.model.stageEnd, screens, ...(glb ? { base64: await blobToBase64(new Blob([glb as BlobPart])) } : {}) };
+        } finally {
+          draft.model.dispose();
+        }
       }
       case 'views.save':
       case 'views.go':
@@ -12810,6 +12846,18 @@ export function App() {
               onExport={(sections, company) => void saveCrewPacket(sections, company)}
               onPullSheet={(company) => void savePullSheetPdf(company)}
               loadCompany={loadPaperworkCompany}
+            />
+          )}
+
+          {roomAppOpen && roomAppPlan && (
+            <RoomAppDialog
+              plan={roomAppPlan}
+              onBusy={setRoomAppBusy}
+              onClose={() => setRoomAppOpen(false)}
+              onSaved={(path) => {
+                setRoomAppOpen(false);
+                showStatus(`Exported ${path.split(/[\\/]/).pop()}`, 5000);
+              }}
             />
           )}
 

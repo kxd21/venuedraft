@@ -154,7 +154,7 @@ async function main() {
       COMMAND_IDS.every((id) => commands.commands.some((c) => c.id === id)),
     { exposed: commands.count, ids: COMMAND_IDS.length },
   );
-  check('command ids look stable', commands.commands.every((c) => /^[a-z]+\.[a-z-]+$/.test(c.id)));
+  check('command ids look stable', commands.commands.every((c) => /^[a-z]+\.[a-z0-9-]+$/.test(c.id)));
 
   // --- save -----------------------------------------------------------------
   // Nothing was committed since the undo, so a save must reproduce the source

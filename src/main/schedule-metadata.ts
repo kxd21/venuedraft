@@ -279,6 +279,28 @@ export async function setStableScheduleField(
 }
 
 /** Marks where several placed items came from (empty clears it), in one save. */
+/**
+ * Each placed item's schedule row, by item id. The two are keyed differently,
+ * so rows are found by name and spot; copies on one spot go in order.
+ */
+export async function scheduleEntriesById(
+  doc: RVDocument,
+  planPath: string,
+  items: ReadonlyArray<{ nodeId: number; key: string; name: string; x: number; y: number }>,
+): Promise<Map<number, ScheduleEntry>> {
+  const { schedule } = await buildStableSchedule(doc, planPath);
+  const spot = (i: { name: string; x: number; y: number }) => `${i.name}@${i.x},${i.y}`;
+  const at = new Map<string, ScheduleEntry[]>();
+  for (const entry of entriesOf(schedule)) at.set(spot(entry), [...(at.get(spot(entry)) ?? []), entry]);
+  const out = new Map<number, ScheduleEntry>();
+  for (const item of items) {
+    const rows = at.get(spot(item));
+    const row = rows?.[Number(/#(\d+)$/.exec(item.key)?.[1] ?? 1) - 1] ?? rows?.[0];
+    if (row) out.set(item.nodeId, row);
+  }
+  return out;
+}
+
 export async function setItemSources(
   doc: RVDocument,
   planPath: string,

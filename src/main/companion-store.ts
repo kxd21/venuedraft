@@ -135,6 +135,15 @@ export async function saveCompanion(
   });
 }
 
+/** The companion as it is on disk, or null when there is none that can be read. */
+export async function readCompanionFile(planPath: string): Promise<CompanionDocument | null> {
+  try {
+    return parseCompanion(JSON.parse(await readFile(companionPathFor(planPath), 'utf8')) as unknown) ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Removes the companion.
  *

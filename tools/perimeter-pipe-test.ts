@@ -41,7 +41,7 @@ require.extensions['.css'] = () => undefined;
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { buildScene } = require('../src/renderer/src/Plan3DView.js') as typeof import('../src/renderer/src/Plan3DView.js');
 // eslint-disable-next-line @typescript-eslint/no-require-imports
-const { placeItems } = require('../src/renderer/src/ElevationCanvas.js') as typeof import('../src/renderer/src/ElevationCanvas.js');
+const { drapeJoins, placeItems } = require('../src/renderer/src/ElevationCanvas.js') as typeof import('../src/renderer/src/ElevationCanvas.js');
 
 let passed = 0;
 let failed = 0;
@@ -186,6 +186,25 @@ const elev = placeItems(
 const ep = elev.find((p) => p.id === 2)!;
 check('elevation: a light over the pipe hangs under it', near(ep.bottom + ep.profile.height, 16 * FT - 2 * IN, 0.5), { bottom: ep.bottom, h: ep.profile.height });
 
+// Drape: joined sections read as one cloth, with uprights only at the open ends.
+{
+  const D = "Black Velour Drape 5'H x 5'W";
+  const sec = (id: number, x: number, y: number, turned = false, name = D) => ({ id, name, x: x * FT, y: y * FT, width: turned ? 2 * IN : 5 * FT, height: turned ? 5 * FT : 2 * IN });
+  const line = [sec(1, 2.5, 10), sec(2, 7.5, 10), sec(3, 12.5, 10), sec(4, 15, 7.5, true)];
+  const join = (i: number, view: 'front' | 'side' = 'front') => drapeJoins(line[i]!, line, view);
+  check('drape joins: open at the left end', !join(0).left && join(0).right, join(0));
+  check('drape joins: the middle carries on both ways', join(1).left && join(1).right, join(1));
+  check('drape joins: a corner carries on too', join(2).left && join(2).right, join(2));
+  check('drape joins: edge-on, the corner end is nearest', join(3).near, join(3));
+  const seen = placeItems([...line, { id: 5, name: "Triple Upright 10'-25' on 24\" Base", x: 5 * FT, y: 10 * FT, width: 2 * FT, height: 2 * FT }], 'front', new Set(), 16 * FT);
+  // A pole is a stroked line standing the height of the drape.
+  const poles = (id: number) =>
+    seen.find((p) => p.id === id)!.profile.ops.filter((op) => op.k === 'line' && !op.thin && op.pts[0] === op.pts[2] && Math.abs(op.pts[3]! - op.pts[1]!) > 4 * FT).length;
+  check('front view: no pole in the middle section', poles(2) === 0, poles(2));
+  check('front view: the open end keeps its pole', poles(1) > 0);
+  check('front view: a placed upright is painted before the cloth', seen.findIndex((p) => p.id === 5) < seen.findIndex((p) => p.id === 1));
+}
+
 // --- the AI tool ---------------------------------------------------------
 async function tool() {
   const dir = mkdtempSync(join(tmpdir(), 'gp-pipe-'));
@@ -261,4 +280,3 @@ tool()
     console.error(err);
     process.exit(1);
   });
-

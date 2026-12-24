@@ -11,6 +11,20 @@ the right installer for your computer. Already installed? Use
 
 ### New in this build
 
+- **Export to Room App:** File → Export → Room App… writes every LED wall,
+  screen and monitor with its pixels, plus the 3D room, in one folder.
+- **Cleaner drape:** joined drape hangs as one cloth in 3D, Front and Side,
+  with no poles in the middle or at corners.
+- **Your AI app can finish the job:** it can save your plan, or discard changes
+  back to your last save.
+- **Set heights on displays** now mean the bottom of the picture, and the stand
+  stays on the floor. In plans you already have, those displays show lower
+  than before.
+- **Fixes:** LED wing heights, lights on truss beside an LED wall, and Save
+  picture and Save video in 3D.
+
+### Also in 1.4.14
+
 - **Nothing covers anything else.** Bars, menus and 3D labels keep clear of
   each other in every view and window size.
 - **3D opens where you were working,** and Top brings you back to it.

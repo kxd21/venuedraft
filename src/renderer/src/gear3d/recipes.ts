@@ -11,6 +11,7 @@
  */
 
 import { UNITS_PER_INCH } from '../../../format/units.js';
+import { CONFIDENCE_MONITOR, type DisplayStand } from '../../../format/display-stand.js';
 import type { Category } from '../../../inventory/classify.js';
 import { LED_WALL, arcCentreLine, ledCurveFromName } from '../../../format/led.js';
 import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSize, drapeHeight, elevationCategory, lightTreeStyle, lightTreeTop, lineArrayHang, nameHeight } from '../elevation-profiles.js';
@@ -60,7 +61,6 @@ const ON_STAND = /\b(stand|tripod|on pole)\b/i;
 const FLOOR_SPEAKER = /\b(front|lip|center|centre|in)\s*-?\s*fills?\b|\bfold\s*-?\s*back\b|\bwedges?\b|\blip\s*fill/i;
 /** A speaker on a pole over a sub ("K8.2 on Sub Pole"): a bare pole, no tripod legs. */
 export const POLE_SPEAKER = /\b(sub\s*-?\s*)?pole\s*-?\s*mount(ed)?\b|\bon\s+(an?\s+)?(sub\s*-?\s*)?pole\b|\bsub\s*-?\s*pole\b/i;
-const CONFIDENCE = /\bconfidence\b|\bdsm\b|down\s*stage\s*monitor|\bfloor\s*monitor|\bcomfort\s*monitor|\bprompter\s*monitor/i;
 
 export interface RecipeInput {
   name: string;
@@ -84,6 +84,8 @@ export interface RecipeInput {
   mountTop?: number;
   /** A curved LED wall's column that carries one of the wall's truss towers. */
   ledTower?: boolean;
+  /** A display or screen with a set height: its picture's underside (m above the origin) and what holds it. */
+  held?: { bottom: number; stand: DisplayStand['stand'] };
 }
 
 /** Height the name gives, in metres, or null. */
@@ -106,7 +108,7 @@ export function gearKind(name: string): GearKind {
   // an SB15m case is not a sub.
   const small = smallGear(name);
   if (small) return small;
-  if (CONFIDENCE.test(name)) return 'confidence-monitor';
+  if (CONFIDENCE_MONITOR.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
   if (BUILDING_COLUMN.test(name) && !COLUMN_SPEAKER.test(name)) return 'column';
@@ -177,10 +179,10 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       podium(k, w, d, name);
       return true;
     case 'screen':
-      screen(k, w, d, name);
+      screen(k, w, d, name, input.held);
       return true;
     case 'flat-panel':
-      flatPanel(k, w, d);
+      flatPanel(k, w, d, input.held);
       return true;
     case 'led-wall':
       ledWall(k, w, d, name, input.ledTower);
@@ -247,7 +249,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       trussTower(k, w, d, input.trim ?? 16 * FT);
       return true;
     case 'drape':
-      pipeAndDrape(k, w, d, (drapeHeight(name) / UNITS_PER_INCH) * IN);
+      pipeAndDrape(k, w, d, (drapeHeight(name) / UNITS_PER_INCH) * IN, drapeFabric(name));
       return true;
     case 'drape-upright':
       upright(k, heightFromName(name) ?? 8 * FT);
@@ -530,13 +532,14 @@ function aspectFor(name: string): number {
 }
 
 /** Fast-fold screen: surface on a frame with two legs; bottom at 4′. */
-function screen(k: Kit, w: number, _d: number, name: string): void {
+function screen(k: Kit, w: number, _d: number, name: string, held?: RecipeInput['held']): void {
   const sw = w;
   const sh = sw / aspectFor(name);
-  const bottom = 48 * IN; // as the Front/Side views draw it
+  const bottom = held?.bottom ?? 48 * IN; // as the Front/Side views draw it
   const border = Math.max(0.05, sw * 0.025);
   k.box(sw, sh, 0.03, { at: [0, bottom, 0], mat: 'matte:black', r: 0.005 });
   k.box(sw - border * 2, sh - border * 2, 0.005, { at: [0, bottom + border, 0.016], mat: 'screen:screen', r: 0 });
+  if (held && held.stand !== 'floor') return;
   k.mirrorX((k) => {
     k.box(0.04, bottom + sh, 0.04, { at: [sw / 2 - 0.02, 0, -0.04], mat: 'metal:aluminium', r: 0.004 });
     // Feet and a brace back to the frame.
@@ -595,6 +598,40 @@ function nameWidth(name: string): number | null {
   return unit === 'mm' ? v / 1000 : unit === 'm' ? v : /in|"|”/.test(unit) ? v * IN : v * FT;
 }
 
+/** Where a curved LED wall's picture runs, in the item's own frame (see curvedLedWall). */
+function curvedLedFace(w: number, d: number, name: string, curve: number) {
+  const half = Math.abs(curve) / 2;
+  // Chord over arc length for this bend.
+  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
+  const named = nameWidth(name);
+  // Trust the name unless it disagrees with the drawn chord (an edited item).
+  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const count = Math.max(1, Math.round(length / 0.5));
+  const pts = arcCentreLine(length, curve, count);
+  // The face line's frontmost point sits just inside the front of the box
+  // (the face plate and seams stand proud of it).
+  const shift = d / 2 - 0.008 - Math.max(...pts.map((p) => p.y));
+  return { half, length, count, pts, shift };
+}
+
+/**
+ * The floor line of an LED wall's picture in the item's own frame, metres:
+ * x across from the viewer's left to right, z toward the viewer. A straight
+ * wall is two points, a curved one a point at every column edge.
+ */
+export function ledFaceLine(w: number, d: number, name: string): { line: Array<[number, number]>; height: number; named: boolean } {
+  const height = heightFromName(name);
+  const curve = ledCurveFromName(name);
+  const line: Array<[number, number]> =
+    curve == null
+      ? [
+          [-w / 2, d / 2],
+          [w / 2, d / 2],
+        ]
+      : (({ pts, shift }) => pts.map((p) => [p.x, p.y + shift] as [number, number]))(curvedLedFace(w, d, name, (curve * Math.PI) / 180));
+  return { line, height: height ?? 9 * FT, named: height != null };
+}
+
 /**
  * A curved LED wall drawn from one plan item ("SL LED Wing 19.7' W x 13.1' H
  * Curved 40°"): real 500mm cabinet columns laid along the arc, each turned to
@@ -606,20 +643,9 @@ function nameWidth(name: string): number | null {
  * along the face.
  */
 function curvedLedWall(k: Kit, w: number, d: number, name: string, h: number, curve: number): void {
-  const half = Math.abs(curve) / 2;
-  // Chord over arc length for this bend.
-  const ratio = half > 1e-6 ? Math.sin(half) / half : 1;
-  const named = nameWidth(name);
-  // Trust the name unless it disagrees with the drawn chord (an edited item).
-  const length = named && Math.abs(named * ratio - w) < Math.max(0.15 * w, 0.3) ? named : w / ratio;
+  const { half, length, count, pts, shift } = curvedLedFace(w, d, name, curve);
   const tile = 0.5;
-  const count = Math.max(1, Math.round(length / tile));
-  const pts = arcCentreLine(length, curve, count);
   const cab = 0.08;
-  // The face line's frontmost point sits just inside the front of the box
-  // (the face plate and seams stand proud of it).
-  const frontY = Math.max(...pts.map((p) => p.y));
-  const shift = d / 2 - 0.008 - frontY;
   for (let i = 0; i < count; i++) {
     const a = pts[i]!;
     const b = pts[i + 1]!;
@@ -658,13 +684,19 @@ function curvedLedWall(k: Kit, w: number, d: number, name: string, h: number, cu
   }
 }
 
-function flatPanel(k: Kit, w: number, d: number): void {
+function flatPanel(k: Kit, w: number, d: number, held?: RecipeInput['held']): void {
   const pw = Math.max(w, 0.6);
   const ph = (pw * 9) / 16;
-  const centre = 48 * IN + ph / 2;
+  const centre = (held?.bottom ?? 48 * IN) + ph / 2;
   k.box(pw, ph, 0.06, { at: [0, centre - ph / 2, 0], mat: 'satin:black', r: 0.006 });
   k.box(pw - 0.02, ph - 0.02, 0.004, { at: [0, centre - ph / 2 + 0.01, 0.031], mat: 'screen:#20314a', r: 0 });
-  k.cyl(0.03, centre - 0.1, { at: [0, 0, -0.06], mat: 'metal:black' });
+  if (held?.stand === 'none') return;
+  if (held?.stand === 'foot') {
+    k.box(Math.min(pw * 0.45, 0.5), 0.02, Math.min(Math.max(d, 0.18), 0.3), { at: [0, 0, -0.03], mat: 'metal:black' });
+    k.box(0.06, centre, 0.02, { at: [0, 0, -0.04], mat: 'metal:black' });
+    return;
+  }
+  k.cyl(0.03, centre - Math.min(0.1, ph / 4), { at: [0, 0, -0.06], mat: 'metal:black' });
   k.box(Math.min(pw * 0.6, 0.8), 0.04, Math.max(d, 0.5), { at: [0, 0, -0.06], mat: 'metal:black' });
 }
 
@@ -1208,13 +1240,12 @@ function upright(k: Kit, h: number): void {
   k.cyl(0.02, h, { mat: 'metal:silver' });
 }
 
-function pipeAndDrape(k: Kit, w: number, d: number, h: number): void {
+/** One section on its own: the cloth in front, an upright behind it at each end. */
+function pipeAndDrape(k: Kit, w: number, d: number, h: number, fabric: string): void {
   const long = Math.max(w, d);
-  k.group({ ry: d > w ? 90 : 0 }, (k) => {
-    k.mirrorX((k) => k.group({ at: [long / 2, 0, 0] }, (k) => upright(k, h)));
-    k.rod([-long / 2, h - 0.02, 0], [long / 2, h - 0.02, 0], 0.016, { mat: 'metal:silver' });
-    k.group({ at: [0, 0.03, 0] }, (k) => k.drape(long - 0.04, h - 0.06, { mat: 'fabric:velour', depth: 0.07 }));
-  });
+  k.group({ ry: d > w ? 90 : 0 }, (k) =>
+    k.group({ at: [-long / 2, 0, 0] }, (k) => drapeSection(k, long, h, [], { start: true, end: true }, fabric)),
+  );
 }
 
 /** Height of a material lift's forks: the name's height, else a foot under trim (truss sits on them). */
@@ -1428,8 +1459,11 @@ export function drapeFabric(name: string): string {
 
 /**
  * One section of a pipe-and-drape run, `len` long, in its own frame: x runs
- * along the run from 0 to `len`, the drape faces +z. The uprights, bases and
- * top pipe stand behind the cloth, hidden, as a dressed drape line looks.
+ * along the run from 0 to `len`, the drape faces +z. The cloth runs from edge
+ * to edge, so joined sections close up with no slit between them. `ends` says
+ * where an upright stands: only at the open ends of a drape line, behind the
+ * cloth. Uprights between sections and at corners are inside the cloth and
+ * are not drawn, from either side.
  * `cuts` are screen holes (x from and to, bottom and top, metres): the drape
  * stops either side, a pleated valance dresses the screen from its top edge
  * up to the drape top, and a pleated skirt runs from its bottom edge to the
@@ -1442,6 +1476,7 @@ export function drapeSection(
   cuts: Array<{ x0: number; x1: number; bottom: number; top: number }>,
   ends: { start: boolean; end: boolean },
   fabric = 'fabric:velour',
+  corners: { start?: boolean; end?: boolean } = {},
 ): void {
   const behind = -0.1; // hardware sits this far behind the cloth
   const hardware = (x: number) =>
@@ -1449,9 +1484,13 @@ export function drapeSection(
       k.box(0.45, 0.012, 0.3, { at: [0, 0, -0.12], mat: 'metal:#6d7178', r: 0.003 });
       k.cyl(0.02, h - 0.05, { mat: 'metal:silver' });
     });
-  if (ends.start) hardware(0);
-  if (ends.end) hardware(len);
-  k.rod([0, h - 0.07, behind], [len, h - 0.07, behind], 0.016, { mat: 'metal:silver' });
+  // Just inside the edge, so the cloth covers the pole from the front.
+  const inset = Math.min(0.04, len / 4);
+  if (ends.start) hardware(inset);
+  if (ends.end) hardware(len - inset);
+  // At a corner the pipe stops short, clear of the next leg's cloth.
+  const clear = Math.min(0.15, len / 4);
+  k.rod([corners.start ? clear : 0, h - 0.07, behind], [len - (corners.end ? clear : 0), h - 0.07, behind], 0.016, { mat: 'metal:silver' });
   const sorted = [...cuts].sort((a, b) => a.x0 - b.x0);
   const panel = (x0: number, x1: number, y0: number, y1: number, dress = false) => {
     const w = x1 - x0;
@@ -1463,7 +1502,7 @@ export function drapeSection(
     );
   };
   const lap = 2 * IN; // valance and skirt overlap the drape either side
-  let x = 0.02;
+  let x = 0;
   for (const c of sorted) {
     const x0 = Math.max(0, c.x0);
     const x1 = Math.min(len, c.x1);
@@ -1473,7 +1512,7 @@ export function drapeSection(
     if (c.top < h - 0.03) panel(Math.max(0, x0 - lap), Math.min(len, x1 + lap), c.top + 0.01, h, true); // valance
     x = x1;
   }
-  panel(x, len - 0.02, 0.01, h);
+  panel(x, len, 0.01, h);
 }
 
 /** A screen set into a drape line: surface, black border, the frame behind. */

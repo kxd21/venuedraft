@@ -250,7 +250,7 @@ import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
-import { scheduleToCsv, scheduleSummaryCsv, entryKey, type Schedule } from '../format/schedule.js';
+import { scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
 import { planTitle } from '../renderer/src/plan-title.js';
 import { importGearPdf } from '../gear/import-pdf.js';
 import { loadGearFileWithStatus, saveGearFile, GEAR_EXTENSION } from '../gear/store.js';
@@ -340,11 +340,13 @@ import {
   writeRecovery,
   type RecoveryEntry,
 } from './recovery.js';
-import { buildStableSchedule, setStableScheduleField } from './schedule-metadata.js';
+import { buildStableSchedule, scheduleEntriesById, setStableScheduleField } from './schedule-metadata.js';
 import { PHOTO_LONG_SIDE } from '../format/photo-match.js';
 import { readPhotoFile, storedPixel, uprightBitmap, uprightSize } from './photo-file.js';
 import { createBlankPlan, ROOM_PRESETS } from '../format/blank.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
+import { parseScreenRecord, type RoomShow, type RoomShowInfo } from '../format/room-show.js';
+import { writeRoomShowFolder } from './room-show-folder.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import { companionPathFor } from './companion-store.js';
 import {
@@ -383,7 +385,11 @@ import {
   comparePlanWith,
   planShowBrief,
   setShowBrief,
+  forgetRoomShowId,
+  keepScreenRecords,
+  roomShowId,
   persistShowBrief,
+  planScreenFacts,
   planSavedViews,
   setSavedViews,
   persistSavedViews,
@@ -1533,7 +1539,7 @@ const undoSideState: SideStateHooks = {
     const links = JSON.stringify(snapshotObjectLinks()) !== JSON.stringify(saved.links);
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
-    const model = restoreModelFromUndo(saved.model);
+    const model = restoreModelFromUndo(saved.model, session?.loaded.document);
     sideRestored = {
       links: links || !!sideRestored?.links,
       model: model || !!sideRestored?.model,
@@ -2429,6 +2435,8 @@ function isSafeIpcValue(value: unknown, depth = 0): boolean {
     return value.length <= 20_000 && value.every((entry) => isSafeIpcValue(entry, depth + 1));
   }
   if (typeof value !== 'object') return false;
+  // A picture, video or 3D room is one block of bytes, not an object of keys.
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return value.byteLength <= 512 * 1024 * 1024;
   const record = value as Record<string, unknown>;
   const keys = Object.keys(record);
   return keys.length <= 2_000 && keys.every((key) => isSafeIpcValue(record[key], depth + 1));
@@ -2439,6 +2447,7 @@ const RESULT_CHANNELS = new Set([
   'plan:delete-layout-kit',
   'plan:crew-packet',
   'plan:pull-sheet-pdf',
+  'plan:room-show-save',
   'control-surface:install-stream-deck',
   'control-surface:reveal-stream-deck',
   'control-surface:save-loupedeck-profile',
@@ -2676,7 +2685,7 @@ function agentUiRequest(op: string, args: Record<string, unknown>): Promise<unkn
       agentUiWaits.delete(id);
       reject(new Error('the window did not answer in time'));
       // A tour video plays through every saved view in real time.
-    }, op === 'seat.export' ? 10 * 60_000 : op === 'trace.set' ? 60_000 : 20_000);
+    }, op === 'seat.export' ? 10 * 60_000 : op === 'trace.set' || op === 'room.export' ? 60_000 : 20_000);
     agentUiWaits.set(id, (reply) => {
       clearTimeout(timer);
       agentUiWaits.delete(id);
@@ -3700,6 +3709,8 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
   s.loaded.byteLength = bytes.byteLength;
   s.markSaved(bytes, body);
   try {
+    // The plan it came from is still there, so this one is another show.
+    if (!overwritingSource && existsSync(source)) forgetRoomShowId();
     // After the plan lands, never before: the companion fingerprints the bytes
     // that actually reached disk, or it reads as stale on the next open.
     await savePlanModel(target, body);
@@ -10930,19 +10941,9 @@ function seedSeatingTemplate(
       return scalePlanUniform(s.loaded.document, scaleFactor);
     });
     if (result.ok && Math.abs(scaleFactor - 1) > 1e-9 && session) {
-      const background = scaleCompanionBackground(scaleFactor);
-      if (background) {
-        try {
-          const { saveCompanion } = await import('./companion-store.js');
-          const snap = companionSnapshot();
-          if (snap) {
-            await saveCompanion(session.path, session.savedArchiveBody(), snap);
-            grantPath(companionPathFor(session.path));
-          }
-        } catch {
-          /* companion write is best-effort; geometry already scaled */
-        }
-      }
+      // Goes to disk with the scaled drawing: on its own, the underlay would
+      // no longer fit the plan if the user closed without saving.
+      scaleCompanionBackground(scaleFactor);
     }
     return result;
   });
@@ -11305,6 +11306,58 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
     const result = await writeCrewPacket(request ?? {});
     return result;
+  });
+
+  /** What the plan knows about its screens and the show, for the Room App export. */
+  handle('plan:room-show-info', async (): Promise<RoomShowInfo> => {
+    if (!session) throw new Error('no plan is open');
+    const brief = planShowBrief();
+    const identity = planIdentity(session.loaded.document);
+    // A spot marked "guess" is kept with the item's schedule row (evidence tool).
+    const rows = await scheduleEntriesById(session.loaded.document, session.path, placedItems(session.loaded.document));
+    const base = session.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+    return {
+      show: brief?.name?.trim() || identity?.event?.trim() || base,
+      venue: brief?.venue?.trim() || identity?.venue?.trim() || undefined,
+      screens: planScreenFacts(session).map((facts) =>
+        /^guess\b/.test(rows.get(facts.nodeId)?.data?.[SOURCE_FIELD] ?? '') ? { ...facts, guessed: true } : facts,
+      ),
+    };
+  });
+
+  /**
+   * Writes the Room App show folder the window built. Without a path it asks
+   * where; an assistant gives the folder's full path.
+   */
+  handle('plan:room-show-save', async (_event, request: { show: RoomShow; glb?: Uint8Array | null; records?: unknown; path?: string }) => {
+    const s = session;
+    if (!s) return { ok: false, reason: 'no plan is open' };
+    let folder: string;
+    if (typeof request?.path === 'string' && request.path.trim()) {
+      folder = request.path.trim();
+      if (folder.startsWith('~/')) folder = join(app.getPath('home'), folder.slice(2));
+      if (!isAbsolute(folder)) throw new Error('path must be a full folder path, e.g. /Users/name/Desktop/Show Room App');
+      if (!existsSync(dirname(folder))) throw new Error(`the folder ${dirname(folder)} does not exist`);
+    } else {
+      const base = s.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+      const result = await showSaveDialogHere({
+        title: 'Export to Room App',
+        defaultPath: `${base} Room App`,
+        buttonLabel: 'Export',
+        properties: ['createDirectory'],
+      });
+      if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
+      folder = result.filePath;
+    }
+    const show: RoomShow = { ...request.show, show_id: await roomShowId(s, unitSystem()) };
+    const files = await writeRoomShowFolder(folder, show, request.glb instanceof Uint8Array ? request.glb : null);
+    const records = (Array.isArray(request.records) ? request.records : []).flatMap((row: { nodeIds?: unknown; record?: unknown }) => {
+      const record = parseScreenRecord(row?.record);
+      const nodeIds = Array.isArray(row?.nodeIds) ? row.nodeIds.map(Number).filter(Number.isSafeInteger) : [];
+      return record && nodeIds.length ? [{ nodeIds, record }] : [];
+    });
+    await keepScreenRecords(s, records, unitSystem());
+    return { ok: true, path: grantPath(folder), files };
   });
 
   handle('plan:pull-sheet-export', async (_event, owned: Array<{ name: string; quantity: number }>) => {
