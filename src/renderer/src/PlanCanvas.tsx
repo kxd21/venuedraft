@@ -404,14 +404,16 @@ function hitTestWall(
  * keeps small text readable at overview zoom.
  */
 const LABEL_MIN_PX = 9;
-function labelFontPx(size: number | undefined, scale: number): number {
-  return Math.min(4000, Math.max(LABEL_MIN_PX, (size ?? 9) * 10 * scale));
+/** A measurement is there to be read, and thin colored digits need the room. */
+const MEASURE_MIN_PX = 11;
+function labelFontPx(size: number | undefined, scale: number, measurement = false): number {
+  return Math.min(4000, Math.max(measurement ? MEASURE_MIN_PX : LABEL_MIN_PX, (size ?? 9) * 10 * scale));
 }
 
 /** How much bigger a text draws than its true size, when the minimum applies. */
 function labelGrowth(p: ScenePrimitive, scale: number): number {
   if (p.type !== 'text' || !p.text || p.nodeId !== p.selectId) return 1;
-  return labelFontPx(p.textStyle?.size, scale) / ((p.textStyle?.size ?? 9) * 10 * scale);
+  return labelFontPx(p.textStyle?.size, scale, p.discipline === 'measurements') / ((p.textStyle?.size ?? 9) * 10 * scale);
 }
 
 function growBounds(b: Bounds, grow: number): Bounds {
@@ -445,6 +447,24 @@ function colorRefToCss(color: number, paper: boolean): string {
     }
   }
   return `rgb(${r},${g},${b})`;
+}
+
+/**
+ * A measurement's digits, moved toward white (or black on paper) just until
+ * they read. The line keeps the color that was picked; strokes this thin lose
+ * about a point of contrast to smoothing, so the aim is above the usual 4.5.
+ */
+export function readableInk(color: number, paper: boolean): string {
+  const css = colorRefToCss(color, paper);
+  const rgb = (css.startsWith('#') ? [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16)) : css.match(/\d+/g)!.map(Number)) as number[];
+  const luminance = (c: number[]) => {
+    const [r, g, b] = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (c: number[]) => (paper ? 1.05 / (luminance(c) + 0.05) : (luminance(c) + 0.05) / 0.05);
+  let ink = rgb;
+  for (let t = 0.05; contrast(ink) < 6 && t <= 1; t += 0.05) ink = rgb.map((v) => Math.round(v + ((paper ? 0 : 255) - v) * t));
+  return `rgb(${ink.join(',')})`;
 }
 
 /**
@@ -1626,7 +1646,9 @@ export function PlanCanvas({
           case 'text': {
             if (!p.text || textEditor?.nodeId === p.nodeId) break;
             const style = p.textStyle;
-            const fontPx = labelFontPx(style?.size, scale);
+            const measurement = p.discipline === 'measurements';
+            const fontPx = labelFontPx(style?.size, scale, measurement);
+            if (measurement && !isSelected && !isHovered) ctx.fillStyle = readableInk(p.color, paper);
             const family = (style?.family || 'Arial').replace(/["\\]/g, '');
             const lines = p.text.replace(/\r/g, '').split('\n');
             const lineHeight = fontPx * 1.2;
@@ -1649,7 +1671,7 @@ export function PlanCanvas({
             // A dimension's value sits on the middle of its own line. Room
             // Viewer breaks the line behind the number; without that the line
             // ran straight through it and read as struck out.
-            const knockout = p.discipline === 'measurements' && !isSelected && !isHovered;
+            const knockout = measurement && !isSelected && !isHovered;
             lines.forEach((line, index) => {
               const y = (index - (lines.length - 1) / 2) * lineHeight;
               if (knockout) {

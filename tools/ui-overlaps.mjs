@@ -162,6 +162,19 @@ async function modes(view) {
 
 /** The 3D view's own modes: measuring, picking a seat, sitting in it, walking. */
 async function seats() {
+  // Edit and the notes both stand over the room bar, one above the other.
+  const editing = await ev(`document.querySelector('.plan-3d-edit.is-on') !== null`);
+  if (editing || (await press('Edit', '.plan-3d-edit'))) {
+    if (await press('Rate seats', '.seat-bar')) {
+      await check('3D, editing with the seats rated');
+      await press('Rate seats', '.seat-bar');
+    }
+    if (await press('Measure', '.seat-bar')) {
+      await check('3D, editing and measuring');
+      await press('Done', '.seat-banner');
+    }
+    if (!editing) await press('Edit', '.plan-3d-edit');
+  }
   if (await press('Measure', '.seat-bar')) {
     await check('3D, measuring');
     await escape();

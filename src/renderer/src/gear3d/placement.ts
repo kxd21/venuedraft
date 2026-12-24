@@ -248,6 +248,20 @@ export function readArchitecture(scene: Scene, doorItems: P[][]): Architecture {
   };
   const ends = (g: Seg[]): P[] => [g[0]![0], g[g.length - 1]![1]];
   const touches = (p: P, segs: Seg[]) => segs.some((s) => distToSeg(p, s) <= TOUCH);
+  // Two leaders run from one note to two spots: their tips meet at a sliver of
+  // an angle no room has. That meeting does not hold either of them up.
+  const leaderTip = (g: Seg[], other: Seg): boolean => {
+    if (g.length !== 1) return false;
+    return ends(g).some((tip, k) => {
+      const near = [0, 1].find((n) => Math.hypot(other[n]![0] - tip[0], other[n]![1] - tip[1]) <= TOUCH * 2);
+      if (near === undefined) return false;
+      const far = ends(g)[1 - k]!;
+      const a = Math.atan2(far[1] - tip[1], far[0] - tip[0]);
+      const b = Math.atan2(other[1 - near]![1] - other[near]![1], other[1 - near]![0] - other[near]![0]);
+      const turn = Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+      return turn > 0.02 && turn < Math.PI / 9;
+    });
+  };
   const parent = groups.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
   for (let i = 0; i < groups.length; i++) {
@@ -269,7 +283,7 @@ export function readArchitecture(scene: Scene, doorItems: P[][]): Architecture {
     }
     for (const i of members) {
       const g = groups[i]!;
-      const others = [...wallSegs, ...members.filter((j) => j !== i).flatMap((j) => groups[j]!)];
+      const others = [...wallSegs, ...members.filter((j) => j !== i).flatMap((j) => groups[j]!)].filter((s) => !leaderTip(g, s));
       const closed = Math.hypot(g[0]![0][0] - g[g.length - 1]![1][0], g[0]![0][1] - g[g.length - 1]![1][1]) < 1;
       // A free end (touching nothing) means a leader line or a sketch stroke.
       if (!closed && !ends(g).every((p) => touches(p, others))) floorLines.push(...g);

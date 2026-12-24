@@ -345,8 +345,8 @@ export async function buildFoundation(
       if (!reply.ok) continue;
       placed++;
       const id = reply.created?.[0];
-      // Chairs are drawn facing down the sheet (−y); tables lie along x.
-      const turn = item.kind === 'chair' ? item.rotation + 90 : item.rotation;
+      // Chairs are drawn facing up the sheet (+y); tables lie along x.
+      const turn = item.kind === 'chair' ? item.rotation - 90 : item.rotation;
       const normal = ((Math.round(turn) % 360) + 360) % 360;
       // The drawing's angles are counterclockwise; batch turns clockwise.
       if (id != null && normal !== 0) keep(await api.batch('rotate', [id], -normal));

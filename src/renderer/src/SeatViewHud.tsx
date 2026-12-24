@@ -242,20 +242,49 @@ export function SeatViewHud({ state, act, views, editing }: Props) {
   );
 }
 
-function ViewsButton({ state, act, views }: Props) {
+/** A menu hung from a button in the bar: focus goes in, arrows move, Escape and a click elsewhere close it. */
+function useBarMenu() {
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [draft, setDraft] = useState('');
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!open) return;
+    const root = ref.current;
+    const opener = root?.querySelector<HTMLElement>('[aria-expanded="true"]');
+    const stops = () => [...(root?.querySelectorAll<HTMLElement>('.seat-menu button:not(:disabled), .seat-menu input:not(:disabled)') ?? [])];
+    stops()[0]?.focus({ preventScroll: true });
     const away = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+      if (!root?.contains(e.target as Node)) setOpen(false);
+    };
+    const key = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      // A name being typed over takes its own Escape first.
+      if (target.closest('.seat-view-list input')) return;
+      if (e.key === 'Escape') {
+        setOpen(false);
+        opener?.focus({ preventScroll: true });
+      } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && root?.contains(target)) {
+        const all = stops();
+        const at = all.indexOf(target) + (e.key === 'ArrowDown' ? 1 : -1);
+        all[(at + all.length) % all.length]?.focus();
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
     };
     window.addEventListener('pointerdown', away, true);
-    return () => window.removeEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
   }, [open]);
+  return { open, setOpen, ref };
+}
+
+function ViewsButton({ state, act, views }: Props) {
+  const { open, setOpen, ref } = useBarMenu();
+  const [name, setName] = useState('');
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState('');
   const placeholder = `View ${views.length + 1}`;
   const save = () => {
     act.saveView(name.trim() || placeholder);
@@ -272,7 +301,7 @@ function ViewsButton({ state, act, views }: Props) {
       <button
         type="button"
         className="seat-outline"
-        aria-haspopup="menu"
+        aria-haspopup="dialog"
         aria-expanded={open}
         title="Save this angle, or go to a saved one (PageDown, PageUp)"
         onClick={() => setOpen((o) => !o)}
@@ -283,7 +312,7 @@ function ViewsButton({ state, act, views }: Props) {
         <Chevron dir="down" />
       </button>
       {open ? (
-        <div ref={keepInside} className="seat-menu is-views" role="menu" aria-label="Saved views">
+        <div ref={keepInside} className="seat-menu is-views" role="dialog" aria-label="Saved views">
           <form
             className="seat-view-save"
             onSubmit={(e) => {
@@ -324,7 +353,7 @@ function ViewsButton({ state, act, views }: Props) {
                       onChange={(e) => setDraft(e.target.value)}
                     />
                   ) : (
-                    <button type="button" className="seat-view-go" role="menuitem" title={v.seatId != null ? 'Sit in this seat' : 'Go to this view'} onClick={() => act.goView(v.id)}>
+                    <button type="button" className="seat-view-go" title={v.seatId != null ? 'Sit in this seat' : 'Go to this view'} onClick={() => act.goView(v.id)}>
                       {v.seatId != null ? <SeatIcon /> : <ViewsIcon />}
                       <span>{v.name}</span>
                     </button>
@@ -358,16 +387,7 @@ function ViewsButton({ state, act, views }: Props) {
 }
 
 function ShareButton({ state, act, views }: Props) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('pointerdown', away, true);
-    return () => window.removeEventListener('pointerdown', away, true);
-  }, [open]);
+  const { open, setOpen, ref } = useBarMenu();
   const items: Array<[string, string, () => void, boolean]> = [
     ['Save picture', 'This view as a PNG, with its measurements', act.picture, true],
     ['Save video of views', views.length ? `Glides through your ${views.length} saved view${views.length === 1 ? '' : 's'}` : 'Save a view first', act.tour, views.length > 0],
@@ -407,16 +427,7 @@ function ShareButton({ state, act, views }: Props) {
 }
 
 function DistancesButton({ state, act }: Props) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!open) return;
-    const away = (e: PointerEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    window.addEventListener('pointerdown', away, true);
-    return () => window.removeEventListener('pointerdown', away, true);
-  }, [open]);
+  const { open, setOpen, ref } = useBarMenu();
   const kinds: Array<[keyof DistanceKinds, string, string]> = [
     ['screens', 'Screens', 'Seat to the middle of each picture'],
     ['stage', 'Stage edge', 'Seat to the nearest stage edge'],

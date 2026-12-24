@@ -408,6 +408,7 @@ export class SeatView {
   private rated = new Map<number, SeatRating>();
   private ratingMesh: THREE.InstancedMesh | null = null;
   private ratingTimer = 0;
+  private hintTimer: number | undefined;
   /** Plan text as tags in 3D, and the Text tool's typing box. */
   private tags: TextTags;
   private textLayer: HTMLDivElement;
@@ -1069,7 +1070,13 @@ export class SeatView {
     if (!room || !this.host.scene()) return;
     this.rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick() });
     if (!this.rated.size) {
-      this.set({ ratingCounts: null, seatRating: '', hint: 'Add a screen or a stage to rate the seats.' });
+      // Nothing is colored, so the button must not look on.
+      this.set({
+        ratings: false,
+        ratingCounts: null,
+        seatRating: '',
+        hint: this.seats.length ? 'Add a screen or a stage to rate the seats.' : 'This plan has no chairs yet, so add seating first.',
+      });
       return;
     }
     const counts: [number, number, number] = [0, 0, 0];
@@ -1304,6 +1311,7 @@ export class SeatView {
     this.clearHover();
     this.clearOverlay();
     window.clearTimeout(this.ratingTimer);
+    window.clearTimeout(this.hintTimer);
     this.clearRatings();
     this.layer.remove();
     this.tags.dispose();
@@ -1575,6 +1583,7 @@ export class SeatView {
           else if (st.measuring) this.setMeasuring(false);
           else if (st.texting) this.setTexting(false);
           else if (this.active) this.exit();
+          else if (st.hint) this.set({ hint: '' });
           else used = false;
           break;
         default:
@@ -1906,6 +1915,11 @@ export class SeatView {
 
   private set(patch: Partial<SeatState>): void {
     this.state = { ...this.state, ...patch };
+    // Outside seat view a hint answers one click, so it leaves on its own.
+    if (patch.hint !== undefined) {
+      window.clearTimeout(this.hintTimer);
+      if (patch.hint && this.state.mode === 'off') this.hintTimer = window.setTimeout(() => this.set({ hint: '' }), 6000);
+    }
     this.onChange(this.state);
   }
 }

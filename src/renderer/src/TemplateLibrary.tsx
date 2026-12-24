@@ -138,7 +138,7 @@ export default function TemplateLibrary({ kits, busy, canApply, canSave, onClose
             )}
           </div>
         </div>
-        <footer className="sheet-actions template-library-actions">
+        <div className="sheet-actions template-library-actions">
           {naming === null ? (
             <>
               <button type="button" disabled={busy || !canSave} onClick={() => setNaming('')}>
@@ -181,7 +181,7 @@ export default function TemplateLibrary({ kits, busy, canApply, canSave, onClose
               </button>
             </form>
           )}
-        </footer>
+        </div>
       </div>
     </div>
   );

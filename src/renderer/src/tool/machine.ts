@@ -707,8 +707,8 @@ export function banner(state: ToolState): Banner | null {
       message: 'Click the plan to place ',
       emphasis: stampDescription(tool.stamp),
       actions: [
+        // One button: everything clicked down stays, so Cancel had nothing to take back.
         { id: 'finish-place', label: 'Done placing', primary: true },
-        { id: 'done', label: 'Cancel' },
       ],
     };
   }

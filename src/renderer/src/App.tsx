@@ -10059,9 +10059,11 @@ export function App() {
             if (change.showTooltips != null) setShowTooltips(change.showTooltips);
             // Settings toggles a panel by asking for its mode, so a preference
             // cannot put the workspace into a shape the mode strip can't reach.
-            if (change.railOpen != null) enterMode(change.railOpen ? 'place' : 'canvas');
-            if (change.inspectorOpen != null) enterMode(change.inspectorOpen ? 'inspect' : 'canvas');
-            if (change.toolDockOpen != null) enterMode(change.toolDockOpen ? 'draw' : 'canvas');
+            // Only one is open at a time, so they are read together: a closed one
+            // must not shut the one that was asked for.
+            if (change.railOpen != null || change.inspectorOpen != null || change.toolDockOpen != null) {
+              enterMode(change.railOpen ? 'place' : change.inspectorOpen ? 'inspect' : change.toolDockOpen ? 'draw' : 'canvas');
+            }
             if (change.toolDockCompact != null) setToolDockCompact(change.toolDockCompact);
             if (change.toolDockSide) setToolDockSide(change.toolDockSide);
           }}

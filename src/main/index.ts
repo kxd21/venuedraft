@@ -84,6 +84,7 @@ import {
   setupInstructions,
   type PairingTargetId,
 } from './agent-pairing.js';
+import { readPlanPreview } from './preview-store.js';
 import { libraryThumbnail, symbolThumbnail, type Thumbnail } from '../format/thumbnail.js';
 import { toDxf } from '../format/dxf.js';
 import { applyPatch, loadSettings, saveSettings, type Settings } from './settings.js';
@@ -243,6 +244,7 @@ import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection 
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
 import { scheduleToCsv, scheduleSummaryCsv, entryKey, type Schedule } from '../format/schedule.js';
+import { planTitle } from '../renderer/src/plan-title.js';
 import { importGearPdf } from '../gear/import-pdf.js';
 import { loadGearFileWithStatus, saveGearFile, GEAR_EXTENSION } from '../gear/store.js';
 import {
@@ -3933,7 +3935,9 @@ async function confirmDiscard(kind: 'plan' | 'gear' | 'all'): Promise<boolean> {
     needsPlan && needsGear
       ? 'the open plan and gear list'
       : needsPlan
-        ? `“${session?.loaded.name ?? 'the open plan'}”`
+        ? session
+          ? `“${planTitle(session.loaded.name)}”`
+          : 'the open plan'
         : 'the open gear list';
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
@@ -10936,6 +10940,13 @@ function seedSeatingTemplate(
     for (const win of BrowserWindow.getAllWindows()) {
       if (!win.isDestroyed() && uiScaleModes.has(win.webContents.id)) applyUiScale(win);
     }
+  });
+
+  // The picture on a recent show's card. Only for plans on the list.
+  handle('app:recent-preview', async (_event, path: string) => {
+    if (typeof path !== 'string' || !recentFiles.includes(path)) return null;
+    // One that cannot be read just has no picture; opening it says why.
+    return readPlanPreview(join(app.getPath('userData'), 'plan-previews'), path).catch(() => null);
   });
 
   // Forget one recent plan. The file itself is untouched.

@@ -16,6 +16,7 @@ import { readPdfPageVectors } from '../src/format/pdf-vectors.js';
 import { analyzePdfFoundation, foundationSeatCount, readDimensionLabel } from '../src/format/pdf-foundation.js';
 import { pickRasterRoom } from '../src/format/raster-room.js';
 import { parseScaleText } from '../src/format/pdf-symbols.js';
+import { buildFoundation } from '../src/renderer/src/pdf-import.js';
 import type { PdfPath, PdfPoint } from '../src/format/pdf-vectors.js';
 import { UNITS_PER_FOOT, loadBuffer } from '../src/format/index.js';
 import { createBlankPlan } from '../src/format/blank.js';
@@ -340,6 +341,33 @@ async function main(): Promise<void> {
     check('the chair back is found', chairs?.heavySideDeg !== null && near(chairs?.heavySideDeg ?? 0, 90, 5), String(chairs?.heavySideDeg));
     const stated = analyzePdfFoundation(page, { pointsPerFoot: 36 });
     check('a stated scale wins', stated.scale.source === 'stated' && near(stated.roomWidth / UNITS_PER_FOOT, 50, 0.5));
+  }
+  // A chair is drawn facing up the page, and each one must end up looking at its table.
+  {
+    const turns = new Map<number, number>();
+    let next = 1;
+    const facings = [0, 90, 180, -90];
+    const api = {
+      placeGear: async () => ({ ok: true, created: [next++] }),
+      batch: async (_kind: string, ids: number[], clockwise: number) => {
+        turns.set(ids[0]!, clockwise);
+        return { ok: true };
+      },
+    };
+    const foundation = {
+      ok: true,
+      room: [],
+      roomWidth: 6000,
+      roomDepth: 6000,
+      dividers: [],
+      tables: [],
+      stages: [],
+      screens: [],
+      items: facings.map((rotation) => ({ kind: 'chair', x: 0, y: 0, width: 200, depth: 200, rotation })),
+    };
+    await buildFoundation(api as never, foundation as never, { items: true, chair: 'Banquet Chair' } as never);
+    const looks = facings.map((_, i) => ((90 - (turns.get(i + 1) ?? 0)) % 360 + 360) % 360);
+    check('chairs from a picture face their table', looks.join() === facings.map((f) => (f + 360) % 360).join(), looks.join());
   }
   check('1/4" = 1\' is 18 points a foot', parseScaleText('1/4" = 1\'') === 18);
   check('3/16" = 1\'-0" reads', parseScaleText('3/16" = 1\'-0"') === 13.5);

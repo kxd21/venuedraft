@@ -1,6 +1,7 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { MAX_ASK } from '../../agent/ask.js';
+import type { PlanPreview } from '../../format/plan-preview.js';
 import type { PlanFolderState, RecentFile } from '../../main/index.js';
 import {
   IconCopy,
@@ -47,6 +48,39 @@ interface Props {
   /** Opens the Help menu under the given button. */
   onOpenHelp?: (anchor: HTMLElement) => void;
   commandPaletteShortcut?: string;
+}
+
+/** One at a time: reading several big plans at once would hold the window up. */
+let previewQueue: Promise<unknown> = Promise.resolve();
+
+/** The plan itself, small. Empty paper until it is read, or when it can't be. */
+function PlanPicture({ entry }: { entry: RecentFile }) {
+  const [preview, setPreview] = useState<PlanPreview | null>(null);
+  const { path, modified, unavailable } = entry;
+  useEffect(() => {
+    let live = true;
+    setPreview(null);
+    if (!unavailable) {
+      previewQueue = previewQueue.then(async () => {
+        if (!live) return;
+        const next = await window.groundplan.recentPreview(path).catch(() => null);
+        if (live) setPreview(next);
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, [path, modified, unavailable]);
+  return (
+    <span className="welcome-plan-preview" aria-hidden="true">
+      {preview && (
+        <svg viewBox={`0 0 ${preview.width} ${preview.height}`}>
+          <path className="is-items" d={preview.items} />
+          <path d={preview.room} />
+        </svg>
+      )}
+    </span>
+  );
 }
 
 function openedLabel(timestamp: number): string {
@@ -148,7 +182,7 @@ export default function WelcomeHome({
         <p>Room Viewer plans open as they are. Nothing is converted.</p>
       </aside>
 
-      <main className="welcome-content">
+      <div className="welcome-content">
         <header className="welcome-heading">
           {firstRun ? (
             <span><small>Welcome to VenueDraft</small><h1>Let's make your first plan</h1></span>
@@ -208,7 +242,7 @@ export default function WelcomeHome({
         <section className="welcome-section welcome-recents">
           <header><span><h2>Recent shows</h2><small>Continue where you left off</small></span>{recent.length > 8 && <button onClick={() => setShowAllRecent((all) => !all)}>{showAllRecent ? 'Show less' : `View all ${recent.length}`}</button>}</header>
           <div className="welcome-recent-grid">
-            {matchingRecent.map((entry, index) => (
+            {matchingRecent.map((entry) => (
               <div className="welcome-recent-card-wrap" key={entry.path}>
                 <button
                   className={`welcome-recent-card${entry.unavailable ? ' is-unavailable' : ''}`}
@@ -216,7 +250,7 @@ export default function WelcomeHome({
                   disabled={!!entry.unavailable}
                   title={entry.unavailableMessage ? `${entry.unavailableMessage}\n${entry.path}` : entry.path}
                 >
-                  <span className={`welcome-plan-preview preview-${index % 4}`} aria-hidden="true"><i /><i /><i /><i /><b /></span>
+                  <PlanPicture entry={entry} />
                   <span className="welcome-card-copy"><strong>{planTitle(entry.name)}</strong><small>{fileKind(entry.extension).label}{entry.size ? ` · ${formatFileSize(entry.size)}` : ''} · {entry.folder}</small><small>{entry.unavailable ? entry.unavailableMessage : openedLabel(entry.openedAt)}</small></span>
                 </button>
                 <FileMoreButton
@@ -282,7 +316,7 @@ export default function WelcomeHome({
           </div>
         </section>
         )}
-      </main>
+      </div>
     </div>
   );
 }

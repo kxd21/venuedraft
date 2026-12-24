@@ -2054,6 +2054,25 @@
   bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 170px);
 }
 
+/* Edit has its own row down there, so a note goes over it, and a message over both. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d:not(.is-seated):has(.plan-3d-edit.is-on) .seat-banner {
+  bottom: calc(var(--in-b, 0px) + 114px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.plan-3d:not(.is-seated)):has(.plan-3d-edit.is-on):has(.seat-banner) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 172px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .seat-bar.is-seated {
+  padding: 6px 8px;
+}
+
+/* The room fills the window from a seat, and the hint about clicking to select
+   is neither true nor readable over it. */
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seated) .statusbar {
+  visibility: hidden;
+}
+
 /* ---------------------------------------- click-through test, December 2026 */
 
 /* A dialog takes focus as a whole; the ring belongs on its controls. */
@@ -2195,4 +2214,63 @@
   flex: none;
   min-width: 28px;
   min-height: 28px;
+}
+
+/* Settings sliders: nothing crosses the name, the number is never cut, and
+   blue stays for things that are on. */
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-thumb {
+  justify-content: flex-end;
+  padding-bottom: 2px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-thumb-square {
+  width: 3px;
+  height: 7px;
+  background: var(--rm-ink);
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-zero {
+  display: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-value {
+  width: auto;
+  gap: 4px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-input {
+  width: 6ch;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-affix {
+  color: var(--rm-ink-2);
+}
+
+/* A long section name takes a second line instead of being cut. */
+:is(.app, :root)[data-theme]:not(#vd) .settings-tab-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+/* Said while a dialog is open: above it, at the top, where it covers no button.
+   It used to sit behind the dialog's dimming, too blurred to read. */
+.app[data-theme]:not(#vd):has([aria-modal='true']) .stage.stage.stage.stage .toast {
+  position: fixed;
+  z-index: 200;
+  top: 10px;
+  right: auto;
+  bottom: auto;
+  left: 50%;
+}
+
+/* Build plan from PDF. */
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import:has(.pdf-import-empty) {
+  height: auto;
+}
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import-empty {
+  min-height: 300px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import-canvas:focus-visible {
+  outline: 2px solid var(--rm-ink);
+  outline-offset: 3px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import-field input[type='range'] {
+  accent-color: var(--rm-ink);
 }

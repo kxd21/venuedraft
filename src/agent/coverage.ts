@@ -285,6 +285,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'app:set-document-state',
     'app:rename-notice',
     'app:whats-new-seen',
+    'app:recent-preview',
     'app:recent-remove',
     'dialog:open-file',
     'dialog:open-folder',

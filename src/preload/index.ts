@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
+import type { PlanPreview } from '../format/plan-preview.js';
 import type {
   OpenResult,
   DirectoryEntry,
@@ -197,6 +198,7 @@ const api = {
   closePlan: (): Promise<boolean> => ipcRenderer.invoke('file:close-plan'),
   listDirectory: (path: string): Promise<DirectoryEntry[]> => ipcRenderer.invoke('dir:list', path),
   recentFiles: (): Promise<RecentFile[]> => ipcRenderer.invoke('app:recent'),
+  recentPreview: (path: string): Promise<PlanPreview | null> => ipcRenderer.invoke('app:recent-preview', path),
   recentRemove: (path: string): Promise<boolean> => ipcRenderer.invoke('app:recent-remove', path),
   /** Interface size: 'auto' or a percentage. Answers the zoom now in use and what Auto would pick here. */
   setUiScale: (mode: 'auto' | number): Promise<{ mode: 'auto' | number; zoom: number; auto: number; fullScreen: boolean }> =>

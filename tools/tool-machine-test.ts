@@ -836,7 +836,7 @@ console.log('\n9. one banner, saying one thing\n');
     'every banner offers a way out',
     ALL_CHOICES.filter((c) => c.kind !== 'select' && c.kind !== 'hand').every((c) => {
       const b = banner(reduce(initialToolState(EDITABLE), { type: 'pick', choice: c }).state);
-      return !!b && b.actions.some((a) => a.id === 'done');
+      return !!b && b.actions.some((a) => a.id === 'done' || a.id === 'finish-place');
     }),
   );
 }

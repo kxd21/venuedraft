@@ -430,6 +430,15 @@ assert.equal(throwRatio('Projector'), 1.5);
   assert.equal(room.walls.length, 4, `outline is four walls (got ${room.walls.length})`);
   assert.equal(room.partitions.length, 1, 'the air wall is a partition');
   assert.equal(room.floorLines.length, 4, 'the narrow leg stays on the floor');
+
+  // Two leaders from one note outside, pointing at the air wall, are not walls.
+  const noted = readRoom({
+    ...scene,
+    primitives: [...prims, line([76 * FT, 30 * FT, 30 * FT, 20 * FT]), line([76.9 * FT, 29.5 * FT, 30 * FT, 12 * FT])],
+  });
+  assert.equal(noted.walls.length, 4, 'leader lines do not stand up as walls');
+  assert.equal(noted.partitions.length, 1, 'or as partitions');
+  assert.equal(noted.floorLines.length, 6, 'they stay flat');
 }
 
 // Panel chairs on a riser face the audience; a confidence monitor faces the stage.
