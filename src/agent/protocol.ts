@@ -2023,8 +2023,17 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'save_plan',
     description:
       'Save the open plan to its file on disk. Give path to save a copy somewhere else (Save As), and the window then ' +
-      'edits that copy. Ask the user before saving over a plan they opened.',
+      'edits that copy. Save when the work the user asked for is done; you do not need them to press Save. Ask first only if ' +
+      'the plan holds changes that may not be theirs to keep.',
     inputSchema: { type: 'object', properties: { path: str('Full path for Save As (optional), ending .vd (or .rv4 to keep it for Room Viewer)') } },
+  },
+  {
+    name: 'discard_changes',
+    description:
+      'Drop every unsaved change in the open plan and go back to its last saved file. That includes changes the user made, ' +
+      'so do it only when they ask. The drawing is kept as a version ("Before discarding changes") first. To take back only ' +
+      'your last edits, use undo.',
+    inputSchema: { type: 'object', properties: {} },
   },
   {
     name: 'rename_plan',

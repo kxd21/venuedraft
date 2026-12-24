@@ -2669,7 +2669,7 @@ const agentUiWaits = new Map<string, (reply: BridgeCallReply) => void>();
 /** Asks the target window about state only it holds (layers, selection, view, sheet). */
 function agentUiRequest(op: string, args: Record<string, unknown>): Promise<unknown> {
   const target = agentTargetWindow();
-  if (!target) return Promise.reject(new Error('VenueDraft has no window open'));
+  if (!target) return Promise.reject(new Error('VenueDraft has no window open; open_plan opens one'));
   const id = randomUUID();
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
@@ -2807,7 +2807,7 @@ const agentToolDispatch = createAgentDispatcher({
   invoke: async (channel, ...args) => {
     const handler = ipcHandlers.get(channel);
     const target = agentTargetWindow();
-    if (!handler || !target) throw new Error('VenueDraft has no window open');
+    if (!handler || !target) throw new Error('VenueDraft has no window open; open_plan opens one');
     return handler({ sender: target.webContents } as Electron.IpcMainInvokeEvent, ...args);
   },
   session: () => session,
@@ -2918,10 +2918,11 @@ const agentToolDispatch = createAgentDispatcher({
   },
   commands: () => COMMAND_LIST,
   linked: (id) => expandLinkedIds([id]),
+  discardChanges: discardPlanChanges,
   runCommand: async (id) => {
     if (!isCommandId(id)) return { ok: false, reason: `unknown command "${id}"; run_command with id "list" shows them all` };
     const target = agentTargetWindow();
-    if (!target) return { ok: false, reason: 'VenueDraft has no window open' };
+    if (!target) return { ok: false, reason: 'VenueDraft has no window open; open_plan opens one' };
     return runCommandInWindow(target, id);
   },
   openPlan: async (path) => {
@@ -3020,6 +3021,12 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
           : undefined,
       result: { ran: results.length, of: steps.length, failed, results },
     };
+  }
+  // On a Mac the app keeps running with its last window closed. A plan opened
+  // then had no window to show in, and could be read but not saved.
+  if (['open_plan', 'new_plan', 'build_from_pdf'].includes(tool) && !agentTargetWindow()) {
+    createWindow();
+    await agentWindowReady();
   }
   if (tool === 'list_windows') return { ok: true, result: { windows: describePlanWindows() } };
   if (tool === 'use_window') {
@@ -3275,7 +3282,7 @@ async function pdfAgentRequest(tool: string, args: Record<string, unknown>): Pro
   const size = statSync(path).size;
   if (size > 60 * 1024 * 1024) return { ok: false, reason: 'that PDF is larger than 60 MB' };
   const target = agentWindowContext()?.window ?? mainWindow;
-  if (!target || target.isDestroyed()) return { ok: false, reason: 'VenueDraft has no window open' };
+  if (!target || target.isDestroyed()) return { ok: false, reason: 'VenueDraft has no window open; open_plan opens one' };
   const bytes = await readFile(path);
   const id = randomUUID();
   return new Promise<BridgeCallReply>((resolve) => {
@@ -3985,7 +3992,41 @@ function unsavedInTheWay(tool: string, args: Record<string, unknown>): string | 
   if (tool !== 'open_plan' && tool !== 'new_plan' && !(tool === 'build_from_pdf' && args.intoOpenPlan !== true)) return null;
   const plan = agentSession();
   if (!plan || !(plan.dirty || (plan === session && planSidecarPending))) return null;
-  return `"${plan.loaded.name}" has unsaved changes: save_plan first (path saves a copy), or open_plan_beside to leave it open. Ask the user if the changes may not be theirs to keep`;
+  return `"${plan.loaded.name}" has unsaved changes: save_plan first (path saves a copy), discard_changes to drop them, or open_plan_beside to leave it open. Ask the user if the changes may not be theirs to keep`;
+}
+
+/**
+ * Puts the open plan back to its last saved file, for an assistant asked to
+ * drop its changes. What was on screen is kept as a version first, so a
+ * mistaken discard can be brought back.
+ */
+async function discardPlanChanges(): Promise<{ ok: boolean; reason?: string; [key: string]: unknown }> {
+  if (!session) return { ok: false, reason: 'no plan is open' };
+  const path = session.path;
+  if (planSaving) return { ok: false, reason: 'wait for the current plan save to finish' };
+  if (!session.dirty && !planSidecarPending) return { ok: true, file: path, discarded: false, note: 'There were no unsaved changes.' };
+  if (!existsSync(path)) return { ok: false, reason: 'this plan has never been saved, so there is no saved file to go back to' };
+  const bytes = session.file();
+  const saved = saveVersion(path, bytes, 'Before discarding changes');
+  // It refuses a copy identical to the newest version; that one is the copy.
+  const kept = saved.ok ? saved.version : listVersions(path).find((version) => readVersion(path, version.id)?.equals(bytes));
+  if (!kept) return { ok: false, reason: 'nothing was discarded: a copy could not be kept first' };
+  // Read the saved file before letting go of the recovery copy: if it cannot
+  // be opened, the unsaved work must still be there.
+  const recoveryIds = [recoveryId('plan', canonicalPath(path)), activePlanRecoveryId].filter((id): id is string => !!id);
+  cancelPlanRecoverySchedule();
+  await planRecoveryWrite;
+  const doc = await openPath(path);
+  if (recoveryRoot) await Promise.all(recoveryIds.map((id) => removeRecovery(recoveryRoot, id)));
+  notifyRecoveryChanged();
+  agentTargetWindow()?.webContents.send('agent:doc', { doc, opened: true });
+  return {
+    ok: true,
+    file: path,
+    discarded: true,
+    version: { id: kept.id, name: kept.name },
+    note: 'The plan is back to its last saved file. The version holds the drawing as it was; heights and notes changed since the last save are not in it.',
+  };
 }
 
 async function confirmDiscard(kind: 'plan' | 'gear' | 'all'): Promise<boolean> {
