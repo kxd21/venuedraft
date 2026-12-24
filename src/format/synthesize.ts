@@ -26,6 +26,7 @@
  * document with a new object in it is deliberately no longer that file.
  */
 
+import { labelHalfBox, toLatin1 } from './latin1.js';
 import type { Rect } from './mfc.js';
 import { CONTAINER_LIST_HEADER } from './plan-skeleton-bytes.js';
 import type { Point, RVDocument, RVNode, RVSpan } from './rv.js';
@@ -593,7 +594,7 @@ export interface LabelSpec {
  * the case where someone wants one — could not be written at all.
  */
 export function createLabel(doc: RVDocument, spec: LabelSpec): SynthesisResult {
-  const text = spec.text.replace(/\r?\n/g, '\r\n');
+  const text = toLatin1(spec.text).replace(/\r?\n/g, '\r\n');
   const encoded = Buffer.from(text, 'latin1');
   if (!encoded.length) return { ok: false, reason: 'a label needs some text' };
   if (encoded.length > 254) return { ok: false, reason: 'that label is too long' };
@@ -608,11 +609,11 @@ export function createLabel(doc: RVDocument, spec: LabelSpec): SynthesisResult {
   header.writeInt32LE(1, 0);
   // A label's cached rect is only used for hit-testing; the drawn text is
   // positioned from the insertion point, so a tight box around it will do.
-  const halfWidth = Math.max(1, encoded.length * 30);
-  header.writeInt32LE(Math.round(spec.x - halfWidth / 2), 4);
-  header.writeInt32LE(Math.round(spec.y - 60), 8);
-  header.writeInt32LE(Math.round(spec.x + halfWidth / 2), 12);
-  header.writeInt32LE(Math.round(spec.y + 60), 16);
+  const { halfWidth, halfHeight } = labelHalfBox(text, fontBlock.readInt32LE(0), spec.angle ?? 0);
+  header.writeInt32LE(Math.round(spec.x - halfWidth), 4);
+  header.writeInt32LE(Math.round(spec.y - halfHeight), 8);
+  header.writeInt32LE(Math.round(spec.x + halfWidth), 12);
+  header.writeInt32LE(Math.round(spec.y + halfHeight), 16);
   header.writeUInt16LE(1, 20);
 
   header.writeDoubleLE(spec.x, LABEL_PLACEMENT);
@@ -850,7 +851,7 @@ export interface ShapeSpec {
  * with `appendChild`, or at document level with `addRoot`.
  */
 export function createShape(doc: RVDocument, spec: ShapeSpec): SynthesisResult {
-  const name = spec.name.trim();
+  const name = toLatin1(spec.name.trim());
   if (!name) return { ok: false, reason: 'a shape needs a name' };
   const encoded = Buffer.from(name.slice(0, 254), 'latin1');
   if (!Number.isFinite(spec.x) || !Number.isFinite(spec.y)) {

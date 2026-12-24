@@ -10,6 +10,7 @@
  * change the child slot list, and the serializer renumbers the tag stream.
  */
 
+import { labelHalfBox, toLatin1 } from './latin1.js';
 import type { RVDocument, RVNode } from './rv.js';
 
 export type EditKind = 'move' | 'delete' | 'duplicate' | 'recolor' | 'relabel' | 'rotate' | 'resize' | 'flip';
@@ -1096,7 +1097,8 @@ export function recolorNode(doc: RVDocument, node: RVNode, colorRef: number, dep
  * bytes on either side are copied unchanged, which keeps the surrounding
  * LOGFONT and trailing fields intact.
  */
-export function relabelNode(doc: RVDocument, node: RVNode, text: string): EditResult {
+export function relabelNode(doc: RVDocument, node: RVNode, wanted: string): EditResult {
+  const text = toLatin1(wanted);
   if (node.cls !== 'RVLabel') return { ok: false, reason: 'only labels carry editable text' };
   if (node.fields.textAt == null) return { ok: false, reason: 'this label was not decoded precisely enough to edit' };
 
@@ -1132,7 +1134,17 @@ export function relabelNode(doc: RVDocument, node: RVNode, text: string): EditRe
 
   const idx = node.labels.length >= 2 ? 1 : 0;
   node.labels[idx] = text;
+  fitLabelBox(doc, node);
   return { ok: true };
+}
+
+/** The saved box is what gets picked and outlined, so it follows the words. */
+function fitLabelBox(doc: RVDocument, node: RVNode): void {
+  const at = node.points[0];
+  const text = node.labels[node.labels.length >= 2 ? 1 : 0];
+  if (!at || !node.font || text == null) return;
+  const { halfWidth, halfHeight } = labelHalfBox(text, node.font.height, node.angle ?? 0);
+  setBounds(doc, node, at.x - halfWidth, at.y - halfHeight, at.x + halfWidth, at.y + halfHeight);
 }
 
 /** Applies typography directly to the LOGFONT stored by an RVLabel. */
@@ -1244,7 +1256,9 @@ export function setLabelStyle(
     touched = true;
   }
 
-  return touched ? { ok: true } : { ok: false, reason: 'choose a text formatting change' };
+  if (!touched) return { ok: false, reason: 'choose a text formatting change' };
+  fitLabelBox(doc, node);
+  return { ok: true };
 }
 
 /**
@@ -1255,7 +1269,7 @@ export function setLabelStyle(
  * can offer a single "Name" / "Text" field.
  */
 export function renameNode(doc: RVDocument, node: RVNode, name: string): EditResult {
-  const trimmed = name.trim();
+  const trimmed = toLatin1(name.trim());
   if (!trimmed) return { ok: false, reason: 'enter a name' };
 
   if (node.cls === 'RVLabel') return relabelNode(doc, node, trimmed);

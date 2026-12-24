@@ -170,8 +170,8 @@ export function emptyInventory(): Inventory {
 export function normaliseName(name: string): string {
   return name
     .toLowerCase()
-    .replace(/[”“]/g, '"')
-    .replace(/[’‘]/g, "'")
+    .replace(/[”“″]/g, '"')
+    .replace(/[’‘′]/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
 }

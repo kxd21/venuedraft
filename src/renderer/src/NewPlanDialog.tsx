@@ -1309,7 +1309,12 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
               <div>
                 <span className="new-plan-eyebrow">Room ready</span>
                 <h3>{customRoom ? (openBackgroundAfterCreate ? 'Site-plan trace' : 'Custom room outline') : QUICK_START.find((item) => item.id === startChoice && !item.custom && !item.sitePlan)?.label ?? SHAPES.find((item) => item.id === shape)?.label}</h3>
-                <p>{customRoom ? `${width} × ${depth} working area` : shape === 'circle' ? `${diameter} diameter` : `${width} × ${depth}`} · {ceiling} ceiling</p>
+                <p>{customRoom
+                    ? `${formatLength(parsed.width ?? 0, units)} × ${formatLength(parsed.depth ?? 0, units)} working area`
+                    : shape === 'circle'
+                      ? `${formatLength(parsed.diameter ?? 0, units)} diameter`
+                      : `${formatLength(parsed.width ?? 0, units)} × ${formatLength(parsed.depth ?? 0, units)}`}
+                  {(parsed.ceiling ?? 0) > 0 && ` · ${formatLength(parsed.ceiling!, units)} ceiling`}</p>
                 <button type="button" className="link-btn" onClick={() => setStep('room')}>Edit room details</button>
               </div>
             </section>

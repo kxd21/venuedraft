@@ -7,6 +7,7 @@
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../src/format/rv.js';
 import {
   compareLayouts,
+  audienceLimits,
   createSeatingPlan,
   resolveSeating,
   seatingCapacity,
@@ -626,6 +627,16 @@ console.log('\nthe controls the original app has\n');
   check('and it costs seats', around.seats.length < solveSeating(base, room).seats.length);
 
   check('something not flagged reserves nothing', reservedFromObstacles([{ ...column, spec: {} }]).length === 0);
+}
+
+{
+  const room = { minX: 0, minY: -110 * F, maxX: 80 * F, maxY: 0 };
+  const stage = { kind: 'show' as const, x: 40 * F, y: -88 * F, width: 32 * F, depth: 16 * F };
+  const desk = { kind: 'foh' as const, x: 40 * F, y: -14 * F, width: 18 * F, depth: 3 * F };
+  const [front, back] = audienceLimits([stage, desk], room, { x: 40 * F, y: -110 * F });
+  check('no seats from 8 ft before the stage to its wall', front!.y === -110 * F && Math.abs(front!.height - 38 * F) < 1, JSON.stringify(front));
+  check('nor from front of house to the back wall', Math.abs(back!.y + 19.5 * F) < 1 && Math.abs(back!.y + back!.height) < 1, JSON.stringify(back));
+  check('a desk backstage reserves nothing', audienceLimits([{ ...desk, y: -100 * F }], room, { x: 40 * F, y: -110 * F }).length === 0);
 }
 
 {

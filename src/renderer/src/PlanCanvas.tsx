@@ -405,6 +405,21 @@ function labelFontPx(size: number | undefined, scale: number): number {
   return Math.min(4000, Math.max(LABEL_MIN_PX, (size ?? 9) * 10 * scale));
 }
 
+/** How much bigger a text draws than its true size, when the minimum applies. */
+function labelGrowth(p: ScenePrimitive, scale: number): number {
+  if (p.type !== 'text' || !p.text || p.nodeId !== p.selectId) return 1;
+  return labelFontPx(p.textStyle?.size, scale) / ((p.textStyle?.size ?? 9) * 10 * scale);
+}
+
+function growBounds(b: Bounds, grow: number): Bounds {
+  if (grow <= 1) return { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY };
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  const w = ((b.maxX - b.minX) / 2) * grow;
+  const h = ((b.maxY - b.minY) / 2) * grow;
+  return { minX: cx - w, minY: cy - h, maxX: cx + w, maxY: cy + h };
+}
+
 function colorRefToCss(color: number, paper: boolean): string {
   const r = color & 0xff;
   const g = (color >> 8) & 0xff;
@@ -839,13 +854,27 @@ export function PlanCanvas({
   );
 
   /** What can be clicked: drawn objects minus the ones locked one by one. */
-  const pickable = useMemo(
-    () =>
-      lockedObjectIds?.size
-        ? prepared.filter((item) => !lockedObjectIds.has(item.primitive.selectId))
-        : prepared,
-    [prepared, lockedObjectIds],
-  );
+  // Small text draws at a readable minimum, so its box grows with it. Stepped
+  // so a zoom does not rebuild this on every frame.
+  const labelScale = 2 ** (Math.round(Math.log2(view.scale) * 4) / 4);
+  const pickable = useMemo(() => {
+    const open = lockedObjectIds?.size
+      ? prepared.filter((item) => !lockedObjectIds.has(item.primitive.selectId))
+      : prepared;
+    if (!open.some((item) => labelGrowth(item.primitive, labelScale) > 1)) return open;
+    return open.map((item) => {
+      const grow = labelGrowth(item.primitive, labelScale);
+      return grow > 1 ? { ...item, ...growBounds(item, grow) } : item;
+    });
+  }, [prepared, lockedObjectIds, labelScale]);
+  const textGrowth = useMemo(() => {
+    const out = new Map<number, number>();
+    for (const item of prepared) {
+      const grow = labelGrowth(item.primitive, labelScale);
+      if (grow > 1) out.set(item.primitive.selectId, grow);
+    }
+    return out;
+  }, [prepared, labelScale]);
 
   const selectionSet = useMemo(() => new Set(selection), [selection]);
   const followSet = useMemo(() => new Set(followIds ?? []), [followIds]);
@@ -1776,7 +1805,7 @@ export function PlanCanvas({
       if (selection.length === 1 || selection.length <= 12) {
         drawSelectionFrame(
           ctx,
-          b,
+          growBounds(b, textGrowth.get(id) ?? 1),
           view,
           nudge,
           selection.length > 1 ? 'item' : 'solo',
@@ -3371,6 +3400,9 @@ export function PlanCanvas({
           value={textEditor.value}
           style={inlineTextStyle}
           onPointerDown={(event) => event.stopPropagation()}
+          onFocus={(event) => {
+            if (event.target.value === 'Text') event.target.select();
+          }}
           onChange={(event) => onTextEditorChange?.(event.target.value)}
           onBlur={() => onTextEditorBlur?.()}
           onKeyDown={(event) => {
@@ -3378,7 +3410,7 @@ export function PlanCanvas({
               event.preventDefault();
               event.stopPropagation();
               onTextEditorCancel?.();
-            } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            } else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               onTextEditorCommit?.();
             }

@@ -21,6 +21,7 @@
  * the box is built from scratch instead.
  */
 
+import { toLatin1 } from './latin1.js';
 import type { Point, RVDocument, RVNode } from './rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from './rv.js';
 import { addRoot, appendChild, duplicateNode, moveNode, recolorNode, rotateNode, type DocumentIndex, type EditResult } from './edit.js';
@@ -210,7 +211,8 @@ function writeBounds(doc: RVDocument, node: RVNode, left: number, top: number, r
 }
 
 /** Rewrites a placed shape's catalogue name, resizing the header as needed. */
-function renameShape(doc: RVDocument, node: RVNode, name: string): boolean {
+function renameShape(doc: RVDocument, node: RVNode, wanted: string): boolean {
+  const name = toLatin1(wanted);
   if (node.fields.nameAt == null) return false;
   if (!node.headerOverride) {
     node.headerOverride = Buffer.from(doc.source.subarray(node.span.bodyAt, node.span.headerEnd));

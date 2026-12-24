@@ -228,7 +228,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'search_library',
     description:
-      'Search the gear and shape library (chairs, tables, doors, staging, AV, lighting, decor). ' +
+      'Search the gear and shape library (chairs, tables, doors, staging, AV, lighting, decor). Crew words work too ("uplight", "mover"). ' +
       'Returns names and sizes to pass to place_items or fill_seating, the inventory id for edit_gear, and quantityOwned.',
     inputSchema: {
       type: 'object',
@@ -408,7 +408,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'cabaret and so on, kept clear of walls and the front. Choose chair (and table, for table styles) from search_library. ' +
       'Use maxSeats or a table count via seatsPerTable to hit a target, e.g. 20 rounds of 10 = maxSeats 200, seatsPerTable 10. ' +
       'The audience faces the bottom wall unless you set front (or a point with faceXFt/faceYFt); leave room for a stage ' +
-      'with frontClearanceFt. For seats in one area only, place them with place_items and array_grid instead.',
+      'with frontClearanceFt. Rows also keep clear of a stage, screens and front of house already on the plan. For seats in one area only, place them with place_items and array_grid instead.',
     inputSchema: {
       type: 'object',
       properties: {

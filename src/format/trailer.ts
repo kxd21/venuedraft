@@ -38,6 +38,8 @@
  * through a point array.
  */
 
+import { toLatin1 } from './latin1.js';
+
 /** The int32 that opens the trailer. */
 const LEAD = 1;
 
@@ -63,37 +65,6 @@ export function readCString(buf: Buffer, at: number): { text: string; end: numbe
   const len = buf[at];
   if (len === 0xff || at + 1 + len > buf.length) return null;
   return { text: buf.toString('latin1', at + 1, at + 1 + len), end: at + 1 + len };
-}
-
-/**
- * Characters the trailer's single-byte encoding can actually carry.
- *
- * The format stores one byte per character, so anything outside latin1 has no
- * representation at all. `Buffer.from(text, 'latin1')` does not say so — it
- * silently keeps the low byte, turning an en dash into a stray 0x13 and a CJK
- * character into noise. Substituting is the honest failure: the name comes back
- * slightly wrong rather than as bytes that are not the name at all.
- */
-function toLatin1(text: string): string {
-  let out = '';
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (code <= 0xff) {
-      out += ch;
-      continue;
-    }
-    // The punctuation people actually paste in from documents, mapped to the
-    // nearest thing the format can hold.
-    const swap =
-      ch === '\u2013' || ch === '\u2014' ? '-' :
-      ch === '\u2018' || ch === '\u2019' ? "'" :
-      ch === '\u201c' || ch === '\u201d' ? '"' :
-      ch === '\u2026' ? '...' :
-      ch === '\u2022' ? '\u00b7' :
-      '?';
-    out += swap;
-  }
-  return out;
 }
 
 /** Writes one, truncating at the single length byte the format allows. */

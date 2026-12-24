@@ -17,7 +17,7 @@ import { chainDrape, ledTowerColumns, mergeCollinear, minAreaRect, readRoom, thr
 import { chairFrontFromTurn } from '../src/format/footprint.js';
 import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
-import { chairElevation, drapeHeight, elevationProfile, lightTreeStyle, materialLiftTop, mirrorProfile } from '../src/renderer/src/elevation-profiles.js';
+import { chairElevation, drapeHeight, elevationProfile, restsOnTable, lightTreeStyle, materialLiftTop, mirrorProfile } from '../src/renderer/src/elevation-profiles.js';
 import { gearSize } from '../src/format/place.js';
 import { findBackwardDrawings, findDuplicateItems, fixedCopyName } from '../src/format/fix-show.js';
 
@@ -252,6 +252,16 @@ assert.equal(throwRatio('Projector'), 1.5);
   assert.equal(room.drapes.length, 1, 'the drape is one run');
   assert.equal(room.drapes[0]!.sectionIds.length, 3);
   assert.ok(!room.items.some((it) => it.kind === 'drape'), 'drape sections are drawn by the run');
+  // A projector out front lights the screen it faces; the drape behind stays whole.
+  {
+    const back = id;
+    const keep = prims.length;
+    rect('Barco LC w/1.2 Lens', 330 * IN, 30 * FT, 25 * IN, 51 * IN);
+    rect(`Fastfold 16:9 6'7" x 11'8"`, 330 * IN, 56 * FT, 12 * FT, 3 * IN);
+    const lit = readRoom({ ...scene, primitives: prims.filter((p) => !(p.owner ?? '').startsWith('Barco') || p.id >= back) });
+    assert.equal(lit.drapes[0]!.openings.length, 0, 'no hole behind a screen that stands in the beam');
+    prims.length = keep;
+  }
   const open = room.drapes[0]!.openings;
   assert.equal(open.length, 1, 'the projector implies one screen');
   assert.ok(open[0]!.implied);
@@ -292,6 +302,21 @@ assert.equal(throwRatio('Projector'), 1.5);
   drapeSection(k, 3, 4, [{ x0: 0.5, x1: 2.5, bottom: 1.5, top: 3 }], { start: true, end: true });
   drapeScreen(k, 2, 1.5, 3);
   assert.ok(k.build().pieces.length > 2);
+}
+
+// A console on a table sits flat on it; one on the floor brings its own desk.
+{
+  for (const name of ['Audio console', 'Yamaha QL5', 'MA Lighting grandMA3 light']) {
+    const tall = (mounted: boolean) => {
+      const k = new Kit();
+      buildGear(k, { name, w: 0.9, d: 0.6, mounted });
+      return k.build().pieces.reduce((h, p) => { p.geometry.computeBoundingBox(); return Math.max(h, p.geometry.boundingBox!.max.y); }, 0);
+    };
+    assert.ok(tall(false) - tall(true) > 0.7, `${name} loses its desk on a table`);
+    const side = (mounted: boolean) => elevationProfile({ name, span: 36 * IN, across: 24 * IN, facing: 'front', mounted }).height;
+    assert.ok(side(false) - side(true) > 28 * IN, `${name} in Front view`);
+  }
+  assert.ok(restsOnTable('mixer', 30 * IN) && !restsOnTable('mixer', 0) && !restsOnTable('speaker', 30 * IN));
 }
 
 // Names from old plans and the photos find their recipes; building columns

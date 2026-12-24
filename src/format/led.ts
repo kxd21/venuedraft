@@ -138,7 +138,7 @@ export const PANEL_TYPES: PanelSpec[] = [
     label: '1.9mm · 600×337 (16:9)',
     widthMm: 600,
     heightMm: 337.5,
-    pitchMm: 1.9,
+    pitchMm: 1.875,
     pixelsWide: 320,
     pixelsHigh: 180,
     weightLb: 14.3,

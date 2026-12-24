@@ -149,7 +149,7 @@ const MODELS: Array<[RegExp, Category, string]> = [
   [/\b(freedom flex|up[- ]?light(er|ing)?s?|(stage|led|front) wash(es)?|wash (light|fixture)s?|par ?can|parcan|par ?64|par ?38|slimpar|colorado|led par)\b/i, 'par-light', 'uplight / PAR'],
   [/\b(colou?r\s*force|studio\s*force|colordash|batten|strip ?light|cyc ?light|border ?light|linear wash)\b/i, 'light-batten', 'linear batten wash'],
   [/\blight(ing)? (tree|stand|tower)\b/i, 'light-tree', 'lighting tree'],
-  [/\b(grand ?ma|hog\b|ion\b|eos\b|element\b|lighting (console|control|desk))\b/i, 'lighting-console', 'lighting console'],
+  [/\b(grand ?ma ?\d?|(stage|light) ?setter|hog\b|ion\b|eos\b|element\b|light(ing)? (console|control|desk))\b/i, 'lighting-console', 'lighting console'],
 
   // Audio. Decided before video: a "PA/Monitor Speaker" is a speaker, and the
   // word "monitor" would otherwise claim it for the flat-panel rule.

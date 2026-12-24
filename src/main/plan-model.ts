@@ -18,6 +18,7 @@
  *     they are held here and persisted beside it.
  */
 
+import { classify } from '../inventory/classify.js';
 import { allocate, summariseAllocation, type Allocation } from '../format/allocation.js';
 import { createDimension } from '../format/annotate.js';
 import { defaultColor } from './default-colors.js';
@@ -103,7 +104,9 @@ import {
 } from '../format/room-edit.js';
 import { applyRoom } from '../format/room-render.js';
 import {
+  audienceLimits,
   createSeatingPlan,
+  type HouseMark,
   solveOptimum,
   solveSeating,
   STYLE_DEFAULTS,
@@ -1639,7 +1642,8 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
     // Overhead truss and flown fixtures do not consume seating floor.
     .filter((item) => item.spec.obstacle || item.elevation < 7 * UNITS_PER_FOOT)
     .map((item) => {
-      const margin = item.spec.clearance ?? 0;
+      // Nobody sits against a projector on the floor.
+      const margin = item.spec.clearance ?? (classify(item.name).category === 'projector' ? 2 * UNITS_PER_FOOT : 0);
       return {
         x: item.x - item.width / 2 - margin,
         y: item.y - item.depth / 2 - margin,
@@ -1648,6 +1652,24 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
         label: item.name,
       };
     });
+}
+
+/** What on the plan marks the stage end and front of house, so chairs stay between them. */
+function houseMarks(session: Session): HouseMark[] {
+  const marks: HouseMark[] = [];
+  for (const item of placedItems(session.loaded.document)) {
+    const kind = classify(item.name).category;
+    const at = { x: item.x, y: item.y, width: item.width, depth: item.depth };
+    if (kind === 'riser' || kind === 'screen' || /\bLED wall\b/i.test(item.name) || (kind === 'flat-panel' && /\b(dsm|downstage|confidence)\b/i.test(item.name))) {
+      marks.push({ kind: 'show', ...at });
+    } else if (kind === 'lighting-console' || kind === 'mixer') {
+      marks.push({ kind: 'foh', ...at });
+    }
+  }
+  for (const level of state.stage?.levels ?? []) {
+    marks.push({ kind: 'show', x: level.x + level.width / 2, y: level.y + level.depth / 2, width: level.width, depth: level.depth });
+  }
+  return marks;
 }
 
 function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
@@ -1713,6 +1735,9 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   // their real footprints out of the available seating floor.
   plan.reserved = placedObjectReservations(session, request.append === true);
   if (state.stage) plan.reserved.push(...stageReservedAreas(state.stage));
+  const room = currentRoom(session.loaded.document);
+  const bounds = room && roomBounds(room);
+  if (bounds) plan.reserved.push(...audienceLimits(houseMarks(session), bounds, plan.focus));
   return plan;
 }
 

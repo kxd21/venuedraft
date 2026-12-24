@@ -181,7 +181,7 @@ import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
-import { AskAiPanel, sentence } from './ai/AskAiPanel.js';
+import { AskAiPanel } from './ai/AskAiPanel.js';
 import { AssistantPill } from './ai/AssistantPill.js';
 import { Sparkle } from './ai/Sparkle.js';
 import { FIX_PLAN_ASK, type AskSituation } from './ai/suggest.js';
@@ -1416,6 +1416,8 @@ export function App() {
     tool.tool.kind === 'stamp' && tool.tool.stamp.what === 'gear' ? tool.tool.stamp.description : null;
   const [annotationDraft, setAnnotationDraft] = useState('');
   const [annotationColor, setAnnotationColor] = useState('#242424');
+  /** Text just placed that still needs its words. */
+  const typeNextRef = useRef<number | null>(null);
   const annotationInputRef = useRef<HTMLTextAreaElement | null>(null);
   const inspectorRef = useRef<HTMLElement | null>(null);
   useCollapsibleGroups(inspectorRef);
@@ -2695,6 +2697,9 @@ export function App() {
         inventoryPlace: (id, x, y, options) =>
           api.inventoryPlace(id, x, y, options ?? placeOptions),
       });
+      if (effect.do === 'placeLabel' && effect.text === 'Text' && result.ok) {
+        typeNextRef.current = result.created?.[0] ?? null;
+      }
       if (effect.do === 'createRoom' && result.ok) {
         // New Plan already asked where the file should live. Finishing its
         // promised custom outline should persist it there immediately instead
@@ -2959,9 +2964,14 @@ export function App() {
   /** Leave stamp mode and open Properties so rotate / repeat are one click away. */
   // A new placement starts square: leaving the stamp (Esc, another tool) clears
   // the turn so it never leaks into the next, unrelated item.
-  const stampArmed = tool.tool.kind === 'stamp';
+  const stampArmed = tool.tool.kind === 'stamp' ? JSON.stringify(tool.tool) : '';
+  /** What was selected before this item was picked up: turning must leave it alone. */
+  const selectedWhenArmedRef = useRef<Set<number>>(new Set());
+  const selectedNowRef = useRef(selectedIds);
+  selectedNowRef.current = selectedIds;
   useEffect(() => {
-    if (!stampArmed && placeTurnRef.current !== 0) {
+    selectedWhenArmedRef.current = new Set(selectedNowRef.current);
+    if (placeTurnRef.current !== 0) {
       placeTurnRef.current = 0;
       setPlaceTurn(0);
     }
@@ -3230,21 +3240,13 @@ export function App() {
       showStatus('Text tool off');
       return;
     }
-    if (!annotationDraft.trim()) setAnnotationDraft(text);
-    openCreateDialog();
-    showStatus('Text tool armed: edit the label, then click the plan to place it');
-    window.setTimeout(() => {
-      const input = annotationInputRef.current;
-      input?.focus();
-      if (!annotationDraft.trim()) input?.select();
-    }, 0);
+    showStatus(annotationDraft.trim() ? `Click where “${text}” goes` : 'Click where the text goes, then type');
   }, [
     annotationColor,
     annotationDraft,
     dispatchTool,
     doc?.editable,
     notify,
-    openCreateDialog,
     showStatus,
     toolRef,
   ]);
@@ -3416,6 +3418,14 @@ export function App() {
     setInspectorTab('properties');
     dispatchTool({ type: 'pick', choice: SELECT });
   }, [dispatchTool, doc]);
+
+  // Text placed with the starter word opens for typing, once the plan holds it.
+  useEffect(() => {
+    const id = typeNextRef.current;
+    if (id == null || !doc?.scene.primitives.some((p) => p.type === 'text' && p.nodeId === id)) return;
+    typeNextRef.current = null;
+    startTextEditing(id);
+  }, [doc, startTextEditing]);
 
   const commitTextEditing = useCallback(async (close = true): Promise<boolean> => {
     const nodeId = textEditingId;
@@ -4855,7 +4865,9 @@ export function App() {
       const next = (((placeTurnRef.current + delta) % 360) + 360) % 360;
       placeTurnRef.current = next;
       setPlaceTurn(next);
-      if (selectedIds.length) void rotateSelection(delta);
+      // Only the piece this tool dropped: what was selected before stays as it is.
+      const before = selectedWhenArmedRef.current;
+      if (selectedIds.length && !selectedIds.some((id) => before.has(id))) void rotateSelection(delta);
       showStatus(
         next === 0
           ? 'Placing square · R turns 15°, [ ] turn 90°'
@@ -4863,7 +4875,7 @@ export function App() {
         3200,
       );
     },
-    [selectedIds.length, rotateSelection, showStatus],
+    [selectedIds, rotateSelection, showStatus],
   );
 
   const rotateEachSelection = useCallback(
@@ -8861,7 +8873,6 @@ export function App() {
     <AskBox
       askName={assistant.app ? shortAppName(assistant.app) : 'your AI'}
       working={assistant.working}
-      workingText={assistant.last ? `${sentence(assistant.name)}: ${assistant.last.label}` : `${sentence(assistant.name)} is working`}
       askOpen={askOpen}
       shortcutSearch={shortcut('K')}
       shortcutAsk={shortcut('J')}
@@ -9768,13 +9779,9 @@ export function App() {
                 <IconChair size={20} />
               </span>
               <span className="seating-window-title">
-                <small>Choose how to seat the room</small>
-                <strong id="seating-window-title">Seating planner</strong>
-                <span title={doc.name}>{planTitle(doc.name)}</span>
+                <strong id="seating-window-title">Chairs and tables</strong>
               </span>
-              <span className={`inspector-access${doc.editable ? '' : ' is-readonly'}`}>
-                {doc.editable ? 'Editable' : 'Read only'}
-              </span>
+              {!doc.editable && <span className="inspector-access is-readonly">Read only</span>}
               <button
                 type="button"
                 className="seating-window-close"
@@ -15007,7 +15014,7 @@ export function App() {
                         )}
                         <span className="field-help">
                           {selection.cls === 'RVLabel'
-                            ? `Press ${api.platform === 'darwin' ? '⌘' : 'Ctrl'}+Enter to apply.`
+                            ? 'Double-click it on the plan to edit it there.'
                             : 'Shown on the plan and in the pull sheet.'}
                         </span>
                       </div>
@@ -15151,7 +15158,7 @@ export function App() {
                             ))}
                           </div>
                         </div>
-                        <p className="hint">Double-click any label to edit it in place. Use {api.platform === 'darwin' ? '⌘' : 'Ctrl'}+Enter to apply or Esc to cancel.</p>
+                        <p className="hint">Double-click text to edit it on the plan. Enter finishes, Shift+Enter starts a new line, Esc cancels.</p>
                       </div>
                     )}
 

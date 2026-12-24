@@ -28,6 +28,26 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.13',
+    date: '2026-12-24',
+    title: 'A new look, your AI up front, and a faster first plan',
+    changes: [
+      { kind: 'new', text: 'A new layout in black and white: seven steps along the top, each with its own options, and the plan fills the window.' },
+      { kind: 'new', text: 'Ask sends a request to your own AI app with the plan attached. See what it did, and undo it all at once.' },
+      { kind: 'new', text: 'Build an LED wall by its picture, such as 1920 × 1080.' },
+      { kind: 'new', text: 'Type how many seats you want. Rows stay between the stage and front of house.' },
+      { kind: 'new', text: 'Search gear in crew words, such as uplight or mover.' },
+      { kind: 'improved', text: '3D opens from the audience side, with its controls in one bar above and one below.' },
+      { kind: 'improved', text: 'Lights placed on a flown truss hang from it, and consoles placed on a table sit on it.' },
+      { kind: 'improved', text: 'Set the height of several items at once.' },
+      { kind: 'improved', text: 'Text opens for typing right where you click.' },
+      { kind: 'fixed', text: 'Fill the room seats chairs facing the stage.' },
+      { kind: 'fixed', text: 'Drape no longer shows a hole behind a screen that stands in front of it.' },
+      { kind: 'fixed', text: 'Turning gear while you place it no longer turns the item you placed before.' },
+      { kind: 'fixed', text: 'Names with foot and inch marks stay the same after a save.' },
+    ],
+  },
+  {
     version: '1.4.12',
     date: '2026-12-23',
     title: 'A new VenueDraft logo',

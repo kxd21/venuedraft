@@ -165,7 +165,6 @@ interface AskBoxProps {
   /** Who gets a question: "Claude", or "your AI" before one is connected. */
   askName: string;
   working: boolean;
-  workingText: string;
   askOpen: boolean;
   shortcutSearch: string;
   shortcutAsk: string;
@@ -175,12 +174,12 @@ interface AskBoxProps {
 }
 
 /** One place to look for anything: a command, a piece of gear, or a request for your own AI. */
-export function AskBox({ askName, working, workingText, askOpen, shortcutSearch, shortcutAsk, onSearch, onAsk, boxRef }: AskBoxProps) {
+export function AskBox({ askName, working, askOpen, shortcutSearch, shortcutAsk, onSearch, onAsk, boxRef }: AskBoxProps) {
   return (
     <div className={`rs-ask rs-bar${working ? ' is-working' : ''}`} ref={boxRef}>
       <button type="button" className="rs-ask-field" aria-label="Search or ask" aria-haspopup="dialog" data-tooltip={`Find anything, or ask ${askName} (${shortcutSearch})`} onClick={onSearch}>
         <IconSearch size={15} />
-        <span>{working ? workingText : 'Find'}</span>
+        <span>Find</span>
       </button>
       <button
         type="button"

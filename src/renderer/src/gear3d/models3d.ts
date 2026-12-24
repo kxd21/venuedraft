@@ -51,7 +51,7 @@ export function buildModel(k: Kit, input: ModelInput): boolean {
       return true;
     case 'mixer-digital':
     case 'console-screens':
-      consoleModel(k, w, d, look, model!);
+      consoleModel(k, w, d, look, model!, input.mounted);
       return true;
     case 'camera-broadcast':
       broadcastCamera(k, w, d, !!input.mounted);
@@ -154,10 +154,12 @@ function battenCells(k: Kit, w: number, d: number, model: GearModel): void {
  * Console on a desk. Operator at -z: the near part carries the faders, the far
  * part rises to the screens.
  */
-function consoleModel(k: Kit, w: number, d: number, look: ModelLook, model: GearModel): void {
-  const top = 30 * IN;
-  k.box(w, 0.03, d, { at: [0, top - 0.03, 0], mat: 'matte:black' });
-  k.legs(w, d, top - 0.03, { mat: 'metal:black', r: 0.015 });
+function consoleModel(k: Kit, w: number, d: number, look: ModelLook, model: GearModel, onTable = false): void {
+  const top = onTable ? 0 : 30 * IN;
+  if (!onTable) {
+    k.box(w, 0.03, d, { at: [0, top - 0.03, 0], mat: 'matte:black' });
+    k.legs(w, d, top - 0.03, { mat: 'metal:black', r: 0.015 });
+  }
   const cw = Math.min(w * 0.94, model.w * IN);
   const cd = Math.min(d * 0.9, model.d * IN);
   const screens = look === 'console-screens';

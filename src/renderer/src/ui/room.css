@@ -1780,7 +1780,7 @@
 :is(.app, :root)[data-theme]:not(#vd) .inspector :is(input, textarea):focus-visible,
 :is(.app, :root)[data-theme]:not(#vd) .space-calculator :is(input, select):focus-visible,
 :is(.app, :root)[data-theme]:not(#vd) .sheet :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea):focus-visible {
-  outline: none;
+  outline: none !important;
 }
 
 /* The hint sits under the message, not wrapped into it. */
@@ -1862,4 +1862,36 @@
 :is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top button.seat-primary {
   margin-left: auto;
   padding: 0 12px;
+}
+
+/* Chairs and tables: black for what is picked, like every other choice. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-intent-card, .seating-chip) {
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+  box-shadow: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-intent-card, .seating-chip).is-active,
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seg button.active {
+  background: var(--rm-ink);
+  color: var(--rm-glass-solid);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-intent-card, .seating-chip).is-active :is(strong, span) {
+  color: inherit;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-window-header, .seating-place-footer) {
+  background: var(--rm-glass-solid);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-window-mark {
+  display: none;
+}
+
+/* Red on the yellow recovery notice is hard to read; ink is not. */
+:is(.app, :root)[data-theme]:not(#vd) .recovery-panel .recovery-actions .btn-danger {
+  color: var(--rm-ink);
 }

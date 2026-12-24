@@ -51,8 +51,13 @@ export interface ProfileInput {
   facing: 'front' | 'side';
   /** Height for flown gear (truss) when nothing else says. */
   trimHeight?: number;
-  /** Carried on a material lift: drawn from its forks, without a stand. */
+  /** On a material lift's forks, or a console on a table: drawn without its own stand or desk. */
   mounted?: boolean;
+}
+
+/** A console set 18" to 4' up sits on a table, so it needs no desk of its own. */
+export function restsOnTable(category: string, elevation: number): boolean {
+  return (category === 'mixer' || category === 'lighting-console') && elevation >= 18 * IN && elevation <= 48 * IN;
 }
 
 /** Third figure of "Stage 24' x 12' x 24\"", in logical units. */
@@ -634,7 +639,7 @@ export function elevationProfile(input: ProfileInput): Profile {
       ops.push(line(x0 + 2 * IN + run * 0.7, 1 * IN + rise * 0.7, Math.min(span, x0 + run + 8 * IN), 1 * IN)); // back brace
     }
     cat = 'generic';
-  } else if (pushModelProfile(ops, { name, category, span, across, facing })) {
+  } else if (pushModelProfile(ops, { name, category, span, across, facing, mounted: input.mounted })) {
     // Named models (gear-models.ts): MAC Aura PXL, SB15m, QL5, Road Hog 4, URSA, PTZ...
     cat = category;
   } else switch (category) {
@@ -863,9 +868,9 @@ export function elevationProfile(input: ProfileInput): Profile {
     }
     case 'mixer':
     case 'lighting-console': {
-      const desk = 30 * IN;
+      const desk = input.mounted ? 0 : 30 * IN;
       const pad = 6 * IN;
-      ops.push(...table(-pad, span + pad, desk));
+      if (!input.mounted) ops.push(...table(-pad, span + pad, desk));
       if (facing === 'front') {
         const h = 7 * IN;
         ops.push(rect(0, desk, span, desk + h, 'sheet'));

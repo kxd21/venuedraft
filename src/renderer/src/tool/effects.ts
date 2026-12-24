@@ -56,6 +56,8 @@ interface EditLike {
   ok: boolean;
   reason?: string;
   created?: number[];
+  /** What it rests on or hangs from, when that was worked out. */
+  text?: string;
   doc?: unknown;
   overlaps?: Array<{ id: number; name: string; area: number; fraction: number }>;
   suggested?: { x: number; y: number };
@@ -87,7 +89,7 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
       const status = reply.ok
         ? reply.method === 'box'
           ? `Placed ${effect.description} as a sized box`
-          : `Placed ${effect.description}`
+          : `Placed ${effect.description}${reply.text ? `, ${reply.text}` : ''}`
         : undefined;
       return { ...reply, status };
     }
@@ -104,7 +106,7 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
       const status = reply.ok
         ? reply.method === 'box'
           ? `Placed ${effect.name} as a sized box`
-          : `Placed ${effect.name}`
+          : `Placed ${effect.name}${reply.text ? `, ${reply.text}` : ''}`
         : undefined;
       return { ...reply, status };
     }

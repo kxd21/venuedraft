@@ -26,6 +26,8 @@ export interface ModelProfileInput {
   span: number;
   across: number;
   facing: 'front' | 'side';
+  /** A console on a table: drawn without its own desk. */
+  mounted?: boolean;
 }
 
 /** Adds a named model's line art to `ops`. False when the name has no look of its own. */
@@ -53,7 +55,7 @@ export function modelProfile(input: ModelProfileInput): ProfileOp[] | null {
       return batten(span, model!, facing);
     case 'mixer-digital':
     case 'console-screens':
-      return consoleArt(look, span, model!, facing);
+      return consoleArt(look, span, model!, facing, input.mounted);
     case 'camera-broadcast':
       return broadcastCamera(span, facing);
     case 'camera-ptz':
@@ -177,12 +179,12 @@ function deskLines(x0: number, x1: number, top: number): ProfileOp[] {
   return [rect(x0, top - 1.2 * IN, x1, top, 'sheet'), line(x0 + 2 * IN, 0, x0 + 2 * IN, top - 1.2 * IN), line(x1 - 2 * IN, 0, x1 - 2 * IN, top - 1.2 * IN)];
 }
 
-function consoleArt(look: ModelLook, span: number, model: GearModel, facing: 'front' | 'side'): ProfileOp[] {
-  const desk = 30 * IN;
+function consoleArt(look: ModelLook, span: number, model: GearModel, facing: 'front' | 'side', onTable = false): ProfileOp[] {
+  const desk = onTable ? 0 : 30 * IN;
   const screens = look === 'console-screens';
   const hf = (screens ? 0.07 : 0.08) / 0.0254 * IN;
   const hb = screens ? 0.12 / 0.0254 * IN : Math.min(model.h * IN, 0.3 / 0.0254 * IN);
-  const ops: ProfileOp[] = [...deskLines(-4 * IN, span + 4 * IN, desk)];
+  const ops: ProfileOp[] = onTable ? [] : [...deskLines(-4 * IN, span + 4 * IN, desk)];
   if (facing === 'front') {
     const cw = Math.min(span * 0.94, model.w * IN);
     const x0 = (span - cw) / 2;

@@ -153,6 +153,7 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
+  facingClockwiseDegrees,
   clockwiseToPlanRadians,
   planRadiansToClockwise,
   nodeCentre,
@@ -209,6 +210,7 @@ import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
 import {
   decideOverlap,
+  supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
   translateBox,
@@ -1285,6 +1287,30 @@ function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
   return wrapped === 0 ? 0 : clockwiseToPlanRadians(wrapped);
 }
 
+/**
+ * A light dropped on a flown truss hangs from it, and a console dropped on a
+ * table stands on it. Says so, or returns null when nothing holds the item.
+ */
+function restNewItem(doc: RVDocument, id: number, name: string, box: { minX: number; minY: number; maxX: number; maxY: number }): string | null {
+  const s = session;
+  if (!s) return null;
+  const items = placedItems(doc);
+  const item = items.find((candidate) => candidate.nodeId === id);
+  if (!item) return null;
+  const others = items.flatMap((other) => {
+    const node = other.nodeId === id ? null : findDocNode(doc, other.nodeId);
+    const at = node ? worldAabb(node) : null;
+    return at ? [{ ...at, name: other.name, elevation: other.elevation, top: other.top }] : [];
+  });
+  const support = supportFor(name, box, others);
+  if (!support) return null;
+  const tall = Math.max(0, item.top - item.elevation);
+  const height = support.how === 'from' ? Math.max(0, support.height - tall) : support.height;
+  if (!setInstanceElevation(s, item.key, height, unitSystem()).ok) return null;
+  planSidecarPending = true;
+  return support.how === 'from' ? 'hangs from the truss' : 'on the table';
+}
+
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
 function paintNew(s: Session, result: EditRunResult, name: string): EditRunResult {
   if (result.ok) paintPlacedGear(s.loaded.document, result.created, name);
@@ -1321,6 +1347,8 @@ function settlePlacedOverlap(
         suggested: decision.suggested,
       };
     }
+    const rest = decision.nudge ? null : restNewItem(doc, id, subjectName, subject);
+    if (rest) return { ...result, text: result.text ?? rest };
     if (decision.nudge) {
       for (const cid of created) {
         const placed = findDocNode(doc, cid);
@@ -10327,13 +10355,21 @@ function seedSeatingTemplate(
     // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
     // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
     const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
-    /** Degrees clockwise, normalised to [-180, 180) so nothing shows "512". */
-    const normalise = (degrees: number): number =>
-      Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
+    const normalise = (degrees: number): number => {
+      const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+      return wrapped === -180 ? 180 : wrapped;
+    };
     // Both angles are plan radians (counterclockwise on screen); Properties
     // shows and takes degrees clockwise on screen.
+    // A rectangle reads the same half a turn round, so the item's own facing
+    // settles which end is its front.
+    const front = own ? facingClockwiseDegrees(node) : null;
+    const ownAngle = own ? normalise(planRadiansToClockwise(own.angleRadians)) : 0;
     const facing = own
-      ? normalise(planRadiansToClockwise(own.angleRadians))
+      ? front != null && Math.abs(Math.abs(normalise(front - ownAngle)) - 180) < 1
+        ? normalise(ownAngle + 180)
+        : ownAngle
       : shapeFacing(node) != null
         ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;

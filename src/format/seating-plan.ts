@@ -309,6 +309,54 @@ export function reservedFromObstacles(
     });
 }
 
+/** Clear floor between the stage line and the first row, and in front of front of house. */
+const STAGE_GAP = 8 * UNITS_PER_FOOT;
+const FOH_GAP = 4 * UNITS_PER_FOOT;
+
+/** Something on the floor that says where the show is, or where it is run from. */
+export interface HouseMark {
+  kind: 'show' | 'foh';
+  x: number;
+  y: number;
+  width: number;
+  depth: number;
+}
+
+/**
+ * Floor the audience never sits on: everything from the stage line (stage,
+ * screens, floor monitors) back to the wall behind it, and front of house with
+ * the floor behind it. Works along whichever wall the room faces.
+ */
+export function audienceLimits(
+  marks: HouseMark[],
+  room: { minX: number; minY: number; maxX: number; maxY: number },
+  focus: Point,
+): ReservedArea[] {
+  const midX = (room.minX + room.maxX) / 2;
+  const midY = (room.minY + room.maxY) / 2;
+  const vertical = Math.abs(focus.y - midY) >= Math.abs(focus.x - midX);
+  const toShow = vertical ? Math.sign(focus.y - midY) : Math.sign(focus.x - midX);
+  if (!toShow) return [];
+  // Distance towards the show, from the middle of the room.
+  const along = (m: HouseMark) => (vertical ? m.y - midY : m.x - midX) * toShow;
+  const half = (m: HouseMark) => (vertical ? m.depth : m.width) / 2;
+  const end = (vertical ? room.maxY - room.minY : room.maxX - room.minX) / 2;
+  const strip = (from: number, to: number, label: string): ReservedArea => {
+    const a = (vertical ? midY : midX) + from * toShow;
+    const b = (vertical ? midY : midX) + to * toShow;
+    return vertical
+      ? { x: room.minX, y: Math.min(a, b), width: room.maxX - room.minX, height: Math.abs(b - a), label }
+      : { x: Math.min(a, b), y: room.minY, width: Math.abs(b - a), height: room.maxY - room.minY, label };
+  };
+  const out: ReservedArea[] = [];
+  const show = marks.filter((m) => m.kind === 'show' && along(m) > 0);
+  if (show.length) out.push(strip(Math.min(...show.map((m) => along(m) - half(m))) - STAGE_GAP, end, 'Stage area'));
+  // A console at the back of the room; one backstage says nothing about the house.
+  const foh = marks.filter((m) => m.kind === 'foh' && along(m) < -end * 0.3);
+  if (foh.length) out.push(strip(-end, Math.max(...foh.map((m) => along(m) + half(m))) + FOH_GAP, 'Front of house'));
+  return out.filter((area) => area.width > 0 && area.height > 0);
+}
+
 /** A plan with everything filled in, ready to solve. */
 export function createSeatingPlan(style: SeatingStyle, focus: Point, overrides: Partial<SeatingPlan> = {}): SeatingPlan {
   const defaults = STYLE_DEFAULTS[style];
@@ -1124,7 +1172,17 @@ export function solveSeating(plan: SeatingPlan, room: RoomModel): SeatingSolutio
     // (which never carry chairs) are left alone.
     const seatedBefore = new Set(acc.seats.map((seat) => seat.table).filter((t) => t != null));
     const allTablesSeated = acc.tables.length > 0 && acc.tables.every((table) => seatedBefore.has(table.index));
-    acc.seats.length = cap;
+    // A last row that is only part used keeps its middle seats, not one end.
+    const lastRow = acc.seats[cap - 1]!;
+    if (lastRow.table == null) {
+      const from = acc.seats.findIndex((seat) => seat.row === lastRow.row);
+      const row = acc.seats.filter((seat) => seat.row === lastRow.row);
+      const mid = { x: row.reduce((t, s) => t + s.x, 0) / row.length, y: row.reduce((t, s) => t + s.y, 0) / row.length };
+      const far = (s: SeatPosition) => Math.hypot(s.x - mid.x, s.y - mid.y);
+      const keep = new Set([...row].sort((p, q) => far(p) - far(q)).slice(0, cap - from));
+      acc.seats.splice(from, acc.seats.length - from, ...row.filter((seat) => keep.has(seat)));
+    }
+    acc.seats.length = Math.min(acc.seats.length, cap);
     if (allTablesSeated) {
       const seatedAfter = new Map<number, number>();
       for (const seat of acc.seats) {
