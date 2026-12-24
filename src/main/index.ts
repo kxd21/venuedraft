@@ -345,7 +345,8 @@ import { PHOTO_LONG_SIDE } from '../format/photo-match.js';
 import { readPhotoFile, storedPixel, uprightBitmap, uprightSize } from './photo-file.js';
 import { createBlankPlan, ROOM_PRESETS } from '../format/blank.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
-import { parseScreenRecord, type RoomShow, type RoomShowInfo } from '../format/room-show.js';
+import { parseScreenRecord, type RoomAppStatus, type RoomShow, type RoomShowInfo } from '../format/room-show.js';
+import { findRoomApp, openInRoomApp, roomAppFolder } from './room-app.js';
 import { writeRoomShowFolder } from './room-show-folder.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import { companionPathFor } from './companion-store.js';
@@ -11308,6 +11309,17 @@ function seedSeatingTemplate(
     return result;
   });
 
+  const noRoomApp = (found: RoomAppStatus): string =>
+    found.state === 'old'
+      ? `Update the Room App to 0.3 or newer first (this one is ${found.version || 'older'}).`
+      : 'The Room App is not on this computer.';
+
+  /** Whether "Open in Room App" can work here. */
+  handle('plan:room-app-status', async (): Promise<RoomAppStatus> => {
+    const { state, version } = await findRoomApp(app.getPath('home'));
+    return { state, version };
+  });
+
   /** What the plan knows about its screens and the show, for the Room App export. */
   handle('plan:room-show-info', async (): Promise<RoomShowInfo> => {
     if (!session) throw new Error('no plan is open');
@@ -11327,13 +11339,19 @@ function seedSeatingTemplate(
 
   /**
    * Writes the Room App show folder the window built. Without a path it asks
-   * where; an assistant gives the folder's full path.
+   * where; an assistant gives the folder's full path. With `open` it goes in
+   * the Room App's own folder and the Room App opens it.
    */
-  handle('plan:room-show-save', async (_event, request: { show: RoomShow; glb?: Uint8Array | null; records?: unknown; path?: string }) => {
+  handle('plan:room-show-save', async (_event, request: { show: RoomShow; glb?: Uint8Array | null; records?: unknown; path?: string; open?: boolean }) => {
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
+    const roomApp = request?.open === true ? await findRoomApp(app.getPath('home')) : null;
+    if (roomApp && roomApp.state !== 'ready') return { ok: false, reason: noRoomApp(roomApp) };
     let folder: string;
-    if (typeof request?.path === 'string' && request.path.trim()) {
+    if (roomApp) {
+      const name = s.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+      folder = await roomAppFolder(app.getPath('appData'), name, await roomShowId(s, unitSystem()));
+    } else if (typeof request?.path === 'string' && request.path.trim()) {
       folder = request.path.trim();
       if (folder.startsWith('~/')) folder = join(app.getPath('home'), folder.slice(2));
       if (!isAbsolute(folder)) throw new Error('path must be a full folder path, e.g. /Users/name/Desktop/Show Room App');
@@ -11357,7 +11375,10 @@ function seedSeatingTemplate(
       return record && nodeIds.length ? [{ nodeIds, record }] : [];
     });
     await keepScreenRecords(s, records, unitSystem());
-    return { ok: true, path: grantPath(folder), files };
+    if (roomApp?.app && !(await openInRoomApp(roomApp.app, folder))) {
+      return { ok: false, reason: 'The show is ready, but the Room App did not open. Open it and try again.' };
+    }
+    return { ok: true, path: grantPath(folder), files, ...(roomApp ? { opened: true } : {}) };
   });
 
   handle('plan:pull-sheet-export', async (_event, owned: Array<{ name: string; quantity: number }>) => {

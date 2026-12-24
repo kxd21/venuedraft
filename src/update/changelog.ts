@@ -28,6 +28,17 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.16',
+    date: '2026-12-24',
+    title: 'Present in the Room App',
+    changes: [
+      { kind: 'new', text: 'On a Mac with Room App 0.3 or newer, Present opens your show there. Press F to present in VenueDraft.' },
+      { kind: 'new', text: 'Open in Room App: a button in Export, Room App, and in the Export menu.' },
+      { kind: 'new', text: 'Mark pixel sizes as not final, and the Room App says so.' },
+      { kind: 'improved', text: 'The Room App export warns you when an LED wall and its pixels are not the same shape.' },
+    ],
+  },
+  {
     version: '1.4.15',
     date: '2026-12-24',
     title: 'Screens for the Room App, and cleaner drape',

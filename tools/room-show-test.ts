@@ -12,7 +12,7 @@ import { join } from 'node:path';
 
 import { moveNode, renameNode } from '../src/format/edit.js';
 import { companionPathFor } from '../src/format/companion.js';
-import { applyChoices, buildRoomShow, nameScreens, plainScreenName, recordFor, withPixels, type ScreenGeometry } from '../src/format/room-show.js';
+import { applyChoices, buildRoomShow, isNotFinal, nameScreens, parseScreenRecord, plainScreenName, recordFor, stretchOf, withPixels, type ScreenGeometry } from '../src/format/room-show.js';
 import { UNITS_PER_FOOT as F } from '../src/format/rv.js';
 import {
   addLedWall,
@@ -118,6 +118,15 @@ function names(): void {
   const retyped = applyChoices(px, [{ screen: 1, pixels: [3780, 1680] }])[0]!;
   check('typed pixels its tiles do not fit leave the tile size out', retyped.pixels.join() === '3780,1680' && !('tile' in retyped), retyped);
   check('typed pixels its tiles fit keep it', applyChoices(px, [{ screen: 1, pixels: [3888, 1728] }])[0]!.tile?.join() === '216,216');
+  const standIn = applyChoices(px, [{ screen: 1, pixels: [3780, 1680], final: false }])[0]!;
+  check('pixels can be marked as not final', isNotFinal(standIn) && buildRoomShow({ width: 20, depth: 10, model: false, screens: [standIn] }).surfaces[0]!.assumed?.join() === 'pixel size', standIn);
+  const kept = nameScreens([flat(1, 'A LED Wall')], [{ nodeId: 1, record: parseScreenRecord(JSON.parse(JSON.stringify(recordFor(standIn)))) }])[0]!;
+  check('and that is remembered with the plan', isNotFinal(kept) && kept.pixels.join() === '3780,1680', kept);
+  const settled = applyChoices([kept], [{ screen: 1, final: true }])[0]!;
+  check('until they are final', !isNotFinal(settled) && settled.pixels.join() === '3780,1680' && !recordFor(settled).notFinal, settled);
+  const across = Math.hypot(kept.path[1]![0] - kept.path[0]![0], kept.path[1]![1] - kept.path[0]![1]);
+  const wideAs = (ratio: number) => stretchOf({ ...kept, pixels: [Math.round((across / kept.height) * 1000 * ratio), 1000] });
+  check('a wall that is not the shape of its pixels is noticed', wideAs(1) === 0 && wideAs(1.02) === 0 && wideAs(0.9) === 11 && wideAs(1.25) === -20, [wideAs(1), wideAs(0.9), wideAs(1.25)]);
   const desk = nameScreens([flat(1, '27" Monitor', 'monitor', 0.6), flat(2, 'LED Wall')], []);
   check('a desk monitor starts left out', !desk[0]!.include && desk[1]!.include);
   check('ticking one is remembered', recordFor(applyChoices(desk, [{ screen: 1, include: true }])[0]!).skip === false);

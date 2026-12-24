@@ -29,6 +29,8 @@ export interface CommandContext {
   workspace: 'plan' | 'gear' | 'inventory';
   welcome: boolean;
   shellMode: ShellMode | 'none';
+  /** The Room App is here and new enough to open a show. */
+  roomApp?: boolean;
 }
 
 export const COMMAND_CATALOG: CommandDef[] = [
@@ -164,6 +166,14 @@ export const COMMAND_CATALOG: CommandDef[] = [
     section: 'Plan',
     keywords: ['export', 'screens', 'led', 'video', 'show room', '3d', 'glb', 'pixels'],
     when: (c) => c.hasDoc && c.workspace === 'plan',
+  },
+  {
+    id: 'plan.room-app-open',
+    title: 'Open in Room App',
+    subtitle: 'Sends this show over and opens it',
+    section: 'Plan',
+    keywords: ['send', 'present', 'show', 'screens', 'video', 'client'],
+    when: (c) => c.hasDoc && c.workspace === 'plan' && !!c.roomApp,
   },
   {
     id: 'plan.pull-sheet-pdf',
@@ -862,7 +872,7 @@ export const COMMAND_CATALOG: CommandDef[] = [
   {
     id: 'view.present',
     title: 'Present mode',
-    subtitle: 'Plan only, no toolbars; Esc leaves',
+    subtitle: 'Here in VenueDraft: plan only, no toolbars; Esc leaves',
     keywords: ['present', 'client', 'fullscreen', 'show', 'review'],
     section: 'View',
     shortcut: 'F',

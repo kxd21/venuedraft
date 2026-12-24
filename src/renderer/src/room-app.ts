@@ -24,6 +24,8 @@ export interface RoomAppDraft {
   show?: string;
   venue?: string;
   screens: RoomScreen[];
+  /** This plan went to the Room App before, so somebody has seen its pixels. */
+  seen: boolean;
 }
 
 export interface RoomAppPayload {
@@ -49,7 +51,24 @@ export async function draftRoomApp(plan: RoomAppPlan, stageEnd?: StageEnd): Prom
     cableRises: new Map(rises.map((row) => [row.id, row.z])),
     stageEnd,
   });
-  return { model, show: info.show, venue: info.venue, screens: nameScreens(model.screens, info.screens) };
+  return { model, show: info.show, venue: info.venue, screens: nameScreens(model.screens, info.screens), seen: info.screens.some((s) => s.record?.id) };
+}
+
+/**
+ * One click from plan to Room App, with the screens as they were last picked.
+ * False when there is something to look at first, so nothing was sent: the
+ * plan has no screens, or its pixel sizes were never looked at.
+ */
+export async function openPlanInRoomApp(plan: RoomAppPlan): Promise<boolean> {
+  const draft = await draftRoomApp(plan);
+  try {
+    if (!draft.seen || !draft.screens.some((s) => s.include)) return false;
+    const reply = await api.saveRoomShow({ ...(await finishRoomApp(draft, draft.screens, true)), open: true });
+    if (!reply.ok) throw new Error(reply.reason ?? 'The Room App did not open');
+    return true;
+  } finally {
+    draft.model.dispose();
+  }
 }
 
 /** The files, and what the plan should remember about its screens. */

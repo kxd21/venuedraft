@@ -51,7 +51,7 @@ export const AI_FEATURES: readonly string[] = [
   'Finish the job without a click: save the plan, or discard changes back to the last saved file (save_plan, discard_changes).',
   'Plan versions: save, restore, rename and delete snapshots (plan_versions).',
   'Seat view for clients: seat_view sits in any chair in 3D, measures, and rates every seat by its view of the screens; saved views (save_view, go_to_view); export_3d writes a 3D picture, a video through the saved views, or a seat ratings PDF.',
-  'Room App export: a show folder with every screen (place, size, pixels) and the 3D room, for playing live video on the screens (export_room_app).',
+  'Room App export: a show folder with every screen (place, size, pixels) and the 3D room, for playing live video on the screens, opened straight in the Room App on a Mac that has it (export_room_app).',
   'Floors: several levels in one plan, linked by stairs and elevators; walk between them in 3D (floors, walk_3d).',
   'Layout kits: apply a saved room setup or save this one (layout_kits).',
   'Fix old Room Viewer shows: remove items drawn twice and turn backward drawings round (fix_show).',
@@ -95,6 +95,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'plan.crew-packet': 'export_plan',
   'plan.pull-sheet-pdf': 'export_plan',
   'plan.room-app': 'export_room_app',
+  'plan.room-app-open': 'export_room_app',
   'plan.templates': 'layout_kits',
   'workspace.plan': 'run_command',
   'workspace.gear': 'run_command',
@@ -222,6 +223,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:seat-pins', // seat_view measure / clear (the 3D view keeps its measurements with the plan)
     'plan:set-seat-pins', // seat_view measure / clear
     'export:seat-file', // export_3d (host writes the file, no dialog)
+    'plan:room-app-status', // export_room_app open: true checks it and says what is missing
     'plan:room-show-info', // export_room_app (the window reads it while building the show)
     'plan:room-show-save', // export_room_app with a path (no dialog)
     'plan:hang-plot-export', // export_plan hang-plot
