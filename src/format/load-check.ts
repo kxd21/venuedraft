@@ -660,6 +660,12 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
   const runs = new Map<number, SpatialItem[]>();
   for (const t of trusses) (runs.get(root(t.id)) ?? runs.set(root(t.id), []).get(root(t.id))!).push(t);
 
+  /** What a run holds, each item once: a light under a joint touches both sections. */
+  const heldBy = (members: SpatialItem[]) => {
+    const seen = new Set<number>();
+    return members.flatMap((m) => carried.get(m.id) ?? []).filter(({ item }) => !seen.has(item.id) && !!seen.add(item.id));
+  };
+
   /** The weight an item puts on whatever holds it: itself, plus what it carries if it is truss. */
   const runLoad = new Map<number, { loadLb: number; supports: number }>();
   const supportsOf = (id: number) => items.filter((other) => carried.get(other.id)?.some(({ item }) => item.id === id)).length;
@@ -668,9 +674,9 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     let holders = 0;
     for (const member of members) {
       load += weightOf(member).weightLb ?? 0;
-      for (const { item } of carried.get(member.id) ?? []) load += weightOf(item).weightLb ?? 0;
       holders += supportsOf(member.id);
     }
+    for (const { item } of heldBy(members)) load += weightOf(item).weightLb ?? 0;
     runLoad.set(key, { loadLb: load, supports: Math.max(1, holders) });
   }
 
@@ -680,7 +686,7 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     const isTruss = support.category === 'truss';
     const members = isTruss ? runs.get(root(support.id)) ?? [support] : [support];
     if (isTruss && reportedRuns.has(root(support.id))) continue;
-    const on = members.flatMap((member) => carried.get(member.id) ?? []);
+    const on = heldBy(members);
     if (!on.length) continue;
     if (focus && !members.some((m) => focus.has(m.id)) && !on.some(({ item }) => focus.has(item.id))) continue;
     if (isTruss) reportedRuns.add(root(support.id));

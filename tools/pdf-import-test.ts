@@ -37,6 +37,46 @@ function check(name: string, ok: boolean, detail?: string): void {
 
 const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
 
+/**
+ * An 80' x 60' room on a big sheet (18 points to the foot), as a CAD program
+ * draws it: both faces of a 6 in wall, and one corner rounded in short lines.
+ */
+async function curvedCornerRoom(): Promise<void> {
+  const ft = 18;
+  const face = (inset: number): PdfPoint[] => {
+    const at = (x: number, y: number) => ({ x: 300 + x * ft, y: 200 + y * ft });
+    const corner = Array.from({ length: 25 }, (_, i) => {
+      const a = -Math.PI / 2 + (i / 24) * (Math.PI / 2);
+      return at(65 + (15 - inset) * Math.cos(a), 15 + (15 - inset) * Math.sin(a));
+    });
+    return [at(inset, inset), ...corner, at(80 - inset, 60 - inset), at(inset, 60 - inset)];
+  };
+  const lines = [0, 0.5].flatMap((inset) => {
+    const pts = face(inset);
+    return pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length]!;
+      return `${p.x.toFixed(2)} ${p.y.toFixed(2)} m ${q.x.toFixed(2)} ${q.y.toFixed(2)} l S`;
+    });
+  });
+  const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as never;
+  const page = await readPdfPageVectors(pdfjs, makePdf(['0.72 w', ...lines].join('\n'), 2400, 1600), 1);
+  const plan = analyzePdfFoundation(page, { pointsPerFoot: ft });
+  const room = plan.room ?? [];
+  // How far each traced corner is from the wall's outer face, in feet.
+  const outer = face(0).map((p) => ({ x: (p.x - plan.anchor.x) / ft, y: (p.y - plan.anchor.y) / ft }));
+  const off = (p: PdfPoint, ring: PdfPoint[]) =>
+    Math.min(
+      ...ring.map((a, i) => {
+        const b = ring[(i + 1) % ring.length]!;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2)));
+        return Math.hypot(p.x - a.x - t * (b.x - a.x), p.y - a.y - t * (b.y - a.y));
+      }),
+    );
+  const traced = room.map((p) => ({ x: p.x / UNITS_PER_FOOT, y: p.y / UNITS_PER_FOOT }));
+  const worst = traced.length ? Math.max(...outer.map((p) => off(p, traced)), ...traced.map((p) => off(p, outer))) : Infinity;
+  check('a curved corner is traced along the wall, not cut across', worst < 0.25, `${worst.toFixed(2)} ft off, ${room.length} corners`);
+}
+
 // ---------------------------------------------------------------- 1. vector
 
 /** A one-page PDF with the given content stream and Helvetica as /F1. */
@@ -111,6 +151,7 @@ for (const t of tables) {
 }
 
 async function main(): Promise<void> {
+  await curvedCornerRoom();
   const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as never;
   const page = await readPdfPageVectors(pdfjs, makePdf(parts.join('\n')), 1);
   check('pdf.js reads the drawn paths', page.paths.length > 20, `${page.paths.length} paths`);

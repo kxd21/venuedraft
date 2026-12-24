@@ -8937,7 +8937,7 @@ export function App() {
             if (reply.newPlan) adopt(reply.doc as Doc, 'canvas');
             else setDoc(reply.doc as Doc);
           }
-          await api.pdfAgentReply(request.id, { ok: reply.ok, reason: reply.reason, result: reply.result });
+          await api.pdfAgentReply(request.id, { ok: reply.ok, reason: reply.reason, result: reply.result, imagePng: reply.imagePng });
         } catch (error) {
           await api.pdfAgentReply(request.id, {
             ok: false,

@@ -1429,7 +1429,7 @@ const api = {
     ipcRenderer.on('pdf:agent-request', listener);
     return () => ipcRenderer.removeListener('pdf:agent-request', listener);
   },
-  pdfAgentReply: (id: string, reply: { ok: boolean; reason?: string; result?: unknown }): Promise<boolean> =>
+  pdfAgentReply: (id: string, reply: { ok: boolean; reason?: string; result?: unknown; imagePng?: string }): Promise<boolean> =>
     ipcRenderer.invoke('pdf:agent-reply', id, reply),
 
   /** The user's assistant asked about window state (layers, selection, view, the sheet). */

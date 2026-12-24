@@ -175,6 +175,14 @@ function neverDrawn(name: string): boolean {
   return reason !== 'nothing recognisable to draw' || !GEARISH.test(name);
 }
 
+/**
+ * True for a list row to leave off a list of what to draw: never drawn, unless
+ * it names a model the classifier does not know, which may be real gear.
+ */
+export function notWorthDrawing(name: string): boolean {
+  return neverDrawn(name) && (NOT_DRAWN.test(name) || NEVER_DRAWN.test(name) || !modelTokens(name).length);
+}
+
 /** True for a drawn item that ships, so one missing from the pull sheet matters. */
 function shipsFromShop(name: string, role?: string): boolean {
   if (role === 'table' || role === 'chair') return false;
@@ -311,7 +319,7 @@ export function isReconcileReportCurrent(
   );
 }
 
-interface ListEntry {
+export interface ListEntry {
   name: string;
   quantity: number;
   department?: string;
@@ -326,12 +334,11 @@ interface DrawnEntry {
   widthsFt?: number[];
 }
 
-export function reconcile(
-  list: GearList,
-  scene: Scene,
-  context: ReconcileContext = {},
-): ReconcileReport {
-  // --- the pull sheet, as pieces -------------------------------------------
+/**
+ * A pull sheet's rows by name, quantities added up: package rows whose pieces
+ * are the thing itself, spares departments and notes left out.
+ */
+export function pullRows(list: GearList): { listed: Map<string, ListEntry>; packages: number; ignored: number } {
   const listed = new Map<string, ListEntry>();
   let packages = 0;
   let ignored = 0;
@@ -367,6 +374,16 @@ export function reconcile(
     }
     visit(department.items, department.name);
   }
+  return { listed, packages, ignored };
+}
+
+export function reconcile(
+  list: GearList,
+  scene: Scene,
+  context: ReconcileContext = {},
+): ReconcileReport {
+  const { listed, packages, ignored: spares } = pullRows(list);
+  let ignored = spares;
 
   // --- the plan, as units ----------------------------------------------------
   const drawn: DrawnEntry[] = [];

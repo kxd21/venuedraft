@@ -62,6 +62,8 @@ export interface FoundationStage {
   rotation: number;
   label?: string;
   decks: number;
+  /** A platform the drawing does not call the stage, on a page that has one: a front of house or camera riser. */
+  riser?: string;
 }
 
 export interface FoundationScreen {
@@ -424,7 +426,9 @@ function findRoom(
   for (const w of widths) {
     const heavy = candidates.filter((s) => s.width >= w * 0.9 && s.len >= pageSize * 0.01);
     const ring = outerLoop(heavy, pageSize * 0.012);
-    if (ring && Math.abs(polygonArea(ring)) >= pageSize * pageSize * 0.05) return ring;
+    if (ring && Math.abs(polygonArea(ring)) >= pageSize * pageSize * 0.05) {
+      return exactRing(ring, candidates.filter((s) => s.width >= w * 0.9 && s.len >= pageSize * 0.002), pageSize);
+    }
   }
 
   // No weight stands out: the largest closed outline on the page that is not the border.
@@ -439,6 +443,24 @@ function findRoom(
     }
   }
   return best && bestArea >= pageSize * pageSize * 0.05 ? best : null;
+}
+
+/**
+ * The same room walked again with ends joined only where they really meet. The
+ * loose pass finds the room on a sheet with gaps in its walls, but on a big
+ * sheet its reach is over a foot: it cuts across curved corners and zigzags
+ * between the two faces of a wall. The loose ring stands when no tight one
+ * closes round the same room.
+ */
+function exactRing(loose: PdfPoint[], segs: Seg[], pageSize: number): PdfPoint[] {
+  const area = Math.abs(polygonArea(loose));
+  for (const reach of [0.001, 0.002, 0.003]) {
+    const ring = outerLoop(segs, pageSize * reach);
+    if (!ring) continue;
+    const ratio = Math.abs(polygonArea(ring)) / area;
+    if (ratio > 0.97 && ratio < 1.05) return ring;
+  }
+  return loose;
 }
 
 /**
@@ -791,7 +813,28 @@ function findStages(
       decks: members.length,
     });
   }
+  nameRisers(stages, texts);
   return stages;
+}
+
+/**
+ * One platform is the stage: the one labeled so, else the biggest. The others
+ * are risers, named for the label beside them ("FOH", "Camera").
+ */
+function nameRisers(stages: FoundationStage[], texts: PdfTextRun[]): void {
+  if (stages.length < 2) return;
+  const size = (s: FoundationStage) => s.width * s.depth;
+  const labeled = stages.filter((s) => /stage/i.test(s.label ?? ''));
+  const main = (labeled.length ? labeled : stages).reduce((a, b) => (size(b) > size(a) ? b : a));
+  for (const s of stages) {
+    if (s === main || /stage/i.test(s.label ?? '') || size(s) > size(main) * 0.6) continue;
+    const near = texts
+      .map((t) => ({ said: t.str.match(/\b(FOH|front of house|cameras?|control|tech|DJ|band|drums?|press)\b/i)?.[1], t, away: dist(t, s) }))
+      // Only a label nearer to this platform than to the stage is its own.
+      .filter(({ said, t, away }) => said && away < dist(t, main))
+      .sort((x, y) => x.away - y.away)[0]?.said;
+    s.riser = near ? `${/^foh$/i.test(near) ? 'FOH' : near.replace(/^./, (l) => l.toUpperCase())} Riser` : 'Riser';
+  }
 }
 
 function findScreens(texts: PdfTextRun[], room: PdfPoint[] | null): FoundationScreen[] {

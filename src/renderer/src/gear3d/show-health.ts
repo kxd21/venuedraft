@@ -174,6 +174,24 @@ function nearestOnFace(wall: LedWall, p: P): { at: P; dist: number } {
   return best;
 }
 
+/** Which side of the stage a wall's name puts it on. */
+function ledSide(name: string): 'left' | 'right' | null {
+  if (/\b(?:cent(?:er|re))\b/i.test(name)) return null;
+  if (/\b(?:SL|DSL|USL|left)\b/i.test(name)) return 'left';
+  return /\b(?:SR|DSR|USR|right)\b/i.test(name) ? 'right' : null;
+}
+
+/**
+ * One side wall built in two pieces, a straight run flowing into a curved
+ * wing: the same side's walls, meeting end to end. That is not a wing butted
+ * against the centre wall.
+ */
+function ledRunsOn(a: LedWall, b: LedWall): boolean {
+  const side = ledSide(a.name);
+  if (!side || side !== ledSide(b.name)) return false;
+  return a.ends.some((p) => b.ends.some((q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= LED_BUTT));
+}
+
 /** Steps this far from the deck are not steps to it. */
 const STEPS_NEAR = 6 * FT;
 /** The top step sits against the deck; more than this is a hole to step over. */
@@ -349,7 +367,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
           if (hit.dist <= LED_BUTT && (!joint || hit.dist < joint.dist)) joint = { end, ...hit };
         }
       }
-      if (!joint) continue;
+      if (!joint || ledRunsOn(a, b)) continue;
       flagged.add(a);
       flagged.add(b);
       issues.push({

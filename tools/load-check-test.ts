@@ -106,6 +106,13 @@ const left = report.loads.find((l) => l.id === liftL.id);
 check('a lift under a truss run carries its share of the lights', !!left && left.loadLb > 800 && left.status === 'over', left);
 
 // Makers' weights: JTE GP 20.5 88 lb / 10 ft, Global Truss F34 12.5 kg / 2 m, Da-Lite Fast-Fold 16:9.
+{
+  // Right under the joint, a light touches both sections: its weight counts once.
+  const joint = [0, 1].map((i) => box('Global Truss F34 12" 10\'', 'truss', 300 + i * 10, 50, 10, 1, 20, 21));
+  const light = box('Moving Light', 'moving-light', 309.5, 50, 1, 1, 18, 20, 40);
+  const held = spatialCheck([...joint, light]).loads.find((l) => l.carries.some((c) => c.id === light.id));
+  check('a light under a truss joint is weighed once', held?.carries.length === 1 && held.loadLb === 40, held);
+}
 const w20 = weightOf(box('20.5" Box Truss 10 ft', 'truss', 0, 0, 10, 2, 0, 2));
 check('a 10 ft 20.5" box truss weighs 88 lb from the sheet', w20.weightLb === 88 && !w20.estimated, w20);
 check('a 10 ft 12" box truss weighs 42 lb', publishedWeightLb(box('12" Box Truss 10 ft', 'truss', 0, 0, 10, 1, 0, 1)) === 42);

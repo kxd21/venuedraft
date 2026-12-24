@@ -43,11 +43,13 @@ import {
   addCablePath,
   overrideKeysById,
   rekeyOverrides,
+  overridesById,
+  carryOverrides,
 } from '../src/main/plan-model.js';
 import { companionPathFor } from '../src/main/companion-store.js';
 import { planIdentity } from '../src/format/plan-skeleton.js';
 import { verifyWritable } from '../src/format/write.js';
-import { measureNode, moveNode } from '../src/format/edit.js';
+import { duplicateNode, measureNode, moveNode } from '../src/format/edit.js';
 import { walk } from '../src/format/rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../src/format/rv.js';
 import { fixturePlanBuffer } from './test-fixture.js';
@@ -878,6 +880,24 @@ async function main(): Promise<void> {
     check('one override follows it', rekeyOverrides(session, before) === 1);
     check('its height is still there', elevationOverrides(session).some((o) => o.id === ids[0] && o.elevation === 8 * F));
     check('its aim is still there', aimOverrides(session).some((o) => o.id === ids[0]));
+  }
+
+  console.log('\ncopies keep the height and aim of what they were made from\n');
+
+  {
+    const session = await open();
+    const [from] = placedItems(session.loaded.document).map((i) => i.nodeId);
+    commit(session, () => setElevations(session, [from!], 20 * F, 'imperial'));
+    const node = session.index.byId.get(from!)!;
+    const made = duplicateNode(session.loaded.document, session.index, node, 10 * F, 0);
+    session.refresh();
+    const to = made.created![0]!;
+    const saved = overridesById(session.loaded.document).get(from!)!;
+    check('the copy starts with no height', !elevationOverrides(session).some((o) => o.id === to));
+    check('one copy is given its height', carryOverrides(session, new Map([[to, { ...saved, floor: 'level-2' }]]), 'imperial') === 1);
+    const at = (id: number) => elevationOverrides(session).find((o) => o.id === id)?.elevation;
+    check('both hang at 20 ft', at(from!) === 20 * F && at(to) === 20 * F, JSON.stringify(elevationOverrides(session)));
+    check('the floor is not copied', overridesById(session.loaded.document).get(to)?.floor === undefined);
   }
 
   console.log('\ncable runs that climb a truss keep their heights\n');
