@@ -20,6 +20,8 @@ import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, lineArrayBoxes, mountingOf } from '../../inventory/mounting.js';
 import { isFlownPipe, pipeValanceFt } from '../../inventory/flown-pipe.js';
 
+import { drapeHungAt, smallGear, smallGearHeight } from '../../format/small-gear.js';
+import { smallGearProfile } from './elevation-props.js';
 import { pushModelProfile } from './elevation-models.js';
 import { modelKind } from './gear-models.js';
 
@@ -122,6 +124,8 @@ export const DRAPE_MAX = 30 * FT;
 export const DRAPE_SECTION = 10 * FT;
 
 function drapeHeightAsNamed(name: string): number {
+  const hung = drapeHungAt(name);
+  if (hung) return hung * FT;
   const full = nameHeight(name);
   if (full != null) return full;
   const two = name.match(/\d+(?:\.\d+)?\s*(?:['’]|ft)?\s*[xX×]\s*(\d+(?:\.\d+)?)\s*(['’]|ft|feet|["”]|in)/);
@@ -433,6 +437,9 @@ export function elevationProfile(input: ProfileInput): Profile {
   let cat: Profile['category'] = category;
 
   if (isFlownPipe(name)) return boundsOf('truss', flownPipeProfile(span, across, input.trimHeight ?? 16 * FT, name, input.mounted), span);
+
+  const small = smallGear(name);
+  if (small) return boundsOf('generic', smallGearProfile(small, span, across, smallGearHeight(small, name) * IN, facing), span);
 
   if (LED_WALL.test(name)) {
     // LED video wall: cabinets from the base to the named height, seams every

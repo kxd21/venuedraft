@@ -18,6 +18,7 @@
  */
 
 import { LED_WALL } from './led.js';
+import { hoistRatingLb, isChainHoist, smallGear } from './small-gear.js';
 import { neverTogether } from './sets.js';
 import type { Category } from '../inventory/classify.js';
 import { lineArrayBoxes } from '../inventory/mounting.js';
@@ -160,6 +161,20 @@ export function trussCapacity(name: string, spanFt: number): { udlLb?: number; c
     centerPointLb: row[2],
     basis: `${table.label}${assumed} over a ${spanFt.toFixed(0)} ft span: ${row[1].toLocaleString('en-US')} lb spread evenly, ${row[2].toLocaleString('en-US')} lb at the center (${table.source}, row for ${row[0]} ft). The span is the run's length between supports; hoists or lifts must carry it too.`,
   };
+}
+
+/**
+ * The fewest evenly spaced picks (hoists or lifts) that keep every bay of a
+ * run inside its load table, with a quarter in hand because gear is never
+ * spread evenly. Null when no spacing down to 10 ft does.
+ */
+export function suggestPicks(name: string, spanFt: number, loadLb: number): { picks: number; bayFt: number } | null {
+  for (let bays = 1; spanFt / bays >= 10 || bays === 1; bays++) {
+    const bayFt = spanFt / bays;
+    const rated = trussCapacity(name, bayFt).udlLb;
+    if (rated != null && rated >= (loadLb / bays) * 1.25) return { picks: bays + 1, bayFt };
+  }
+  return null;
 }
 
 /** What a kind of thing is rated to carry, by name first, then category. */
@@ -466,6 +481,10 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   if (LED_WALL.test(a.name) && LED_WALL.test(b.name)) return true;
   // Carpet lies flat under everything that stands on it.
   if (CARPET.test(a.name) || CARPET.test(b.name)) return true;
+  // A stanchion rope hooks onto the posts at its ends.
+  if (new Set([smallGear(a.name), smallGear(b.name)]).size === 2 && [a, b].every((item) => /^stanchion/.test(smallGear(item.name) ?? ''))) return true;
+  // A hoist hooks into the truss it holds.
+  if ((isChainHoist(a.name) && b.category === 'truss') || (isChainHoist(b.name) && a.category === 'truss')) return true;
   return (
     both('chair', 'table-round') ||
     both('chair', 'table-rect') ||
@@ -484,6 +503,8 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   );
 }
 
+const TABLE_LIKE = new Set<SpatialItem['category']>(['table-round', 'table-rect', 'desk', 'riser']);
+
 export type Relation = 'rests-on' | 'hangs-from';
 
 const centerInside = (inner: SpatialItem, outer: SpatialItem): boolean => {
@@ -494,6 +515,8 @@ const centerInside = (inner: SpatialItem, outer: SpatialItem): boolean => {
 
 /** Does `upper` sit on, or hang from, `support`? */
 export function supportRelation(upper: SpatialItem, support: SpatialItem): Relation | null {
+  // A chain hoist holds the truss under it, it does not sit on it (picksOf).
+  if (isChainHoist(upper.name) || isChainHoist(support.name)) return null;
   if (upper.id === support.id || !footprintOverlap(upper, support)) return null;
   const tolerance = 6 * INCH;
   // Gear over a lift rides its forks, whatever height it was given (the 3D view draws it so).
@@ -620,10 +643,32 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
         stairs.name === `Stairs · ${deck.name}` &&
         carried.get(deck.id)?.some(({ item }) => item.id === id),
     );
+  /** Set across the joint of two decks: on the one, so not inside the other. */
+  const acrossDecks = (deck: SpatialItem, id: number): boolean =>
+    deck.category === 'riser' &&
+    items.some(
+      (other) =>
+        other.id !== deck.id &&
+        other.category === 'riser' &&
+        Math.abs(other.top - deck.top) <= INCH &&
+        carried.get(other.id)?.some(({ item }) => item.id === id),
+    );
   const byId = new Map(items.map((item) => [item.id, item]));
   for (let i = conflicts.length - 1; i >= 0; i--) {
-    const { a, b } = conflicts[i]!;
-    if (onDeckOf(byId.get(a)!, b) || onDeckOf(byId.get(b)!, a)) conflicts.splice(i, 1);
+    const a = byId.get(conflicts[i]!.a)!;
+    const b = byId.get(conflicts[i]!.b)!;
+    if (onDeckOf(a, b.id) || onDeckOf(b, a.id) || acrossDecks(a, b.id) || acrossDecks(b, a.id)) conflicts.splice(i, 1);
+  }
+
+  // A laptop on a desk is not on the chair pushed under it.
+  const onTables = new Set<number>();
+  for (const table of items) {
+    if (!TABLE_LIKE.has(table.category)) continue;
+    for (const { item } of carried.get(table.id) ?? []) onTables.add(item.id);
+  }
+  for (const chair of items) {
+    const list = chair.category === 'chair' ? carried.get(chair.id) : undefined;
+    if (list) carried.set(chair.id, list.filter(({ item }) => !onTables.has(item.id)));
   }
 
   // Gear hung from truss is held by the truss, not by a lift it happens to be over.
@@ -660,6 +705,11 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
   const runs = new Map<number, SpatialItem[]>();
   for (const t of trusses) (runs.get(root(t.id)) ?? runs.set(root(t.id), []).get(root(t.id))!).push(t);
 
+  /** Hoists on a run: over one of its sections, hooked in at the top chord. */
+  const hoists = items.filter((item) => isChainHoist(item.name));
+  const hoistsOn = (members: SpatialItem[]) =>
+    hoists.filter((h) => members.some((m) => footprintOverlap(h, m) > 0 && h.bottom >= m.bottom - 6 * INCH && h.bottom <= m.top + 12 * INCH));
+
   /** What a run holds, each item once: a light under a joint touches both sections. */
   const heldBy = (members: SpatialItem[]) => {
     const seen = new Set<number>();
@@ -677,8 +727,21 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
       holders += supportsOf(member.id);
     }
     for (const { item } of heldBy(members)) load += weightOf(item).weightLb ?? 0;
+    holders += hoistsOn(members).length;
     runLoad.set(key, { loadLb: load, supports: Math.max(1, holders) });
   }
+
+  /** Of an item standing across several decks of one height, the part this deck takes. */
+  const deckShare = (item: SpatialItem, deck: SpatialItem): number => {
+    const decks = items.filter(
+      (other) =>
+        other.category === 'riser' &&
+        Math.abs(other.top - deck.top) <= 6 * INCH &&
+        carried.get(other.id)?.some((c) => c.item.id === item.id && c.how === 'rests-on'),
+    );
+    const total = decks.reduce((sum, other) => sum + footprintOverlap(item, other), 0);
+    return decks.length > 1 && total > 0 ? footprintOverlap(item, deck) / total : 1;
+  };
 
   const loads: LoadReport[] = [];
   const reportedRuns = new Set<number>();
@@ -699,6 +762,8 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
       if (item.category === 'truss' && !isTruss) {
         const share = runLoad.get(root(item.id));
         if (share) w = { weightLb: Math.round(share.loadLb / share.supports), estimated: true };
+      } else if (support.category === 'riser' && w.weightLb != null) {
+        w = { ...w, weightLb: Math.round(w.weightLb * deckShare(item, support)) };
       }
       if (w.weightLb == null) unknownWeights++;
       else loadLb += w.weightLb;
@@ -711,6 +776,7 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
       ratedLb = Math.round(rating.perSqFtLb * area);
     }
     let name = support.name;
+    let busiestLb: number | undefined;
     if (isTruss) {
       const span =
         Math.max(
@@ -721,6 +787,18 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
       const capacity = isFlownPipe(support.name) ? (() => { const r = pipeRating(span); return { udlLb: r.ratedLb, basis: r.basis }; })() : trussCapacity(support.name, span);
       ratedLb = capacity.udlLb;
       basis = capacity.basis;
+      if (!isFlownPipe(support.name)) {
+        const bays = baysOf(members, hoistsOn(members), on.map(({ item }) => item));
+        if (bays) {
+          ratedLb = bays.ratedLb;
+          busiestLb = bays.loadLb;
+          basis = bays.basis;
+          loads.push(...bays.hoists.filter(({ id }) => !focus || focus.has(id) || members.some((m) => focus.has(m.id))));
+        } else if (ratedLb == null || loadLb > ratedLb) {
+          const plan = suggestPicks(support.name, span, loadLb);
+          if (plan) basis += ` ${plan.picks} chain hoists, evenly spaced about ${Math.round(plan.bayFt)} ft apart, would carry it: place them on top of the truss and check again. A rigger must confirm the points.`;
+        }
+      }
       if (members.length > 1) name = `${support.name} (run of ${members.length}, ${Math.round(span)} ft)`;
     }
     let status: LoadReport['status'];
@@ -732,9 +810,9 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     } else if (wrongKind.length) {
       status = 'not-rated-for-this';
       note = `${basis} It has ${wrongKind.map(({ item }) => item.name).join(', ')} on it.`;
-    } else if (ratedLb != null && loadLb > ratedLb) {
+    } else if (ratedLb != null && (busiestLb ?? loadLb) > ratedLb) {
       status = 'over';
-      note = `${Math.round(loadLb)} lb on it, over its ${ratedLb.toLocaleString('en-US')} lb. ${basis}`;
+      note = `${Math.round(busiestLb ?? loadLb)} lb ${busiestLb == null ? 'on it' : 'between two hoists'}, over its ${ratedLb.toLocaleString('en-US')} lb. ${basis}`;
     } else if (ratedLb == null && rating) {
       status = 'check-chart';
       note = `${Math.round(loadLb)} lb on it. ${basis}`;
@@ -743,13 +821,83 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
       note = `${unknownWeights} item(s) on it have no known weight${ratedLb != null ? `; the known ${Math.round(loadLb)} lb is within ${ratedLb} lb` : ''}.`;
     } else {
       status = 'ok';
-      note = ratedLb != null ? `${Math.round(loadLb)} lb of ${ratedLb.toLocaleString('en-US')} lb. ${basis}` : `${Math.round(loadLb)} lb on it; no rating known for this kind.`;
+      note = busiestLb != null ? `${Math.round(loadLb)} lb on it. ${basis}` : ratedLb != null ? `${Math.round(loadLb)} lb of ${ratedLb.toLocaleString('en-US')} lb. ${basis}` : `${Math.round(loadLb)} lb on it; no rating known for this kind.`;
     }
     loads.push({ id: support.id, name, carries, loadLb: Math.round(loadLb), unknownWeights, ratedLb, status, note });
   }
   const order = { over: 0, 'not-rated-for-this': 1, 'not-a-support': 2, 'check-chart': 3, 'weights-unknown': 4, ok: 5 };
   loads.sort((p, q) => order[p.status] - order[q.status]);
   return { conflicts, loads };
+}
+
+/**
+ * A truss run hung from two or more hoists, bay by bay: the one closest to its
+ * limit, and what each hoist lifts. Null when fewer than two hold it.
+ */
+function baysOf(
+  members: SpatialItem[],
+  hoists: SpatialItem[],
+  gear: SpatialItem[],
+): { loadLb: number; ratedLb?: number; basis: string; hoists: LoadReport[] } | null {
+  const minX = Math.min(...members.map((m) => m.minX));
+  const maxX = Math.max(...members.map((m) => m.maxX));
+  const minY = Math.min(...members.map((m) => m.minY));
+  const maxY = Math.max(...members.map((m) => m.maxY));
+  const wide = maxX - minX >= maxY - minY;
+  const at = (item: SpatialItem) => (wide ? item.minX + item.maxX : item.minY + item.maxY) / 2 / FOOT;
+  const start = (wide ? minX : minY) / FOOT;
+  const end = (wide ? maxX : maxY) / FOOT;
+  // Hoists within a foot of each other share one pick.
+  const picks: Array<{ at: number; hoists: SpatialItem[] }> = [];
+  for (const hoist of [...hoists].sort((p, q) => at(p) - at(q))) {
+    const last = picks[picks.length - 1];
+    if (last && at(hoist) - last.at < 1) last.hoists.push(hoist);
+    else picks.push({ at: at(hoist), hoists: [hoist] });
+  }
+  if (picks.length < 2) return null;
+
+  const name = members[0]!.name;
+  const trussLbPerFt = members.reduce((sum, m) => sum + (weightOf(m).weightLb ?? 0), 0) / (end - start);
+  const between = (from: number, to: number) => gear.filter((item) => at(item) >= from && at(item) < to).reduce((sum, item) => sum + (weightOf(item).weightLb ?? 0), 0);
+  let worst: { loadLb: number; ratedLb: number | undefined; spanFt: number } | null = null;
+  for (let i = 0; i + 1 < picks.length; i++) {
+    // Gear out past the end hoists bends the bay next to it.
+    const from = i === 0 ? start - 1 : picks[i]!.at;
+    const to = i === picks.length - 2 ? end + 1 : picks[i + 1]!.at;
+    const spanFt = picks[i + 1]!.at - picks[i]!.at;
+    const bay = { loadLb: between(from, to), ratedLb: trussCapacity(name, spanFt).udlLb, spanFt };
+    const use = (b: typeof bay) => (b.ratedLb == null ? Infinity : b.loadLb / b.ratedLb);
+    if (!worst || use(bay) > use(worst)) worst = bay;
+  }
+  const overhang = Math.max(picks[0]!.at - start, end - picks[picks.length - 1]!.at);
+  const reports = picks.flatMap(({ at: x, hoists: here }, i): LoadReport[] => {
+    const from = i === 0 ? start - 1 : (picks[i - 1]!.at + x) / 2;
+    const to = i === picks.length - 1 ? end + 1 : (x + picks[i + 1]!.at) / 2;
+    // A run over three or more picks loads its inner ones by up to a quarter more.
+    const inner = i > 0 && i < picks.length - 1 ? 1.25 : 1;
+    const lb = Math.round(((between(from, to) + trussLbPerFt * (Math.min(to, end) - Math.max(from, start))) * inner) / here.length);
+    return here.map((hoist) => {
+      const ratedLb = hoistRatingLb(hoist.name);
+      const status = ratedLb == null ? 'check-chart' : lb > ratedLb ? 'over' : 'ok';
+      return {
+        id: hoist.id,
+        name: hoist.name,
+        carries: [{ id: members[0]!.id, name, how: 'hangs-from', weightLb: lb, estimated: true }],
+        loadLb: lb,
+        unknownWeights: 0,
+        ratedLb,
+        status,
+        note: ratedLb == null ? `About ${lb} lb on it. Name its rating ("Chain Hoist 1 Ton") to check it.` : `About ${lb} lb of ${ratedLb.toLocaleString('en-US')} lb, truss included. The ceiling point above it must hold this too: a rigger confirms it.`,
+      };
+    });
+  });
+  const table = trussCapacity(name, worst!.spanFt);
+  // An end may hang out a quarter of the bay beside it.
+  const mostOut = Math.max(5, worst!.spanFt / 4);
+  const basis =
+    `Held by ${picks.length} picks, the busiest bay ${Math.round(worst!.spanFt)} ft with ${Math.round(worst!.loadLb)} lb. ${table.basis}` +
+    (overhang > mostOut ? ` An end hangs ${Math.round(overhang)} ft past its last hoist: move that hoist out.` : '');
+  return { loadLb: worst!.loadLb, ratedLb: worst!.ratedLb, basis, hoists: reports };
 }
 
 /** One line for the plan's warning list: what's wrong, then the fix. */

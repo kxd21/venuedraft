@@ -109,7 +109,7 @@ for (const name of names) {
 }
 // A DSM surround is the white panel hiding the monitors, not a monitor;
 // the monitors themselves still face the stage as confidence monitors.
-assert.equal(gearKind('White DSM Hardset Surround 12\' x 30"H'), 'generic');
+assert.equal(gearKind('White DSM Hardset Surround 12\' x 30"H'), 'surround');
 assert.equal(gearKind('55" DSM on Floor Stand'), 'confidence-monitor');
 assert.equal(gearKind('Stage 32\' x 12\' x 24" White Surround'), 'riser');
 {
@@ -542,6 +542,16 @@ for (const deg of [40, 90, 180]) {
   assert.ok(Math.sin(wall.facing) > 0.9, `curved ${deg}°: faces the audience (down the plan)`);
 }
 
+// Desk gear faces the person at the desk, wherever the audience is.
+{
+  const at = (id: number, owner: string, x: number, y: number, w: number, d: number) =>
+    ({ id, nodeId: id, selectId: id, type: 'polygon', pts: [x - w / 2, y - d / 2, x + w / 2, y - d / 2, x + w / 2, y + d / 2, x - w / 2, y + d / 2].map((v) => v * IN), color: 0, cls: 'RVShape', layer: 'furniture', discipline: 'Video', owner }) as ScenePrimitive;
+  const prims = [at(1, "6' x 30\"", 600, 600, 72, 30), at(2, 'Banquet Chair', 600, 622, 18, 20), at(3, 'Laptop', 600, 604, 14, 10), at(4, '27" Monitor', 590, 594, 24, 8), ...Array.from({ length: 8 }, (_, i) => at(10 + i, 'Banquet Chair', 500 + i * 22, 200, 18, 20))];
+  const extent = { minX: 0, minY: 0, maxX: 1200 * IN, maxY: 1200 * IN };
+  const desk = readRoom({ primitives: prims, extent, roomExtent: extent, counts: {}, inventory: [] } as never);
+  for (const name of ['Laptop', '27" Monitor']) assert.ok(Math.sin(desk.items.find((it) => it.name === name)!.facing) > 0.9, `${name} faces its chair, not the house`);
+}
+
 // A wide front row close to the stage: every chair faces the stage, the
 // aisle ends too, even with camera decks behind the house and small LED base
 // risers (Bentley Cesium: half the chairs turned sideways when the aim point
@@ -772,6 +782,7 @@ for (const deg of [40, 90, 180]) {
   assert.equal(drapeHeight('Pipe and Drape'), 8 * FT);
   assert.equal(drapeHeight("Tech Drape 3' tall"), 3 * FT);
   assert.equal(drapeHeight("10' x 20' Pipe and Drape"), 20 * FT, 'a 20 ft drape stands 20 ft');
+  assert.equal(drapeHeight("Black Velour Drape 8'H x 5'W hung at 5'"), 5 * FT, 'drape set lower than its cloth');
   assert.equal(drapeHeight("White Drape 30'H x 10'W"), 30 * FT, "30'H drape stands 30 ft");
   assert.equal(drapeHeight("10' x 40' Pipe and Drape"), 30 * FT, 'drape stands 30 ft at most');
   assert.equal(gearKind("8' x 4' Tech Drape"), 'drape');

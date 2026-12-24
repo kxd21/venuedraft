@@ -692,7 +692,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Read a venue floor plan PDF without changing anything: page count, whether the page is drawn lines or only a picture, ' +
       'and, for drawn plans, the room size, scale (from its dimension labels, a scale note, or guessed from repeated chair ' +
-      'symbols), airwalls, round tables with seat counts, stages and screens, in feet. It also lists repeatedBlocks: symbols ' +
+      'symbols), airwalls, round tables with seat counts, stages, risers (an L of decks comes back as its rectangles) and screens, in feet. It also lists repeatedBlocks: symbols ' +
       'a CAD drawing (Vectorworks, AutoCAD) repeats, such as chairs, speakers and lights, with how many copies and their size; ' +
       'place_pdf_blocks puts library items on them. Blocks with up to 40 copies list every spot, labels lists the words on the ' +
       'drawing with their spots, and with a pull sheet open (gear_list import) each block lists the gear it is likely to be. ' +
@@ -1652,7 +1652,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'carries against its maker\'s rating: Genie SLA-5/10 1,000 lb, SLA-15/20 800 lb, SLA-25 and ST-25 650 lb (an ' +
       'unnamed Genie lift counts as 650), Sumner by model, scissor lift 500 lb, stage deck 150 lb per square foot, tripod ' +
       'stand 150 lb, truss runs by span from the F34 / F33 / 20.5 in load tables (a lift under a truss carries its share ' +
-      'of everything hung on the run), drape carries fabric only. Weights come from the library, or a typical weight ' +
+      'of everything hung on the run; chain hoists placed on the run split it into bays, each checked on its own span), drape carries fabric only. Weights come from the library, or a typical weight ' +
       'marked estimated. Give ids to check ' +
       'just those. Run it after placing gear in the air or on other gear, and tell the user about anything over.',
     inputSchema: {

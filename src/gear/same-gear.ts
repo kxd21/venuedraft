@@ -50,3 +50,15 @@ export function sameGearList<T extends Named>(library: readonly T[], description
 export function sameGear<T extends Named>(library: readonly T[], description: string): T | null {
   return sameGearList(library, description)[0] ?? null;
 }
+
+/** Kinds whose drawing only stands in for its own kind: a ladder is not a Genie lift. */
+const OWN_KIND = [/\bladders?\b/i, /\bscissor\b/i];
+
+/** The library's ladder or scissor lift for one asked for by another name, the same length first. */
+export function ownKind<T extends Named>(library: readonly T[], description: string): T | null {
+  const kind = OWN_KIND.find((k) => k.test(description));
+  if (!kind) return null;
+  const rows = library.filter((item) => kind.test(item.name) && drawnFromAbove(item));
+  const wanted = sizes(gearTokens(description));
+  return rows.find((item) => sizes(gearTokens(item.name)).some((s) => wanted.includes(s))) ?? rows[0] ?? null;
+}

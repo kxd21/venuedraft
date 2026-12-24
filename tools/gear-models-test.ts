@@ -18,6 +18,7 @@ const UNITS = 10; // one inch in plan units
 // Catalog names (resources/modern-gear.json) and the kind each draws as.
 const names: Array<[string, string, string]> = [
   ['L-Acoustics SB15m', 'subwoofer', 'l-acoustics-sb15m'],
+  ['Behringer B205D', 'speaker', 'behringer-b205d'],
   ['Martin MAC Aura PXL', 'moving-light', 'martin-mac-aura-pxl'],
   ['Martin MAC ERA 800 Performance', 'moving-light', 'martin-era-800'],
   ['Chroma-Q Color Force II 72', 'light-batten', 'chroma-q-color-force-ii-72'],

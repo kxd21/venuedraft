@@ -49,7 +49,7 @@ export interface StackedPair {
 const FT = 120;
 /** A drape end this close to a wall, stage, screen or other drape is not floating. */
 const ANCHOR = 3 * FT;
-const LOOSE_KINDS = new Set(['chair', 'door', 'person', 'plant', 'generic', 'mic-stand']);
+const LOOSE_KINDS = new Set(['chair', 'door', 'person', 'plant', 'generic', 'mic-stand', 'stanchion', 'stanchion-rope', 'laptop', 'desk-monitor', 'road-case', 'surround', 'cable-ramp', 'chain-hoist']);
 function segDist(p: [number, number], a: [number, number], b: [number, number]): number {
   const dx = b[0] - a[0];
   const dy = b[1] - a[1];

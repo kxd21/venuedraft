@@ -210,7 +210,8 @@ import { deriveRoom } from '../format/room.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
 import type { OverlapCandidate } from '../format/overlap.js';
-import { sameGear } from '../gear/same-gear.js';
+import { ownKind, sameGear } from '../gear/same-gear.js';
+import { namedFootprintFt } from '../format/small-gear.js';
 import { agentCallSteps, noteAgentCall } from './agent-calls.js';
 import { likelyGear, type BlockSize, type SheetGear } from '../gear/likely-blocks.js';
 import {
@@ -8008,6 +8009,22 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       keepAs = desc;
       const placed = await placeMatched(same);
       return placed.ok ? { ...placed, drawnAs: same.name } : placed;
+    }
+
+    const kin = ownKind(inventory.items, desc);
+    if (kin) {
+      keepAs = desc;
+      const placed = await placeMatched(kin);
+      return placed.ok ? { ...placed, drawnAs: kin.name, standIn: true } : placed;
+    }
+
+    // A deck or surround named with its size is that size, not the nearest
+    // stock riser or the monitor a DSM surround hides.
+    const named = namedFootprintFt(desc);
+    if (named) {
+      const known = { width: named.widthFt * UNITS_PER_FOOT, height: named.depthFt * UNITS_PER_FOOT };
+      const sized = alignIfDoor(guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known)));
+      return sized.ok ? { ...sized, method: 'named size' } : sized;
     }
 
     // A miniature camera with no inventory row still draws as itself.

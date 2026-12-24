@@ -12,6 +12,7 @@
  * "Wash") still pick up the matching look through lookFor().
  */
 
+import { isRoadCase } from '../../format/small-gear.js';
 import type { Category } from '../../inventory/classify.js';
 
 export type ModelLook =
@@ -23,6 +24,8 @@ export type ModelLook =
   | 'mover-pixel'
   /** Compact sub with a full-face steel grille, side handles and top coupling bars. */
   | 'sub-compact'
+  /** Small active monitor: woofer grille, tweeter horn, controls on the front, mic-stand mount. */
+  | 'monitor-compact'
   /** Linear LED batten on trunnion floor feet with square cells along its face. */
   | 'batten-cells'
   /** Digital mixer with fader bays near the operator and a touch screen higher up. */
@@ -60,6 +63,16 @@ export const GEAR_MODELS: GearModel[] = [
     d: mm(520),
     h: mm(429),
     source: 'https://l-acoustics.com/products/sb15m',
+  },
+  {
+    id: 'behringer-b205d',
+    match: /\bb\s?-?205\s?-?d\b/i,
+    kind: 'speaker',
+    look: 'monitor-compact',
+    w: mm(290),
+    d: mm(185),
+    h: mm(220),
+    source: 'https://www.thomann.co.uk/behringer_b_205d.htm',
   },
   {
     id: 'martin-mac-aura-pxl',
@@ -165,6 +178,8 @@ export const GEAR_MODELS: GearModel[] = [
 
 /** The named model for a gear name, or null. */
 export function gearModel(name: string): GearModel | null {
+  // "SB15m Case" is the case, not the sub.
+  if (isRoadCase(name)) return null;
   for (const m of GEAR_MODELS) if (m.match.test(name)) return m;
   return null;
 }

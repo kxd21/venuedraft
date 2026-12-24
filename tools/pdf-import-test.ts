@@ -379,6 +379,25 @@ async function main(): Promise<void> {
     check('each copy lands on its spot', !!chairs && truth.every((t) => chairs.instances.some((i) => near(i.x, t.x, 1.5) && near(i.y, t.y, 2))));
     // The curved back is the heavy side: up the page (90°), so they face down.
     check('the chair back is found', chairs?.heavySideDeg !== null && near(chairs?.heavySideDeg ?? 0, 90, 5), String(chairs?.heavySideDeg));
+    // Six tables, two of them turned a quarter, and front of house decks set in an L.
+    const rect = (cx: number, cy: number, w: number, d: number): PdfPath => ({
+      ...line({ x: 0, y: 0 }, { x: 0, y: 0 }),
+      points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: x0 + (cx + (i! * w) / 2) * ppf, y: y0 + (cy + (j! * d) / 2) * ppf })),
+      closed: true,
+    });
+    const words = (str: string, x: number, y: number) => ({ str, x: x0 + x * ppf, y: y0 + y * ppf, size: 12, angle: 0, width: 80 });
+    const tables = [[10, 5, 6, 2.5], [18, 5, 6, 2.5], [26, 5, 6, 2.5], [34, 5, 6, 2.5], [70, 6, 2.5005, 5.9995], [75, 6, 2.5005, 5.9995]] as const;
+    const decks = [[44, 12, 8, 6], [52, 12, 8, 6], [60, 12, 8, 6], [68, 12, 8, 6], [44, 18, 8, 6], [52, 18, 8, 6], [60, 18, 8, 6], [68, 18, 8, 6], [84, 54, 8, 6], [92, 54, 8, 6], [93, 47, 6, 8]] as const;
+    const show = analyzePdfFoundation(
+      { ...page, paths: [...paths, ...tables.map(([cx, cy, w, d]) => rect(cx, cy, w, d)), ...decks.map(([cx, cy, w, d]) => rect(cx, cy, w, d))], texts: [words("Stage 32' x 12'", 56, 15), words('Front of House', 86, 55)] as never },
+      { pointsPerFoot: ppf },
+    );
+    const six = show.blocks.find((b) => near(b.width / ppf, 6, 0.1) && near(b.depth / ppf, 2.5, 0.1));
+    check('tables turned a quarter stay with their block', six?.instances.length === 6 && six.instances.filter((i) => near(Math.abs(i.rotation), 90, 1)).length === 2, JSON.stringify(six));
+    const riser = show.stages.filter((st) => st.riser);
+    const area = riser.reduce((sum, st) => sum + (st.width * st.depth) / UNITS_PER_FOOT ** 2, 0);
+    check('decks in an L are two risers, not one box', riser.length === 2 && near(area, 144, 2), JSON.stringify(show.stages));
+    check('a plain stage stays one piece', show.stages.filter((st) => !st.riser).length === 1, JSON.stringify(show.stages));
     const stated = analyzePdfFoundation(page, { pointsPerFoot: 36 });
     check('a stated scale wins', stated.scale.source === 'stated' && near(stated.roomWidth / UNITS_PER_FOOT, 50, 0.5));
   }

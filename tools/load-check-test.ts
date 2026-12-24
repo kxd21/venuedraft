@@ -105,6 +105,25 @@ report = spatialCheck([...run, ...lights, liftL, liftR]);
 const left = report.loads.find((l) => l.id === liftL.id);
 check('a lift under a truss run carries its share of the lights', !!left && left.loadLb > 800 && left.status === 'over', left);
 
+// A 75 ft run is past the F34 table: the check says how many hoists it needs, and hoists on it are the spans.
+{
+  const long = Array.from({ length: 15 }, (_, i) => box('12" Box Truss 5 ft', 'truss', 400 + i * 5, 50, 5, 1, 20, 21));
+  const gear = Array.from({ length: 15 }, (_, i) => box('Moving head', 'moving-light', 402 + i * 5, 50, 1, 1, 18, 20, 74));
+  const bare = spatialCheck([...long, ...gear]).loads.find((l) => l.name.includes('run of 15'));
+  check('a long run says how many hoists would carry it', bare?.status === 'check-chart' && /3 chain hoists, evenly spaced about 38 ft/.test(bare.note), bare?.note);
+  const hoist = (x: number, name = 'Chain Hoist 1 Ton') => box(name, 'not-drawn', x - 0.5, 50, 1, 0.8, 21, 22.5, 110);
+  const hung = [hoist(402), hoist(437.5), hoist(473)];
+  const held = spatialCheck([...long, ...gear, ...hung]);
+  const bay = held.loads.find((l) => l.name.includes('run of 15'));
+  check('three hoists carry it', bay?.status === 'ok' && /3 picks/.test(bay.note), bay);
+  check('a hoist hooked in the truss is not a clash', held.conflicts.length === 0, held.conflicts);
+  const lifts = hung.map((h) => held.loads.find((l) => l.id === h.id));
+  check('each hoist lifts its share, the middle one most', lifts.every((l) => l?.status === 'ok') && lifts[1]!.loadLb > lifts[0]!.loadLb, lifts);
+  check('the shares add up to the run', lifts[0]!.loadLb + lifts[1]!.loadLb / 1.25 + lifts[2]!.loadLb > 15 * 74 + 15 * 21 - 5, lifts.map((l) => l?.loadLb));
+  const weak = [hoist(402, 'Chain Hoist 1/4 Ton'), hoist(437.5, 'Chain Hoist 1/4 Ton'), hoist(473, 'Chain Hoist 1/4 Ton')];
+  check('a quarter-ton hoist in the middle is over', spatialCheck([...long, ...gear, ...weak]).loads.find((l) => l.id === weak[1]!.id)?.status === 'over');
+}
+
 // Makers' weights: JTE GP 20.5 88 lb / 10 ft, Global Truss F34 12.5 kg / 2 m, Da-Lite Fast-Fold 16:9.
 {
   // Right under the joint, a light touches both sections: its weight counts once.
@@ -153,6 +172,27 @@ check('gear standing on carpet is not a clash', report.conflicts.length === 0, r
   check('a light beside a turned drape wing is not a clash', spatialCheck([wing, clear]).conflicts.length === 0, spatialCheck([wing, clear]).conflicts);
   const on = box('Chauvet Maverick MK3 Wash', 'moving-light', 2.8, 2.8, 1.5, 1.5, 0, 2);
   check('a light on the turned drape line still clashes', spatialCheck([wing, on]).conflicts.length === 1);
+}
+
+{
+  // An LED wing across three decks: each takes its part, not the whole wall.
+  const decks = [0, 4, 8].map((x) => box('White Riser 4\' x 2\' x 36"', 'riser', x, 0, 4, 2, 0, 3));
+  const wall = box('LED Wing', 'screen', 0, 0.5, 12, 1, 3, 17, 1200);
+  const shared = spatialCheck([...decks, wall]);
+  check('a wall across three decks loads each with a third', decks.every((d) => Math.abs((shared.loads.find((l) => l.id === d.id)?.loadLb ?? 0) - 400) < 5), shared.loads);
+
+  // A desk across the joint of two decks, a laptop on it over a pushed-in chair.
+  const joint = [box("Riser 16' x 6'", 'riser', 0, 10, 16, 6, 0, 1), box("Riser 6' x 8'", 'riser', 10, 16, 6, 8, 0, 1)];
+  const desk = box('6\' x 30"', 'table-rect', 11, 15.8, 2.5, 6, 1, 3.5, 40);
+  const chair = box('Banquet Chair', 'chair', 13, 18, 1.5, 1.5, 1, 4, 12);
+  const laptop = box('Laptop', 'not-drawn', 12.4, 18.2, 1.2, 1, 3.5, 4.2, 5);
+  const seated = spatialCheck([...joint, desk, chair, laptop]);
+  check('a desk across a deck joint is not a clash', !seated.conflicts.some((c) => [c.a, c.b].includes(desk.id) && !([c.a, c.b].includes(chair.id))), seated.conflicts);
+  check('a laptop on a desk is not on the chair under it', !seated.loads.some((l) => l.id === chair.id), seated.loads);
+
+  const post = box('Stanchion', 'not-drawn', 0, 40, 1, 1, 0, 3);
+  const rope = box('Stanchion Rope (R)', 'not-drawn', 0.5, 40.4, 3, 0.2, 0, 3);
+  check('a rope on its post is not a clash', spatialCheck([post, rope]).conflicts.length === 0);
 }
 
 const kiva = new SpecLibrary([]).resolve('L-Acoustics Kiva II');

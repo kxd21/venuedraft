@@ -1688,6 +1688,23 @@
     }
   },
   {
+    "id": "gp:speaker:behringer-b205d",
+    "manufacturer": "Behringer",
+    "model": "B205D",
+    "name": "Behringer B205D",
+    "category": "speaker",
+    "dimensions": {
+      "width": 114.2,
+      "depth": 72.8,
+      "height": 86.6
+    },
+    "weightLb": 7,
+    "specifications": {
+      "Type": "Powered 5.25in monitor speaker, mounts on a mic stand",
+      "Dimensions source": "https://www.thomann.co.uk/behringer_b_205d.htm"
+    }
+  },
+  {
     "id": "gp:mixer:yamaha-ql1",
     "manufacturer": "Yamaha",
     "model": "QL1",
@@ -3748,6 +3765,24 @@
     ]
   },
   {
+    "id": "gp:rigging:chain-hoist-1-ton",
+    "manufacturer": "Generic",
+    "model": "1 ton chain hoist",
+    "name": "Chain Hoist 1 Ton",
+    "category": "truss",
+    "dimensions": {
+      "width": 110.0,
+      "depth": 90.0,
+      "height": 180.0
+    },
+    "weightLb": 110,
+    "specifications": {
+      "Type": "Electric chain hoist, 2,000 lb, hooked to truss with its chain to a ceiling point",
+      "Source": "Estimated size and weight for a 1 ton entertainment hoist"
+    },
+    "department": "Rigging"
+  },
+  {
     "id": "gp:par-light:astera-fp5-nyx-bulb",
     "manufacturer": "Astera",
     "model": "FP5 NYX Bulb",
@@ -5003,6 +5038,24 @@
       "Source": "Estimated: 28 x 25 x 26 in around a 580 x 429 x 520 mm cabinet"
     },
     "department": "Audio"
+  },
+  {
+    "id": "gp:case:led-tile-case",
+    "manufacturer": "Generic",
+    "model": "LED tile road case",
+    "name": "LED Tile Case",
+    "category": "case",
+    "dimensions": {
+      "width": 460.0,
+      "depth": 240.0,
+      "height": 360.0
+    },
+    "weightLb": 250,
+    "specifications": {
+      "Type": "ATA road case on casters for a set of 500 mm LED tiles",
+      "Source": "Estimated: 46 x 24 x 36 in, 8 tiles standing on edge"
+    },
+    "department": "Video"
   },
   {
     "id": "gp:rack:amp-rack-14ru",

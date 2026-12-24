@@ -51,6 +51,8 @@ export function modelProfile(input: ModelProfileInput): ProfileOp[] | null {
       return mover(look, span, across, facing, model);
     case 'sub-compact':
       return sub(span, model!.h * IN, facing);
+    case 'monitor-compact':
+      return monitor(span, model!.h * IN, facing);
     case 'batten-cells':
       return batten(span, model!, facing);
     case 'mixer-digital':
@@ -146,6 +148,25 @@ function sub(span: number, h: number, facing: 'front' | 'side'): ProfileOp[] {
   ops.push(rect(span * 0.15, h, span * 0.85, h + 0.5 * IN, 'sheet')); // coupling bars
   ops.push(rect(span / 2 - 1 * IN, h, span / 2 + 1 * IN, h + 0.6 * IN, 'sheet')); // pole cup
   return ops;
+}
+
+function monitor(span: number, h: number, facing: 'front' | 'side'): ProfileOp[] {
+  if (facing === 'side') {
+    return [
+      { k: 'shape', fill: 'sheet', pts: [0, 0, span, h * 0.12, span, h * 0.88, 0, h] },
+      thin(0.5 * IN, 0.2 * IN, 0.5 * IN, h - 0.2 * IN), // baffle edge
+      circle(span * 0.5, h / 2, 0.5 * IN), // stand mount
+      circle(span * 0.5, h / 2, 0.2 * IN, undefined, true),
+    ];
+  }
+  const r = Math.min(span * 0.28, h * 0.4);
+  return [
+    rect(0, 0, span, h, 'sheet'),
+    circle(span * 0.36, h / 2, r),
+    circle(span * 0.36, h / 2, r * 0.35, undefined, true),
+    rect(span * 0.72, h * 0.5, span * 0.94, h * 0.85), // horn
+    ...[0.15, 0.25, 0.35].map((y) => circle(span * 0.83, h * y, 0.25 * IN)), // level knobs
+  ];
 }
 
 function batten(span: number, model: GearModel, facing: 'front' | 'side'): ProfileOp[] {

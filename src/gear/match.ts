@@ -113,6 +113,8 @@ function oneSpelling(text: string): string {
     .replace(/\bsola\s*-?\s*(?:spot\s*)?frame\b/gi, 'solaframe')
     .replace(/\bdata\s*video\b/gi, 'datavideo')
     .replace(/\ball[-\s]in[-\s]one\b/gi, ' ')
+    // A ladder's own frame, not a gel frame.
+    .replace(/\ba\s*-?\s*frame\s+(?=ladders?\b)/gi, ' ')
     .replace(/\b(?:down\s*stage|confidence)\s+monitors?\b/gi, 'dsm')
     .replace(/\b(?:tvs?|televisions?|displays?)\b/gi, 'monitor');
   // "Stage Deck" and "Deck" are the same platform.
