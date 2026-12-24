@@ -385,7 +385,9 @@ import {
   comparePlanWith,
   planShowBrief,
   setShowBrief,
+  forgetRoomShowId,
   keepScreenRecords,
+  roomShowId,
   persistShowBrief,
   planScreenFacts,
   planSavedViews,
@@ -1537,7 +1539,7 @@ const undoSideState: SideStateHooks = {
     const links = JSON.stringify(snapshotObjectLinks()) !== JSON.stringify(saved.links);
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
-    const model = restoreModelFromUndo(saved.model);
+    const model = restoreModelFromUndo(saved.model, session?.loaded.document);
     sideRestored = {
       links: links || !!sideRestored?.links,
       model: model || !!sideRestored?.model,
@@ -3700,6 +3702,8 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
   s.loaded.byteLength = bytes.byteLength;
   s.markSaved(bytes, body);
   try {
+    // The plan it came from is still there, so this one is another show.
+    if (!overwritingSource && existsSync(source)) forgetRoomShowId();
     // After the plan lands, never before: the companion fingerprints the bytes
     // that actually reached disk, or it reads as stale on the next open.
     await savePlanModel(target, body);
@@ -11304,7 +11308,8 @@ function seedSeatingTemplate(
       if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
       folder = result.filePath;
     }
-    const files = await writeRoomShowFolder(folder, request.show, request.glb instanceof Uint8Array ? request.glb : null);
+    const show: RoomShow = { ...request.show, show_id: await roomShowId(s, unitSystem()) };
+    const files = await writeRoomShowFolder(folder, show, request.glb instanceof Uint8Array ? request.glb : null);
     const records = (Array.isArray(request.records) ? request.records : []).flatMap((row: { nodeIds?: unknown; record?: unknown }) => {
       const record = parseScreenRecord(row?.record);
       const nodeIds = Array.isArray(row?.nodeIds) ? row.nodeIds.map(Number).filter(Number.isSafeInteger) : [];

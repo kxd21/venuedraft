@@ -1287,7 +1287,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'LED wall, projection screen and monitor (its place, size and pixels) and room.glb, the 3D room. No dialog; path is the ' +
       'full path of the folder to write. Call it with preview: true first: it lists the screens and writes nothing. pixelsFrom ' +
       '"guess" means the plan does not know the pixels, so ask the user or read their spec sheet and give them in screens. ' +
-      'Desk monitors start left out. Screens keep their ids between exports, so exporting again updates the same show.',
+      'Desk monitors start left out. The show and its screens keep their ids when they are renamed or moved, so exporting again ' +
+      'updates the same show. A copy of the plan (save_plan with a path) is a new show there.',
     inputSchema: {
       type: 'object',
       properties: {

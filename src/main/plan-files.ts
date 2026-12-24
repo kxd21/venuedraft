@@ -10,7 +10,7 @@
  */
 
 import { existsSync } from 'node:fs';
-import { copyFile, rename, stat } from 'node:fs/promises';
+import { copyFile, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { basename, dirname, extname, join } from 'node:path';
 
 import { VD_EXTENSION, planBaseName, vdFileName } from './brand.js';
@@ -54,11 +54,22 @@ function companions(from: string, to: string): Array<[string, string]> {
   ];
 }
 
-/** Copies what belongs to a plan beside its copy. Versions and backups stay with the original. */
+/**
+ * Copies what belongs to a plan beside its copy. Versions and backups stay
+ * with the original, and so does the id the Room App knows the show by.
+ */
 export async function copyPlanSidecars(from: string, to: string): Promise<void> {
   for (const suffix of PLAN_SIDECAR_SUFFIXES) {
     if (existsSync(`${from}${suffix}`)) await copyFile(`${from}${suffix}`, `${to}${suffix}`);
   }
+  const own = `${to}${PLAN_SIDECAR_SUFFIXES[0]}`;
+  if (!existsSync(own)) return;
+  const data = await readFile(own, 'utf8')
+    .then((text) => JSON.parse(text) as { showId?: unknown } | null)
+    .catch(() => null);
+  if (!data?.showId) return;
+  delete data.showId;
+  await writeFile(own, JSON.stringify(data, null, 2));
 }
 
 /**

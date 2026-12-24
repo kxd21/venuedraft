@@ -172,6 +172,12 @@ export interface CompanionDocument {
   /** Levels of a multi-floor plan (floors.ts); items say theirs in overrides. */
   floors?: Floor[];
   /**
+   * Which show this is to the Room App: made at the first export and kept when
+   * the plan or show is renamed. A copy of the plan is another show and leaves
+   * it behind (Save As, Duplicate).
+   */
+  showId?: string;
+  /**
    * 2 when `savedViews` and `seatPins` are in the corrected 3D world (world z
    * = −plan y). Absent on files written before that fix (1.4.6), whose 3D
    * world was a mirror image (z = +plan y); reading them flips z back.
@@ -674,6 +680,8 @@ export function parsePlanBackground(value: unknown): PlanBackground | null {
  * understands. A damaged or future-versioned file is never partly applied:
  * silently dropping half a room model is worse than starting from the plan.
  */
+const SHOW_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
 export function parseCompanion(value: unknown): CompanionDocument | null {
   if (!isRecord(value)) return null;
   if (value.format !== COMPANION_FORMAT) return null;
@@ -717,6 +725,7 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
     ...(seatPins.length ? { seatPins } : {}),
     ...(patches ? { patches } : {}),
     ...(floors.length ? { floors } : {}),
+    ...(typeof value.showId === 'string' && SHOW_ID.test(value.showId) ? { showId: value.showId } : {}),
     ...(savedViews.length || seatPins.length ? { world3d: WORLD3D } : {}),
   };
 }

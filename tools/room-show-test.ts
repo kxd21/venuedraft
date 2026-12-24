@@ -10,12 +10,14 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { moveNode } from '../src/format/edit.js';
+import { moveNode, renameNode } from '../src/format/edit.js';
 import { companionPathFor } from '../src/format/companion.js';
 import { applyChoices, buildRoomShow, nameScreens, plainScreenName, recordFor, withPixels, type ScreenGeometry } from '../src/format/room-show.js';
 import { UNITS_PER_FOOT as F } from '../src/format/rv.js';
 import {
   addLedWall,
+  captureModelForUndo,
+  forgetRoomShowId,
   elevationOverrides,
   keepScreenRecords,
   openPlanModel,
@@ -25,9 +27,12 @@ import {
   planScreenFacts,
   rekeyOverrides,
   resetPlanModel,
+  restoreModelFromUndo,
+  roomShowId,
   savePlanModel,
   setElevations,
 } from '../src/main/plan-model.js';
+import { copyPlanSidecars, movePlanFiles } from '../src/main/plan-files.js';
 import { writeRoomShowFolder } from '../src/main/room-show-folder.js';
 import { Session } from '../src/main/session.js';
 import { fixturePlanBuffer } from './test-fixture.js';
@@ -230,11 +235,70 @@ async function sidecar(): Promise<void> {
   check('and the open plan has it at the new spot', elevationOverrides(s)[0]?.elevation === 3 * F);
 }
 
+/** The show and its screens stay the same ones to the Room App. */
+async function lasting(): Promise<void> {
+  const s = await open();
+  s.sideState = {
+    capture: () => captureModelForUndo(),
+    restore: (saved) => void restoreModelFromUndo(saved as ReturnType<typeof captureModelForUndo>, s.loaded.document),
+  };
+  const edit = (change: () => { ok: boolean }): void => {
+    const before = overrideKeysById(s);
+    s.checkpoint();
+    assert.ok(change().ok);
+    s.refresh();
+    if (before) rekeyOverrides(s, before);
+  };
+  const save = async (path = s.path): Promise<void> => {
+    const body = s.body();
+    writeFileSync(path, body);
+    s.path = path;
+    s.markSaved(body);
+    await savePlanModel(path, body);
+  };
+  const facts = () => planScreenFacts(s).find((f) => f.nodeId === id)?.record;
+  const [id] = wall(s, 0, 0, { panel: 'p2.3-500', columns: 4, rows: 4, name: 'Wall' });
+  await save();
+  edit(() => renameNode(s.loaded.document, s.index.byId.get(id!)!, 'Main LED Wall'));
+  edit(() => moveNode(s.loaded.document, s.index.byId.get(id!)!, 9 * F, 0));
+  const named = nameScreens(exportOf(s, 'bottom').screens, planScreenFacts(s));
+  const showId = await roomShowId(s, 'imperial');
+  await keepScreenRecords(s, named.map((x) => ({ nodeIds: x.nodeIds, record: recordFor(x) })), 'imperial');
+  const screenId = named[0]!.id;
+  check('the show id is a uuid', /^[0-9a-f-]{36}$/.test(showId));
+  check('and is not made twice', (await roomShowId(s, 'imperial')) === showId);
+  const onDisk = (path = s.path) => (JSON.parse(readFileSync(companionPathFor(path), 'utf8')) as { showId?: string }).showId;
+  check('it is beside the plan at once, unsaved moves or not', s.dirty && onDisk() === showId);
+
+  s.undo();
+  s.undo();
+  check('undoing past the export keeps both ids', (await roomShowId(s, 'imperial')) === showId && facts()?.id === screenId, facts());
+  s.redo();
+  s.redo();
+  check('and so does redo', (await roomShowId(s, 'imperial')) === showId && facts()?.id === screenId, facts());
+  edit(() => renameNode(s.loaded.document, s.index.byId.get(id!)!, 'Stage LED Wall'));
+  const again = nameScreens(exportOf(s, 'bottom').screens, planScreenFacts(s))[0]!;
+  check('a renamed screen has a new name and its old id', again.name === 'Stage LED Wall' && again.id === screenId, again);
+
+  await save();
+  const moved = join(dir, 'Renamed.rv4');
+  await movePlanFiles(s.path, moved);
+  await openPlanModel(moved, s.loaded.document, 'imperial');
+  check('a renamed plan is the same show', (await roomShowId(s, 'imperial')) === showId);
+  const copy = join(dir, 'Copy.rv4');
+  writeFileSync(copy, readFileSync(moved));
+  await copyPlanSidecars(moved, copy);
+  check('a duplicate is another show, with its screens as they were', onDisk(copy) === undefined && readFileSync(companionPathFor(copy), 'utf8').includes(screenId));
+  forgetRoomShowId();
+  check('so is a plan saved as a copy', (await roomShowId(s, 'imperial')) !== showId);
+}
+
 async function main(): Promise<void> {
   names();
   await placed();
   await columns();
   await sidecar();
+  await lasting();
   console.log(`room-show: ${passed} checks passed`);
 }
 

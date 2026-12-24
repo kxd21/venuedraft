@@ -117,6 +117,8 @@ export interface RoomShowSurface {
 export interface RoomShow {
   format: typeof ROOM_SHOW_FORMAT;
   version: typeof ROOM_SHOW_VERSION;
+  /** Lasting id of the show, whatever it is called (CompanionDocument.showId). */
+  show_id?: string;
   show?: string;
   venue?: string;
   room: { glb?: string; width_m: number; depth_m: number };
