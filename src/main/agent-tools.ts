@@ -108,6 +108,8 @@ export interface AgentHostContext {
   /** Pull sheet PDF in the company's standard layout. */
   pullSheetPdf?(path: string, company?: string): Promise<{ ok: boolean; reason?: string; path?: string; lines?: number }>;
   savePlanAs?(path: string): Promise<{ ok: boolean; reason?: string; path?: string; cancelled?: boolean }>;
+  /** Drops the open plan's unsaved changes: back to the saved file, with a version kept first. */
+  discardChanges?(): Promise<{ ok: boolean; reason?: string; [key: string]: unknown }>;
   commands?(): Array<{ id: string; title: string; section?: string }>;
   runCommand?(id: string): Promise<{ ok: boolean; reason?: string }>;
   /** Lets the handlers read a file the assistant named (they only read files the user picked or allowed). */
@@ -4082,6 +4084,13 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           }
           const reply = await call('file:save', false);
           return finish(reply, { file: reply.path });
+        }
+
+        case 'discard_changes': {
+          needPlan();
+          if (!ctx.discardChanges) throw new Error('discarding needs the VenueDraft app');
+          const reply = await ctx.discardChanges();
+          return reply.ok ? { ok: true, result: reply } : { ok: false, reason: reply.reason };
         }
 
         default:

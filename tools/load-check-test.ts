@@ -208,5 +208,12 @@ check('a 14 ft 12" light tree on its base weighs 155 lb', publishedWeightLb(box(
 check('a 36" truss base plate weighs 96 lb', publishedWeightLb(box('36" Truss Base Plate', 'truss-base', 0, 0, 3, 3, 0, 0.1)) === 96);
 check('a Freedom Flex H4 IP weighs 8.8 lb', publishedWeightLb(box('Chauvet Freedom Flex H4 IP', 'par-light', 0, 0, 1, 1, 0, 1)) === 8.8);
 
+// Bentley Cesium: the truss lights end where the taller center wall begins.
+const wallTruss = box('12" Box Truss 5 ft', 'truss', 100, 0, 5, 1, 20, 21);
+const hungLight = box('Martin MAC Aura PXL', 'moving-light', 102, 0, 1, 1, 18.31, 20);
+const ledWall = box("Center LED Wall 29.5' W x 16.4' H", 'screen', 95, 0, 20, 0.5, 2, 18.4);
+report = spatialCheck([wallTruss, hungLight, ledWall]);
+check('a light hung on truss does not load the LED wall under it', !report.loads.some((l) => l.id === ledWall.id) && report.loads.some((l) => l.id === wallTruss.id && l.carries[0]?.how === 'hangs-from'), report.loads);
+
 console.log(`\nload check: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

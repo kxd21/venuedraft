@@ -48,6 +48,7 @@ export const AI_FEATURES: readonly string[] = [
   'Crew packet PDF: cover, show info, plan, Front/Side, signal flow, patch list and pull sheet; pull sheet PDF alone in the shop\'s layout (export_plan crew-packet / pull-sheet-pdf).',
   'Cable mode: patch lists (H2R Patches CSV in and out), cables matched to placed gear with lengths from the plan, stock cables counted onto the pull sheet (patch_list).',
   'Reports and paperwork: seating, counts, load, cables, AV, show brief, stock allocation; export PDF, SVG, DXF, PNG, CSV, pull sheet, hang plot and plan report.',
+  'Finish the job without a click: save the plan, or discard changes back to the last saved file (save_plan, discard_changes).',
   'Plan versions: save, restore, rename and delete snapshots (plan_versions).',
   'Seat view for clients: seat_view sits in any chair in 3D, measures, and rates every seat by its view of the screens; saved views (save_view, go_to_view); export_3d writes a 3D picture, a video through the saved views, or a seat ratings PDF.',
   'Floors: several levels in one plan, linked by stairs and elevators; walk between them in 3D (floors, walk_3d).',
