@@ -532,17 +532,6 @@
   font-size: 12px;
 }
 
-.tool-options-check {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--sh-ink-3);
-}
-
-.tool-options-check input {
-  accent-color: #fff;
-}
-
 .app[data-theme] .tool-options-seg,
 .app[data-theme] .toolbar .plan-view-mode {
   display: inline-flex;
@@ -1053,12 +1042,8 @@
 .app[data-theme] .rail .add-item-row.is-armed .palette-place,
 .app[data-theme] .rail .add-item-row.is-armed .palette-place:hover:not(:disabled) {
   background: var(--sh-accent-soft);
-  color: #fff;
-  box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
-}
-
-.app[data-theme='light'] .rail .add-item-row.is-armed .palette-place {
   color: var(--sh-ink);
+  box-shadow: inset 0 0 0 1px var(--sh-accent-ring);
 }
 
 .app[data-theme] .rail .add-item-row .palette-place > :first-child {
@@ -1117,13 +1102,6 @@
 .app[data-theme] .rail .add-item-row .add-item-meta,
 .app[data-theme] .rail .add-item-row .add-item-action {
   display: none;
-}
-
-.app[data-theme] .rail .add-placement-status {
-  margin: 8px 10px 0;
-  border: 1px solid var(--sh-accent-ring);
-  border-radius: 12px;
-  background: var(--sh-accent-soft);
 }
 
 .app[data-theme] .rail .add-panel-footer {

@@ -109,7 +109,7 @@ for (const name of names) {
 }
 // A DSM surround is the white panel hiding the monitors, not a monitor;
 // the monitors themselves still face the stage as confidence monitors.
-assert.equal(gearKind('White DSM Hardset Surround 12\' x 30"H'), 'generic');
+assert.equal(gearKind('White DSM Hardset Surround 12\' x 30"H'), 'surround');
 assert.equal(gearKind('55" DSM on Floor Stand'), 'confidence-monitor');
 assert.equal(gearKind('Stage 32\' x 12\' x 24" White Surround'), 'riser');
 {
@@ -430,6 +430,15 @@ assert.equal(throwRatio('Projector'), 1.5);
   assert.equal(room.walls.length, 4, `outline is four walls (got ${room.walls.length})`);
   assert.equal(room.partitions.length, 1, 'the air wall is a partition');
   assert.equal(room.floorLines.length, 4, 'the narrow leg stays on the floor');
+
+  // Two leaders from one note outside, pointing at the air wall, are not walls.
+  const noted = readRoom({
+    ...scene,
+    primitives: [...prims, line([76 * FT, 30 * FT, 30 * FT, 20 * FT]), line([76.9 * FT, 29.5 * FT, 30 * FT, 12 * FT])],
+  });
+  assert.equal(noted.walls.length, 4, 'leader lines do not stand up as walls');
+  assert.equal(noted.partitions.length, 1, 'or as partitions');
+  assert.equal(noted.floorLines.length, 6, 'they stay flat');
 }
 
 // Panel chairs on a riser face the audience; a confidence monitor faces the stage.
@@ -540,6 +549,16 @@ for (const deg of [40, 90, 180]) {
   assert.ok(wall, `curved ${deg}°: one LED wall item`);
   assert.ok(Math.abs(wall.w - (arcChord(arc, rad) + 6 * IN * Math.sin(rad / 2))) < 6 * IN, `curved ${deg}°: w ${(wall.w / FT).toFixed(1)}' is the chord`);
   assert.ok(Math.sin(wall.facing) > 0.9, `curved ${deg}°: faces the audience (down the plan)`);
+}
+
+// Desk gear faces the person at the desk, wherever the audience is.
+{
+  const at = (id: number, owner: string, x: number, y: number, w: number, d: number) =>
+    ({ id, nodeId: id, selectId: id, type: 'polygon', pts: [x - w / 2, y - d / 2, x + w / 2, y - d / 2, x + w / 2, y + d / 2, x - w / 2, y + d / 2].map((v) => v * IN), color: 0, cls: 'RVShape', layer: 'furniture', discipline: 'Video', owner }) as ScenePrimitive;
+  const prims = [at(1, "6' x 30\"", 600, 600, 72, 30), at(2, 'Banquet Chair', 600, 622, 18, 20), at(3, 'Laptop', 600, 604, 14, 10), at(4, '27" Monitor', 590, 594, 24, 8), ...Array.from({ length: 8 }, (_, i) => at(10 + i, 'Banquet Chair', 500 + i * 22, 200, 18, 20))];
+  const extent = { minX: 0, minY: 0, maxX: 1200 * IN, maxY: 1200 * IN };
+  const desk = readRoom({ primitives: prims, extent, roomExtent: extent, counts: {}, inventory: [] } as never);
+  for (const name of ['Laptop', '27" Monitor']) assert.ok(Math.sin(desk.items.find((it) => it.name === name)!.facing) > 0.9, `${name} faces its chair, not the house`);
 }
 
 // A wide front row close to the stage: every chair faces the stage, the
@@ -681,6 +700,14 @@ for (const deg of [40, 90, 180]) {
   const plasma = id;
   deck('Plasma - 50" on Stand', 60 * FT, 20 * FT, 4 * FT, 2 * FT);
   turns[plasma] = Math.PI;
+  // A distro has no target: its outlets face where the drawing and its turn put them.
+  const distro = [0, Math.PI / 2, Math.PI].map((turn, i) => {
+    const at = id;
+    const side = i === 1;
+    deck('400A Power Distribution', (100 + 5 * i) * FT, 70 * FT, (side ? 26 : 24) * IN, (side ? 24 : 26) * IN);
+    turns[at] = turn;
+    return { at, front: turn + Math.PI / 2 };
+  });
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -706,6 +733,10 @@ for (const deg of [40, 90, 180]) {
   assert.ok(near(byId.get(plainCamera)!.facing, -Math.PI / 2) && byId.get(plainCamera)!.guessedBack, 'an unturned camera is guessed round to the stage');
   assert.ok(near(byId.get(par)!.facing, (120 * Math.PI) / 180), 'a round light keeps the turn it was given');
   assert.ok(near(byId.get(upstageSpeaker)!.facing, Math.PI / 2) && !byId.get(upstageSpeaker)!.guessedBack, 'a speaker already drawn facing the audience is not');
+  for (const { at, front } of distro) {
+    const it = byId.get(at)!;
+    assert.ok(near(it.facing, front) && Math.abs(it.w - 24 * IN) < 1e-6, `a distro's outlets face ${((front * 180) / Math.PI).toFixed(0)} (got ${((it.facing * 180) / Math.PI).toFixed(0)})`);
+  }
   assert.ok(near(byId.get(plasma)!.facing, Math.PI / 2), 'a Room Viewer plasma turned round faces the audience');
   assert.ok(near(byId.get(turnedSpeaker)!.facing, Math.PI), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
   assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');
@@ -772,6 +803,7 @@ for (const deg of [40, 90, 180]) {
   assert.equal(drapeHeight('Pipe and Drape'), 8 * FT);
   assert.equal(drapeHeight("Tech Drape 3' tall"), 3 * FT);
   assert.equal(drapeHeight("10' x 20' Pipe and Drape"), 20 * FT, 'a 20 ft drape stands 20 ft');
+  assert.equal(drapeHeight("Black Velour Drape 8'H x 5'W hung at 5'"), 5 * FT, 'drape set lower than its cloth');
   assert.equal(drapeHeight("White Drape 30'H x 10'W"), 30 * FT, "30'H drape stands 30 ft");
   assert.equal(drapeHeight("10' x 40' Pipe and Drape"), 30 * FT, 'drape stands 30 ft at most');
   assert.equal(gearKind("8' x 4' Tech Drape"), 'drape');

@@ -15,6 +15,7 @@
  */
 
 import { inventoryMatchScore, normaliseName, type Inventory, type InventoryItem } from './model.js';
+import { sameDistro } from './power-distro.js';
 import { CATEGORY_LABELS, type Category } from './classify.js';
 
 export type InventoryResolve =
@@ -59,6 +60,8 @@ export function resolveInventoryQuery(
 
   const exact = pool.find((item) => normaliseName(item.name) === q);
   if (exact) return { status: 'exact', item: exact };
+  const spelled = pool.find((item) => sameDistro(normaliseName(item.name)) === sameDistro(q));
+  if (spelled) return { status: 'unique', item: spelled, reason: 'same item, written another way' };
 
   const scored = pool
     .map((item) => ({ item, score: inventoryMatchScore(item.name, q) }))

@@ -9,6 +9,7 @@
  * trust to survive is worse than no record, because people stop writing in it.
  */
 
+import { seatIssue } from '../src/format/readiness.js';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -577,6 +578,13 @@ console.log('\nkit recommendation reads the brief, not the kit name');
     'nothing to go on means no suggestion rather than a guess',
     suggestKit(kits, emptyShowBrief('X'), {}) === null,
   );
+}
+
+{
+  // Show setup, Check and the plan_check tool share this one rule.
+  check('far too many seats is an issue', seatIssue(664, 300)?.id === 'seats-excess');
+  check('too few seats is an issue', seatIssue(120, 300)?.id === 'seats-short');
+  check('a few spare, or no target, is fine', !seatIssue(310, 300) && !seatIssue(664, undefined));
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

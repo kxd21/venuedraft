@@ -33,6 +33,16 @@
   border-left: 1px solid var(--sh-rule);
 }
 
+/* No room side by side: one above the other. */
+.app[data-theme] .is-columns-stacked .inspector .dock-columns {
+  flex-direction: column;
+}
+
+.app[data-theme] .is-columns-stacked .inspector .dock-column + .dock-column {
+  border-top: 1px solid var(--sh-rule);
+  border-left: 0;
+}
+
 /* Groups stacked in one column share its height evenly. */
 .app[data-theme] .inspector .dock-group {
   position: relative;

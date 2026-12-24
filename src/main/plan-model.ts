@@ -47,7 +47,7 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, type LedWallRequest } from '../format/led.js';
+import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -424,6 +424,29 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
   if (!worthKeeping) return;
   await saveCompanion(planPath, body, companion);
   state.freshness = 'fresh';
+}
+
+/**
+ * Heights, aims and labels live in the file beside a plan, found by each
+ * item's name and spot. Says so when that file is missing or older than the
+ * plan, the way a plan copied without it opens: every flown thing then reads
+ * as standing on the floor, with nothing on screen to show why.
+ */
+export function sidecarWarning(session: Session): string | null {
+  const beside = 'the .groundplan.json file beside it';
+  if (state.freshness === 'missing') {
+    return /\.vd$/i.test(session.path)
+      ? `This plan came without ${beside}, which holds heights, aims, stage sets and notes: everything reads as standing on the floor. If it is a copy, copy that file too.`
+      : null;
+  }
+  if (state.freshness !== 'stale') return null;
+  const keys = new Set(placedItems(session.loaded.document).map((item) => item.key));
+  const lost = (state.companion?.overrides ?? []).filter((o) => o.elevation != null && !keys.has(o.key)).length;
+  return (
+    `The plan is newer than ${beside}, so ` +
+    (lost ? `${lost} saved height${lost === 1 ? '' : 's'} no longer match${lost === 1 ? 'es' : ''} an item and those items read as standing on the floor` : 'some saved heights may be out of date') +
+    '. Check flown gear with get_object before trusting it, and copy both files together.'
+  );
 }
 
 /** In-memory companion for crash journals (may include unsaved room/meta). */
@@ -2213,6 +2236,47 @@ export function rekeyOverrides(session: Session, before: Map<number, string>): n
   return moved;
 }
 
+/** What is saved beside each of `doc`'s items (height, layer, aim and so on), by item id. */
+export function overridesById(doc: RVDocument): Map<number, InstanceOverride> {
+  const byKey = new Map((state.companion?.overrides ?? []).map((o) => [o.key, o] as const));
+  const out = new Map<number, InstanceOverride>();
+  if (!byKey.size) return out;
+  for (const item of placedItems(doc)) {
+    const override = byKey.get(item.key);
+    if (override) out.set(item.nodeId, override);
+  }
+  return out;
+}
+
+/**
+ * Gives copies what was saved beside the items they were made from, so a copy
+ * of a truss at 20 ft hangs at 20 ft. `copies` maps a copy's id to its source's.
+ */
+export function carryOverrides(session: Session, copies: ReadonlyMap<number, InstanceOverride>, units: UnitSystem): number {
+  if (!copies.size) return 0;
+  const doc = session.loaded.document;
+  if (!state.companion) state.companion = createCompanion(doc, units);
+  const companion = state.companion;
+  let carried = 0;
+  for (const item of placedItems(doc)) {
+    const from = copies.get(item.nodeId);
+    if (!from) continue;
+    const own = companion.overrides.find((o) => o.key === item.key);
+    companion.overrides = companion.overrides.filter((o) => o.key !== item.key);
+    // A copy goes on the floor being edited (tagNewItemsWithFloor), not its source's.
+    const { floor: _floor, toFloor: _toFloor, link: _link, ...rest } = structuredClone(from);
+    // A copied screen keeps its pixels and panels, but is a new screen to the Room App.
+    if (rest.screen) {
+      const { id: _id, name: _name, from: _from, ...screen } = rest.screen;
+      if (Object.keys(screen).length) rest.screen = screen;
+      else delete rest.screen;
+    }
+    companion.overrides.push({ ...rest, ...own, key: item.key });
+    carried++;
+  }
+  return carried;
+}
+
 /** Where lights are pointed, by item id (plan units; z is height above the floor). */
 export function aimOverrides(session: Session): Array<{ id: number; x: number; y: number; z: number }> {
   const byKey = new Map<string, { x: number; y: number; z: number }>();
@@ -2806,7 +2870,7 @@ export function addLedWall(
   const pieces: Piece[] = [
     {
       solved: wall,
-      label: labelFor(wall, request.name?.trim() || `LED wall ${wall.columns}×${wall.rows}`, centreCurve),
+      label: labelFor(wall, ledBaseName(request.name ?? '') || `LED wall ${wall.columns}×${wall.rows}`, centreCurve),
       curveDeg: centreCurve,
       at: { x: 0, y: 0 },
       angle: 0,

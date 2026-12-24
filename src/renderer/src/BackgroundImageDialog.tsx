@@ -50,10 +50,10 @@ export default function BackgroundImageDialog({ onClose, ...panelProps }: Props)
         <div className="background-dialog-body">
           <BackgroundLayerPanel {...panelProps} expanded />
         </div>
-        <footer className="sheet-actions background-dialog-footer">
+        <div className="sheet-actions background-dialog-footer">
           <span>Changes save automatically with this plan.</span>
           <button type="button" className="btn-primary" onClick={onClose}>Done</button>
-        </footer>
+        </div>
       </section>
     </div>
   );

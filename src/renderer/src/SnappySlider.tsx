@@ -39,6 +39,8 @@ export interface SnappySliderProps {
   label: string;
   prefix?: string;
   suffix?: string;
+  /** Stored amount in one typed unit, so a length kept in tenths of an inch reads in inches. */
+  perUnit?: number;
   className?: string;
   disabled?: boolean;
   compact?: boolean;
@@ -50,6 +52,14 @@ function formatNumber(value: number, step = 1): string {
   const decimalPlaces = step.toString().split('.')[1]?.length || 0;
   if (decimalPlaces === 0 && Number.isInteger(numValue)) return String(numValue);
   return numValue.toFixed(decimalPlaces);
+}
+
+/** What the box shows: whole units, or one decimal under ten when it needs it. */
+export function shownAmount(value: number, step: number, perUnit?: number): string {
+  if (!perUnit) return formatNumber(value, step);
+  const amount = Number(value) / perUnit;
+  if (Number.isNaN(amount)) return '0';
+  return String(Math.abs(amount) < 10 ? Math.round(amount * 10) / 10 : Math.round(amount));
 }
 
 function clamp(value: number, lo: number, hi: number): number {
@@ -73,6 +83,7 @@ export const SnappySlider = forwardRef<HTMLDivElement, SnappySliderProps>(
       label,
       prefix,
       suffix,
+      perUnit,
       className,
       disabled = false,
       compact = false,
@@ -106,7 +117,8 @@ export const SnappySlider = forwardRef<HTMLDivElement, SnappySliderProps>(
 
     // Prefer local value while dragging so the thumb never waits on parent IPC/state.
     const currentValue = dragging || value === undefined ? internalValue : value;
-    const [inputValue, setInputValue] = useState(formatNumber(currentValue, computedStep));
+    const show = (amount: number) => shownAmount(amount, computedStep, perUnit);
+    const [inputValue, setInputValue] = useState(show(currentValue));
     const isOutOfBounds = currentValue < sliderMin || currentValue > sliderMax;
     const sliderPercentage =
       ((clamp(currentValue, sliderMin, sliderMax) - sliderMin) / span) * 100;
@@ -117,26 +129,26 @@ export const SnappySlider = forwardRef<HTMLDivElement, SnappySliderProps>(
       if (draggingRef.current) return;
       if (value === undefined) return;
       setInternalValue(value);
-      setInputValue(formatNumber(value, computedStep));
-    }, [value, computedStep]);
+      setInputValue(show(value));
+    }, [value, computedStep, perUnit]);
 
     useEffect(() => {
       if (resetKey === undefined) return;
       draggingRef.current = false;
       setDragging(false);
       setInternalValue(defaultValue);
-      setInputValue(formatNumber(defaultValue, computedStep));
-    }, [resetKey, defaultValue, computedStep]);
+      setInputValue(show(defaultValue));
+    }, [resetKey, defaultValue, computedStep, perUnit]);
 
     const publish = useCallback(
       (next: number, end = false) => {
         liveValueRef.current = next;
         setInternalValue(next);
-        setInputValue(formatNumber(next, computedStep));
+        setInputValue(show(next));
         onChangeRef.current(next);
         if (end) onChangeEndRef.current?.(next);
       },
-      [computedStep],
+      [computedStep, perUnit],
     );
 
     const resolveFromClientX = useCallback(
@@ -237,9 +249,11 @@ export const SnappySlider = forwardRef<HTMLDivElement, SnappySliderProps>(
     };
 
     const handleInputBlur = () => {
-      const parsed = Number(inputValue);
-      if (Number.isNaN(parsed)) {
-        setInputValue(formatNumber(currentValue, computedStep));
+      // Leaving the box without typing keeps the exact amount behind a rounded one.
+      if (inputValue === show(currentValue)) return;
+      const parsed = Number(inputValue) * (perUnit ?? 1);
+      if (Number.isNaN(parsed) || inputValue.trim() === '') {
+        setInputValue(show(currentValue));
         return;
       }
       const stepped =
@@ -254,7 +268,7 @@ export const SnappySlider = forwardRef<HTMLDivElement, SnappySliderProps>(
       }
       if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       event.preventDefault();
-      const parsed = Number(inputValue);
+      const parsed = inputValue === show(currentValue) ? currentValue : Number(inputValue) * (perUnit ?? 1);
       if (Number.isNaN(parsed)) return;
       const delta = (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? computedStep * 10 : computedStep);
       publish(clamp(parsed + delta, inputMin, inputMax), true);
@@ -302,6 +316,7 @@ export const SnappySlider = forwardRef<HTMLDivElement, SnappySliderProps>(
             aria-valuemin={sliderMin}
             aria-valuemax={sliderMax}
             aria-valuenow={currentValue}
+            aria-valuetext={`${prefix ?? ''}${labelFormatter ? labelFormatter(currentValue) : `${show(currentValue)}${suffix ?? ''}`}`}
             aria-labelledby={labelId}
             aria-disabled={disabled || undefined}
             tabIndex={disabled ? -1 : 0}

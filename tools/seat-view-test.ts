@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
 import { findSavedView, nextViewName, parseSavedViews } from '../src/format/saved-views.js';
-import { roomTexts, textAnchor } from '../src/renderer/src/seat-text.js';
+import { roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
 import { M, worldZ } from '../src/renderer/src/gear3d/frame.js';
 
 type P = [number, number];
@@ -213,6 +213,23 @@ assert.equal(nextViewName(views), 'View 3');
     ['Table 1', 'A very long note about where the coat c…'],
   );
   assert.deepEqual(roomTexts([{ x: 1, y: 1, text: 'x' }], null, fp), []);
+}
+
+// Tags in one spot: the nearest keeps its place, the next move up, the rest
+// turn into dots. Nothing shown overlaps, whatever the crowd.
+{
+  const crowd = Array.from({ length: 12 }, (_, i) => ({ x: 300 + (i % 4) * 25, y: 200 + (i % 3) * 6, w: 60 + i * 9, h: 24 }));
+  const ups = spreadTags(crowd);
+  assert.equal(ups[0], 0);
+  assert.ok(ups.some((u) => u != null && u > 0));
+  assert.ok(ups.some((u) => u == null));
+  const shown = crowd.flatMap((b, i) => (ups[i] == null ? [] : [{ ...b, y: b.y - ups[i]! }]));
+  for (const [i, a] of shown.entries())
+    for (const b of shown.slice(i + 1))
+      assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || a.y <= b.y - b.h || b.y <= a.y - a.h, 'tags overlap');
+  // Far apart: nobody moves. A distance label in the way: the tag steps up.
+  assert.deepEqual(spreadTags([{ x: 0, y: 0, w: 50, h: 20 }, { x: 200, y: 0, w: 50, h: 20 }]), [0, 0]);
+  assert.ok(spreadTags([{ x: 0, y: 0, w: 50, h: 20 }], [{ x: 10, y: 4, w: 40, h: 20 }])[0]! > 0);
 }
 
 console.log('seat-view-test: ok');

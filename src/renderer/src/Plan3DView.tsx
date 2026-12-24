@@ -38,7 +38,7 @@ import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d
 import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
-import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
+import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
@@ -57,14 +57,30 @@ import { rateSeats, screenTargets, seatEye, type Moved } from './seat-sightlines
 import type { SeatRating } from './seat-ratings.js';
 import './plan3d-edit.css';
 
-import { M, planX, planY, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
+import { rotateVector } from './view-rotation.js';
+import { spotFor3d, type ViewSpot } from './view-spot.js';
+import { M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
 
 type WallMode = 'auto' | 'up' | 'low';
 
 /** Height of the 3D view's own bars, with their gap. */
 const OWN_BAR = 50;
 
+/** Narrower than this between the panels, the lower bar drops its captions. */
+const NARROW = 640;
+
 interface Props {
+  /** The bar at the top already has Turn, Arrange, Duplicate and Delete. */
+  selectionBar?: boolean;
+  /** Gear is being placed: its own message leads, so the Edit bar steps aside. */
+  placing?: boolean;
+  /** Where you were working on the plan: 3D opens there, and leaves its own spot for the plan. */
+  spot?: { current: ViewSpot | null };
+  /** The plan's current fit, and how far its view is turned (degrees clockwise). */
+  fitToken?: number;
+  viewRotation?: number;
+  /** Presenting to someone: look around and measure, but nothing moves. */
+  lookOnly?: boolean;
   /** Where the zoom buttons go: the bar along the bottom, as in the plan. */
   zoomSlot?: HTMLElement | null;
   /** What the bars and panels over the view cover. */
@@ -139,6 +155,8 @@ interface Props {
   }) => void;
 }
 
+/** Metres of the plan shown round the seat or the spot you walked to. */
+const SPOT_AROUND_EYE = 15;
 const EDIT_KEY = 'venuedraft.3d.edit';
 /** Orbiting stops just short of level, so the camera never dips under the floor. */
 const MAX_POLAR = Math.PI * 0.495;
@@ -668,14 +686,29 @@ export function buildScene(
       .filter((t) => t.ends.every(([ex, ey]) => trussEnds.some((o) => o.id !== t.id && sameFloor(o.id, t.id) && o.ends.some(([ox, oy]) => Math.hypot(ox - ex, oy - ey) <= joinTol))))
       .map((t) => t.id),
   );
+  // Hoists placed on the plan are the truss's real picks: the run they hold
+  // draws none of its own.
+  const hoists = visible.filter((it) => it.kind === 'chain-hoist');
+  const picked = new Set<number>();
+  const queue = trusses.filter((t) => hoists.some((h) => sameFloor(h.id, t.id) && rectsTouch(t, h, 0))).map((t) => t.id);
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (picked.has(id)) continue;
+    picked.add(id);
+    const mine = trussEnds.find((t) => t.id === id)!;
+    for (const o of trussEnds) {
+      if (picked.has(o.id) || !sameFloor(o.id, id)) continue;
+      if (mine.ends.some(([ex, ey]) => o.ends.some(([ox, oy]) => Math.hypot(ox - ex, oy - ey) <= joinTol))) queue.push(o.id);
+    }
+  }
   const onTable = (it: Item3D): boolean => restsOnTable(it.kind, (setHeights?.get(it.id) ?? 0) - baseOf(it.id) / M);
-  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) || onTable(it) ? 'm' : '');
+  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) || picked.has(it.id) || onTable(it) ? 'm' : '');
   const deckUnder = (it: Item3D): number => {
     const hangs = hung.get(it.id);
     if (hangs != null) return hangs;
     const lifted = onLift.get(it.id);
     if (lifted != null) return lifted;
-    if (it.kind === 'riser' || it.kind === 'stairs' || it.kind === 'truss' || it.kind === 'truss-base') return 0;
+    if (it.kind === 'riser' || it.kind === 'stairs' || it.kind === 'truss' || it.kind === 'truss-base' || it.kind === 'chain-hoist') return 0;
     let top = 0;
     for (const r of risers) {
       if (r.id !== it.id && sameFloor(r.id, it.id) && insideRect(r, it.x, it.y)) top = Math.max(top, heightFromName(r.name) ?? 24 * IN);
@@ -690,7 +723,7 @@ export function buildScene(
   const groups = new Map<string, Item3D[]>();
   for (const it of visible) {
     const own = trimOf(it);
-    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '');
+    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '') + (it.kind === 'chain-hoist' ? `^${Math.round(baseOf(it.id) * 100)}` : '');
     const list = groups.get(key) ?? [];
     list.push(it);
     groups.set(key, list);
@@ -706,7 +739,7 @@ export function buildScene(
     // A ballroom of chairs is millions of triangles; on built-in graphics
     // (Fast) the many copies get the lite build of the same shape.
     const lite = quality === 'fast' && list.length >= LITE_REPEAT;
-    const model = buildModel(first, trimOf(first), ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
+    const model = buildModel(first, trimOf(first), first.kind === 'chain-hoist' ? ceiling - baseOf(first.id) : ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);
@@ -1142,13 +1175,21 @@ export function addCables(
 /** Half the beam angle of a drawn beam: a 25° spot, a typical mid-zoom. */
 const BEAM_HALF = (12.5 * Math.PI) / 180;
 
+/**
+ * How strong each beam is drawn. Beams add up where they cross, so a full rig
+ * shares one glow: at full strength it whited out the chairs, tables and LED
+ * wall it was lighting.
+ */
+function beamOpacity(lights: number): number {
+  return Math.min(0.13, 0.2 / Math.max(1, lights));
+}
+
 /** A soft cone from each aimed light to its target, so the focus reads at a glance. */
 function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number; z: number }> | undefined): void {
   if (!aims?.size) return;
   const mat = new THREE.MeshBasicMaterial({
     color: '#fff1c2',
     transparent: true,
-    opacity: 0.13,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
@@ -1175,6 +1216,7 @@ function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number
     group.add(cone);
     disposables.push(geo);
   }
+  mat.opacity = beamOpacity(group.children.length);
   built.scene.add(group);
   const dispose = built.dispose;
   built.dispose = () => {
@@ -1215,7 +1257,7 @@ export function Plan3DView(props: Props) {
   const { scene: planScene, ceiling, paper, selectedIds, onSelect, hiddenIds, warningIds } = props;
   const warningBoxes = useRef<THREE.Box3Helper[]>([]);
   const units = props.units ?? 'imperial';
-  const canEdit = !!props.editable && !!props.onMove;
+  const canEdit = !!props.editable && !!props.onMove && !props.lookOnly;
   const [editOn, setEditOn] = useState(() => {
     try {
       return localStorage.getItem(EDIT_KEY) === '1';
@@ -1249,9 +1291,10 @@ export function Plan3DView(props: Props) {
   const liftsFrom = (elevations: ReadonlyMap<number, number> | undefined): Map<number, number> =>
     new Map([...(elevations ?? [])].map(([id, e]) => [id, e + floorBaseOf(id)] as const));
   const lifts = useRef<Map<number, number>>(liftsFrom(props.elevations));
-  // Heights set on flown pipes: the room is rebuilt when one changes, so the
-  // lights under a pipe follow it up or down.
-  const pipeLiftKey = useMemo(() => {
+  // Heights that change what is built, not just where it sits: the lights under
+  // a flown pipe follow it, and a console on a table loses its own stand. The
+  // room is rebuilt when one changes.
+  const liftBuildKey = useMemo(() => {
     const els = props.elevations;
     if (!els?.size) return '';
     const out: string[] = [];
@@ -1260,7 +1303,9 @@ export function Plan3DView(props: Props) {
       if (seen.has(p.selectId)) continue;
       seen.add(p.selectId);
       const e = els.get(p.selectId);
-      if (e != null && p.owner && isFlownPipe(p.owner)) out.push(`${p.selectId}:${e}`);
+      if (e == null || !p.owner) continue;
+      if (isFlownPipe(p.owner)) out.push(`${p.selectId}:${e}`);
+      else if (restsOnTable(gearKind(p.owner), e)) out.push(`${p.selectId}:table`);
     }
     return out.join(',');
   }, [planScene, props.elevations]);
@@ -1331,6 +1376,10 @@ export function Plan3DView(props: Props) {
     selection: Array<THREE.Box3Helper | THREE.Mesh | Line2>;
     request: () => void;
     fit: () => void;
+    /** Frames the part of the plan being worked on; false when that is the whole room. */
+    openAtSpot: () => boolean;
+    /** Leaves your spot on the plan alone: the camera is moved for a picture only. */
+    peek: () => void;
     view: (preset: ViewPreset) => void;
     nudge: (yaw: number, zoom: number) => void;
     frameIds: (ids: number[]) => boolean;
@@ -1512,6 +1561,8 @@ export function Plan3DView(props: Props) {
         st.retired = null;
       }
       st.seat.afterRender();
+      onDrawn.current?.();
+      onDrawn.current = null;
       if (movingFrames >= 3 && !slow && (took > 14 || gpuBehind > 0)) slow = true;
       if (motion || settle-- > 0) frame = requestAnimationFrame(draw);
       else {
@@ -1535,11 +1586,16 @@ export function Plan3DView(props: Props) {
     controls.addEventListener('end', () => moving(false));
 
     /** How much further back the camera stands so the room fits the clear part. */
+    let cover = 1;
+    let coverDown = 1;
     const coveredBy = () => {
+      // Closing, the view has no size any more: what it was still counts.
+      if (!wrap.clientWidth || !wrap.clientHeight) return cover;
       const w = Math.max(1, wrap.clientWidth);
       const h = Math.max(1, wrap.clientHeight);
       const area = clearArea(w, h, insetsRef.current);
-      return Math.max(h / area.height, Math.min(w, h * 1.6) / area.width, 1);
+      coverDown = Math.max(1, h / area.height);
+      return (cover = Math.max(coverDown, Math.min(w, h * 1.6) / area.width, 1));
     };
     const fit = () => {
       const st = stateRef.current;
@@ -1561,7 +1617,69 @@ export function Plan3DView(props: Props) {
       camera.far = dist * 20;
       camera.updateProjectionMatrix();
       controls.update();
+      home = { spot: null, position: camera.position.clone(), target: controls.target.clone() };
       request();
+    };
+
+    // Opens on the part of the plan you were working on, looked at the way the
+    // plan was turned: the plan tilted back, not the room from the audience.
+    // Returns false when the whole room was showing.
+    const openAtSpot = (): boolean => {
+      const st = stateRef.current;
+      const { spot, fitToken = 0, viewRotation = 0, selectedIds: ids } = live.current.props;
+      const was = spot?.current ?? null;
+      arrived = was;
+      if (!st?.built || !was || was.fit !== fitToken) return false;
+      const box = new THREE.Box3();
+      for (const id of ids) {
+        const b = st.built.footprints.get(id);
+        if (b) box.union(b);
+      }
+      const picked = box.isEmpty() ? null : { minX: planX(box.min.x), maxX: planX(box.max.x), minY: planY(box.max.z), maxY: planY(box.min.z) };
+      const to = spotFor3d(was, picked);
+      if (!to) return false;
+      // Where the bottom of the page was: page down is world +z before a turn.
+      const down = rotateVector({ x: 0, y: 1 }, -viewRotation);
+      const dir = new THREE.Vector3(down.x, 1, down.y).normalize();
+      controls.target.set(worldX(to.x), 0.6, worldZ(to.y));
+      camera.position.copy(controls.target).addScaledVector(dir, spanDistance(to.span * M));
+      camera.near = Math.max(0.05, camera.position.distanceTo(controls.target) / 400);
+      camera.updateProjectionMatrix();
+      controls.update();
+      home = { spot: was, position: camera.position.clone(), target: controls.target.clone() };
+      request();
+      return true;
+    };
+    /** How far back the camera stands to show `span` metres in the clear part of the view. */
+    const spanDistance = (span: number) => {
+      coveredBy();
+      return (span / 2 / Math.tan((camera.fov * Math.PI) / 360)) * coverDown;
+    };
+    /** The pose 3D last opened or was fitted at, and the spot it stands for. */
+    let home: { spot: ViewSpot | null; position: THREE.Vector3; target: THREE.Vector3 } | null = null;
+    /** The spot 3D opened from, and whether an AI assistant only came for a picture. */
+    let arrived: ViewSpot | null = null;
+    let peeking = false;
+    controls.addEventListener('start', () => (peeking = false));
+    const peek = () => void (peeking = true);
+    const leaveSpot = () => {
+      const { spot, fitToken = 0 } = live.current.props;
+      const st = stateRef.current;
+      if (!spot || !st?.built || !home) return;
+      if (peeking) {
+        spot.current = arrived;
+        return;
+      }
+      const inside = st.seat.seated || st.walk.active;
+      // Not moved since it opened: the plan comes back exactly as it was.
+      if (!inside && camera.position.distanceTo(home.position) < 0.05 && controls.target.distanceTo(home.target) < 0.05) {
+        spot.current = home.spot && { ...home.spot, fit: fitToken };
+        return;
+      }
+      // In a seat or walking, you are where the eye is.
+      const at = inside ? camera.position : controls.target;
+      const span = inside ? SPOT_AROUND_EYE : (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(controls.target)) / coverDown;
+      spot.current = { x: planX(at.x), y: planY(at.z), span: span / M, whole: false, fit: fitToken };
     };
 
     // Take the user to items: keep the angle, glide in until they fill
@@ -1742,6 +1860,7 @@ export function Plan3DView(props: Props) {
         camera,
         controls,
         request,
+        beforeSit: () => stateRef.current?.walk.exitRequest?.(),
         picture: (on) => {
           picturing = on;
           resize();
@@ -1792,7 +1911,7 @@ export function Plan3DView(props: Props) {
       const info = live.current.props.floors;
       if (floor && info && info.floors.length > 1 && floor !== info.active) live.current.props.onFloor?.(floor);
     };
-    stateRef.current = { renderer, camera, controls, env, built: null, retired: null, room: null, seat, walk, selection: [], request, fit, view, nudge, frameIds };
+    stateRef.current = { renderer, camera, controls, env, built: null, retired: null, room: null, seat, walk, selection: [], request, fit, openAtSpot, peek, view, nudge, frameIds };
     seatControl.walk = walk;
     // Development builds expose the camera so screenshot scripts can frame a shot.
     if ((import.meta as unknown as { env?: { DEV?: boolean } }).env?.DEV) (window as unknown as { __plan3d?: unknown }).__plan3d = {
@@ -1816,6 +1935,7 @@ export function Plan3DView(props: Props) {
       };
     resize();
     return () => {
+      leaveSpot();
       ro.disconnect();
       wrap.removeEventListener('plan3d-preview', onPreview);
       edit.detach();
@@ -1835,19 +1955,36 @@ export function Plan3DView(props: Props) {
       renderer.dispose();
       releaseContext(renderer, canvas);
       stateRef.current = null;
+      // The walk and the seat went with the old view, and so do their bars.
+      setWalkState(WALK_START);
+      setSeatState(SEAT_START);
       // A new camera starts at the origin: frame the room again.
       firstBuild.current = true;
     };
   }, []);
 
   // The user's AI assistant aims the camera (set_view camera / turnDeg / zoom / walls3d).
+  const pendingCamera = useRef<Event | null>(null);
+  /** Called once the aimed view is on screen, for a picture of it. */
+  const onDrawn = useRef<(() => void) | null>(null);
+  const aimCamera = useRef<(event: Event) => void>(() => undefined);
   useEffect(() => {
     const onCamera = (event: Event) => {
       const detail = ((event as CustomEvent).detail ?? {}) as Record<string, unknown>;
+      detail.heard = true;
       if (detail.walls3d === 'auto' || detail.walls3d === 'up' || detail.walls3d === 'low') setWallMode(detail.walls3d);
       const st = stateRef.current;
-      if (!st) return;
+      // The room is still being built: aim once it stands.
+      if (!st?.built) {
+        pendingCamera.current = event;
+        return;
+      }
       // Photo-match camera: stand where the photographer stood (set_view xFt/yFt).
+      if (detail.peek === true) st.peek();
+      if (typeof detail.onDrawn === 'function') {
+        onDrawn.current = detail.onDrawn as () => void;
+        st.request();
+      }
       const pose = detail.pose as Partial<PhotoPose> | undefined;
       if (pose && isTriple(pose.position) && isTriple(pose.target) && Number.isFinite(pose.fov)) {
         const offset = new THREE.Vector3(...pose.position).sub(new THREE.Vector3(...pose.target));
@@ -1866,6 +2003,7 @@ export function Plan3DView(props: Props) {
       const zoom = Number(detail.zoom);
       if (Number.isFinite(zoom) && zoom > 0 && zoom !== 1) st.nudge(0, 1 / zoom);
     };
+    aimCamera.current = onCamera;
     window.addEventListener(PLAN_3D_CAMERA_EVENT, onCamera);
     return () => window.removeEventListener(PLAN_3D_CAMERA_EVENT, onCamera);
   }, []);
@@ -1913,10 +2051,13 @@ export function Plan3DView(props: Props) {
     if (firstBuild.current) {
       firstBuild.current = false;
       st.fit();
+      st.openAtSpot();
+      if (pendingCamera.current) aimCamera.current(pendingCamera.current);
+      pendingCamera.current = null;
     }
     if (pendingFocus.current && st.frameIds(pendingFocus.current)) pendingFocus.current = null;
     st.request();
-  }, [planScene, ceiling, paper, hiddenIds, props.aims, props.cableRises, glEpoch, stacked, graphicsSetting3d, pipeLiftKey]);
+  }, [planScene, ceiling, paper, hiddenIds, props.aims, props.cableRises, glEpoch, stacked, graphicsSetting3d, liftBuildKey]);
 
   // Layers list / select_objects zoom: glide to the items (after the room is built).
   useEffect(() => {
@@ -1927,6 +2068,14 @@ export function Plan3DView(props: Props) {
     if (st?.built) st.frameIds(focus.ids);
     else pendingFocus.current = focus.ids;
   }, [props.focusRequest]);
+
+  // Zoom to fit, or another plan opened: the whole room.
+  const fitSeen = useRef(props.fitToken);
+  useEffect(() => {
+    if (fitSeen.current === props.fitToken) return;
+    fitSeen.current = props.fitToken;
+    stateRef.current?.fit();
+  }, [props.fitToken]);
 
   const frameKey = props.frame ? JSON.stringify(props.frame) : '';
   // Selection: a thin accent box around each selected item.
@@ -2201,9 +2350,46 @@ export function Plan3DView(props: Props) {
     </div>
   );
 
+  // Full screen has no bar at the top, so the tools stay here.
+  const barHasEdits = !!props.selectionBar && !seatState.presenting;
+
+  // How tall this view's own bar is: it takes a second row in a narrow view,
+  // and what floats beside it has to stay clear (--own-t, --own-b in room.css).
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const wrap = wrapRef.current;
+    const app = wrap?.closest<HTMLElement>('.app');
+    if (!wrap) return;
+    const bar = wrap.querySelector<HTMLElement>('.seat-bar');
+    // A seat's bar stands at the bottom, every other one at the top.
+    const low = !!bar?.classList.contains('is-seated');
+    const measure = () => {
+      app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
+      app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
+    };
+    measure();
+    const watch = new ResizeObserver(measure);
+    watch.observe(wrap);
+    if (bar) watch.observe(bar);
+    return () => {
+      watch.disconnect();
+      app?.style.removeProperty('--own-t');
+      app?.style.removeProperty('--own-b');
+    };
+  }, [failed, seatState.mode, walkState.active, inLeft, inRight]);
+
+  // A bar or panel came, went or moved: the labels step out of its way, now and
+  // again once it has stopped moving.
+  useEffect(() => {
+    stateRef.current?.request();
+    const settled = window.setTimeout(() => stateRef.current?.request(), 320);
+    return () => window.clearTimeout(settled);
+  }, [narrow, editing, props.placing, props.lookOnly, seatState.mode, seatState.presenting, seatState.measuring, seatState.texting, walkState.active, inLeft, inRight, props.insets?.top, props.insets?.bottom]);
+
   return (
     <div
-      className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
+      className={`plan-3d${narrow ? ' is-narrow' : ''}${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
       ref={wrapRef}
       role="application"
       aria-label="3D view of the plan"
@@ -2309,7 +2495,7 @@ export function Plan3DView(props: Props) {
           Graphics reset. Redrawing…
         </div>
       ) : null}
-      {canEdit && !failed ? (
+      {canEdit && !failed && !props.placing && !seatState.measuring && !seatState.texting && seatState.mode !== 'pick' ? (
         <div className={`plan-3d-hud plan-3d-edit${editing ? ' is-on' : ''}`} role="toolbar" aria-label="Edit in 3D">
           <button
             type="button"
@@ -2379,13 +2565,17 @@ export function Plan3DView(props: Props) {
           ) : editing ? (
             <>
               <span className="plan-3d-sep" aria-hidden="true" />
-              <button type="button" title="Turn 15° left · Shift-click for 90° · [ turns 90°" aria-label="Turn selection left" onClick={(e) => void props.onRotate?.(e.shiftKey ? -90 : -15)}>
-                ↺ 15°
-              </button>
-              <button type="button" title="Turn 15° right · Shift-click for 90° · ] turns 90°" aria-label="Turn selection right" onClick={(e) => void props.onRotate?.(e.shiftKey ? 90 : 15)}>
-                ↻ 15°
-              </button>
-              <span className="plan-3d-sep" aria-hidden="true" />
+              {barHasEdits ? null : (
+                <>
+                  <button type="button" title="Turn 15° left · Shift-click for 90° · [ turns 90°" aria-label="Turn selection left" onClick={(e) => void props.onRotate?.(e.shiftKey ? -90 : -15)}>
+                    ↺ 15°
+                  </button>
+                  <button type="button" title="Turn 15° right · Shift-click for 90° · ] turns 90°" aria-label="Turn selection right" onClick={(e) => void props.onRotate?.(e.shiftKey ? 90 : 15)}>
+                    ↻ 15°
+                  </button>
+                  <span className="plan-3d-sep" aria-hidden="true" />
+                </>
+              )}
               <label className="plan-3d-height" title="Height of the underside above the floor. Empty or 0 puts it on the floor.">
                 <span>Height</span>
                 <input
@@ -2405,8 +2595,8 @@ export function Plan3DView(props: Props) {
                   }}
                 />
               </label>
-              <span className="plan-3d-sep" aria-hidden="true" />
-              {selectedIds.length > 1 && props.onArrange && (
+              {barHasEdits ? null : <span className="plan-3d-sep" aria-hidden="true" />}
+              {!barHasEdits && selectedIds.length > 1 && props.onArrange && (
                 <Select
                   className="plan-3d-arrange"
                   aria-label="Arrange the selection"
@@ -2429,14 +2619,18 @@ export function Plan3DView(props: Props) {
                   Clear aim
                 </button>
               )}
-              <button type="button" title={`Duplicate (${window.groundplan?.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`} onClick={() => props.onDuplicate?.()}>
-                Duplicate
-              </button>
-              <button type="button" className="plan-3d-delete" title="Delete (Delete key)" aria-label="Delete selection" onClick={() => props.onDelete?.()}>
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
-                </svg>
-              </button>
+              {barHasEdits ? null : (
+                <>
+                  <button type="button" title={`Duplicate (${window.groundplan?.platform === 'darwin' ? '⌘D' : 'Ctrl+D'})`} onClick={() => props.onDuplicate?.()}>
+                    Duplicate
+                  </button>
+                  <button type="button" className="plan-3d-delete" title="Delete (Delete key)" aria-label="Delete selection" onClick={() => props.onDelete?.()}>
+                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M2.5 4h11M6.5 4V2.5h3V4M4 4l.7 9.5h6.6L12 4M6.8 6.5v4.5M9.2 6.5v4.5" />
+                    </svg>
+                  </button>
+                </>
+              )}
             </>
           ) : null}
         </div>

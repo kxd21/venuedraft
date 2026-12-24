@@ -302,3 +302,11 @@ export function inspectorWidthFor(layout: PanelLayout): number {
   const n = Math.max(1, layout.columns.length);
   return n * COLUMN_WIDTH + (n - 1);
 }
+
+/** The plan keeps at least this much between the panels. */
+export const PLAN_MIN_WIDTH = 480;
+
+/** Whether the columns fit side by side, given the width beside the left panel. */
+export function columnsFit(layout: PanelLayout, width: number): boolean {
+  return layout.columns.length < 2 || width - inspectorWidthFor(layout) >= PLAN_MIN_WIDTH;
+}

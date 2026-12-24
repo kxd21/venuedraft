@@ -14,6 +14,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import type { Scene } from '../../format/scene.js';
 import type { SpaceWarning } from '../../format/load-check.js';
+import { seatIssue } from '../../format/readiness.js';
 import type { HealthCheckId, ShowHealth } from './gear3d/show-health.js';
 import './show-health.css';
 
@@ -37,6 +38,8 @@ export interface PlanCheckRow {
   name?: string;
   text: string;
   ids: number[];
+  /** Show opens this step, for a row about the whole plan. */
+  step?: 'seating';
   x?: number;
   y?: number;
   fix?: { label: string; run: 'fix-show' } | { label: string; run: 'set-height'; ids: number[]; heightUnits: number };
@@ -53,8 +56,13 @@ const HEALTH_TAG: Record<HealthCheckId, string> = {
 };
 
 /** Health issues and space warnings as one list, the ones with a fix first within each kind. */
-export function planCheckRows(health: ShowHealth | null, warnings: SpaceWarning[]): PlanCheckRow[] {
+export function planCheckRows(health: ShowHealth | null, warnings: SpaceWarning[], seats = 0, expected?: number): PlanCheckRow[] {
   const rows: PlanCheckRow[] = [];
+  // A plan with no seats yet is unfinished, not wrong.
+  const seating = seats > 0 ? seatIssue(seats, expected) : null;
+  if (seating) {
+    rows.push({ key: seating.id, tag: 'Seats', text: `${seats.toLocaleString()} seats for ${expected!.toLocaleString()} people`, ids: [], step: 'seating' });
+  }
   warnings.forEach((warning, index) => {
     rows.push({
       key: `w-${warning.kind}-${warning.ids.join('-')}-${index}`,
@@ -95,7 +103,7 @@ export interface PlanCheck {
 }
 
 /** Both checks, re-read a moment after the plan settles. */
-export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWarning[]): PlanCheck {
+export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWarning[], seats = 0, expected?: number): PlanCheck {
   const [health, setHealth] = useState<ShowHealth | null>(null);
 
   useEffect(() => {
@@ -115,7 +123,7 @@ export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWar
     };
   }, [scene]);
 
-  const rows = useMemo(() => planCheckRows(health, warnings), [health, warnings]);
+  const rows = useMemo(() => planCheckRows(health, warnings, seats, expected), [health, warnings, seats, expected]);
   return { ready: !!health || warnings.length > 0, rows, health };
 }
 

@@ -17,11 +17,15 @@ import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSi
 import { FT, IN, Kit } from './kit.js';
 import { modelKind } from '../gear-models.js';
 import { PIPE_BATTEN, isFlownPipe, pipeValanceFt } from '../../../inventory/flown-pipe.js';
+import { showGear } from '../../../gear/show-gear.js';
+import { POWER_DISTRO_400 } from '../../../inventory/power-distro.js';
+import { smallGear, smallGearHeight, type SmallGearKind } from '../../../format/small-gear.js';
 import { buildModel } from './models3d.js';
+import { buildSmallGear } from './props.js';
 
 const DEG = Math.PI / 180;
 
-export type GearKind = Category | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
+export type GearKind = Category | SmallGearKind | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
 
 
 /** Building columns and posts in old Room Viewer plans (not column speakers). */
@@ -49,8 +53,6 @@ const LOUNGE = /\bsofa\b|\bcouch\b|love\s*seat|\bsettee\b|\blounge\b|\bclub\s*ch
 const TRIANGLE = /\btriang(le|ular)\b|\bpie\b|\bwedge\s*deck\b/i;
 /** Floor coverings: they lie flat on the floor or deck, they are not boxes. */
 const FLOOR_COVER = /\b(carpet|rug|runner|marley|turf)\b(?!\s*(kicker|tape|cleaner|covers?)\b)/i;
-/** Hard surrounds and fascia panels (a "White DSM Hardset Surround"). */
-const FASCIA = /\bsurround\b|\bfascia\b|\bhard\s*-?\s*set\b/i;
 /** A PAR or uplight stands on the floor unless its name puts it on a stand. */
 const ON_STAND = /\b(stand|tripod|on pole)\b/i;
 
@@ -98,9 +100,12 @@ export function gearKind(name: string): GearKind {
   if (isFlownPipe(name)) return 'truss';
   // "White Wrap 2' Skirt" reads as a table skirt to the classifier; a truss is still a truss.
   if (TRUSS_WRAP.test(name) && /\btruss\b/i.test(name) && !/\btower|\bbase\b|\bupright|\btree\b|\bgoal\s*post/i.test(name)) return 'truss';
-  // A DSM surround or stage fascia is the panel that hides the monitors, not
-  // a monitor: drawn as a plain panel in its own colour.
-  if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
+  // Show gear faces where it is drawn, like a rack; a forklift is no truss lift.
+  if (showGear(name)) return 'rack';
+  // Before the gear they are named after: a DSM surround is not a monitor and
+  // an SB15m case is not a sub.
+  const small = smallGear(name);
+  if (small) return small;
   if (CONFIDENCE.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
@@ -109,7 +114,7 @@ export function gearKind(name: string): GearKind {
   if (LINE_ARRAY.test(name) || COLUMN_SPEAKER.test(name)) return 'speaker';
   if (STAGE_BOX.test(name)) return 'stage-box';
   if (MIC_STAND.test(name)) return 'mic-stand';
-  if (RACK.test(name) || SWITCHER.test(name)) return 'rack';
+  if (RACK.test(name) || SWITCHER.test(name) || POWER_DISTRO_400.test(name)) return 'rack';
   // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
   const model = modelKind(name);
   if (model) return model;
@@ -119,7 +124,7 @@ export function gearKind(name: string): GearKind {
 
 /** True when the kind looks the same however it is turned about y. */
 export function isRound(kind: GearKind, w: number, d: number): boolean {
-  return kind === 'table-round' || (kind === 'generic' && Math.abs(w - d) < 0.02);
+  return kind === 'table-round' || kind === 'stanchion' || (kind === 'generic' && Math.abs(w - d) < 0.02);
 }
 
 /** Builds the model for one item. Returns false when nothing should be drawn. */
@@ -137,6 +142,11 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
   // are elevation drawings placed on the plan, not gear on the floor; windows
   // and outlets are drawn on the walls in plan only.
   if (isPlanOnlySymbol(name)) return false;
+  const small = smallGear(name);
+  if (small) {
+    buildSmallGear(k, small, name, w, d, smallGearHeight(small, name) * IN, input.ceiling);
+    return true;
+  }
   // Named models with a look of their own (gear-models.ts): SB15m, MAC Aura PXL, QL5, URSA...
   if (buildModel(k, { name, kind, w, d, hung: input.hung, tilt: input.tilt, mounted: input.mounted })) return true;
   switch (kind) {

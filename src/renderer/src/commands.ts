@@ -107,6 +107,21 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc || c.workspace === 'gear',
   },
   {
+    id: 'plan.rename',
+    title: 'Rename plan…',
+    section: 'Plan',
+    keywords: ['name', 'file', 'title'],
+    when: (c) => c.hasDoc,
+  },
+  {
+    id: 'plan.close',
+    title: 'Close plan',
+    subtitle: 'Back to Home, or to the next open plan',
+    section: 'Plan',
+    keywords: ['home', 'exit', 'quit', 'done'],
+    when: (c) => c.hasDoc,
+  },
+  {
     id: 'plan.fix-show',
     title: 'Fix this show…',
     section: 'Plan',
@@ -942,8 +957,6 @@ export const EXTRA_SHORTCUTS: Array<{
   section: CommandDef['section'];
 }> = [
   { keys: ['S'], title: 'Toggle snap', section: 'Tool' },
-  { keys: ['['], title: 'Rotate 90° left', section: 'Edit' },
-  { keys: [']'], title: 'Rotate 90° right', section: 'Edit' },
   { keys: ['Arrow keys'], title: 'Nudge selection', section: 'Edit' },
   { keys: ['⌘C'], title: 'Copy items between plan tabs', section: 'Edit' },
   { keys: ['⌘V'], title: 'Paste copied plan items', section: 'Edit' },

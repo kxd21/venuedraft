@@ -37,6 +37,8 @@ const LAUNCH_TIMEOUT_MS = 90_000;
 const CHECKS = [
   { id: 'commands', script: 'command-run.mjs', what: 'command catalogue resolves and dispatches' },
   { id: 'usability', script: 'ui-stress-usability.mjs', what: 'whole-app usability and responsiveness' },
+  { id: 'overlaps', script: 'ui-overlaps.mjs', what: 'no bar, panel or label covers another, in any view or window size' },
+  { id: 'keyboard', script: 'ui-keyboard.mjs', what: 'dialogs and menus hold the keyboard and give it back' },
   { id: 'contrast', script: 'ui-stress-contrast.mjs', what: 'WCAG contrast across themes and surfaces' },
 ];
 

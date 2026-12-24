@@ -16,7 +16,7 @@ import {
   IconStar,
   IconSun,
 } from './icons.js';
-import { SnappySlider } from './SnappySlider.js';
+import { SnappySlider, shownAmount } from './SnappySlider.js';
 import { AiAssistantSettings } from './AiAssistantSettings.js';
 import { ControlSurfaceSettings } from './ControlSurfaceSettings.js';
 import { Select } from './ui/Select.js';
@@ -151,12 +151,13 @@ const APP_DEFAULTS: SettingsAppPreferences = {
   appearance: 'system',
   density: 'comfortable',
   showTooltips: true,
-  railOpen: true,
-  inspectorOpen: true,
-  toolDockOpen: true,
+  railOpen: false,
+  inspectorOpen: false,
+  toolDockOpen: false,
   toolDockCompact: false,
   toolDockSide: 'left',
   uiScale: 'auto',
+  graphics: 'auto',
 };
 
 interface Props {
@@ -370,7 +371,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
   /** The setting the search just jumped to; it is scrolled to and highlighted. */
   const [found, setFound] = useState<{ id: string; at: number } | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const panelRef = useRef<HTMLElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const queryRef = useRef('');
   queryRef.current = query;
   /*
@@ -439,6 +440,8 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
     panelRef.current?.scrollTo({ top: 0 });
   };
 
+  /** What Restore defaults replaced, until Settings closes. */
+  const [beforeRestore, setBeforeRestore] = useState<{ level: 'plan' | 'app'; settings: Partial<Settings>; app?: SettingsAppPreferences } | null>(null);
   const saveSequence = useRef(0);
   const saveTimer = useRef<number | null>(null);
 
@@ -534,11 +537,37 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
   const drawing = settings.drawing;
   const colors: DefaultColors = { ...COLOR_DEFAULTS, ...(settings.colors ?? {}) };
   const snapLabel = SNAP_STEPS.find(([value]) => value === drawing.snapStep)?.[1] ?? 'Custom';
+  // Steps are kept in tenths of an inch; people read inches or centimeters.
+  const lengthUnit = drawing.units === 'metric' ? { perUnit: 10 / 2.54, suffix: ' cm' } : { perUnit: 10, suffix: ' in' };
+  const spokenLength = (value: number) =>
+    (drawing.units === 'metric' ? undefined : SNAP_STEPS.find(([step]) => step === value)?.[1]) ??
+    (value === 0 ? 'Off' : `${shownAmount(value, 1, lengthUnit.perUnit)}${lengthUnit.suffix}`);
   const page = settingsPage(section);
   const searching = query.trim().length > 0;
 
-  const restorePlan = () => void patch(PLAN_DEFAULTS);
+  // Restoring resets every page of a group at once, so the same button takes it back.
+  const undoRestore = beforeRestore?.level === page.level ? beforeRestore : null;
+  const restorePlan = () => {
+    if (undoRestore) {
+      setBeforeRestore(null);
+      void patch(undoRestore.settings);
+      return;
+    }
+    setBeforeRestore({ level: 'plan', settings: { print: settings.print, dxf: settings.dxf, drawing: settings.drawing, colors } });
+    void patch(PLAN_DEFAULTS);
+  };
   const restoreApp = () => {
+    if (undoRestore) {
+      setBeforeRestore(null);
+      if (undoRestore.app) patchApp(undoRestore.app);
+      void patch(undoRestore.settings);
+      return;
+    }
+    setBeforeRestore({
+      level: 'app',
+      settings: { app: settings.app, catalog: settings.catalog, inventory: settings.inventory },
+      app: { ...appPreferences, graphics: appPreferences.graphics ?? 'auto' },
+    });
     patchApp(APP_DEFAULTS);
     void patch({
       app: { checkOnLaunch: true },
@@ -702,10 +731,12 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   max={FOOT * 5}
                   step={10}
                   compact
+                  perUnit={lengthUnit.perUnit}
+                  suffix={lengthUnit.suffix}
                   value={drawing.snapStep}
                   config={{
                     snappingThreshold: 8,
-                    labelFormatter: (value) => SNAP_STEPS.find(([step]) => step === value)?.[1] ?? `${value}`,
+                    labelFormatter: spokenLength,
                   }}
                   onChange={(next) => applyLocal({ drawing: { ...drawing, snapStep: next } })}
                   onChangeEnd={(next) => void patch({ drawing: { ...drawing, snapStep: next } })}
@@ -721,10 +752,12 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   max={FOOT * 5}
                   step={10}
                   compact
+                  perUnit={lengthUnit.perUnit}
+                  suffix={lengthUnit.suffix}
                   value={drawing.nudgeStep}
                   config={{
                     snappingThreshold: 8,
-                    labelFormatter: (value) => SNAP_STEPS.find(([step]) => step === value)?.[1] ?? `${value}`,
+                    labelFormatter: spokenLength,
                   }}
                   onChange={(next) => applyLocal({ drawing: { ...drawing, nudgeStep: next } })}
                   onChangeEnd={(next) => void patch({ drawing: { ...drawing, nudgeStep: next } })}
@@ -740,11 +773,12 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   max={FOOT}
                   step={1}
                   compact
+                  perUnit={lengthUnit.perUnit}
+                  suffix={lengthUnit.suffix}
                   value={drawing.fineNudgeStep}
                   config={{
                     snappingThreshold: 4,
-                    labelFormatter: (value) =>
-                      SNAP_STEPS.find(([step]) => step === value)?.[1] ?? (value === 1 ? '1″' : `${value}`),
+                    labelFormatter: spokenLength,
                   }}
                   onChange={(next) => applyLocal({ drawing: { ...drawing, fineNudgeStep: next } })}
                   onChangeEnd={(next) => void patch({ drawing: { ...drawing, fineNudgeStep: next } })}
@@ -1049,7 +1083,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
         aria-labelledby="settings-title"
         onClick={(event) => event.stopPropagation()}
       >
-        <header className="settings-header">
+        <div className="settings-header">
           <span>
             <small>VenueDraft preferences</small>
             <strong id="settings-title">Settings</strong>
@@ -1064,7 +1098,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
           <button type="button" className="sheet-header-close" onClick={onClose} aria-label="Close settings">
             <IconClose size={14} />
           </button>
-        </header>
+        </div>
 
         <div className="settings-body settings-body-expanded">
           <nav className="settings-nav settings-primary-nav settings-sections-nav" aria-label="Settings sections">
@@ -1077,7 +1111,10 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                 value={query}
                 placeholder="Search settings"
                 aria-label="Search settings"
-                aria-controls="settings-search-results"
+                role="combobox"
+                aria-autocomplete="list"
+                aria-expanded={searching && results.length > 0}
+                aria-controls={searching && results.length > 0 ? 'settings-search-results' : undefined}
                 aria-activedescendant={searching && results[activeResult] ? `settings-result-${results[activeResult].entry.id}` : undefined}
                 aria-keyshortcuts="Meta+F Control+F"
                 onChange={(event) => {
@@ -1100,13 +1137,13 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
             </div>
 
             {searching ? (
+              results.length === 0 ? (
+                <p className="settings-results-empty" role="status">
+                  Nothing matches “{query.trim()}”. Try a word like snap, color, print or theme.
+                </p>
+              ) : (
               <div className="settings-results" id="settings-search-results" role="listbox" aria-label="Matching settings">
-                {results.length === 0 ? (
-                  <p className="settings-results-empty">
-                    Nothing matches “{query.trim()}”. Try a word like snap, color, print or theme.
-                  </p>
-                ) : (
-                  results.map((result, index) => (
+                {results.map((result, index) => (
                     <button
                       key={result.entry.id}
                       id={`settings-result-${result.entry.id}`}
@@ -1120,9 +1157,9 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                       <strong>{result.entry.label}</strong>
                       <small>{result.page.level === 'plan' ? 'Plan' : 'App'} · {result.page.label}</small>
                     </button>
-                  ))
-                )}
+                  ))}
               </div>
+              )
             ) : (
               <div className="settings-sections">
                 <p className="settings-nav-group">Plan</p>
@@ -1133,25 +1170,25 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
             )}
           </nav>
 
-          <main ref={panelRef} className="settings-panel settings-panel-expanded" aria-label={page.label}>
+          <div ref={panelRef} className="settings-panel settings-panel-expanded" role="group" aria-label={page.label}>
             <div className="settings-level-heading settings-section-heading">
               <span>
                 <strong>{page.label}</strong>
                 <span className="settings-section-desc">{page.hint}</span>
               </span>
               <button type="button" onClick={page.level === 'plan' ? restorePlan : restoreApp}>
-                {page.level === 'plan' ? 'Restore plan defaults' : 'Restore app defaults'}
+                {undoRestore ? 'Undo restore' : page.level === 'plan' ? 'Restore plan defaults' : 'Restore app defaults'}
               </button>
             </div>
             <hr className="settings-section-rule" />
             {sectionBody}
-          </main>
+          </div>
         </div>
 
-        <footer className="sheet-actions settings-footer">
+        <div className="sheet-actions settings-footer">
           <span>Changes save automatically</span>
           <button className="btn-primary" onClick={onClose}>Done</button>
-        </footer>
+        </div>
       </section>
     </div>
   );

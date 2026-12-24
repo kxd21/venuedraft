@@ -7,7 +7,7 @@ import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
 import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
 import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
-import { NO_INSETS, shellInsets } from './shell/insets.js';
+import { NO_INSETS, SHELL_EDGE, SHELL_LEFT, shellInsets } from './shell/insets.js';
 import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
@@ -43,6 +43,8 @@ import {
   DOCK_SIDES,
   groupAt,
   groupOf,
+  COLUMN_WIDTH,
+  columnsFit,
   inspectorWidthFor,
   isDefaultPanelLayout,
   isPaneShowing,
@@ -212,6 +214,10 @@ import WallEditToolbar from './WallEditToolbar.js';
 import SheetHeader from './SheetHeader.js';
 import CreateDialog from './CreateDialog.js';
 import type { ShowBrief } from '../../format/show-brief.js';
+import { isPlanFile, plainError, planTitle } from './plan-title.js';
+import RecoveryPanel from './RecoveryPanel.js';
+import RenamePlanDialog from './RenamePlanDialog.js';
+import { isRestoringFocus } from './ui/dialog-focus.js';
 import PlanContextMenu, { type PlanMenuEntry, type PlanMenuItem } from './PlanContextMenu.js';
 import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItemEditor.js';
 import BackgroundLayerPanel from './BackgroundLayerPanel.js';
@@ -257,9 +263,10 @@ import {
 import type { CustomRoomPrefs } from './custom-room.js';
 import type { GearList, GearTotals } from '../../gear/model.js';
 import type { GroundplanApi } from '../../preload/index.js';
+import type { ViewSpot } from './view-spot.js';
 import { formatViewAngle, normalizeDegrees, nudgeForView, settleTwist } from './view-rotation.js';
 import { Select } from './ui/Select.js';
-import { FileRow } from './ui/FileRow.js';
+import { FileRow, REVEAL_LABEL } from './ui/FileRow.js';
 import { worldZ as walkWorldZ, planY as walkPlanY, M as walkMetres } from './gear3d/frame.js';
 import { seatControl } from './seat-control.js';
 import { findSavedView, parseSavedView } from '../../format/saved-views.js';
@@ -287,14 +294,6 @@ interface LayerListItem {
 }
 
 /** Small type glyph for a row in the Layers tree, from its readable kind. */
-/**
- * A plan's name as people read it: no file extension and no "VD." prefix.
- * The prefix stays in the file name on disk; it is noise in the title bar.
- */
-function planTitle(name: string): string {
-  return name.replace(/\.(vd|rv4|rs4|se4|ds4|rsd)$/i, '').replace(/^(VD\.)+/i, '').trim() || name;
-}
-
 function layerItemIcon(kind: string) {
   const k = kind.toLowerCase();
   if (k.includes('text') || k.includes('label')) return <IconText size={12} />;
@@ -840,6 +839,8 @@ export function App() {
     }
   });
   const [fitToken, setFitToken] = useState(0);
+  /** The part of the plan being worked on, carried between Top and 3D. */
+  const viewSpot = useRef<ViewSpot | null>(null);
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
   /**
@@ -1110,7 +1111,12 @@ export function App() {
   );
 
   const handleAppFocus = useCallback(
-    (event: ReactFocusEvent<HTMLElement>) => showHoverTipFor(event.target),
+    (event: ReactFocusEvent<HTMLElement>) => {
+      // Only for people moving by keyboard. A click focuses its button too, and
+      // the tip would then sit on top of the menu that click opened.
+      if (isRestoringFocus() || !(event.target instanceof Element) || !event.target.matches(':focus-visible')) return;
+      showHoverTipFor(event.target);
+    },
     [showHoverTipFor],
   );
 
@@ -1301,6 +1307,12 @@ export function App() {
    * between launches; `setInspectorTab` brings a panel to the front of
    * whichever column holds it.
    */
+  const [viewportWidth, setViewportWidth] = useState(window.innerWidth);
+  useEffect(() => {
+    const onResize = () => setViewportWidth(window.innerWidth);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
   const [panelLayout, setPanelLayout] = useState<PanelLayout>(() => loadPanelLayout(window.localStorage));
   useEffect(() => {
     try {
@@ -1422,7 +1434,7 @@ export function App() {
    * the options bar, so here the card keeps showing the selection instead of
    * repeating the prompt a third time.
    */
-  const inspectorShowsTool = tool.tool.kind !== 'select' && tool.tool.kind !== 'span' && tool.tool.kind !== 'path';
+  const inspectorShowsTool = tool.tool.kind !== 'select' && tool.tool.kind !== 'span' && tool.tool.kind !== 'path' && tool.tool.kind !== 'stamp';
   const armedGearDescription =
     tool.tool.kind === 'stamp' && tool.tool.stamp.what === 'gear' ? tool.tool.stamp.description : null;
   const [annotationDraft, setAnnotationDraft] = useState('');
@@ -1732,7 +1744,7 @@ export function App() {
           selected && !state.folders.some((folder) => folder.id === selected) ? null : selected,
         );
       })
-      .catch((err) => setError(err instanceof Error ? err.message : String(err)));
+      .catch((err) => notify(err instanceof Error ? err.message : String(err)));
   }, []);
 
   useEffect(refreshPlanFolders, [refreshPlanFolders]);
@@ -1838,6 +1850,7 @@ export function App() {
     setBackgroundOpen(false);
     // A newly opened plan starts the right way up.
     turnView(0);
+    viewSpot.current = null;
     if (autoFitOnOpen) setFitToken((t) => t + 1);
 
     // Where the plan lands. A tab you already had open keeps the mode you left
@@ -1872,6 +1885,9 @@ export function App() {
   const nativeDialogGeneration = useRef(0);
   const NATIVE_DIALOG_BUSY_MS = 8_000;
 
+  /** Set further down, once the recovery actions exist. */
+  const offerRecoveryRef = useRef<(path: string) => Promise<void>>(async () => undefined);
+
   const load = useCallback(
     async (path: string): Promise<boolean> => {
       if (!(await commitTextEditingRef.current(false))) return false;
@@ -1895,13 +1911,14 @@ export function App() {
         if (result && 'scene' in result) {
           adopt(result as Doc);
           refreshRecent();
+          void offerRecoveryRef.current((result as Doc).path);
           return true;
         } else if (result && 'reason' in (result as object)) {
           setError(String((result as { reason?: string }).reason ?? 'Could not open that plan.'));
         }
       } catch (err) {
         if (generation !== loadGeneration.current) return false;
-        setError(err instanceof Error ? err.message : String(err));
+        notify(err instanceof Error ? err.message : String(err));
       } finally {
         window.clearTimeout(releaseBusy);
         if (generation === loadGeneration.current) {
@@ -1933,12 +1950,13 @@ export function App() {
       if (result && 'scene' in result) {
         adopt(result as Doc);
         refreshRecent();
+        void offerRecoveryRef.current((result as Doc).path);
       } else if (result && 'reason' in (result as object)) {
         setError(String((result as { reason?: string }).reason ?? 'Could not open that plan.'));
       }
     } catch (err) {
       if (generation !== nativeDialogGeneration.current) return;
-      setError(err instanceof Error ? err.message : String(err));
+      notify(err instanceof Error ? err.message : String(err));
     } finally {
       window.clearTimeout(releaseBusy);
       if (generation === nativeDialogGeneration.current) {
@@ -1972,7 +1990,7 @@ export function App() {
       enterMode('place');
     } catch (err) {
       if (generation !== nativeDialogGeneration.current) return;
-      setError(err instanceof Error ? err.message : String(err));
+      notify(err instanceof Error ? err.message : String(err));
     } finally {
       window.clearTimeout(releaseBusy);
       if (generation === nativeDialogGeneration.current) {
@@ -2154,7 +2172,7 @@ export function App() {
   const notify = useCallback((message: string) => {
     if (!message) return;
     if (errorTimer.current != null) window.clearTimeout(errorTimer.current);
-    setError(message);
+    setError(plainError(message));
     errorTimer.current = window.setTimeout(() => {
       setError(null);
       errorTimer.current = null;
@@ -2193,6 +2211,26 @@ export function App() {
       api.revealInFolder(path).catch((error) => notify(error instanceof Error ? error.message : String(error)));
     },
     [notify],
+  );
+  /** The plan being renamed, while the Rename box is up. */
+  const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
+  const askRename = useCallback((path: string, name: string) => setRenaming({ path, name }), []);
+  const renamePlan = useCallback(
+    async (path: string, name: string): Promise<string | null> => {
+      const reply = await api.renamePlan(path, name);
+      if (!reply.ok || !reply.path) return plainError(reply.reason ?? 'That plan could not be renamed');
+      const to = reply.path;
+      const file = to.split(/[\\/]/).pop() ?? name;
+      setPlanTabs((current) => current.map((tab) => (tab.path === path ? { ...tab, path: to, name: file } : tab)));
+      setActivePlanPath((current) => (current === path ? to : current));
+      if (reply.doc) setDoc(reply.doc as Doc);
+      refreshRecent();
+      refreshPlanFolders();
+      if (folder) void api.listDirectory(folder).then(setEntries).catch(() => undefined);
+      showStatus(`Renamed to ${planTitle(file)}`);
+      return null;
+    },
+    [folder, refreshPlanFolders, refreshRecent, showStatus],
   );
   const forgetRecent = useCallback(
     (path: string) => {
@@ -3025,12 +3063,12 @@ export function App() {
         if (!recovered) return;
         if (recovered.kind === 'plan') {
           adopt(recovered.doc as Doc);
-          showStatus(`Recovered unsaved plan “${entry.displayName}”`);
+          showStatus('Brought back the unsaved changes. Save to keep them.');
         } else {
           setGear(recovered.gear);
           setGearIndex(0);
           showWorkspace('gear');
-          showStatus(`Recovered unsaved gear work “${entry.displayName}”`);
+          showStatus('Brought back the unsaved gear list. Save to keep it.');
         }
         refreshRecoveries();
       } catch (err) {
@@ -3043,13 +3081,34 @@ export function App() {
     [adopt, notify, refreshRecoveries, showStatus, showWorkspace],
   );
 
+  /*
+   * A plan whose last changes were never saved must say so when it opens:
+   * otherwise the older file looks current, and the first new edit replaces
+   * the only copy of the lost work.
+   */
+  offerRecoveryRef.current = async (path: string) => {
+    const waiting = (await api.recoveryList().catch(() => [])).find(
+      (entry) => entry.kind === 'plan' && entry.sourcePath === path,
+    );
+    if (!waiting) return;
+    const updatedAt = Date.parse(waiting.updatedAt);
+    const accepted = await api.confirm({
+      title: 'Unsaved work',
+      message: `Bring back the unsaved changes to “${planTitle(waiting.displayName)}”?`,
+      detail: `VenueDraft closed before they were saved${Number.isFinite(updatedAt) ? ` (${formatRecentTime(updatedAt).toLowerCase()})` : ''}. The saved file stays as it is until you save.`,
+      confirmLabel: 'Bring back',
+      cancelLabel: 'Use the saved plan',
+    });
+    if (accepted === true) await openRecovery(waiting);
+  };
+
   const dismissRecovery = useCallback(
     async (entry: RecoveryEntry) => {
       const approved = await api.confirm({
-        title: 'Discard recovered work',
-        message: `Discard the recovered ${entry.kind} “${entry.displayName}”?`,
-        detail: 'This removes the unsaved recovery copy and cannot be undone. Any previously saved file is unchanged.',
-        confirmLabel: 'Discard Recovery',
+        title: 'Discard unsaved work',
+        message: `Discard the unsaved work in “${planTitle(entry.displayName)}”?`,
+        detail: 'This cannot be undone. The saved file is not changed.',
+        confirmLabel: 'Discard',
         danger: true,
       });
       if (approved !== true) return;
@@ -3057,7 +3116,7 @@ export function App() {
         const reply = await api.recoveryDismiss(entry.id);
         if (reply.ok) {
           refreshRecoveries();
-          showStatus('Discarded recovery copy');
+          showStatus('Discarded the unsaved work');
         } else if (reply.reason) {
           notify(reply.reason);
         }
@@ -4091,7 +4150,7 @@ export function App() {
         if (!reply.ok && !reply.cancelled && reply.reason) notify(reply.reason);
         return reply.ok;
       } catch (err) {
-        setError(err instanceof Error ? err.message : String(err));
+        notify(err instanceof Error ? err.message : String(err));
         return false;
       }
     },
@@ -6297,6 +6356,17 @@ export function App() {
   // Tab hides every panel, F presents, Esc comes back. Tab only does this when
   // nothing in the interface has keyboard focus (the canvas or the page), so
   // keyboard users can still Tab through controls inside panels and dialogs.
+  // Tab hides the panels for someone working with the mouse. Someone who gets
+  // around with Tab must be able to leave the plan with it.
+  const pointerLed = useRef(false);
+  useEffect(() => {
+    const onPointer = () => {
+      pointerLed.current = true;
+    };
+    window.addEventListener('pointerdown', onPointer, true);
+    return () => window.removeEventListener('pointerdown', onPointer, true);
+  }, []);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (!doc || view !== 'plan') return;
@@ -6321,8 +6391,15 @@ export function App() {
         setChrome('normal');
         return;
       }
-      if (e.key === 'Tab' && !e.shiftKey && onCanvasOrPage) {
+      if (e.key === 'Tab' && (e.shiftKey || !onCanvasOrPage || (chrome === 'normal' && !pointerLed.current))) {
+        // Moving by keyboard: Tab goes to the next control, as everywhere.
+        pointerLed.current = false;
+        return;
+      }
+      if (e.key === 'Tab') {
         e.preventDefault();
+        // One Tab hides, the next brings them back, and after that Tab moves on.
+        if (chrome !== 'normal') pointerLed.current = false;
         setChrome((current) => (current === 'normal' ? 'hidden' : 'normal'));
         return;
       }
@@ -6698,7 +6775,11 @@ export function App() {
   /** Overloads and 3D clashes, rechecked shortly after each edit. */
   const [spaceWarnings, setSpaceWarnings] = useState<Awaited<ReturnType<GroundplanApi['spaceWarnings']>>>([]);
   const spaceWarningsOpen = step === 'check' && workTab === 'step' && rightPanel;
-  const planCheck = usePlanCheck(doc?.scene, spaceWarnings);
+  const furnitureCounts = useMemo(
+    () => countFurniture(doc?.scene.inventory ?? []),
+    [doc?.scene.inventory],
+  );
+  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance);
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);
@@ -6748,10 +6829,6 @@ export function App() {
     [notify, showStatus],
   );
 
-  const furnitureCounts = useMemo(
-    () => countFurniture(doc?.scene.inventory ?? []),
-    [doc?.scene.inventory],
-  );
 
   /**
    * What the Setup checklist reports, READ OFF THE DRAWING.
@@ -7205,13 +7282,8 @@ export function App() {
     setToolbarMenu((open) => {
       if (open?.kind === kind) return null;
       const rect = button.getBoundingClientRect();
-      // From the button's left edge; the menu flips up or left where it would
-      // run off the window (the bottom bar, the right edge).
-      return {
-        kind,
-        at: { x: Math.round(rect.left), y: Math.round(rect.bottom + 6 > window.innerHeight - 120 ? rect.top - 6 : rect.bottom + 6) },
-        anchor: button,
-      };
+      // The menu stands beside its button, above or below (menu-place.ts).
+      return { kind, at: { x: rect.left, y: rect.bottom }, anchor: button };
     });
   };
 
@@ -7601,6 +7673,8 @@ export function App() {
         ? ([
             { id: 'save', label: 'Save', shortcut: hint('plan.save'), disabled: !doc.editable, onSelect: () => runCommand('plan.save') },
             { id: 'save-as', label: 'Save as…', shortcut: hint('plan.save-as'), onSelect: () => runCommand('plan.save-as') },
+            { id: 'rename', label: 'Rename…', onSelect: () => runCommand('plan.rename') },
+            { id: 'reveal', label: REVEAL_LABEL, onSelect: () => revealPath(doc.path) },
             {
               id: 'export',
               label: 'Export',
@@ -7640,6 +7714,7 @@ export function App() {
                 ],
               };
             }),
+            { id: 'close', label: 'Close plan', onSelect: () => runCommand('plan.close') },
             { id: 'sep-file', separator: true },
           ] as PlanMenuEntry[])
         : []),
@@ -7648,7 +7723,7 @@ export function App() {
       { id: 'recent', label: 'Recent plans…', disabled: busy, onSelect: () => setOpenPlanChooserOpen(true) },
       { id: 'open-folder', label: 'Open folder…', shortcut: hint('plan.open-folder'), disabled: busy, onSelect: () => openFolder() },
       { id: 'import-pdf', label: 'Build from a PDF…', disabled: busy, onSelect: () => runCommand('plan.import-pdf') },
-      { id: 'open-beside', label: 'Open a plan beside this one…', shortcut: hint('window.open-beside'), disabled: busy, onSelect: () => runCommand('window.open-beside') },
+      { id: 'open-beside', label: 'Open beside this one…', shortcut: hint('window.open-beside'), disabled: busy, onSelect: () => runCommand('window.open-beside') },
       ...(onPlan
         ? ([
             { id: 'sep-tidy', separator: true },
@@ -8034,13 +8109,17 @@ export function App() {
   const quickbarVisible = textEditingId != null || wallEditLive || selectedIds.length > 0;
 
   /** The plan runs edge to edge; this is how much the bars and panels cover. */
-  const rightWidth = Math.min(Math.max(dockWidth, inspectorWidthFor(panelLayout)), Math.round(window.innerWidth * 0.62));
+  // Side-by-side columns stack where they would leave the plan a sliver, and a
+  // step has one column, so it takes the width of one.
+  const stackColumns = !columnsFit(panelLayout, viewportWidth - (leftShown && chrome === 'normal' ? SHELL_EDGE + SHELL_LEFT : 0));
+  const columnsWidth = stackColumns || workTab === 'step' ? COLUMN_WIDTH : inspectorWidthFor(panelLayout);
+  const rightWidth = Math.min(Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, columnsWidth), Math.round(viewportWidth * 0.62));
   const cableDockShown = cableMode && planDock && chrome === 'normal' && !seatFullBleed;
   const insets = useMemo(
     () =>
       shellInsets({
         dock: cableDockShown ? cableDockHeight : 0,
-        clear: chrome === 'present' || seatFullBleed || (!planDock && !refineRoomOpen),
+        clear: chrome === 'present' || (!planDock && !refineRoomOpen),
         leftOpen: leftShown && chrome === 'normal',
         // Whatever sits on the right now: the block, or a wider panel over it.
         rightWidth:
@@ -8406,6 +8485,12 @@ export function App() {
           if (view === 'gear') void saveGear(true);
           else void save(true);
           return;
+        case 'plan.rename':
+          if (doc) askRename(doc.path, doc.name);
+          return;
+        case 'plan.close':
+          if (doc) void closePlanTab(doc.path);
+          return;
         case 'plan.fix-show':
           if (view === 'plan') void fixShow();
           return;
@@ -8557,6 +8642,8 @@ export function App() {
           setChrome((current) => (current === 'normal' ? 'hidden' : 'normal'));
           return;
         case 'view.present':
+          // Presenting is for looking, so an item on the pointer is put down first.
+          if (chrome !== 'present' && tool.tool.kind === 'stamp') finishPlacement();
           setChrome((current) => (current === 'present' ? 'normal' : 'present'));
           return;
         case 'view.panels-reset':
@@ -8849,6 +8936,9 @@ export function App() {
       addFloorLink,
       selectedIds,
       jumpToItems,
+      chrome,
+      tool.tool.kind,
+      finishPlacement,
     ],
   );
   runCommandRef.current = runCommand;
@@ -8967,7 +9057,7 @@ export function App() {
             if (reply.newPlan) adopt(reply.doc as Doc, 'canvas');
             else setDoc(reply.doc as Doc);
           }
-          await api.pdfAgentReply(request.id, { ok: reply.ok, reason: reply.reason, result: reply.result });
+          await api.pdfAgentReply(request.id, { ok: reply.ok, reason: reply.reason, result: reply.result, imagePng: reply.imagePng });
         } catch (error) {
           await api.pdfAgentReply(request.id, {
             ok: false,
@@ -9105,7 +9195,19 @@ export function App() {
       case 'view.camera': {
         // Plan3DView listens for this; it is only mounted in the 3D view.
         if (planView !== '3d') throw new Error('the 3D view is not showing; call set_view with mode "3d" first');
-        window.dispatchEvent(new CustomEvent(PLAN_3D_CAMERA_EVENT, { detail: args }));
+        await new Promise<void>((resolve) => {
+          // 3D loads the first time it opens, so ask until it answers. A
+          // picture then waits for the room to be drawn; aiming alone does not.
+          const detail: Record<string, unknown> = { ...args, onDrawn: args.peek === true ? resolve : undefined };
+          const started = Date.now();
+          const ask = () => {
+            window.dispatchEvent(new CustomEvent(PLAN_3D_CAMERA_EVENT, { detail }));
+            if (detail.heard && args.peek !== true) resolve();
+            else if (!detail.heard && Date.now() - started < 12000) window.setTimeout(ask, 120);
+          };
+          ask();
+          window.setTimeout(resolve, 15000);
+        });
         return { mode: planView, present: chrome === 'present' };
       }
       case 'settings.reload':
@@ -9424,10 +9526,15 @@ export function App() {
         throw new Error(`the window does not know "${op}"`);
     }
   };
+  const agentDocWaiting = useRef<{ doc: Doc; opened: boolean } | null>(null);
+  const showAgentDocRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     return api.onAgentUiRequest(({ id, op, args }) => {
       void (async () => {
         try {
+          // On screen before the assistant's next question: a picture asked for
+          // right after an edit showed the plan as it was before it.
+          showAgentDocRef.current();
           const result = await agentUiRef.current(op, args ?? {});
           api.agentUiReply(id, { ok: true, result });
         } catch (error) {
@@ -9439,21 +9546,37 @@ export function App() {
 
   // The user's own AI assistant (Settings → AI assistants) drew something. The
   // main process already applied it through the normal edit path; show it.
+  // A busy assistant edits faster than a big plan redraws, so edits that came
+  // in while the window was drawing are skipped for the newest.
   useEffect(() => {
-    return api.onAgentDoc(({ doc: next, opened }) => {
-      if (!next) return;
-      // On screen before the assistant's next call: a picture asked for right
-      // after an edit showed the plan as it was before it.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const show = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const waiting = agentDocWaiting.current;
+      agentDocWaiting.current = null;
+      if (!waiting) return;
       flushSync(() => {
-        if (opened) {
-          adopt(next as Doc);
+        if (waiting.opened) {
+          adopt(waiting.doc);
           return;
         }
-        setDoc(next as Doc);
+        // An edit of the user's own may have been drawn while this one waited.
+        setDoc((now) => (now && now.path === waiting.doc.path && now.revision > waiting.doc.revision ? now : waiting.doc));
         setSelectedIds([]);
         setSelection(null);
       });
+    };
+    showAgentDocRef.current = show;
+    const stop = api.onAgentDoc(({ doc: next, opened }) => {
+      if (!next) return;
+      agentDocWaiting.current = { doc: next as Doc, opened: opened || !!agentDocWaiting.current?.opened };
+      timer ??= setTimeout(show, 0);
     });
+    return () => {
+      stop();
+      show();
+    };
   }, [adopt]);
 
   useEffect(() => {
@@ -9479,6 +9602,7 @@ export function App() {
       aria-busy={busy}
       onPointerOver={handleAppPointerOver}
       onPointerOut={handleAppPointerOut}
+      onPointerDownCapture={clearHoverTip}
       onFocusCapture={handleAppFocus}
       onBlurCapture={handleAppBlur}
     >
@@ -9618,7 +9742,7 @@ export function App() {
              * used to end there; persisting it here is what makes the seat
              * count checkable for the rest of the plan's life.
              */
-            if (options.brief) void saveShowBrief(options.brief);
+            const briefSaved = options.brief ? saveShowBrief(options.brief) : Promise.resolve();
             setStartNewRoomOutline(options.startRoomOutline);
             setAwaitingRoomOutline(options.startRoomOutline);
             if (options.traceImage) {
@@ -9659,7 +9783,10 @@ export function App() {
               // completed work with a list of that work — so the drawing is
               // what you land on, and the status line says what happened.
               showStatus('Room ready. Adding the best-fit layout…', 4200);
-              void applyShowKit(options.applyKitId, { quiet: true, assumeOpen: true });
+              // After the brief, never beside it: whichever reply lands last is
+              // the plan on screen, and the brief's has no seats in it.
+              const kitId = options.applyKitId;
+              void briefSaved.finally(() => applyShowKit(kitId, { quiet: true, assumeOpen: true }));
             } else {
               // No kit: the room is empty and Setup is a real next step.
               openCreateDialog();
@@ -9668,6 +9795,14 @@ export function App() {
             setFitToken((t) => t + 1);
             refreshRecent();
           }}
+        />
+      )}
+
+      {renaming && (
+        <RenamePlanDialog
+          name={renaming.name}
+          onRename={(name) => renamePlan(renaming.path, name)}
+          onClose={() => setRenaming(null)}
         />
       )}
 
@@ -9695,6 +9830,10 @@ export function App() {
           }}
           onRevealPath={revealPath}
           onForgetPath={forgetRecent}
+          onRenamePath={(path, name) => {
+            setOpenPlanChooserOpen(false);
+            askRename(path, name);
+          }}
         />
       )}
 
@@ -9977,9 +10116,11 @@ export function App() {
             if (change.showTooltips != null) setShowTooltips(change.showTooltips);
             // Settings toggles a panel by asking for its mode, so a preference
             // cannot put the workspace into a shape the mode strip can't reach.
-            if (change.railOpen != null) enterMode(change.railOpen ? 'place' : 'canvas');
-            if (change.inspectorOpen != null) enterMode(change.inspectorOpen ? 'inspect' : 'canvas');
-            if (change.toolDockOpen != null) enterMode(change.toolDockOpen ? 'draw' : 'canvas');
+            // Only one is open at a time, so they are read together: a closed one
+            // must not shut the one that was asked for.
+            if (change.railOpen != null || change.inspectorOpen != null || change.toolDockOpen != null) {
+              enterMode(change.railOpen ? 'place' : change.inspectorOpen ? 'inspect' : change.toolDockOpen ? 'draw' : 'canvas');
+            }
             if (change.toolDockCompact != null) setToolDockCompact(change.toolDockCompact);
             if (change.toolDockSide) setToolDockSide(change.toolDockSide);
           }}
@@ -10095,14 +10236,14 @@ export function App() {
               <button
                 type="button"
                 className={`rs-name${toolbarMenu?.kind === 'plan' ? ' is-on' : ''}`}
-                aria-label={`Plan menu: ${titleText}`}
+                aria-label={planTabs.length > 1 && view === 'plan' ? `${titleText}, ${planTabs.length} plans open, plan menu` : `${titleText}, plan menu`}
                 aria-haspopup="menu"
                 aria-expanded={toolbarMenu?.kind === 'plan'}
                 data-tooltip="Save, open and switch plans"
                 onClick={(event) => toggleToolbarMenu('plan', event.currentTarget)}
               >
                 <strong>{titleText}</strong>
-                {planTabs.length > 1 && view === 'plan' && <span className="rs-name-count num">{planTabs.length}</span>}
+                {planTabs.length > 1 && view === 'plan' && <span className="rs-name-count num" aria-hidden="true">{planTabs.length}</span>}
                 <IconChevronDown size={11} />
               </button>
             )}
@@ -10207,7 +10348,7 @@ export function App() {
             <button
               type="button"
               className={`rs-icon gp-guide-launcher${guideSeen ? '' : ' has-dot'}${toolbarMenu?.kind === 'app' ? ' is-on' : ''}`}
-              aria-label="Menu"
+              aria-label={guideSeen ? 'Menu' : 'Menu, new: take the tour'}
               aria-haspopup="menu"
               aria-expanded={toolbarMenu?.kind === 'app'}
               data-tooltip="Settings, your AI, help and tours"
@@ -10218,7 +10359,7 @@ export function App() {
           </div>
         </div>
         {(doc || view !== 'plan') && (
-          <div className="rs-options-row">
+          <div className={`rs-options-row${viewportWidth - canvasInsets.right < 700 ? ' is-tight' : ''}`}>
             {view === 'plan' && quickbarVisible ? (
               <div className="toolbar rs-context">
             {(
@@ -10324,18 +10465,18 @@ export function App() {
                 <span className="object-tools-caption" aria-hidden>Turn</span>
                 <button
                   className="icon-btn"
-                  onClick={() => void rotateSelection(-90)}
+                  onClick={(event) => void rotateSelection(event.shiftKey ? -15 : -90)}
                   disabled={!doc?.editable || !selectedIds.length}
-                  data-tooltip="Turn left 90° ([)"
+                  data-tooltip="Turn left 90° ([). Shift-click: 15°"
                   aria-label="Rotate anticlockwise"
                 >
                   <IconRotateLeft />
                 </button>
                 <button
                   className="icon-btn"
-                  onClick={() => void rotateSelection(90)}
+                  onClick={(event) => void rotateSelection(event.shiftKey ? 15 : 90)}
                   disabled={!doc?.editable || !selectedIds.length}
-                  data-tooltip="Turn right 90° (])"
+                  data-tooltip="Turn right 90° (]). Shift-click: 15°"
                   aria-label="Rotate clockwise"
                 >
                   <IconRotateRight />
@@ -10588,8 +10729,6 @@ export function App() {
             ) : view === 'plan' && tool.tool.kind === 'stamp' ? (
               <div className="toolbar rs-context">
               <div className="tool-options rs-bar" role="group" aria-label="Placing">
-                <span className="tool-options-label">Item</span>
-                <span className="tool-options-chip">{toolBannerState?.emphasis ?? 'Item'}</span>
                 <span className="tool-options-label">Rotation</span>
                 <button
                   type="button"
@@ -10599,10 +10738,6 @@ export function App() {
                 >
                   {placeTurn}°
                 </button>
-                <label className="tool-options-check">
-                  <input type="checkbox" checked readOnly aria-label="Keep placing" />
-                  Keep placing
-                </label>
               </div>
               </div>
             ) : (
@@ -10631,7 +10766,7 @@ export function App() {
           refineRoomOpen ? ' is-refine-open' : ''
         }${planDock ? ' is-plan-dock' : ''}${planDock && !dockOpen ? ' is-dock-closed' : ''}${
           planDock && leftShown ? ' is-left-open' : ''
-        }${planDock && inspectorShown ? ' is-right-open' : ''}`}
+        }${planDock && inspectorShown ? ' is-right-open' : ''}${stackColumns ? ' is-columns-stacked' : ''}`}
         style={
           planDock
             ? ({
@@ -10665,7 +10800,7 @@ export function App() {
         )}
         {view === 'plan' && doc && (
           <div className="rs-bottom">
-          <div className="rs-view rs-bar" role="group" aria-label="View">
+          <div className="rs-view rs-bar" role="region" aria-label="View">
             <div ref={setZoomSlot} className="rs-view-slot" />
             <div className="rs-view-modes" role="radiogroup" aria-label="Top, front, side, or 3D view">
               {(['top', 'front', 'side', '3d'] as const).map((id) => (
@@ -10934,7 +11069,7 @@ export function App() {
               },
             ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
           />
-          <div className="rs-show rs-bar" role="group" aria-label="On the plan">
+          <div className="rs-show rs-bar" role="region" aria-label="On the plan">
             <button
               type="button"
               className={snapStep > 0 || objectSnap ? 'is-on' : ''}
@@ -10999,7 +11134,8 @@ export function App() {
         {view !== 'plan' && <div className="rs-bottom is-ask-only">{askBox}</div>}
         <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
           {planDock && (
-            <div className="panel-tabs" role="tablist" aria-label="Library">
+            <div className="panel-tabs-row">
+              <div className="panel-tabs" role="tablist" aria-label="Library">
               {(
                 [
                   ['gear', 'Gear', 'Your inventory and stock gear, by category'],
@@ -11033,6 +11169,7 @@ export function App() {
                   </button>
                 );
               })}
+              </div>
               <button
                 type="button"
                 className="panel-tabs-close"
@@ -11454,6 +11591,7 @@ export function App() {
                                 onReveal={plan.missing ? undefined : () => revealPath(plan.path)}
                                 actions={[
                                   { id: 'duplicate', label: 'Start from this (open a copy)', disabled: plan.missing, onSelect: () => duplicateRecent(plan.path) },
+                                  { id: 'rename', label: 'Rename…', disabled: plan.missing, onSelect: () => askRename(plan.path, plan.name) },
                                   {
                                     id: 'remove-from-folder',
                                     label: `Remove from ${selectedPlanFolder.name}`,
@@ -11527,7 +11665,10 @@ export function App() {
                           active={doc?.path === entry.path}
                           onOpen={() => void load(entry.path)}
                           onReveal={() => revealPath(entry.path)}
-                          actions={[{ id: 'duplicate', label: 'Start from this (open a copy)', onSelect: () => duplicateRecent(entry.path) }]}
+                          actions={[
+                            { id: 'duplicate', label: 'Start from this (open a copy)', onSelect: () => duplicateRecent(entry.path) },
+                            ...(isPlanFile(entry.extension) ? [{ id: 'rename', label: 'Rename…', onSelect: () => askRename(entry.path, entry.name) }] : []),
+                          ]}
                         />
                       </li>
                     ))}
@@ -11603,7 +11744,6 @@ export function App() {
                       onPlaceStock={armInsertLeaf}
                       armedInventoryId={armedInventoryId}
                       armedStockName={armedGearDescription}
-                      onStopPlacement={cancelPlacement}
                       onCreateItem={() => void openNewItemDialog()}
                       onManageInventory={() => setView('inventory')}
                       units={unitSystem}
@@ -11756,50 +11896,13 @@ export function App() {
                 </div>
               ) : (
                 <>
-                  {recoveries.length > 0 && (
-                    <section className="recovery-panel" aria-label="Recover unsaved work">
-                      <div className="section-title">
-                        <span>Recover unsaved work</span>
-                        <span className="num">{recoveries.length}</span>
-                      </div>
-                      <ul className="recovery-list">
-                        {recoveries.map((entry) => {
-                          const updatedAt = Date.parse(entry.updatedAt);
-                          return (
-                            <li className="recovery-item" key={entry.id} title={entry.sourcePath}>
-                              <IconWarning size={14} />
-                              <span className="recovery-copy">
-                                <strong>{entry.displayName}</strong>
-                                <span>
-                                  {entry.kind === 'plan' ? 'Plan' : 'Gear'} ·{' '}
-                                  {Number.isFinite(updatedAt) ? formatRecentTime(updatedAt) : 'Recovered work'} ·{' '}
-                                  {formatBytes(entry.byteLength)}
-                                </span>
-                              </span>
-                              <span className="recovery-actions">
-                                <button
-                                  className="btn-outline"
-                                  onClick={() => void openRecovery(entry)}
-                                  disabled={busy}
-                                  aria-label={`Open recovered ${entry.kind} ${entry.displayName}`}
-                                >
-                                  Open
-                                </button>
-                                <button
-                                  className="btn-danger"
-                                  onClick={() => void dismissRecovery(entry)}
-                                  disabled={busy}
-                                  aria-label={`Discard recovered ${entry.kind} ${entry.displayName}`}
-                                >
-                                  Dismiss
-                                </button>
-                              </span>
-                            </li>
-                          );
-                        })}
-                      </ul>
-                    </section>
-                  )}
+                  <RecoveryPanel
+                    entries={recoveries}
+                    busy={busy}
+                    when={formatRecentTime}
+                    onOpen={(entry) => void openRecovery(entry)}
+                    onDiscard={(entry) => void dismissRecovery(entry)}
+                  />
                   <section className="recent-panel" aria-label="Recent plans">
                     <div className="section-title">
                       <span>Recent plans</span>
@@ -11826,6 +11929,9 @@ export function App() {
                             onReveal={() => revealPath(entry.path)}
                             actions={[
                               { id: 'duplicate', label: 'Start from this (open a copy)', disabled: !!entry.unavailable, onSelect: () => duplicateRecent(entry.path) },
+                              ...(isPlanFile(entry.extension)
+                                ? [{ id: 'rename', label: 'Rename…', disabled: !!entry.unavailable, onSelect: () => askRename(entry.path, entry.name) }]
+                                : []),
                               { id: 'forget', label: 'Remove from recent plans', danger: true, onSelect: () => forgetRecent(entry.path) },
                             ]}
                           />
@@ -12129,6 +12235,12 @@ export function App() {
                   <Plan3DView
                     zoomSlot={zoomSlot}
                     insets={canvasInsets}
+                    spot={viewSpot}
+                    fitToken={fitToken}
+                    viewRotation={viewRotation}
+                    selectionBar={chrome === 'normal'}
+                    placing={tool.tool.kind === 'stamp'}
+                    lookOnly={chrome === 'present'}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
                     paper={paper}
@@ -12281,6 +12393,7 @@ export function App() {
               background={planBackground}
               sightlineMarkers={sightlineMarkers}
               fitToken={fitToken}
+              spot={viewSpot}
               zoomRequest={zoomRequest}
               focusRequest={focusRequest}
               viewRotation={viewRotation}
@@ -12675,6 +12788,15 @@ export function App() {
               folders={planFolders}
               askName={assistant.app ? shortAppName(assistant.app) : null}
               onAsk={askFrom}
+              unsaved={
+                <RecoveryPanel
+                  entries={recoveries}
+                  busy={busy}
+                  when={formatRecentTime}
+                  onOpen={(entry) => void openRecovery(entry)}
+                  onDiscard={(entry) => void dismissRecovery(entry)}
+                />
+              }
               onNewPlan={() => void openNewPlanDialog()}
               onOpenPlan={() => void openFile()}
               onOpenFolder={() => void openFolder()}
@@ -12683,6 +12805,7 @@ export function App() {
               onDuplicatePath={duplicateRecent}
               onRevealPath={revealPath}
               onForgetPath={forgetRecent}
+              onRenamePath={askRename}
               onOpenFolderWorkspace={(folderId) => {
                 if (folderId) setSelectedPlanFolderId(folderId);
                 setPlanFolderWorkspaceOpen(true);
@@ -13108,13 +13231,14 @@ export function App() {
           )}
           {toolBannerState && !bgCalibratePoints && !(doc && ((awaitingRoomOutline && !doc.hasRoom) || isPressed(tool, roomOutlineChoice))) && !(planView === '3d' && (isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice))) && (
             <div
-              className={`arming${tool.tool.kind === 'path' ? ' is-path' : ''}${
+              className={`arming${tool.tool.kind === 'path' ? ' is-path' : ''}${tool.tool.kind === 'stamp' ? ' is-placing' : ''}${
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure' ? ' is-measure' : ''
               }`}
               role="status"
               aria-live="polite"
             >
-              {toolBannerState.badge && (
+              {/* Placing says so in its own words under the name. */}
+              {toolBannerState.badge && tool.tool.kind !== 'stamp' && (
                 <span
                   className={`tool-state-badge ${
                     toolBannerState.badge.tone === 'temporary' ? 'is-temporary' : 'is-persistent'
@@ -13124,7 +13248,7 @@ export function App() {
                 </span>
               )}
               <span className="tool-state-message">
-                {toolBannerState.message}
+                {tool.tool.kind === 'stamp' ? null : toolBannerState.message}
                 {toolBannerState.emphasis && <strong>{toolBannerState.emphasis}</strong>}
                 {tool.tool.kind === 'span' && tool.tool.span.what === 'measure' && hasMeasurement(tool.readout) && (
                   <span className="tool-state-measure" data-testid="measure-total">
@@ -13136,7 +13260,7 @@ export function App() {
                 )}
                 {tool.tool.kind === 'stamp' && (
                   <small className="tool-state-hint">
-                    {placeTurn ? `Turned ${placeTurn}° · ` : ''}R turns 15° · [ ] 90°
+                    {placeTurn ? `Turned ${placeTurn}°` : 'Click to place'} · R turns 15° · [ ] 90°
                   </small>
                 )}
               </span>
@@ -13834,9 +13958,7 @@ export function App() {
                   <span className="inspector-context-marker" aria-hidden />
                   <span className="inspector-context-copy">
                     <strong>
-                      {tool.tool.kind === 'stamp'
-                        ? 'Placing'
-                        : tool.tool.kind === 'direct-select'
+                      {tool.tool.kind === 'direct-select'
                             ? 'Edit points active'
                           : tool.tool.kind === 'hand'
                             ? 'Hand tool active'
@@ -13847,11 +13969,7 @@ export function App() {
                               : 'Nothing selected'}
                     </strong>
                     <small>
-                      {tool.tool.kind === 'stamp'
-                        ? placeTurn
-                          ? `Click to place more, turned ${placeTurn}° · R turns 15° · [ ] 90°`
-                          : 'Click to place more · R turns 15° · [ ] 90° · drag a placed piece to adjust it'
-                        : tool.tool.kind === 'direct-select'
+                      {tool.tool.kind === 'direct-select'
                             ? selectedIds.length
                               ? 'Drag blue anchors on the plan or enter exact coordinates below'
                               : 'Select an item to reveal its anchors and Bézier handles'
@@ -13873,10 +13991,6 @@ export function App() {
                           setSelectedIds([]);
                           return;
                         }
-                        if (tool.tool.kind === 'stamp') {
-                          finishPlacement();
-                          return;
-                        }
                         // Leaving the path tool mid-outline must not drop the
                         // New Plan "save once the room exists" promise.
                         dispatchTool({ type: 'pick', choice: SELECT });
@@ -13885,9 +13999,7 @@ export function App() {
                     >
                       {!inspectorShowsTool
                         ? 'Clear'
-                        : tool.tool.kind === 'stamp'
-                          ? 'Done placing'
-                          : 'Done'}
+                        : 'Done'}
                     </button>
                   )}
                 </div>
@@ -13895,7 +14007,7 @@ export function App() {
               </div>
               {renderPaneColumns(
                 <StepPanel title={stepTitle} content={stepView}>
-                  {step === 'check' && <PlanCheckList check={planCheck} onShow={showPlanCheckRow} onFix={(row) => void fixPlanCheckRow(row)} />}
+                  {step === 'check' && <PlanCheckList check={planCheck} onShow={(row) => (row.step ? goToStep(row.step) : showPlanCheckRow(row))} onFix={(row) => void fixPlanCheckRow(row)} />}
                 </StepPanel>,
               )}
 
@@ -16284,10 +16396,10 @@ export function App() {
         {view === 'plan' && seatingClearances && (
           <>
             <span className="num" title="Clearances from the last seating preview or place">
-              Aisle C {formatLength(seatingClearances.centreAisle, unitSystem)} · S{' '}
-              {formatLength(seatingClearances.side, unitSystem)} · W{' '}
-              {formatLength(seatingClearances.wing, unitSystem)} · F{' '}
-              {formatLength(seatingClearances.front, unitSystem)} · R{' '}
+              Aisles: center {formatLength(seatingClearances.centreAisle, unitSystem)}, sides{' '}
+              {formatLength(seatingClearances.side, unitSystem)}, wings{' '}
+              {formatLength(seatingClearances.wing, unitSystem)}, front{' '}
+              {formatLength(seatingClearances.front, unitSystem)}, back{' '}
               {formatLength(seatingClearances.rear, unitSystem)}
             </span>
             <span className="status-sep" />

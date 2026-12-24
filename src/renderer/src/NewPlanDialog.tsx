@@ -27,6 +27,7 @@ import {
   type RoomModel,
 } from '../../format/room.js';
 import { formatArea, formatLength, parseLength, type UnitSystem } from '../../format/units.js';
+import { suggestQuickStartForGuests, type QuickStartSuggestion } from '../../format/quick-start.js';
 import { LAYOUT_TYPES, type ShowBrief } from '../../format/show-brief.js';
 import { IconDrawEllipse, IconDrawPolygon, IconDrawRect, IconPlus, IconRuler } from './icons.js';
 import type { CustomRoomAngleLock, CustomRoomPrefs } from './custom-room.js';
@@ -78,33 +79,6 @@ type RoomChoice = NewRoomShape | 'custom';
 type WallTreatment = 'straight' | 'curve';
 type NewPlanStep = 'start' | 'room' | 'review';
 
-/** Map a guest target to a quick-start room + kit. */
-export function suggestQuickStartForGuests(guests: number): {
-  width: number;
-  depth: number;
-  ceilingFt: number;
-  kitId: string;
-  label: string;
-} {
-  const n = Math.max(1, Math.floor(guests));
-  if (n <= 24) {
-    return { width: 20, depth: 16, ceilingFt: 10, kitId: 'bundled:boardroom-20', label: 'Boardroom' };
-  }
-  if (n <= 80) {
-    return { width: 30, depth: 20, ceilingFt: 12, kitId: 'bundled:boardroom-20', label: 'Meeting' };
-  }
-  if (n <= 160) {
-    return { width: 60, depth: 40, ceilingFt: 18, kitId: 'bundled:banquet-120', label: 'Ballroom' };
-  }
-  if (n <= 800) {
-    return { width: 200, depth: 120, ceilingFt: 40, kitId: 'bundled:arena-floor', label: 'Concert floor' };
-  }
-  // Rough Card Party density (~7 sq ft/person theatre).
-  const area = n * 7;
-  const depth = Math.max(80, Math.round(Math.sqrt(area / (200 / 120)) / 10) * 10);
-  const width = Math.max(120, Math.round(area / depth / 10) * 10);
-  return { width, depth, ceilingFt: 30, kitId: 'bundled:card-party', label: 'Large house' };
-}
 const QUICK_START: Array<{
   id: string;
   label: string;
@@ -120,7 +94,7 @@ const QUICK_START: Array<{
   {
     id: 'boardroom',
     label: 'Boardroom',
-    detail: "20' × 16' · seats about 20",
+    detail: "20' × 16' · seats 18",
     width: 20,
     depth: 16,
     ceilingFt: 10,
@@ -129,7 +103,7 @@ const QUICK_START: Array<{
   {
     id: 'meeting',
     label: 'Meeting',
-    detail: "30' × 20' · seats about 40",
+    detail: "30' × 20' · seats 18, with space around",
     width: 30,
     depth: 20,
     ceilingFt: 12,
@@ -138,7 +112,7 @@ const QUICK_START: Array<{
   {
     id: 'ballroom',
     label: 'Ballroom',
-    detail: "60' × 40' · seats about 120",
+    detail: "60' × 40' · seats 120",
     width: 60,
     depth: 40,
     ceilingFt: 18,
@@ -147,7 +121,7 @@ const QUICK_START: Array<{
   {
     id: 'concert',
     label: 'Concert floor',
-    detail: "200' × 120' · arena floor",
+    detail: "200' × 120' · seats 664",
     width: 200,
     depth: 120,
     ceilingFt: 40,
@@ -368,8 +342,12 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
   const [showVenue, setShowVenue] = useState('');
   const [showLayout, setShowLayout] = useState<ShowBrief['layoutType'] | ''>('');
   const [step, setStep] = useState<NewPlanStep>('start');
+  const guestCount = Math.floor(Number(guestTarget));
+  const suggestion = guestCount > 0 ? suggestQuickStartForGuests(guestCount) : null;
   const [startChoice, setStartChoice] = useState('ballroom');
   const [suggestedKitId, setSuggestedKitId] = useState<string | undefined>('bundled:banquet-120');
+  /** The room a headcount chose, while that is the choice. */
+  const [headcountPick, setHeadcountPick] = useState<QuickStartSuggestion | null>(null);
   const [layoutStart, setLayoutStart] = useState<'kit' | 'blank'>('kit');
   const [openBackgroundAfterCreate, setOpenBackgroundAfterCreate] = useState(false);
   /* Drawing a room yourself: an optional picture to trace over. */
@@ -399,14 +377,13 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
    * "Untitled plan" in the recent list helps nobody.
    */
   useEffect(() => {
-    setName((current) => {
-      if (current !== 'Untitled plan' && current !== nameFollowRef.current) return current;
-      const room = QUICK_START.find((item) => item.id === startChoice);
-      const next = showName.trim() || showVenue.trim() || (room && !room.custom && !room.sitePlan ? `${room.label} plan` : 'Untitled plan');
-      nameFollowRef.current = next;
-      return next;
-    });
-  }, [showName, showVenue, startChoice]);
+    const room = QUICK_START.find((item) => item.id === startChoice);
+    const label = headcountPick?.label ?? (room && !room.custom && !room.sitePlan ? room.label : null);
+    const next = showName.trim() || showVenue.trim() || (label ? `${label} plan` : 'Untitled plan');
+    const followed = nameFollowRef.current;
+    nameFollowRef.current = next;
+    setName((current) => (current === 'Untitled plan' || current === followed ? next : current));
+  }, [showName, showVenue, startChoice, headcountPick]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -418,6 +395,9 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [busy, onCancel]);
+
+  const suggestionOn =
+    !!headcountPick && headcountPick.kitId === suggestion?.kitId && headcountPick.width === suggestion.width;
 
   const parsed = {
     width: parseLength(width, units),
@@ -593,6 +573,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
     const ceilingHeight = item.ceilingFt && item.ceilingFt > 0 ? item.ceilingFt * FT : undefined;
     if (ceilingHeight) setCeiling(formatLength(ceilingHeight, units));
     setStartChoice(item.id);
+    setHeadcountPick(null);
     setSuggestedKitId(item.kitId);
     setLayoutStart(item.kitId ? 'kit' : 'blank');
     setOpenBackgroundAfterCreate(Boolean(item.sitePlan));
@@ -715,37 +696,32 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
               onChange={(e) => setGuestTarget(e.target.value)}
             />
           </label>
-          <button
-            type="button"
-            className="btn-solid"
-            disabled={busy || !(Number(guestTarget) > 0)}
-            onClick={() => {
-              const guests = Math.floor(Number(guestTarget));
-              if (!(guests > 0)) return;
-              const pick = suggestQuickStartForGuests(guests);
-              setStartChoice('headcount');
-              setSuggestedKitId(pick.kitId);
-              setLayoutStart('kit');
-              setOpenBackgroundAfterCreate(false);
-              setShape('rectangle');
-              setWallTreatment('straight');
-              setWidth(formatLength(pick.width * FT, units));
-              setDepth(formatLength(pick.depth * FT, units));
-              setCeiling(formatLength(pick.ceilingFt * FT, units));
-            }}
-          >
-            {Number(guestTarget) > 0
-              ? `Use recommendation for ${Number(guestTarget).toLocaleString()} people`
-              : 'Use recommendation'}
-          </button>
-          {Number(guestTarget) > 0 ? (
-            <p className="hint">
-              Suggests {suggestQuickStartForGuests(Number(guestTarget)).label} (
-              {suggestQuickStartForGuests(Number(guestTarget)).width}′ ×{' '}
-              {suggestQuickStartForGuests(Number(guestTarget)).depth}′) with matching kit. The
-              number is kept as the show's target, and the seat count is checked against it.
-            </p>
-          ) : null}
+          {suggestion && (
+            <button
+              type="button"
+              className={`new-plan-suggestion${suggestionOn ? ' is-on' : ''}`}
+              aria-pressed={suggestionOn}
+              disabled={busy}
+              onClick={() => {
+                setStartChoice('headcount');
+                setHeadcountPick(suggestion);
+                setSuggestedKitId(suggestion.kitId);
+                setLayoutStart('kit');
+                setOpenBackgroundAfterCreate(false);
+                setShape('rectangle');
+                setWallTreatment('straight');
+                setWidth(formatLength(suggestion.width * FT, units));
+                setDepth(formatLength(suggestion.depth * FT, units));
+                setCeiling(formatLength(suggestion.ceilingFt * FT, units));
+              }}
+            >
+              <strong>{suggestionOn ? '✓ ' : 'Use '}{suggestion.label}</strong>
+              <small>
+                {formatLength(suggestion.width * FT, units)} × {formatLength(suggestion.depth * FT, units)}
+                {' · '}seats {suggestion.seats.toLocaleString('en-US')}
+              </small>
+            </button>
+          )}
         </div>
         <details className="ds-more new-plan-brief-more">
           <summary>Show details <small>Optional. Add them now or later in Show Setup.</small></summary>
@@ -1308,7 +1284,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
               </div>
               <div>
                 <span className="new-plan-eyebrow">Room ready</span>
-                <h3>{customRoom ? (openBackgroundAfterCreate ? 'Site-plan trace' : 'Custom room outline') : QUICK_START.find((item) => item.id === startChoice && !item.custom && !item.sitePlan)?.label ?? SHAPES.find((item) => item.id === shape)?.label}</h3>
+                <h3>{customRoom ? (openBackgroundAfterCreate ? 'Site-plan trace' : 'Custom room outline') : headcountPick?.label ?? QUICK_START.find((item) => item.id === startChoice && !item.custom && !item.sitePlan)?.label ?? SHAPES.find((item) => item.id === shape)?.label}</h3>
                 <p>{customRoom
                     ? `${formatLength(parsed.width ?? 0, units)} × ${formatLength(parsed.depth ?? 0, units)} working area`
                     : shape === 'circle'

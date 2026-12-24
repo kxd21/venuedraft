@@ -214,7 +214,7 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
   const inventoryRole = new Map<string, 'table' | 'chair'>();
   const turns: Record<number, number> = {};
   /**
-   * Drawn lengths of pipes dressed with valance, so the gear check can count
+   * Drawn lengths of pipes and truss dressed with valance, so the gear check can count
    * the panels a pipe needs when its name gives no length. Only these: every
    * other item is counted by name alone.
    */
@@ -268,7 +268,7 @@ export function buildScene(doc: RVDocument, options: SceneOptions = {}): Scene {
         inventory.set(name, (inventory.get(name) ?? 0) + 1);
         const role = setRole.get(node.id);
         if (role && !inventoryRole.has(name)) inventoryRole.set(name, role);
-        if (/valen?ce|valance/i.test(name)) {
+        if (/valen?ce|valance|\btruss\b.*\bskirt\b/i.test(name)) {
           const b = node.bounds;
           const long = Math.max(Math.abs(b.right - b.left), Math.abs(b.bottom - b.top)) / UNITS_PER_FOOT;
           if (Number.isFinite(long) && long > 0) {

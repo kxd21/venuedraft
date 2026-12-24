@@ -647,8 +647,12 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
   padding: 0 18px;
-  background: var(--rm-soft);
   color: var(--rm-ink);
+}
+
+/* Tinted only while its card is open: the tint means "on" everywhere else. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go.is-on {
+  background: var(--rm-soft);
 }
 
 /* ------------------------------------------------------------ plan, panels */
@@ -1207,7 +1211,8 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud) {
-  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px);
+  /* 3D has no rulers but a bar of its own, which Plan3DView measures. */
+  top: calc(max(var(--in-t, 0px) + var(--rm-ruler), max(var(--in-t, 0px), 12px) + var(--own-t, 0px)) + 8px);
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
@@ -1246,8 +1251,10 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .canvas-mode-chips {
-  bottom: calc(var(--in-b, 0px) + 8px);
-  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
+  top: calc(max(var(--in-t, 0px), 12px) + var(--chip-t, 0px));
+  right: calc(max(var(--in-r, 0px), 2px) + 10px);
+  bottom: auto;
+  left: auto;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .floors-stack {
@@ -1716,6 +1723,11 @@
   padding-left: calc(92px / var(--page-zoom, 1) - var(--rm-edge-gap));
 }
 
+/* What the window's own buttons take at the left of the top row. */
+.app[data-platform='darwin']:not([data-fullscreen]) {
+  --lights: calc(80px / var(--page-zoom, 1));
+}
+
 .app[data-platform='darwin'].is-chrome-present .rs-strip {
   height: 28px;
 }
@@ -1823,7 +1835,7 @@
 }
 
 /* 3D: words on the top bar, like the options row, and one bar over the bottom. */
-:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top :is(.seat-toggle, .seat-outline, .seat-primary):not(.is-right) > svg:first-child {
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar :is(.seat-toggle, .seat-outline, .seat-primary):not(.is-right) > svg:first-child {
   display: none;
 }
 
@@ -1894,4 +1906,371 @@
 /* Red on the yellow recovery notice is hard to read; ink is not. */
 :is(.app, :root)[data-theme]:not(#vd) .recovery-panel .recovery-actions .btn-danger {
   color: var(--rm-ink);
+}
+
+/* Placing: the name on one line, however little room there is. */
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing {
+  width: max-content;
+  flex-wrap: wrap;
+}
+
+/* The buttons drop to a second row before the name gets too short to read. */
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message {
+  flex: 1 1 210px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message > :is(strong, small) {
+  display: block;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing button {
+  flex: none;
+}
+
+/* A narrow 3D view keeps the buttons and drops the words in front of them. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud[role='radiogroup'] > span:not(.plan-3d-sep) {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud button {
+  flex: none;
+  padding: 0 6px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud .plan-3d-sep {
+  flex: none;
+  margin: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-context > .tool-options .tool-options-label:first-child {
+  padding-left: 8px;
+}
+
+/* Pickers on the 3D bar match the buttons beside them. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud :is(select, .plan-3d-arrange) {
+  height: 32px;
+  border: 0;
+  border-radius: var(--rm-r);
+  background-color: var(--rm-tile);
+  color: var(--rm-ink);
+}
+
+/* Edit's tools sit in a row of their own, so the room bar has the full width
+   then; else it takes a second row rather than hide a button. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud:not(.plan-3d-edit, .plan-3d-nav) {
+  flex-wrap: wrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d:has(.plan-3d-edit.is-on) .plan-3d-hud:not(.plan-3d-edit, .plan-3d-nav) {
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
+}
+
+/* Bars over the plan's labels, and the AI note over the Edit row. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud {
+  z-index: 3;
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d-edit.is-on) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 78px) + 104px);
+}
+
+/* Little width beside the panel: the selection bar keeps every button and
+   drops the words, so Delete never runs off the end. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-options-row.is-tight :is(.object-tools-caption, .object-tools-text-btn > svg + span) {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-options-row.is-tight .object-tools-count {
+  flex: none;
+}
+
+@media (max-width: 1240px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field > span {
+    display: none;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field,
+  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
+    padding: 0 12px;
+  }
+}
+
+/* Presenting hides the steps, so the 3D bar stands beside the window's buttons
+   and stops before the Presenting note in the other corner. */
+:is(.app, :root)[data-theme]:not(#vd).is-chrome-present .seat-bar.is-top {
+  left: calc(12px + var(--lights, 0px));
+  max-width: calc(100% - 240px - var(--lights, 0px));
+}
+
+/* In a seat or on foot the side panels step away but the bars stay, so the
+   seat's and the walk's own controls stand over the bottom one. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d :is(.seat-bar.is-seated, .plan-3d-walk) {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 6px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seated) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 12px) + max(var(--own-b, 0px), 44px) + 14px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live {
+  max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 24px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-seated .seat-banner {
+  top: calc(max(var(--in-t, 0px), 12px) + var(--own-t, 0px) + 4px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-seat-editing .plan-3d-hud.plan-3d-edit.is-on {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 14px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seat-editing) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 64px);
+}
+
+/* Messages in 3D stand over whatever is lowest: the room bar, the Edit row, a
+   note, or the seat's bar. */
+.app[data-theme]:not(#vd) .stage:has(.plan-3d) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 58px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.plan-3d:not(.is-seated) :is(.plan-3d-edit, .seat-banner)) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 112px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.seat-bar.is-seated) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 14px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.plan-3d.is-seat-editing) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 64px);
+}
+
+.app[data-theme]:not(#vd):has(.plan-3d):has(.toast) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 170px);
+}
+
+/* Edit has its own row down there, so a note goes over it, and a message over both. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d:not(.is-seated):has(.plan-3d-edit.is-on) .seat-banner {
+  bottom: calc(var(--in-b, 0px) + 114px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.plan-3d:not(.is-seated)):has(.plan-3d-edit.is-on):has(.seat-banner) .toast {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 172px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .seat-bar.is-seated {
+  padding: 6px 8px;
+}
+
+/* The room fills the window from a seat, and the hint about clicking to select
+   is neither true nor readable over it. */
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seated) .statusbar {
+  visibility: hidden;
+}
+
+/* ---------------------------------------- click-through test, December 2026 */
+
+/* A dialog takes focus as a whole; the ring belongs on its controls. */
+:is(.app, :root)[data-theme]:not(#vd) [aria-modal='true']:focus {
+  outline: none;
+}
+
+/* Library tabs, with Close beside the tab list instead of posing as a tab. */
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-row > .panel-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-close {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--rm-r-sm);
+  background: none;
+  color: var(--rm-ink-3);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-close:hover {
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+/* Home: where you are typing shows, and lost work leads the page. */
+:is(.app, :root)[data-theme]:not(#vd) .welcome-ask:focus-within {
+  box-shadow: 0 0 0 2px var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content > .recovery-panel {
+  margin: 0 0 24px;
+  max-height: none;
+  border: 0;
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content .recovery-item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content .recovery-actions {
+  grid-column: 3;
+}
+
+/* New plan: the room a headcount asks for is a choice like the tiles above. */
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rm-r);
+  background: var(--ds-bg);
+  color: var(--rm-ink);
+  text-align: left;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion:hover:not(:disabled) {
+  background: var(--ds-muted);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion.is-on {
+  border-color: var(--ds-selection);
+  box-shadow: inset 0 0 0 1px var(--ds-selection);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion strong {
+  font-weight: 500;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion small {
+  color: var(--rm-ink-3);
+  font-size: 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-sheet {
+  width: min(400px, calc(100vw - 32px));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-body {
+  display: grid;
+  gap: 6px;
+  padding: 4px 22px 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-body input {
+  width: 100%;
+  height: 38px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-problem {
+  margin: 0;
+  color: var(--rm-bad);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 18px 22px 20px;
+}
+
+/* Words that were too pale to read. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-intent-card:not(.is-active) span {
+  color: var(--rm-ink-2);
+}
+
+.print-title-block small {
+  color: #5f5f5f;
+}
+
+/* Which filter and which order are on, not told by weight alone. */
+:is(.app, :root)[data-theme]:not(#vd) .inventory-readiness :is(.inventory-sort, .inventory-mount) button.is-on {
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+/* Small targets, 24px at least. */
+:is(.app, :root)[data-theme]:not(#vd) .space-calculator-actions > button {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
+}
+
+/* Settings sliders: nothing crosses the name, the number is never cut, and
+   blue stays for things that are on. */
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-thumb {
+  justify-content: flex-end;
+  padding-bottom: 2px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-thumb-square {
+  width: 3px;
+  height: 7px;
+  background: var(--rm-ink);
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-zero {
+  display: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-value {
+  width: auto;
+  gap: 4px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-input {
+  width: 6ch;
+}
+:is(.app, :root)[data-theme]:not(#vd) .snappy-slider-affix {
+  color: var(--rm-ink-2);
+}
+
+/* A long section name takes a second line instead of being cut. */
+:is(.app, :root)[data-theme]:not(#vd) .settings-tab-label {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  line-height: 1.25;
+}
+
+/* Said while a dialog is open: above it, at the top, where it covers no button.
+   It used to sit behind the dialog's dimming, too blurred to read. */
+.app[data-theme]:not(#vd):has([aria-modal='true']) .stage.stage.stage.stage .toast {
+  position: fixed;
+  z-index: 200;
+  top: 10px;
+  right: auto;
+  bottom: auto;
+  left: 50%;
+}
+
+/* Build plan from PDF. */
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import:has(.pdf-import-empty) {
+  height: auto;
+}
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import-empty {
+  min-height: 300px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import-canvas:focus-visible {
+  outline: 2px solid var(--rm-ink);
+  outline-offset: 3px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .pdf-import-field input[type='range'] {
+  accent-color: var(--rm-ink);
 }
