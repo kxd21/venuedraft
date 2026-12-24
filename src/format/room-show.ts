@@ -203,8 +203,8 @@ function pixelsOf(
     return { pixels: [columns * like.pixelsWide, rows * like.pixelsHigh], pixelsFrom: 'guess' };
   }
   const high = geo.height > 0 && width > 0 ? Math.round((1920 * geo.height) / width / 2) * 2 : 1080;
-  // A 16:9 picture less its thin frame is still 1080 lines.
-  return { pixels: [1920, Math.abs(high - 1080) <= 32 ? 1080 : Math.max(2, high)], pixelsFrom: 'guess' };
+  // A 16:9 picture less its frame is still 1080 lines.
+  return { pixels: [1920, Math.abs(high - 1080) <= 60 ? 1080 : Math.max(2, high)], pixelsFrom: 'guess' };
 }
 
 /** A wall drawn as several pieces side by side: each knows only its own pixels. */

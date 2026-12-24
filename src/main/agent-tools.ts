@@ -65,6 +65,8 @@ import { assumedWords, isPixels, type RoomScreen, type RoomShow } from '../forma
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
 import { showGear } from '../gear/show-gear.js';
+import { displayStand } from '../format/display-stand.js';
+import { standDisplay } from '../renderer/src/elevation-profiles.js';
 import { gearModel } from '../renderer/src/gear-models.js';
 import { PHONE_LENS_MM, STANDING_EYE_FT, describePose, lensFovDeg, photoCameraPose, type PhotoLook } from '../renderer/src/photo-camera.js';
 
@@ -639,7 +641,19 @@ export function spatialItems(session: Session): SpatialItem[] {
   const out: SpatialItem[] = [];
   // Items on an upper floor stand that much higher, so they never clash with the floor below.
   const base = floorMembership(session)?.base;
-  for (const item of placedItems(session.loaded.document)) {
+  const placed = placedItems(session.loaded.document);
+  const decks = placed.filter((item) => classify(item.name).category === 'riser');
+  /** A display's height counts to its picture, so its top is the picture's, not a whole stand above that. */
+  const topOf = (item: (typeof placed)[number]): number => {
+    if (item.elevation <= 0 || standDisplay(item.name) !== 'flat-panel') return item.top;
+    const floor = base?.get(item.nodeId) ?? 0;
+    const deck = Math.max(0, ...decks
+      .filter((d) => (base?.get(d.nodeId) ?? 0) === floor && Math.abs(d.x - item.x) < d.width / 2 && Math.abs(d.y - item.y) < d.depth / 2)
+      .map((d) => d.top));
+    const held = displayStand(item.name, 'flat-panel', item.elevation, deck);
+    return held.base + held.bottom > item.elevation ? item.top : Math.min(item.top, item.elevation + (Math.max(item.width, item.depth) * 9) / 16);
+  };
+  for (const item of placed) {
     const node = session.index.byId.get(item.nodeId);
     const box = node ? worldAabb(node) : null;
     if (!box) continue;
@@ -653,7 +667,7 @@ export function spatialItems(session: Session): SpatialItem[] {
       maxX: box.maxX,
       maxY: box.maxY,
       bottom: item.elevation + (base?.get(item.nodeId) ?? 0),
-      top: Math.max(item.top, item.elevation) + (base?.get(item.nodeId) ?? 0),
+      top: Math.max(topOf(item), item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
       corners: node ? turnedCorners(node, box) : undefined,
       sets: item.sets,
