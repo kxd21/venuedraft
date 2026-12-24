@@ -8,7 +8,7 @@
 import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 
 import { ROOM_SHOW_FILE, ROOM_SHOW_FORMAT, type RoomAppStatus } from '../format/room-show.js';
 
@@ -32,7 +32,7 @@ const run: Run = (command, args) =>
 const bundleOf = (program: string): string | null => /^(\/.*\.app)\/Contents\/MacOS\/[^/]+$/.exec(program)?.[1] ?? null;
 
 async function infoOf(app: string, exec: Run): Promise<{ app: string; build: number; version: string } | null> {
-  const read = async (key: string) => (await exec('/usr/bin/plutil', ['-extract', key, 'raw', join(app, 'Contents', 'Info.plist')])).stdout.trim();
+  const read = async (key: string) => (await exec('/usr/bin/plutil', ['-extract', key, 'raw', posix.join(app, 'Contents', 'Info.plist')])).stdout.trim();
   if ((await read('CFBundleIdentifier')) !== BUNDLE_ID) return null;
   return { app, build: Number.parseInt(await read('CFBundleVersion'), 10) || 0, version: await read('CFBundleShortVersionString') };
 }
@@ -52,8 +52,8 @@ export async function findRoomApp(home: string, platform: NodeJS.Platform = proc
   if (!best) {
     const listed = (await exec('/usr/bin/mdfind', [`kMDItemCFBundleIdentifier == '${BUNDLE_ID}'`])).stdout.split('\n').map((line) => line.trim());
     // Its updater keeps the previous and the next copy in its support folder.
-    const own = join(home, 'Library', 'Application Support', 'Room App');
-    const installed = [...listed.filter((path) => path && !path.startsWith(`${own}/`)), '/Applications/Room App.app', join(home, 'Applications', 'Room App.app')];
+    const own = posix.join(home, 'Library', 'Application Support', 'Room App');
+    const installed = [...listed.filter((path) => path && !path.startsWith(`${own}/`)), '/Applications/Room App.app', posix.join(home, 'Applications', 'Room App.app')];
     best = await newest(installed);
   }
   if (!best) return { state: 'none' };
@@ -61,7 +61,7 @@ export async function findRoomApp(home: string, platform: NodeJS.Platform = proc
 }
 
 export async function openInRoomApp(app: string, folder: string, exec: Run = run): Promise<boolean> {
-  return (await exec('/usr/bin/open', ['-a', app, join(folder, ROOM_SHOW_FILE)])).ok;
+  return (await exec('/usr/bin/open', ['-a', app, posix.join(folder, ROOM_SHOW_FILE)])).ok;
 }
 
 /**

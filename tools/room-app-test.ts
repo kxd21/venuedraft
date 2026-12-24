@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, posix } from 'node:path';
 
 import { findRoomApp, openInRoomApp, roomAppFolder, type Run } from '../src/main/room-app.js';
 
@@ -31,7 +31,7 @@ function mac(copies: Record<string, Copy>, running: string[], listed: string[]) 
     if (command.endsWith('/ps')) return { ok: true, stdout: running.map((line) => `${line}\n`).join('') };
     if (command.endsWith('/mdfind')) return { ok: true, stdout: listed.join('\n') };
     if (command.endsWith('/plutil')) {
-      const copy = copies[dirname(dirname(args[3]!))];
+      const copy = copies[posix.dirname(posix.dirname(args[3]!))];
       if (!copy) return { ok: false, stdout: '' };
       const value = { CFBundleIdentifier: copy.id ?? 'local.roomapp.mac', CFBundleVersion: copy.build, CFBundleShortVersionString: copy.version }[args[1]!];
       return { ok: true, stdout: `${value}\n` };
