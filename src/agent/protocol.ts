@@ -1284,9 +1284,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'export_room_app',
     description:
       "Write the show folder the Room App opens (it plays live video on the plan's screens in a 3D room): show.json with every " +
-      'LED wall, projection screen and monitor (its place, size and pixels) and room.glb, the 3D room. No dialog; path is the ' +
-      'full path of the folder to write. Call it with preview: true first: it lists the screens and writes nothing. pixelsFrom ' +
-      '"guess" means the plan does not know the pixels, so ask the user or read their spec sheet and give them in screens. ' +
+      'LED wall, projection screen and monitor (its place, size and pixels) and room.glb, the 3D room. No dialog. Give path, the ' +
+      'full path of the folder to write, or open: true to send it to the Room App on this Mac and open it there (what Present ' +
+      'does; needs Room App 0.3 or newer, and changes the show the user sees there, so do it when they ask). Call it with preview: true first: it lists the screens and writes nothing. pixelsFrom ' +
+      '"guess" means the plan does not know the pixels, so ask the user or read their spec sheet and give them in screens ' +
+      '(final: false when they are a stand-in). stretchedPercent means the wall is not the shape of its pixels: check both. ' +
       'Desk monitors start left out. The show and its screens keep their ids when they are renamed or moved, so exporting again ' +
       'updates the same show. A copy of the plan (save_plan with a path) is a new show there.',
     inputSchema: {
@@ -1303,10 +1305,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               screen: { type: 'string', description: 'Its id or name from the preview' },
               objectId: { type: 'number', description: 'Or the id of the item on the plan' },
               pixels: { type: 'array', items: { type: 'number' }, description: '[wide, high]; kept with the plan' },
+              final: { type: 'boolean', description: 'false: these pixels are not final, and the Room App says so; true: they are' },
               include: { type: 'boolean' },
             },
           },
         },
+        open: { type: 'boolean', description: 'true: open it in the Room App instead of writing to path' },
         room3d: { type: 'boolean', description: 'false: leave out room.glb' },
         stageEnd: { type: 'string', enum: ['top', 'bottom', 'left', 'right'], description: 'Side of the plan the stage is at, if the preview has it wrong' },
       },

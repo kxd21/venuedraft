@@ -80,8 +80,8 @@ import { ElevationCanvas, type ElevationItem } from './ElevationCanvas.js';
 import { chairFrontFromOutline } from '../../format/footprint.js';
 import CrewPacketDialog from './CrewPacketDialog.js';
 import RoomAppDialog from './RoomAppDialog.js';
-import { draftRoomApp, finishRoomApp, type RoomAppPlan } from './room-app.js';
-import { applyChoices, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
+import { draftRoomApp, finishRoomApp, openPlanInRoomApp, type RoomAppPlan } from './room-app.js';
+import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
@@ -1452,6 +1452,19 @@ export function App() {
   const [crewPacketOpen, setCrewPacketOpen] = useState(false);
   const [roomAppOpen, setRoomAppOpen] = useState(false);
   const [roomAppBusy, setRoomAppBusy] = useState(false);
+  /** Whether the Room App is here to present in. Looked up again on return, since it may have just been installed. */
+  const [roomApp, setRoomApp] = useState<RoomAppStatus>({ state: 'none' });
+  const openingRoomApp = useRef(false);
+  useEffect(() => {
+    const look = () =>
+      void api
+        .roomAppStatus()
+        .then((next) => setRoomApp((current) => (current.state === next.state && current.version === next.version ? current : next)))
+        .catch(() => undefined);
+    look();
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, []);
   const [crewPacketBusy, setCrewPacketBusy] = useState(false);
   const [crewPacketCables, setCrewPacketCables] = useState(0);
   const [templatesOpen, setTemplatesOpen] = useState(false);
@@ -4762,6 +4775,28 @@ export function App() {
     [doc, roomCeilingHeight, hidden3dIds, multiFloor, floorsInfo],
   );
 
+  /** Sends the show to the Room App; the first time, the window asks about its pixels. */
+  const openInRoomApp = async () => {
+    if (!roomAppPlan || openingRoomApp.current) return;
+    if (roomApp.state !== 'ready') return setRoomAppOpen(true);
+    openingRoomApp.current = true;
+    showStatus('Opening in the Room App…', 60_000);
+    try {
+      const sent = await openPlanInRoomApp(roomAppPlan);
+      if (!sent) setRoomAppOpen(true);
+      showStatus(sent ? 'Opened in the Room App' : 'Check the pixels, then open it', 4000);
+    } catch (err) {
+      showStatus('', 1);
+      notify((err instanceof Error ? err.message : String(err)).replace(/^Error invoking remote method '[^']*': (Error: )?/, ''));
+    } finally {
+      openingRoomApp.current = false;
+    }
+  };
+
+  // Commands run from callbacks made before the plan last changed.
+  const openInRoomAppRef = useRef(openInRoomApp);
+  openInRoomAppRef.current = openInRoomApp;
+
   const loadPaperworkCompany = async () => {
     const value = (await api.settingsGet().catch(() => null)) as { print?: { company?: string } } | null;
     return value?.print?.company ?? '';
@@ -6403,7 +6438,7 @@ export function App() {
         setChrome((current) => (current === 'normal' ? 'hidden' : 'normal'));
         return;
       }
-      if (e.key.toLowerCase() === 'f' && !e.shiftKey && onCanvasOrPage) {
+      if (e.key.toLowerCase() === 'f' && !e.shiftKey && (onCanvasOrPage || target.closest('.rs-modes'))) {
         e.preventDefault();
         setChrome((current) => (current === 'present' ? 'normal' : 'present'));
       }
@@ -7615,7 +7650,10 @@ export function App() {
     { id: 'sep-chrome', separator: true },
     { id: 'panel-layout', label: 'Panel layout', submenu: panelLayoutMenuItems() },
     { id: 'panels', label: 'Hide panels', shortcut: hint('view.panels'), onSelect: () => runCommand('view.panels') },
-    { id: 'present', label: 'Present', shortcut: hint('view.present'), onSelect: () => runCommand('view.present') },
+    ...(roomApp.state === 'ready'
+      ? [{ id: 'present-room-app', label: 'Present in Room App', onSelect: () => runCommand('plan.room-app-open') }]
+      : []),
+    { id: 'present', label: roomApp.state === 'ready' ? 'Present here' : 'Present', shortcut: hint('view.present'), onSelect: () => runCommand('view.present') },
   ];
 
   /**
@@ -7683,6 +7721,9 @@ export function App() {
                 { id: 'crew-packet', label: 'Crew packet…', onSelect: () => runCommand('plan.crew-packet') },
                 { id: 'pull-sheet-pdf', label: 'Pull sheet PDF…', onSelect: () => runCommand('plan.pull-sheet-pdf') },
                 { id: 'dxf', label: 'DXF for CAD…', shortcut: hint('plan.export-dxf'), onSelect: () => runCommand('plan.export-dxf') },
+                ...(roomApp.state === 'ready'
+                  ? [{ id: 'room-app-open', label: 'Open in Room App', onSelect: () => runCommand('plan.room-app-open') }]
+                  : []),
                 { id: 'room-app', label: 'Room App…', onSelect: () => runCommand('plan.room-app') },
                 { id: 'svg', label: 'SVG…', shortcut: hint('plan.export-svg'), onSelect: () => runCommand('plan.export-svg') },
               ],
@@ -8380,8 +8421,9 @@ export function App() {
       workspace: view,
       welcome: welcomeMode,
       shellMode,
+      roomApp: roomApp.state === 'ready',
     }),
-    [doc, view, welcomeMode, shellMode],
+    [doc, view, welcomeMode, shellMode, roomApp],
   );
 
   // Tell a Stream Deck which page fits what is on screen: the item page while
@@ -8508,6 +8550,9 @@ export function App() {
           return;
         case 'plan.room-app':
           if (view === 'plan' && doc) setRoomAppOpen(true);
+          return;
+        case 'plan.room-app-open':
+          if (view === 'plan' && doc) void openInRoomAppRef.current();
           return;
         case 'plan.pull-sheet-pdf':
           if (view === 'plan' && doc) void savePullSheetPdf();
@@ -10316,10 +10361,15 @@ export function App() {
                 <button
                   type="button"
                   disabled={!doc}
-                  data-tooltip={`Show the room with no panels (${hint('view.present') ?? 'F'})`}
+                  data-tooltip={
+                    roomApp.state === 'ready'
+                      ? `Open this show in the Room App (${hint('view.present') ?? 'F'} presents here)`
+                      : `Show the room with no panels (${hint('view.present') ?? 'F'})`
+                  }
                   onClick={() => {
                     showWorkspace('plan');
-                    runCommand('view.present');
+                    if (roomApp.state === 'ready') void openInRoomApp();
+                    else runCommand('view.present');
                   }}
                 >
                   Present
@@ -12852,11 +12902,12 @@ export function App() {
           {roomAppOpen && roomAppPlan && (
             <RoomAppDialog
               plan={roomAppPlan}
+              roomApp={roomApp}
               onBusy={setRoomAppBusy}
               onClose={() => setRoomAppOpen(false)}
-              onSaved={(path) => {
+              onSaved={(path, opened) => {
                 setRoomAppOpen(false);
-                showStatus(`Exported ${path.split(/[\\/]/).pop()}`, 5000);
+                showStatus(opened ? 'Opened in the Room App' : `Exported ${path.split(/[\\/]/).pop()}`, 5000);
               }}
             />
           )}

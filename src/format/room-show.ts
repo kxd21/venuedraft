@@ -32,6 +32,8 @@ export interface ScreenRecord {
   from?: string;
   /** Typed by the user: wins over everything else. */
   pixels?: Pixels;
+  /** The typed pixels are a stand-in until the real ones are known. */
+  notFinal?: boolean;
   /** The LED panel it is built from. */
   panel?: string;
   columns?: number;
@@ -48,6 +50,12 @@ export interface ScreenFacts {
   notes?: string;
   /** Somebody marked this item's place as a guess. */
   guessed?: boolean;
+}
+
+/** Whether the Room App on this computer can open a show: "old" is before 0.3. */
+export interface RoomAppStatus {
+  state: 'ready' | 'old' | 'none';
+  version?: string;
 }
 
 export interface RoomShowInfo {
@@ -229,6 +237,8 @@ export interface ScreenChoice {
   screen: string | number;
   include?: boolean;
   pixels?: Pixels;
+  /** false: these pixels are a stand-in, and the Room App says so. */
+  final?: boolean;
 }
 
 export function applyChoices(screens: RoomScreen[], choices: ScreenChoice[]): RoomScreen[] {
@@ -242,17 +252,32 @@ export function applyChoices(screens: RoomScreen[], choices: ScreenChoice[]): Ro
     if (!hit) throw new Error(`no screen "${choice.screen}": the plan's screens are ${next.map((s) => s.name).join(', ') || 'none'}`);
     if (choice.include != null) hit.include = choice.include;
     // In place of the old one: a tile size the new pixels do not fit has to go.
-    if (choice.pixels) next[next.indexOf(hit)] = withPixels(hit, choice.pixels);
+    if (choice.pixels || choice.final != null) next[next.indexOf(hit)] = withPixels(hit, choice.pixels ?? hit.pixels, choice.final);
   }
   return next;
 }
 
+/** Typed pixels that are only a stand-in for now. */
+export const isNotFinal = (screen: RoomScreen): boolean => screen.pixelsFrom === 'typed' && screen.assumed.includes('pixels');
+
+/**
+ * How much wider (or, below 0, narrower) than its pixels a wall shows its
+ * picture, in percent. LED pixels are square, so anything else means the
+ * pixels or the wall's size are not the real ones. 0 when they agree.
+ */
+export function stretchOf(screen: RoomScreen): number {
+  if (screen.kind !== 'led' || screen.pixelsFrom === 'guess' || !(screen.height > 0)) return 0;
+  const percent = Math.round(((pathLength(screen.path) / screen.height) * (screen.pixels[1] / screen.pixels[0]) - 1) * 100);
+  return Math.abs(percent) < 4 ? 0 : percent;
+}
+
 /** The screen with pixels somebody typed. */
-export function withPixels(screen: RoomScreen, pixels: Pixels): RoomScreen {
-  if (screen.pixelsFrom !== 'guess' && screen.pixels[0] === pixels[0] && screen.pixels[1] === pixels[1]) return screen;
+export function withPixels(screen: RoomScreen, pixels: Pixels, final = true): RoomScreen {
+  const same = screen.pixels[0] === pixels[0] && screen.pixels[1] === pixels[1];
+  if (same && final && screen.pixelsFrom !== 'guess' && !isNotFinal(screen)) return screen;
   const { tile, ...rest } = screen;
   const fits = tile && pixels[0] % tile[0] === 0 && pixels[1] % tile[1] === 0;
-  return { ...rest, ...(fits ? { tile } : {}), pixels, pixelsFrom: 'typed', assumed: screen.assumed.filter((f) => f !== 'pixels') };
+  return { ...rest, ...(fits ? { tile } : {}), pixels, pixelsFrom: 'typed', assumed: [...screen.assumed.filter((f) => f !== 'pixels'), ...(final ? [] : (['pixels'] as const))] };
 }
 
 /**
@@ -285,7 +310,7 @@ export function nameScreens(geometry: ScreenGeometry[], facts: ScreenFacts[]): R
     const px = geo.nodeIds.length > 1 ? piecesPixels(geo, geo.nodeIds.map((n) => byNode.get(n)), usual) : pixelsOf(geo, lead, usual);
     const assumed = new Set(geo.assumed);
     if (own.some((f) => f.guessed)) for (const field of ['place', 'bottom', 'height'] as const) assumed.add(field);
-    if (px.pixelsFrom === 'guess') assumed.add('pixels');
+    if (px.pixelsFrom === 'guess' || (px.pixelsFrom === 'typed' && own.some((f) => f.record?.notFinal))) assumed.add('pixels');
     const skip = own.find((f) => f.record?.skip != null)?.record?.skip;
     return { ...geo, ...px, id, name, assumed: [...assumed], include: skip == null ? !isDeskMonitor(geo) : !skip };
   });
@@ -300,6 +325,7 @@ export function recordFor(screen: RoomScreen): ScreenRecord {
     name: screen.name,
     from: plainScreenName(screen.label),
     ...(screen.pixelsFrom === 'typed' ? { pixels: screen.pixels } : {}),
+    ...(isNotFinal(screen) ? { notFinal: true } : {}),
   };
 }
 
@@ -347,6 +373,7 @@ export function parseScreenRecord(value: unknown): ScreenRecord | undefined {
     if (typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= 10_000) out[key] = n;
   }
   if (typeof raw.skip === 'boolean') out.skip = raw.skip;
+  if (raw.notFinal === true) out.notFinal = true;
   if (isPixels(raw.pixels)) out.pixels = [raw.pixels[0], raw.pixels[1]];
   return Object.keys(out).length ? out : undefined;
 }

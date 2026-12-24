@@ -11,6 +11,15 @@ the right installer for your computer. Already installed? Use
 
 ### New in this build
 
+- **Present in the Room App:** on a Mac with Room App 0.3 or newer, Present
+  opens your show there. Press F to present in VenueDraft.
+- **Open in Room App:** a button in Export → Room App.
+- **Not final yet?** Mark the pixel sizes you typed, and the Room App says so.
+- **Pixel check:** the export warns you when an LED wall and its pixels are not
+  the same shape.
+
+### Also in 1.4.15
+
 - **Export to Room App:** File → Export → Room App… writes every LED wall,
   screen and monitor with its pixels, plus the 3D room, in one folder.
 - **Cleaner drape:** joined drape hangs as one cloth in 3D, Front and Side,

@@ -61,7 +61,7 @@ import { kindForWords } from '../inventory/classify.js';
 import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type Conflict, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
-import { assumedWords, isPixels, type RoomScreen, type RoomShow } from '../format/room-show.js';
+import { assumedWords, isPixels, stretchOf, type RoomScreen, type RoomShow } from '../format/room-show.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
 import { showGear } from '../gear/show-gear.js';
@@ -1587,14 +1587,21 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'export_room_app': {
           needPlan();
           const preview = args.preview === true;
-          if (!preview && (typeof args.path !== 'string' || !args.path.trim())) {
-            throw new Error('path is required: the full path of the folder to write, e.g. /Users/name/Desktop/Show Room App (or preview: true)');
+          const open = args.open === true;
+          if (open && args.path !== undefined) throw new Error('give path or open: true, not both (open uses the Room App\'s own folder)');
+          if (!preview && !open && (typeof args.path !== 'string' || !args.path.trim())) {
+            throw new Error('path is required: the full path of the folder to write, e.g. /Users/name/Desktop/Show Room App (or open: true to open it in the Room App, or preview: true)');
           }
           const choices = (Array.isArray(args.screens) ? args.screens : []).map((row: Record<string, unknown>) => {
             const screen = finite(row?.objectId) ? row.objectId : typeof row?.screen === 'string' ? row.screen.trim() : '';
             if (screen === '') throw new Error('each entry in screens needs screen (its id or name) or objectId');
             if (row.pixels !== undefined && !isPixels(row.pixels)) throw new Error('pixels must be two whole numbers: [wide, high]');
-            return { screen, ...(typeof row.include === 'boolean' ? { include: row.include } : {}), ...(row.pixels ? { pixels: row.pixels } : {}) };
+            return {
+              screen,
+              ...(typeof row.include === 'boolean' ? { include: row.include } : {}),
+              ...(row.pixels ? { pixels: row.pixels } : {}),
+              ...(typeof row.final === 'boolean' ? { final: row.final } : {}),
+            };
           });
           const made = (await ui('room.export', { stageEnd: args.stageEnd, room3d: args.room3d, screens: choices, preview })) as {
             show: RoomShow;
@@ -1615,6 +1622,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               included: s.include,
               pixels: s.pixels,
               pixelsFrom: s.pixelsFrom,
+              stretchedPercent: stretchOf(s) || undefined,
               notMeasured: s.assumed.length ? assumedWords(s.assumed) : undefined,
             })),
           };
@@ -1624,10 +1632,10 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             show: made.show,
             glb: made.base64 ? new Uint8Array(Buffer.from(made.base64, 'base64')) : null,
             records: made.records,
-            path: args.path,
-          })) as { ok: boolean; reason?: string; path?: string; files?: string[] };
+            ...(open ? { open } : { path: args.path }),
+          })) as { ok: boolean; reason?: string; path?: string; files?: string[]; opened?: boolean };
           if (!reply.ok) return { ok: false, reason: reply.reason ?? 'could not export' };
-          return { ok: true, result: { ok: true, path: reply.path, files: reply.files, ...out } };
+          return { ok: true, result: { ok: true, path: reply.path, files: reply.files, openedInRoomApp: reply.opened, ...out } };
         }
 
         case 'list_views': {
