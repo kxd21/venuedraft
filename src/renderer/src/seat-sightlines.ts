@@ -93,10 +93,13 @@ export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): Screen
     const base = fp.get(run.sectionIds[0] ?? -1)?.min.y ?? 0;
     for (const o of run.openings) {
       const t = o.at / len;
+      const tall = (o.top - o.bottom) * M;
+      // A placed screen carries its opening with it when it is raised.
+      const screen = o.screenId != null ? fp.get(o.screenId) : undefined;
       out.push({
-        c: new THREE.Vector3((a[0] + (b[0] - a[0]) * t) * M, base + ((o.bottom + o.top) / 2) * M, worldZ(a[1] + (b[1] - a[1]) * t)),
+        c: new THREE.Vector3((a[0] + (b[0] - a[0]) * t) * M, screen ? screen.max.y - tall / 2 : base + ((o.bottom + o.top) / 2) * M, worldZ(a[1] + (b[1] - a[1]) * t)),
         w: o.width * M,
-        h: (o.top - o.bottom) * M,
+        h: tall,
         // The plan normal (-uy, ux), in the world.
         nx: -uy,
         nz: -ux,

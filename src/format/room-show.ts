@@ -70,9 +70,23 @@ export interface ScreenGeometry {
   height: number;
   /** Degrees the picture leans back from upright. */
   tilt?: number;
-  /** Fields the 3D room had to guess. */
-  assumed: string[];
+  /** What the 3D room had to guess. */
+  assumed: Assumed[];
 }
+
+/** Something about a screen nobody measured or typed. */
+export type Assumed = 'pixels' | 'place' | 'bottom' | 'height' | 'tilt';
+
+/** In the words the Room App shows its operator, in the order they matter. */
+export const ASSUMED_WORDS: Record<Assumed, string> = {
+  pixels: 'pixel size',
+  place: 'position in the room',
+  bottom: 'height off the floor',
+  height: 'picture height',
+  tilt: 'tilt',
+};
+export const assumedWords = (assumed: readonly Assumed[]): string[] =>
+  (Object.keys(ASSUMED_WORDS) as Assumed[]).filter((k) => assumed.includes(k)).map((k) => ASSUMED_WORDS[k]);
 
 /** A screen ready to export, as the dialog lists it. */
 export interface RoomScreen extends ScreenGeometry {
@@ -235,7 +249,7 @@ export function withPixels(screen: RoomScreen, pixels: Pixels): RoomScreen {
   if (screen.pixelsFrom !== 'guess' && screen.pixels[0] === pixels[0] && screen.pixels[1] === pixels[1]) return screen;
   const { tile, ...rest } = screen;
   const fits = tile && pixels[0] % tile[0] === 0 && pixels[1] % tile[1] === 0;
-  return { ...rest, ...(fits ? { tile } : {}), pixels, pixelsFrom: 'typed', assumed: screen.assumed.filter((f) => f !== 'resolution_px') };
+  return { ...rest, ...(fits ? { tile } : {}), pixels, pixelsFrom: 'typed', assumed: screen.assumed.filter((f) => f !== 'pixels') };
 }
 
 /**
@@ -267,8 +281,8 @@ export function nameScreens(geometry: ScreenGeometry[], facts: ScreenFacts[]): R
     const id = kept[i]!.id ?? freeName(slug(name), ids, '-');
     const px = geo.nodeIds.length > 1 ? piecesPixels(geo, geo.nodeIds.map((n) => byNode.get(n)), usual) : pixelsOf(geo, lead, usual);
     const assumed = new Set(geo.assumed);
-    if (own.some((f) => f.guessed)) for (const field of ['path_m', 'bottom_m', 'height_m']) assumed.add(field);
-    if (px.pixelsFrom === 'guess') assumed.add('resolution_px');
+    if (own.some((f) => f.guessed)) for (const field of ['place', 'bottom', 'height'] as const) assumed.add(field);
+    if (px.pixelsFrom === 'guess') assumed.add('pixels');
     const skip = own.find((f) => f.record?.skip != null)?.record?.skip;
     return { ...geo, ...px, id, name, assumed: [...assumed], include: skip == null ? !isDeskMonitor(geo) : !skip };
   });
@@ -285,8 +299,6 @@ export function recordFor(screen: RoomScreen): ScreenRecord {
     ...(screen.pixelsFrom === 'typed' ? { pixels: screen.pixels } : {}),
   };
 }
-
-const ASSUMED_ORDER = ['resolution_px', 'path_m', 'bottom_m', 'height_m', 'tilt_deg'];
 
 export function buildRoomShow(input: {
   show?: string;
@@ -313,7 +325,7 @@ export function buildRoomShow(input: {
       height_m: mm(s.height),
       ...(s.tilt ? { tilt_deg: Math.round(s.tilt * 10) / 10 } : {}),
       ...(s.tile ? { tile_px: s.tile } : {}),
-      ...(s.assumed.length ? { assumed: [...s.assumed].sort((a, b) => ASSUMED_ORDER.indexOf(a) - ASSUMED_ORDER.indexOf(b)) } : {}),
+      ...(s.assumed.length ? { assumed: assumedWords(s.assumed) } : {}),
     })),
   };
 }

@@ -105,10 +105,10 @@ function names(): void {
     { nodeId: 1, notes: '162 × 2.3mm · 500×500 · 3888×1944 px · 2:1' },
   ]);
   check("an older wall's pixels come from its note", px[0]!.pixels.join() === '3888,1944' && px[0]!.tile?.join() === '216,216', px[0]);
-  check('an unknown wall is guessed on the same panel, and says so', px[1]!.pixels.join() === '1728,1080' && px[1]!.assumed.includes('resolution_px'), px[1]);
+  check('an unknown wall is guessed on the same panel, and says so', px[1]!.pixels.join() === '1728,1080' && px[1]!.assumed.includes('pixels'), px[1]);
   check('a 16:9 picture is 1920 x 1080', px[2]!.pixels.join() === '1920,1080' && px[2]!.pixelsFrom === 'guess');
   const typed = withPixels(px[1]!, [1680, 1050]);
-  check('typed pixels are not a guess', typed.pixelsFrom === 'typed' && !typed.assumed.includes('resolution_px'));
+  check('typed pixels are not a guess', typed.pixelsFrom === 'typed' && !typed.assumed.includes('pixels'));
   check('typed pixels are kept', recordFor(typed).pixels?.join() === '1680,1050');
   const desk = nameScreens([flat(1, '27" Monitor', 'monitor', 0.6), flat(2, 'LED Wall')], []);
   check('a desk monitor starts left out', !desk[0]!.include && desk[1]!.include);
@@ -131,8 +131,8 @@ async function placed(): Promise<void> {
   const c = of(center!);
   check("a house-facing wall runs from +x to -x", c.path[0]![0] > c.path.at(-1)![0] && c.role === 'audience', c.path);
   check('8 m wide, 4 m high', near(c.path[0]![0] - c.path.at(-1)![0], 8) && near(c.height, 4));
-  check('a hand-set height is its bottom', near(c.bottom, 0.9144) && !c.assumed.includes('bottom_m'), c);
-  check('no height set: the bottom is marked', near(of(sl!).bottom, 0) && of(sl!).assumed.includes('bottom_m'));
+  check('a hand-set height is its bottom', near(c.bottom, 0.9144) && !c.assumed.includes('bottom'), c);
+  check('no height set: the bottom is marked', near(of(sl!).bottom, 0) && of(sl!).assumed.includes('bottom'));
   check('pixels come from its panels', c.pixels.join() === '3456,1728' && c.pixelsFrom === 'panels' && c.tile?.join() === '216,216', c);
   const wing = of(sr!);
   check('a curved wall has a point at every column edge', wing.path.length === 9);
@@ -152,11 +152,16 @@ async function placed(): Promise<void> {
     materials: Array<{ name?: string }>;
     nodes: Array<{ name?: string }>;
     images?: unknown[];
+    meshes: Array<{ primitives: Array<{ indices?: number; attributes: Record<string, number> }> }>;
   };
   const made = json.materials.map((m) => m.name ?? '');
   check('the pictures are left out of the 3D room', !made.some((m) => /^(led|satin):/.test(m)), made);
   check('their truss towers stay', made.some((m) => m.startsWith('metal:')) && json.nodes.some((n) => n.name?.startsWith('Center')), made);
   check('no textures', !json.images);
+  const parts = json.meshes.flatMap((m) => m.primitives);
+  check('every part is indexed triangles', parts.length > 0 && parts.every((p) => p.indices != null && !('TEXCOORD_0' in p.attributes)));
+  const guessed = buildRoomShow({ width: 1, depth: 1, model: false, screens: [{ ...of(sl!), assumed: ['tilt', 'bottom', 'pixels'] }] });
+  check('guesses are in plain words', guessed.surfaces[0]!.assumed?.join() === 'pixel size,height off the floor,tilt', guessed.surfaces[0]);
   const all = await model.toGlb([]);
   check('a screen left out of the export stays in the room as a model', all.byteLength > glb.byteLength);
 

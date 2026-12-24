@@ -57,7 +57,7 @@ const turned = ([x, z]: Side, angle: number): Side => {
   return [x * c + z * s, -x * s + z * c];
 };
 
-const SCREEN_KINDS = new Set(['led-wall', 'screen', 'flat-panel', 'confidence-monitor']);
+const SCREEN_KINDS = new Set(['led-wall', 'screen', 'flat-panel', 'confidence-monitor', 'desk-monitor']);
 
 /** The picture and its housing, by kind of screen: the Room App draws these itself. */
 const SCREEN_PARTS: Record<string, RegExp> = {
@@ -65,6 +65,7 @@ const SCREEN_PARTS: Record<string, RegExp> = {
   screen: /^(screen:|matte:black$)/,
   'flat-panel': /^(screen:|satin:black$)/,
   'confidence-monitor': /^(screen:|satin:black$)/,
+  'desk-monitor': /^(screen:|satin:black$)/,
 };
 
 /** Which side of the plan a world direction points at. */
@@ -185,7 +186,14 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
   const liftBy = (id: number): number => {
     const want = lifts.get(id);
     const box = built.footprints.get(id);
-    return want == null || !box ? 0 : want * M - box.min.y;
+    return want == null || !box || built.underside.has(id) ? 0 : want * M - box.min.y;
+  };
+
+  /** Is a display's picture exactly at the height somebody set, not above it on a stand? */
+  const atSetHeight = (id: number): boolean => {
+    const set = lifts.get(id);
+    const at = built.underside.get(id);
+    return set != null && at != null && Math.abs(set * M - at) < 0.01;
   };
 
   // Where the room stood each item: on the floor, or on the deck under it.
@@ -237,7 +245,7 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
       path,
       bottom,
       height,
-      assumed: [...(pieces.every((it) => lifts.has(it.id)) ? [] : ['bottom_m']), ...(named ? [] : ['height_m'])],
+      assumed: [...(pieces.every((it) => lifts.has(it.id)) ? [] : (['bottom'] as const)), ...(named ? [] : (['height'] as const))],
     });
   }
   for (const it of found) {
@@ -256,8 +264,12 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
       bottom: face.bottom + liftBy(it.id),
       height: face.height,
       ...(face.tilt ? { tilt: face.tilt } : {}),
-      // Stands and frames are drawn at usual heights, so where the picture sits on one is a guess.
-      assumed: ['bottom_m', ...(projection && !TWO_SIZES.test(it.name) ? ['height_m'] : []), ...(face.tilt ? ['tilt_deg'] : [])],
+      // With no height set, a stand is drawn at its usual height, so where the picture sits is a guess.
+      assumed: [
+        ...(atSetHeight(it.id) ? [] : (['bottom'] as const)),
+        ...(projection && !TWO_SIZES.test(it.name) ? (['height'] as const) : []),
+        ...(face.tilt ? (['tilt'] as const) : []),
+      ],
     });
   }
   // House left to right, then front to back: the order somebody would call them in.
@@ -267,6 +279,20 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
 
   const toGlb = async (leaveOut: readonly ScreenGeometry[]): Promise<ArrayBuffer> => {
     const out = new Set(leaveOut.flatMap((s) => s.nodeIds));
+    // The Room App reads indexed triangles in one color, no textures. Pieces
+    // that share a shape still share it in the file.
+    const { mergeVertices } = await import('three/examples/jsm/utils/BufferGeometryUtils.js');
+    const shapes = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+    const shapeOf = (source: THREE.BufferGeometry): THREE.BufferGeometry => {
+      let shape = shapes.get(source);
+      if (!shape) {
+        shape = source.clone();
+        shape.deleteAttribute('uv');
+        if (!shape.index) shape = mergeVertices(shape, 1e-5);
+        shapes.set(source, shape);
+      }
+      return shape;
+    };
     const root = new THREE.Group();
     root.name = 'room';
     root.rotation.y = angle;
@@ -292,7 +318,7 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
       const material = source.material as THREE.Material | THREE.Material[];
       const name = Array.isArray(material) ? '' : material.name;
       if (id != null && out.has(id) && SCREEN_PARTS[kindOf.get(id) ?? '']?.test(name)) return;
-      const mesh = new THREE.Mesh(source.geometry, material);
+      const mesh = new THREE.Mesh(shapeOf(source.geometry), material);
       matrix.decompose(mesh.position, mesh.quaternion, mesh.scale);
       if (id != null) mesh.position.y += liftBy(id);
       mesh.name = source.name;
@@ -319,6 +345,7 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
     // Loaded only when somebody exports.
     const { GLTFExporter } = await import('three/examples/jsm/exporters/GLTFExporter.js');
     const file = await new GLTFExporter().parseAsync(root, { binary: true, onlyVisible: true });
+    for (const shape of shapes.values()) shape.dispose();
     if (!(file instanceof ArrayBuffer)) throw new Error('the 3D room could not be written');
     return file;
   };

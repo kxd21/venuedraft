@@ -61,7 +61,7 @@ import { kindForWords } from '../inventory/classify.js';
 import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type Conflict, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
-import { isPixels, type RoomScreen, type RoomShow } from '../format/room-show.js';
+import { assumedWords, isPixels, type RoomScreen, type RoomShow } from '../format/room-show.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
 import { showGear } from '../gear/show-gear.js';
@@ -1599,7 +1599,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               included: s.include,
               pixels: s.pixels,
               pixelsFrom: s.pixelsFrom,
-              notMeasured: s.assumed.length ? s.assumed : undefined,
+              notMeasured: s.assumed.length ? assumedWords(s.assumed) : undefined,
             })),
           };
           if (preview) return { ok: true, result: { ok: true, preview: true, ...out } };

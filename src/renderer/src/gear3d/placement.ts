@@ -67,6 +67,8 @@ export interface DrapeOpening {
   top: number;
   /** True when no screen is placed and one is implied by a projector aimed here. */
   implied: boolean;
+  /** The placed screen it was cut for. */
+  screenId?: number;
 }
 
 /**
@@ -1001,7 +1003,7 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
       const t = along(it.x, it.y);
       if (t < 0 || t > len) continue;
       const h = it.w / screenAspect(it.name);
-      run.openings.push({ at: t, width: it.w, bottom: BOTTOM, top: BOTTOM + h, implied: false });
+      run.openings.push({ at: t, width: it.w, bottom: BOTTOM, top: BOTTOM + h, implied: false, screenId: it.id });
     }
     for (const it of items) {
       if (it.kind !== 'projector') continue;

@@ -31,6 +31,7 @@ import { PLAN_3D_CAMERA_EVENT } from './plan-view.js';
 import type { PhotoPose } from './photo-camera.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
+import { displayStand, USUAL_UNDERSIDE, type DisplayStand } from '../../format/display-stand.js';
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, restsOnTable } from './elevation-profiles.js';
@@ -38,7 +39,7 @@ import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d
 import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
-import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
+import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize, type RecipeInput } from './gear3d/recipes.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
@@ -207,6 +208,8 @@ export interface Built {
   hangers: Hanger[];
   fixtures: Set<number>;
   names: Map<number, string>;
+  /** Underside of each display's and screen's picture, metres: what its height is counted to. */
+  underside: Map<number, number>;
   noClash: Set<number>;
   exits: Array<{ id: number; x: number; y: number; facing: number; w: number; d: number }>;
   /** Placed cable runs by id, for selection. */
@@ -258,7 +261,7 @@ const FIXTURE = new Set<string>(['moving-light', 'par-light', 'ellipsoidal']);
 /** Gear a material lift can carry on its forks, drawn without its own stand. */
 const LIFTABLE = new Set<string>(['speaker', 'moving-light', 'par-light', 'ellipsoidal', 'light-batten', 'generic']);
 
-function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false, ledTower = false): BuiltModel | null {
+function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = '', mountTop?: number, lite = false, ledTower = false, held?: RecipeInput['held']): BuiltModel | null {
   const kit = new Kit({ lite });
   const phi = facingAngle(it);
   const c = Math.cos(phi);
@@ -275,6 +278,7 @@ function buildModel(it: Item3D, trim: number, ceiling: number, mount: Mount = ''
     tilt: mount === 't' ? 20 : 45,
     mountTop,
     ledTower,
+    held,
     // Outline in the item's own frame (undo the facing turn).
     outline: it.outline.map(([x, y]) => {
       const wx = x * M;
@@ -703,17 +707,38 @@ export function buildScene(
   }
   const onTable = (it: Item3D): boolean => restsOnTable(it.kind, (setHeights?.get(it.id) ?? 0) - baseOf(it.id) / M);
   const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) || picked.has(it.id) || onTable(it) ? 'm' : '');
-  const deckUnder = (it: Item3D): number => {
-    const hangs = hung.get(it.id);
-    if (hangs != null) return hangs;
-    const lifted = onLift.get(it.id);
-    if (lifted != null) return lifted;
-    if (it.kind === 'riser' || it.kind === 'stairs' || it.kind === 'truss' || it.kind === 'truss-base' || it.kind === 'chain-hoist') return 0;
+  /** Top of the stage deck under an item, metres above its floor. */
+  const deckTop = (it: Item3D): number => {
     let top = 0;
     for (const r of risers) {
       if (r.id !== it.id && sameFloor(r.id, it.id) && insideRect(r, it.x, it.y)) top = Math.max(top, heightFromName(r.name) ?? 24 * IN);
     }
     return top;
+  };
+  // A display's set height is its picture's underside: the stand still reaches the floor.
+  const tables = visible.filter((it) => it.kind === 'table-rect' || it.kind === 'table-round');
+  const stands = new Map<number, DisplayStand>();
+  const underside = new Map<number, number>();
+  for (const it of visible) {
+    if (it.kind !== 'flat-panel' && it.kind !== 'screen') continue;
+    const deck = deckTop(it);
+    const set = setHeights?.get(it.id);
+    if (set != null) {
+      const onTable = tables.some((t) => sameFloor(t.id, it.id) && insideRect(t, it.x, it.y));
+      stands.set(it.id, displayStand(it.name, it.kind, set - baseOf(it.id) / M, deck / M, onTable));
+    }
+    const s = stands.get(it.id);
+    underside.set(it.id, baseOf(it.id) + (s ? (s.base + s.bottom) * M : deck + USUAL_UNDERSIDE * M));
+  }
+  const deckUnder = (it: Item3D): number => {
+    const stand = stands.get(it.id);
+    if (stand) return stand.base * M;
+    const hangs = hung.get(it.id);
+    if (hangs != null) return hangs;
+    const lifted = onLift.get(it.id);
+    if (lifted != null) return lifted;
+    if (it.kind === 'riser' || it.kind === 'stairs' || it.kind === 'truss' || it.kind === 'truss-base' || it.kind === 'chain-hoist') return 0;
+    return deckTop(it);
   };
 
   // A curved LED wall is one piece per column; every third column carries a
@@ -723,7 +748,7 @@ export function buildScene(
   const groups = new Map<string, Item3D[]>();
   for (const it of visible) {
     const own = trimOf(it);
-    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '') + (it.kind === 'chain-hoist' ? `^${Math.round(baseOf(it.id) * 100)}` : '');
+    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '') + (stands.has(it.id) ? `|${stands.get(it.id)!.stand}${Math.round(stands.get(it.id)!.bottom)}` : '') + (it.kind === 'chain-hoist' ? `^${Math.round(baseOf(it.id) * 100)}` : '');
     const list = groups.get(key) ?? [];
     list.push(it);
     groups.set(key, list);
@@ -739,7 +764,9 @@ export function buildScene(
     // A ballroom of chairs is millions of triangles; on built-in graphics
     // (Fast) the many copies get the lite build of the same shape.
     const lite = quality === 'fast' && list.length >= LITE_REPEAT;
-    const model = buildModel(first, trimOf(first), first.kind === 'chain-hoist' ? ceiling - baseOf(first.id) : ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
+    const stand = stands.get(first.id);
+    const held = stand && { bottom: stand.bottom * M, stand: stand.stand };
+    const model = buildModel(first, trimOf(first), first.kind === 'chain-hoist' ? ceiling - baseOf(first.id) : ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id), held);
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);
@@ -786,12 +813,11 @@ export function buildScene(
     const uy = (b[1] - a[1]) / (runLen / M);
     // The height the drape's name gives (tech drape 4′, other drape 8′ unless named).
     const named = run.sectionNames.length ? Math.max(...run.sectionNames.map((n) => drapeHeight(n))) * M : 8 * FT;
-    const openings = run.openings.map((o) => ({
-      at: o.at * M,
-      width: o.width * M,
-      bottom: o.bottom * M,
-      top: o.top * M,
-    }));
+    const openings = run.openings.map((o) => {
+      // A screen moved up or down takes its opening with it.
+      const at = o.screenId != null && stands.has(o.screenId) ? underside.get(o.screenId)! - runBase : o.bottom * M;
+      return { at: o.at * M, width: o.width * M, bottom: at, top: at + (o.top - o.bottom) * M };
+    });
     const tallestScreen = openings.reduce((t, o) => Math.max(t, o.top), 0);
     // With screens cut in, the drape line stands 12″ over the tallest one so
     // a 12″ valance dresses its top; otherwise the name's height, or 8′.
@@ -991,6 +1017,7 @@ export function buildScene(
     hangers,
     fixtures,
     names,
+    underside,
     noClash,
     exits,
     cables: new Map(),
@@ -1306,6 +1333,7 @@ export function Plan3DView(props: Props) {
       if (e == null || !p.owner) continue;
       if (isFlownPipe(p.owner)) out.push(`${p.selectId}:${e}`);
       else if (restsOnTable(gearKind(p.owner), e)) out.push(`${p.selectId}:table`);
+      else if (['flat-panel', 'screen'].includes(gearKind(p.owner))) out.push(`${p.selectId}:${e}`);
     }
     return out.join(',');
   }, [planScene, props.elevations]);
@@ -2194,7 +2222,7 @@ export function Plan3DView(props: Props) {
     if (id == null || !editing) return null;
     const lifted = props.elevations?.get(id);
     if (lifted != null) return lifted;
-    return Math.max(0, (editRef.current?.baseOf(id) ?? 0) / M - floorBaseOf(id));
+    return Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectionKey, editing, props.elevations, planScene]);
   useEffect(() => {

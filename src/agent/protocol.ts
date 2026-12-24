@@ -602,7 +602,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'set_height',
     description:
       'Set how high objects sit: the underside\'s height above the floor, in feet (a truss trim, a monitor on a ' +
-      'shelf, a speaker flown overhead). 0 stands them on the floor; clear: true goes back to the usual height for ' +
+      'shelf, a speaker flown overhead). On a display or screen it is the underside of the picture; the stand still ' +
+      'reaches the floor. 0 stands them on the floor; clear: true goes back to the usual height for ' +
       'that kind of gear. One undo step for all of them. The 3D view, elevations and reports use it.',
     inputSchema: {
       type: 'object',
