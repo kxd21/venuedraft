@@ -16,7 +16,7 @@ const LAPTOP = /\blap\s*tops?\b|\bmac\s*books?\b/i;
 const LAPTOP_FURNITURE = /\b(stand|table|cart|podium|lectern|desk)\b/i;
 /** A computer monitor on its own foot, by its size: 17 to 34 in. Bigger ones and stage monitors stand on the floor. */
 const SIZED_MONITOR = /\b(\d{2}(?:\.\d+)?)\s*-?\s*(?:"|”|″|inch\b|in\b).*\bmonitors?\b/i;
-const FLOOR_MONITOR = /\b(stand|stage|dsm|confidence|comfort|prompter|floor|wedge|fold\s*-?back|speakers?|powered|studio|audio|sub(woofer)?|pole|cart|mount|arm|tv|package)\b/i;
+const FLOOR_MONITOR = /\b(stand|stage|dsm|confidence|comfort|prompter|floor|wedge|fold\s*-?back|speakers?|powered|studio|production|audio|sub(woofer)?|pole|cart|mount|arm|tv|package)\b/i;
 export function deskMonitorInches(name: string): number | null {
   const size = Number(SIZED_MONITOR.exec(name)?.[1] ?? 0);
   return size >= 17 && size <= 34 && !FLOOR_MONITOR.test(name) ? size : null;
