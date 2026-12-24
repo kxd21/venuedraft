@@ -6,6 +6,7 @@
  */
 
 import { UNITS_PER_INCH } from '../../format/units.js';
+import { outlines, showGear } from '../../gear/show-gear.js';
 import { gearModel, moverLook, type GearModel, type ModelLook } from './gear-models.js';
 import type { ProfileOp } from './elevation-profiles.js';
 import { DISTRO, lensRings, moverHead, moverHeight } from './gear3d/models3d-shape.js';
@@ -40,6 +41,18 @@ export function pushModelProfile(ops: ProfileOp[], input: ModelProfileInput): bo
 
 /** Line art for a named model, or null when the name has no look of its own. */
 export function modelProfile(input: ModelProfileInput): ProfileOp[] | null {
+  const shown = showGear(input.name);
+  if (shown) {
+    const front = input.facing === 'front';
+    const mid = input.span / 2;
+    return outlines(shown, front ? 'front' : 'side', front ? input.span : input.across, front ? input.across : input.span, IN).map((o) =>
+      o.circle
+        ? circle(mid + o.circle.x, o.circle.y, o.circle.r, 'sheet')
+        : o.open
+          ? line(...o.pts.map((n, i) => (i % 2 ? n : mid + n)))
+          : { k: 'shape', fill: 'sheet', pts: o.pts.map((n, i) => (i % 2 ? n : mid + n)) },
+    );
+  }
   const model = gearModel(input.name);
   const look = model?.look ?? (input.category === 'moving-light' ? moverLook(input.name) : null);
   if (!look) return null;

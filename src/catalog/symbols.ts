@@ -24,6 +24,7 @@
 
 import { CATALOG_UNITS_PER_INCH, type CatalogProduct } from './model.js';
 import { trussSymbol } from './truss-symbols.js';
+import { outlines, showGear } from '../gear/show-gear.js';
 import { POWER_DISTRO_400 } from '../inventory/power-distro.js';
 
 /** One outline. Points are `[x0, y0, x1, y1, …]` around the insertion point. */
@@ -233,6 +234,16 @@ export function generateSymbol(product: CatalogProduct): GeneratedSymbol {
   // Box truss with known section geometry draws its real chords and webbing.
   const truss = trussSymbol(product);
   if (truss) return truss;
+
+  const shown = showGear(product.name ?? product.model ?? '');
+  if (shown) {
+    const width = product.dimensions?.width ?? shown.w * INCH;
+    const depth = product.dimensions?.depth ?? shown.d * INCH;
+    const paths = outlines(shown, 'top', width, depth, INCH).map((o): SymbolPath =>
+      o.circle ? circle(o.circle.x, o.circle.y, o.circle.r, 24) : { points: o.pts, closed: !o.open },
+    );
+    return { paths, width, height: depth, basis: shown.id };
+  }
 
   const category = product.category;
   const fallback = FALLBACK_SIZE[category] ?? [24, 24];

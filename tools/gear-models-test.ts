@@ -6,7 +6,12 @@
  */
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
+import type { CatalogProduct } from '../src/catalog/model.js';
+import { generateSymbol } from '../src/catalog/symbols.js';
+import { SHOW_GEAR, showGear } from '../src/gear/show-gear.js';
+import { supportFor } from '../src/main/overlap-check.js';
 import { GEAR_MODELS, gearModel, moverLook } from '../src/renderer/src/gear-models.js';
 import { elevationCategory, elevationProfile } from '../src/renderer/src/elevation-profiles.js';
 import { Kit } from '../src/renderer/src/gear3d/kit.js';
@@ -36,7 +41,7 @@ for (const [name, kind, id] of names) {
 }
 // However the shop writes it, but not its cable or the smaller distro.
 for (const name of ['400A Power Distro', '400A DISTRO', '400 Amp Distro']) assert.equal(gearModel(name)?.id, 'power-distro-400a', name);
-for (const name of ['400A Distro Feeder Cable', '200A Power Distro', '1400A distro']) assert.equal(gearModel(name), null, name);
+for (const name of ['400A Distro Feeder Cable', '1400A distro']) assert.equal(gearModel(name), null, name);
 // Look-alikes stay on their own models.
 assert.equal(gearModel('Yamaha QL1'), null);
 assert.equal(gearModel('High End Systems SolaFrame 1000'), null);
@@ -73,6 +78,41 @@ for (const m of GEAR_MODELS) {
     const h3 = k3.build().box.max.y / M;
     assert.ok(Math.abs(h - h3) < Math.max(4, h3 * 0.12), `${name} ${facing}: elevation ${h.toFixed(1)} in vs 3D ${h3.toFixed(1)} in`);
   }
+}
+
+// Show gear (src/gear/show-gear.ts): one parts list draws the plan symbol, Front, Side and 3D at the real size.
+{
+  const rows = JSON.parse(readFileSync('resources/modern-gear.json', 'utf8')) as CatalogProduct[];
+  for (const g of SHOW_GEAR) {
+    const row = rows.find((r) => showGear(r.name ?? '')?.id === g.id);
+    assert.ok(row?.name, `${g.id} has a library row`);
+    const name = row.name;
+    const { width, depth, height } = row.dimensions!;
+    assert.ok(Math.abs(width! / UNITS - g.w) < 0.6 && Math.abs(depth! / UNITS - g.d) < 0.6, `${name}: library size matches the model`);
+    if (height) assert.ok(Math.abs(height / UNITS - g.h) < 0.6, `${name}: library height matches the model`);
+    assert.equal(gearKind(name), 'rack', `${name} faces the way it is drawn`);
+    const k = new Kit();
+    assert.ok(buildGear(k, { name, w: g.w * M, d: g.d * M }), `${name} builds`);
+    const b = k.build().box;
+    // A wireless rack's antennas stand above its case.
+    const tall = g.id === 'wireless-rack' ? b.max.y / M - 8 : b.max.y / M;
+    assert.ok(b.min.y > -0.01 && Math.abs(tall - g.h) < Math.max(1.2, g.h * 0.06), `${name}: ${tall.toFixed(1)} in tall, spec ${g.h}`);
+    for (const [size, want] of [[b.max.x - b.min.x, g.w], [b.max.z - b.min.z, g.d]] as const) assert.ok(Math.abs(size / M - want) < 0.6, `${name}: ${(size / M).toFixed(1)} in, spec ${want}`);
+    for (const facing of ['front', 'side'] as const) {
+      const p = elevationProfile({ name, span: (facing === 'front' ? g.w : g.d) * UNITS, across: (facing === 'front' ? g.d : g.w) * UNITS, facing });
+      assert.ok(Math.abs(p.height / UNITS - tall) < Math.max(1.2, tall * 0.35), `${name} ${facing}: ${(p.height / UNITS).toFixed(1)} in vs 3D ${tall.toFixed(1)}`);
+    }
+    assert.equal(generateSymbol(row).basis, g.id, `${name} has its own plan symbol`);
+  }
+  // As pull sheets write them, and the spare parts that must not match.
+  for (const [name, id] of [['200 Amp Distro', 'power-distro-200a'], ['Roland V-160HD SDI/HDMI Streaming Video Switcher', 'roland-v-160hd'], ['Show Printer - HP Laser', 'show-printer'], ['Media Server with Resolume', 'show-computer'], ['Clearcom 2-Channel Intercom Base Station', 'com-base'], ['Forklift', 'forklift'], ['Battery Backup UPS | 1350-1500 VA', 'battery-backup']] as const) assert.equal(showGear(name)?.id, id, name);
+  for (const name of ['Roland V-160HD Case', 'DSAN Limitimer Power Supply', 'Analog Way Aquilon 12G-SDI Output Card', 'Decimator DMON-6S Multiviewer', 'Genie Lift', 'SOCA Edison Break-out 12\'', '65" Display on Chief Stand', 'DMX Cable', 'Amp Rack 14RU (LA4X)', '1200A distro']) assert.equal(showGear(name), null, name);
+  // Desk gear lands on the table it is put on; a multiview stand and a forklift stay on the floor.
+  const table = [{ id: 1, name: "6' x 30\"", minX: 0, minY: 0, maxX: 720, maxY: 300, elevation: 0, top: 300 }];
+  const spot = { minX: 300, minY: 100, maxX: 400, maxY: 200 };
+  assert.equal(supportFor('AJA Ki Pro Go', spot, table)?.how, 'on');
+  assert.equal(supportFor('Multiview Monitor Package', spot, table), null);
+  assert.equal(supportFor('Electric Forklift 3,500 lb', spot, table), null);
 }
 
 // The PTZ on a pipe stand sits on 10 ft of pipe, like the catalog says; on a tripod it is at eye level.

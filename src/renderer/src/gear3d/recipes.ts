@@ -17,6 +17,7 @@ import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSi
 import { FT, IN, Kit } from './kit.js';
 import { modelKind } from '../gear-models.js';
 import { PIPE_BATTEN, isFlownPipe, pipeValanceFt } from '../../../inventory/flown-pipe.js';
+import { showGear } from '../../../gear/show-gear.js';
 import { POWER_DISTRO_400 } from '../../../inventory/power-distro.js';
 import { buildModel } from './models3d.js';
 
@@ -102,6 +103,8 @@ export function gearKind(name: string): GearKind {
   // A DSM surround or stage fascia is the panel that hides the monitors, not
   // a monitor: drawn as a plain panel in its own colour.
   if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
+  // Show gear faces where it is drawn, like a rack; a forklift is no truss lift.
+  if (showGear(name)) return 'rack';
   if (CONFIDENCE.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';

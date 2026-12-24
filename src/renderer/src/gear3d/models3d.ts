@@ -9,7 +9,9 @@
  */
 
 import { gearModel, moverLook, type GearModel, type ModelLook } from '../gear-models.js';
+import { showGear } from '../../../gear/show-gear.js';
 import { FT, IN, Kit } from './kit.js';
+import { buildShowGear } from './show-gear3d.js';
 import { CAM_COLORS, DISTRO, lensRings, moverHead, moverHeight } from './models3d-shape.js';
 
 const DEG = Math.PI / 180;
@@ -27,6 +29,11 @@ export interface ModelInput {
 
 /** Builds the named model's look. Returns false when the name has no look of its own. */
 export function buildModel(k: Kit, input: ModelInput): boolean {
+  const shown = showGear(input.name);
+  if (shown) {
+    buildShowGear(k, shown, input.w, input.d);
+    return true;
+  }
   const model = gearModel(input.name);
   const look = model?.look ?? (input.kind === 'moving-light' ? moverLook(input.name) : null);
   if (!look) return false;

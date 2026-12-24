@@ -2011,14 +2011,17 @@
     "category": "power",
     "dimensions": {
       "width": 240,
-      "depth": 180
+      "depth": 260,
+      "height": 300
     },
     "specifications": {
-      "Service": "200A, 3 phase",
-      "Plan footprint": "typical road-case distro",
-      "Dimensions source": "Nominal size from the item description"
+      "Service": "200A, 3 phase, 120/208V",
+      "Input": "5-wire cam-lock",
+      "Outputs": "(8) 6-circuit multipin, (3) L21-30, (6) duplex Edison",
+      "Dimensions source": "Typical rolling 200A rack (Lex PRMK12D, 26in x 24in x 30in)"
     },
-    "department": "Power"
+    "department": "Power",
+    "weightLb": 238
   },
   {
     "id": "gp:power:l21-30-breakered-box",
@@ -5024,5 +5027,243 @@
       "Source": "Estimated: 24 x 30 x 33 in; LA4X is 12 kg each"
     },
     "department": "Audio"
+  },
+  {
+    "id": "gp:video:multiview-stand",
+    "manufacturer": "Generic",
+    "model": "Multiview Monitor Package",
+    "name": "Multiview Monitor Package",
+    "category": "flat-panel",
+    "dimensions": {
+      "width": 486.0,
+      "depth": 280,
+      "height": 720
+    },
+    "weightLb": 130,
+    "specifications": {
+      "Type": "Four 27\" monitors, two over two, on a rolling stand",
+      "Source": "Typical: four 24.1 x 14.2 in panels on a rolling stand"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:audio:wireless-rack-axient",
+    "manufacturer": "Shure",
+    "model": "AD4D x10",
+    "name": "Shure Axient AD4D Wireless Rack",
+    "category": "rack",
+    "dimensions": {
+      "width": 230,
+      "depth": 240,
+      "height": 285.0
+    },
+    "weightLb": 170,
+    "specifications": {
+      "Type": "Ten dual receivers (20 channels) and antenna distribution in a 12RU rolling case",
+      "Source": "AD4D is 1RU, 19 x 13.1 in, 10.1 lb; case size typical"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:audio:freespeak-ii-base",
+    "manufacturer": "Clear-Com",
+    "model": "FreeSpeak II",
+    "name": "Clear-Com FreeSpeak II Base Station",
+    "category": "stagebox",
+    "dimensions": {
+      "width": 190,
+      "depth": 140,
+      "height": 17.5
+    },
+    "specifications": {
+      "Source": "1RU; depth typical"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:audio:ms-702",
+    "manufacturer": "Clear-Com",
+    "model": "MS-702",
+    "name": "Clear-Com MS-702 Base Station",
+    "category": "stagebox",
+    "dimensions": {
+      "width": 190,
+      "depth": 65.0,
+      "height": 17.5
+    },
+    "weightLb": 6.06,
+    "specifications": {
+      "Source": "Clear-Com MS-702 data sheet"
+    },
+    "department": "Audio"
+  },
+  {
+    "id": "gp:switcher:roland-v-160hd",
+    "manufacturer": "Roland",
+    "model": "V-160HD",
+    "name": "Roland V-160HD Switcher",
+    "category": "video-switcher",
+    "dimensions": {
+      "width": 172.0,
+      "depth": 100,
+      "height": 41.0
+    },
+    "weightLb": 8.6,
+    "specifications": {
+      "Source": "Published size, 17.2 x 10 x 4.1 in"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:video:aja-ki-pro-go",
+    "manufacturer": "AJA",
+    "model": "Ki Pro GO",
+    "name": "AJA Ki Pro Go",
+    "category": "desktop-device",
+    "dimensions": {
+      "width": 86.4,
+      "depth": 105.9,
+      "height": 33.1
+    },
+    "weightLb": 5.1,
+    "specifications": {
+      "Source": "AJA Ki Pro GO spec sheet"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:switcher:aquilon-rs2",
+    "manufacturer": "Analog Way",
+    "model": "Aquilon RS2",
+    "name": "Analog Way Aquilon RS2",
+    "category": "video-switcher",
+    "dimensions": {
+      "width": 189.0,
+      "depth": 276.0,
+      "height": 70
+    },
+    "weightLb": 62.2,
+    "specifications": {
+      "Source": "Analog Way Aquilon RS2 data sheet"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:power:soca-break-out-box",
+    "manufacturer": "Generic",
+    "model": "SOCA 6-CKT to Edison Break-out Box",
+    "name": "SOCA 6-CKT to Edison Break-out Box",
+    "category": "power",
+    "dimensions": {
+      "width": 175.0,
+      "depth": 39.0,
+      "height": 46.0
+    },
+    "weightLb": 4.9,
+    "specifications": {
+      "Source": "Motion Labs stringer box, 17 x 3.875 x 4.625 in, plus its inlet"
+    },
+    "department": "Power"
+  },
+  {
+    "id": "gp:power:battery-backup",
+    "manufacturer": "Generic",
+    "model": "Battery Backup UPS 1500 VA",
+    "name": "Battery Backup UPS 1500 VA",
+    "category": "power",
+    "dimensions": {
+      "width": 39.0,
+      "depth": 145.0,
+      "height": 102.0
+    },
+    "weightLb": 27.6,
+    "specifications": {
+      "Source": "APC Back-UPS Pro BR1500MS2 data sheet"
+    },
+    "department": "Power"
+  },
+  {
+    "id": "gp:light:dmx-splitter",
+    "manufacturer": "Generic",
+    "model": "5-Way DMX Splitter",
+    "name": "5-Way DMX Splitter",
+    "category": "stagebox",
+    "dimensions": {
+      "width": 190,
+      "depth": 70,
+      "height": 17.5
+    },
+    "specifications": {
+      "Source": "1RU; depth typical"
+    },
+    "department": "Lighting"
+  },
+  {
+    "id": "gp:video:sony-pvm-a170",
+    "manufacturer": "Sony",
+    "model": "PVM-A170",
+    "name": "Sony 17\" Production Monitor",
+    "category": "flat-panel",
+    "dimensions": {
+      "width": 172.5,
+      "depth": 65.0,
+      "height": 117.5
+    },
+    "weightLb": 9.3,
+    "specifications": {
+      "Source": "Sony PVM-A170 operating manual"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:video:media-server-tower",
+    "manufacturer": "Generic",
+    "model": "Media Server Tower",
+    "name": "Media Server Tower",
+    "category": "desktop-device",
+    "dimensions": {
+      "width": 90,
+      "depth": 185.0,
+      "height": 185.0
+    },
+    "weightLb": 40,
+    "specifications": {
+      "Type": "Resolume or vMix show computer",
+      "Source": "Typical tower computer"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:video:limitimer",
+    "manufacturer": "DSAN",
+    "model": "Limitimer",
+    "name": "DSAN Limitimer",
+    "category": "desktop-device",
+    "dimensions": {
+      "width": 105.0,
+      "depth": 70,
+      "height": 31.0
+    },
+    "specifications": {
+      "Source": "Typical desk timer; no published size found"
+    },
+    "department": "Video"
+  },
+  {
+    "id": "gp:lift:electric-forklift",
+    "manufacturer": "Generic",
+    "model": "Electric Forklift 3,500 lb",
+    "name": "Electric Forklift 3,500 lb",
+    "category": "lift",
+    "dimensions": {
+      "width": 415.0,
+      "depth": 1200,
+      "height": 830
+    },
+    "weightLb": 7100,
+    "specifications": {
+      "Source": "Typical 3-wheel electric truck with 42 in forks (Toyota 8FBE class)"
+    },
+    "department": "Rigging"
   }
 ]
