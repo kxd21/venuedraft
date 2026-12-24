@@ -1759,10 +1759,8 @@
   height: 28px;
 }
 
-@media (display-mode: fullscreen) {
-  .app[data-platform='darwin'] .rs-top-row {
-    padding-left: 0;
-  }
+.app[data-platform='darwin'][data-fullscreen] .rs-top-row {
+  padding-left: 0;
 }
 
 @media (max-width: 940px) {

@@ -2527,14 +2527,17 @@ const ipcHandlers = new Map<string, (event: Electron.IpcMainInvokeEvent, ...args
 const uiScaleModes = new Map<number, UiScaleMode>();
 const uiScaleWatched = new Set<number>();
 
-function applyUiScale(win: BrowserWindow): { mode: UiScaleMode; zoom: number; auto: number } {
+function applyUiScale(win: BrowserWindow): { mode: UiScaleMode; zoom: number; auto: number; fullScreen: boolean } {
   const mode = uiScaleModes.get(win.webContents.id) ?? 'auto';
   const { width, height } = screen.getDisplayMatching(win.getBounds()).workAreaSize;
   const content = win.getContentBounds();
   const zoom = uiZoomFor(mode, width, height, content.width, content.height);
   if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom);
   if (process.platform === 'darwin' && planContexts.has(win.webContents.id)) win.setWindowButtonPosition(windowButtonPosition(zoom));
-  return { mode, zoom, auto: autoUiScale(width, height) };
+  // The page can't tell its own zoom or full screen reliably, so it is told.
+  const state = { mode, zoom, auto: autoUiScale(width, height), fullScreen: win.isFullScreen() };
+  win.webContents.send('ui:scale-changed', state);
+  return state;
 }
 
 function handle(
@@ -10748,7 +10751,7 @@ function seedSeatingTemplate(
   // follows the window's display, so dragging it to a bigger screen re-fits.
   handle('ui:scale', (event, mode: unknown) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win) return { mode: 'auto', zoom: 1, auto: 1 };
+    if (!win) return { mode: 'auto', zoom: 1, auto: 1, fullScreen: false };
     uiScaleModes.set(win.webContents.id, parseUiScaleMode(mode));
     if (!uiScaleWatched.has(win.webContents.id)) {
       uiScaleWatched.add(win.webContents.id);

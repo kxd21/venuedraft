@@ -1570,6 +1570,7 @@ export function App() {
   // Settings → Graphics (graphics-quality.ts); the 3D views read it themselves.
   const graphicsChoice = useSyncExternalStore(subscribeGraphics, graphicsSnapshot);
   const [uiZoom, setUiZoom] = useState<{ zoom: number; auto: number }>({ zoom: 1, auto: 1 });
+  const [fullScreen, setFullScreen] = useState(false);
   useEffect(() => {
     localStorage.setItem('groundplan:ui-scale', String(uiScale));
     api
@@ -1578,17 +1579,15 @@ export function App() {
       .catch(() => undefined);
   }, [uiScale]);
 
-  // The Mac window buttons keep their size while the page zooms, so the steps
-  // beside them need the zoom to keep one gap (room.css, --page-zoom).
-  useEffect(() => {
-    if (api.platform !== 'darwin') return;
-    const read = () => {
-      if (window.innerWidth > 0) document.documentElement.style.setProperty('--page-zoom', (window.outerWidth / window.innerWidth).toFixed(3));
-    };
-    read();
-    window.addEventListener('resize', read);
-    return () => window.removeEventListener('resize', read);
-  }, []);
+  // Main sends the zoom and full screen as they change, for the space beside
+  // the Mac window buttons (room.css, --page-zoom and data-fullscreen).
+  useEffect(
+    () => api.onUiScaleChanged?.((state) => {
+      setUiZoom((was) => (was.zoom === state.zoom && was.auto === state.auto ? was : { zoom: state.zoom, auto: state.auto }));
+      setFullScreen(state.fullScreen);
+    }),
+    [],
+  );
 
   useEffect(() => {
     localStorage.setItem('groundplan:tooltips', String(showTooltips));
@@ -7985,6 +7984,7 @@ export function App() {
     '--in-r': `${canvasInsets.right}px`,
     '--in-b': `${view === 'plan' ? canvasInsets.bottom : 78}px`,
     '--in-l': `${canvasInsets.left}px`,
+    '--page-zoom': uiZoom.zoom,
   } as CSSProperties;
 
   const layersShowing = paneShown('layers');
@@ -9378,6 +9378,7 @@ export function App() {
       style={shellVars}
       className={`app${chrome !== 'normal' && doc && view === 'plan' ? ` is-chrome-${chrome}` : ''}`}
       data-platform={api.platform}
+      data-fullscreen={fullScreen || undefined}
       data-theme={darkMode ? 'dark' : 'light'}
       data-density={density}
       aria-busy={busy}

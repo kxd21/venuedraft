@@ -199,7 +199,7 @@ const api = {
   recentFiles: (): Promise<RecentFile[]> => ipcRenderer.invoke('app:recent'),
   recentRemove: (path: string): Promise<boolean> => ipcRenderer.invoke('app:recent-remove', path),
   /** Interface size: 'auto' or a percentage. Answers the zoom now in use and what Auto would pick here. */
-  setUiScale: (mode: 'auto' | number): Promise<{ mode: 'auto' | number; zoom: number; auto: number }> =>
+  setUiScale: (mode: 'auto' | number): Promise<{ mode: 'auto' | number; zoom: number; auto: number; fullScreen: boolean }> =>
     ipcRenderer.invoke('ui:scale', mode),
   planFoldersList: (): Promise<PlanFolderState> => ipcRenderer.invoke('plan-folders:list'),
   planFolderCreate: (name: string, parentId: string | null): Promise<PlanFolderReply> =>
@@ -334,6 +334,12 @@ const api = {
     const handler = (_event: Electron.IpcRendererEvent, progress: UpdateProgressEvent) => fn(progress);
     ipcRenderer.on('app:update-progress', handler);
     return () => ipcRenderer.removeListener('app:update-progress', handler);
+  },
+  /** The page zoom or full screen changed: another display, a resize, full screen. */
+  onUiScaleChanged: (fn: (state: { zoom: number; auto: number; fullScreen: boolean }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: { zoom: number; auto: number; fullScreen: boolean }) => fn(state);
+    ipcRenderer.on('ui:scale-changed', handler);
+    return () => ipcRenderer.removeListener('ui:scale-changed', handler);
   },
   /** A USB stick, external drive or network share was connected or ejected. */
   onVolumesChanged: (fn: () => void): (() => void) => {
