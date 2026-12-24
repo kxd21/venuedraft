@@ -110,6 +110,9 @@ function names(): void {
   const typed = withPixels(px[1]!, [1680, 1050]);
   check('typed pixels are not a guess', typed.pixelsFrom === 'typed' && !typed.assumed.includes('pixels'));
   check('typed pixels are kept', recordFor(typed).pixels?.join() === '1680,1050');
+  const retyped = applyChoices(px, [{ screen: 1, pixels: [3780, 1680] }])[0]!;
+  check('typed pixels its tiles do not fit leave the tile size out', retyped.pixels.join() === '3780,1680' && !('tile' in retyped), retyped);
+  check('typed pixels its tiles fit keep it', applyChoices(px, [{ screen: 1, pixels: [3888, 1728] }])[0]!.tile?.join() === '216,216');
   const desk = nameScreens([flat(1, '27" Monitor', 'monitor', 0.6), flat(2, 'LED Wall')], []);
   check('a desk monitor starts left out', !desk[0]!.include && desk[1]!.include);
   check('ticking one is remembered', recordFor(applyChoices(desk, [{ screen: 1, include: true }])[0]!).skip === false);

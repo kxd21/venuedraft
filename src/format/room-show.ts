@@ -239,7 +239,8 @@ export function applyChoices(screens: RoomScreen[], choices: ScreenChoice[]): Ro
         : (next.find((s) => s.id.toLowerCase() === want) ?? next.find((s) => s.name.toLowerCase() === want));
     if (!hit) throw new Error(`no screen "${choice.screen}": the plan's screens are ${next.map((s) => s.name).join(', ') || 'none'}`);
     if (choice.include != null) hit.include = choice.include;
-    if (choice.pixels) Object.assign(hit, withPixels(hit, choice.pixels));
+    // In place of the old one: a tile size the new pixels do not fit has to go.
+    if (choice.pixels) next[next.indexOf(hit)] = withPixels(hit, choice.pixels);
   }
   return next;
 }
