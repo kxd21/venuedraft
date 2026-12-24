@@ -29,6 +29,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
+import { restoreFocus } from './ui/dialog-focus.js';
 import { placeMenu, type MenuPlace } from './menu-place.js';
 
 export interface PlanMenuItem {
@@ -342,6 +343,18 @@ function MenuPanel({ entries, anchor, depth, label, onClose, onBack, autoFocus }
 }
 
 export default function PlanContextMenu({ at, items, onClose, label = 'Plan actions', anchorEl, atPointer = false }: Props) {
+  // Closing gives focus back to where it was, so the keyboard carries on from
+  // the button that opened the menu. Something the menu opened keeps its own.
+  const [cameFrom] = useState(() => document.activeElement);
+  useLayoutEffect(
+    () => () => {
+      const now = document.activeElement;
+      if (!now || now === document.body || now.closest('.plan-context-menu')) restoreFocus(anchorEl ?? cameFrom);
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {

@@ -647,8 +647,12 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
   padding: 0 18px;
-  background: var(--rm-soft);
   color: var(--rm-ink);
+}
+
+/* Tinted only while its card is open: the tint means "on" everywhere else. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go.is-on {
+  background: var(--rm-soft);
 }
 
 /* ------------------------------------------------------------ plan, panels */
@@ -2048,4 +2052,147 @@
 
 .app[data-theme]:not(#vd):has(.plan-3d):has(.toast) .ai-pill-live {
   bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 170px);
+}
+
+/* ---------------------------------------- click-through test, December 2026 */
+
+/* A dialog takes focus as a whole; the ring belongs on its controls. */
+:is(.app, :root)[data-theme]:not(#vd) [aria-modal='true']:focus {
+  outline: none;
+}
+
+/* Library tabs, with Close beside the tab list instead of posing as a tab. */
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding-right: 8px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-row > .panel-tabs {
+  flex: 1;
+  min-width: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-close {
+  display: grid;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  place-items: center;
+  border: 0;
+  border-radius: var(--rm-r-sm);
+  background: none;
+  color: var(--rm-ink-3);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .panel-tabs-close:hover {
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+/* Home: where you are typing shows, and lost work leads the page. */
+:is(.app, :root)[data-theme]:not(#vd) .welcome-ask:focus-within {
+  box-shadow: 0 0 0 2px var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content > .recovery-panel {
+  margin: 0 0 24px;
+  max-height: none;
+  border: 0;
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content .recovery-item {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  padding: 10px 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content .recovery-actions {
+  grid-column: 3;
+}
+
+/* New plan: the room a headcount asks for is a choice like the tiles above. */
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion {
+  display: grid;
+  flex: 1 1 220px;
+  gap: 2px;
+  height: auto;
+  min-height: 44px;
+  padding: 8px 14px;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--rm-r);
+  background: var(--ds-bg);
+  color: var(--rm-ink);
+  text-align: left;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion:hover:not(:disabled) {
+  background: var(--ds-muted);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion.is-on {
+  border-color: var(--ds-selection);
+  box-shadow: inset 0 0 0 1px var(--ds-selection);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion strong {
+  font-weight: 500;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .new-plan-guest-row .new-plan-suggestion small {
+  color: var(--rm-ink-3);
+  font-size: 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-sheet {
+  width: min(400px, calc(100vw - 32px));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-body {
+  display: grid;
+  gap: 6px;
+  padding: 4px 22px 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-body input {
+  width: 100%;
+  height: 38px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-problem {
+  margin: 0;
+  color: var(--rm-bad);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rename-plan-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 18px 22px 20px;
+}
+
+/* Words that were too pale to read. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-intent-card:not(.is-active) span {
+  color: var(--rm-ink-2);
+}
+
+.print-title-block small {
+  color: #5f5f5f;
+}
+
+/* Which filter and which order are on, not told by weight alone. */
+:is(.app, :root)[data-theme]:not(#vd) .inventory-readiness :is(.inventory-sort, .inventory-mount) button.is-on {
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+/* Small targets, 24px at least. */
+:is(.app, :root)[data-theme]:not(#vd) .space-calculator-actions > button {
+  flex: none;
+  min-width: 28px;
+  min-height: 28px;
 }

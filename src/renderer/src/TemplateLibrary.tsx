@@ -81,8 +81,8 @@ export default function TemplateLibrary({ kits, busy, canApply, canSave, onClose
         <div className="sheet-body template-library-body">
           <div className="template-list" role="listbox" aria-label="Templates">
             {groups.map(([setup, list]) => (
-              <section key={setup} className="template-group">
-                <h3>{setup}</h3>
+              <section key={setup} className="template-group" role="group" aria-label={setup}>
+                <h3 aria-hidden="true">{setup}</h3>
                 {list.map((k) => (
                   <button
                     type="button"

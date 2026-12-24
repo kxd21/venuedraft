@@ -11,6 +11,7 @@
  * short, plain results back that a model can reason about.
  */
 
+import { suggestQuickStartForGuests } from '../format/quick-start.js';
 import { loupedeckLayout } from '../shell/loupedeck-layout.js';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
@@ -903,6 +904,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     'copy_objects',
     'new_plan',
     'open_plan',
+    'rename_plan',
     'calculate_projection',
     'export_plan',
     'list_recent_plans',
@@ -2755,9 +2757,18 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'list_recent_plans': {
           const recent = ((await ctx.invoke('app:recent').catch(() => [])) ?? []) as Array<Record<string, unknown>>;
+          const unsaved = new Set((await unsavedPlans(ctx)).map((entry) => entry.sourcePath));
           return {
             ok: true,
-            result: { plans: recent.slice(0, 30).map((r) => ({ name: r.name, path: r.path, folder: r.folder, modified: r.modified })) },
+            result: {
+              plans: recent.slice(0, 30).map((r) => ({
+                name: r.name,
+                path: r.path,
+                folder: r.folder,
+                modified: r.modified,
+                ...(unsaved.has(r.path as string) ? { unsavedWork: true } : {}),
+              })),
+            },
           };
         }
 
@@ -2774,23 +2785,72 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'new_plan': {
           const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'Untitled plan';
+          const people = finite(args.people) && args.people >= 1 ? Math.floor(args.people) : null;
+          const sized = finite(args.widthFt) || finite(args.depthFt) || finite(args.diameterFt);
+          const pick = people ? suggestQuickStartForGuests(people) : null;
           const reply = await call('file:new', {
             name,
-            room: roomSpec(args),
-            ceilingHeight: optionalFeet(args.ceilingFt),
+            room: roomSpec(pick && !sized ? { ...args, widthFt: pick.width, depthFt: pick.depth } : args),
+            ceilingHeight: optionalFeet(args.ceilingFt ?? (pick && !sized ? pick.ceilingFt : undefined)),
             autosave: true,
           });
           if (reply.ok && reply.doc) ctx.showDoc(reply.doc, true);
           if (!reply.ok) return finish(reply);
-          return { ok: true, result: { ok: true, file: (reply.doc as { path?: string })?.path, ...describeRoom(ctx) } };
+          const file = (reply.doc as { path?: string })?.path;
+          if (people) {
+            const brief = await call('plan:show-brief-set', { targetAttendance: people });
+            if (brief.ok && brief.doc) ctx.showDoc(brief.doc, false);
+          }
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              file,
+              ...describeRoom(ctx),
+              ...(pick ? { suggestedLayout: { id: pick.kitId, name: pick.label, seats: pick.seats, add: 'layout_kits apply with this id' } } : {}),
+            },
+          };
         }
 
         case 'open_plan': {
           if (typeof args.path !== 'string' || !args.path) throw new Error('path is required');
+          if (args.recover === true) {
+            const waiting = (await unsavedPlans(ctx)).find((entry) => entry.sourcePath === args.path);
+            if (!waiting) throw new Error('there is no unsaved work kept for that plan');
+            const back = (await ctx.invoke('recovery:open', waiting.id)) as { doc?: Parameters<typeof ctx.showDoc>[0] } | null;
+            if (!back?.doc) return { ok: false, reason: 'the user kept the open plan' };
+            ctx.showDoc(back.doc, true);
+            return { ok: true, result: { ok: true, file: args.path, ...describeRoom(ctx), note: 'This is the unsaved work. save_plan keeps it.' } };
+          }
           const doc = await ctx.openPlan(args.path);
           if (!doc) return { ok: false, reason: 'that file could not be opened' };
           ctx.showDoc(doc, true);
-          return { ok: true, result: { ok: true, file: doc.path, ...describeRoom(ctx) } };
+          const waiting = (await unsavedPlans(ctx)).find((entry) => entry.sourcePath === doc.path);
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              file: doc.path,
+              ...describeRoom(ctx),
+              ...(waiting
+                ? {
+                    unsavedWork: {
+                      from: waiting.updatedAt,
+                      note: 'The app closed before these changes were saved. Ask the user before editing: open_plan with recover true brings them back; an edit to this saved copy replaces them.',
+                    },
+                  }
+                : {}),
+            },
+          };
+        }
+
+        case 'rename_plan': {
+          const from = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : ctx.session()?.path;
+          if (!from) throw new Error('no plan is open, so give path');
+          if (typeof args.name !== 'string' || !args.name.trim()) throw new Error('name is required');
+          const reply = await call('file:rename', from, args.name.trim());
+          if (reply.ok && reply.doc) ctx.showDoc(reply.doc, false);
+          return finish(reply, { file: reply.path });
         }
 
         case 'set_room': {
@@ -3908,6 +3968,14 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
   }
 
   return dispatch;
+}
+
+/** Plans whose last changes were never saved because the app closed first. */
+async function unsavedPlans(ctx: AgentHostContext): Promise<Array<{ id: string; sourcePath?: string; updatedAt: string }>> {
+  const kept = (await ctx.invoke('recovery:list').catch(() => [])) as
+    | Array<{ id: string; kind: string; sourcePath?: string; updatedAt: string }>
+    | null;
+  return (kept ?? []).filter((entry) => entry.kind === 'plan');
 }
 
 function describeRoom(ctx: AgentHostContext): Record<string, unknown> {

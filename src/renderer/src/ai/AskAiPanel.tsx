@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { MAX_ASK, canOpenWithPrompt } from '../../../agent/ask.js';
 import { IconCheck, IconClose, IconUndo, IconWarning } from '../icons.js';
 import { Select } from '../ui/Select.js';
 import { foldActivity } from './activity-log.js';
+import { restoreFocus } from '../ui/dialog-focus.js';
 import { Sparkle } from './Sparkle.js';
 import { suggestions, type AskSituation } from './suggest.js';
 import { shortAppName, type AskReply, type Assistant, type AssistantApp } from './useAssistant.js';
@@ -45,9 +46,20 @@ export function AskAiPanel({ assistant, situation, draft, onDraft, onAsk, onUndo
   useEffect(() => {
     void refreshApps();
   }, [refreshApps]);
+  const panel = useRef<HTMLElement | null>(null);
+  const [cameFrom] = useState(() => document.activeElement);
   useEffect(() => {
     if (ready) box.current?.focus();
+    else panel.current?.focus();
   }, [ready]);
+  // Closing it while typing in it puts the keyboard back where it was.
+  useLayoutEffect(
+    () => () => {
+      const now = document.activeElement;
+      if (now?.closest('.ask-ai')) restoreFocus(cameFrom);
+    },
+    [cameFrom],
+  );
   // The notice is about the request that was sent, not the next one.
   useEffect(() => {
     if (draft) setNotice(null);
@@ -95,6 +107,8 @@ export function AskAiPanel({ assistant, situation, draft, onDraft, onAsk, onUndo
 
   return (
     <aside
+      ref={panel}
+      tabIndex={-1}
       className="ask-ai"
       role="complementary"
       aria-label="Ask AI"

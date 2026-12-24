@@ -24,8 +24,10 @@ import './ui/a11y.css';
 // The Room look. Must stay last.
 import './ui/room.css';
 import { installGlide } from './ui/glide.js';
+import { installDialogFocus } from './ui/dialog-focus.js';
 
 installGlide();
+installDialogFocus();
 
 const container = document.getElementById('root');
 if (!container) throw new Error('root element missing');

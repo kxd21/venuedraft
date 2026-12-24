@@ -12,6 +12,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 
 import PlanContextMenu, { type PlanMenuEntry } from '../PlanContextMenu.js';
+import { planTitle } from '../plan-title.js';
 import { IconMore, IconWarning } from '../icons.js';
 
 export interface FileKind {
@@ -116,7 +117,7 @@ export function FileRow({
   trailing,
 }: FileRowProps) {
   const kind = fileKind(extension);
-  const display = name.replace(/\.[^.]+$/, '');
+  const display = planTitle(name.replace(/\.[^.]+$/, ''));
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const sizeText = formatFileSize(size);
   const menu = fileMenu({ path, onOpen, onReveal, actions, openDisabled: disabled || unavailable, unavailable });

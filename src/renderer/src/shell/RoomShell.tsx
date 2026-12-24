@@ -177,7 +177,7 @@ interface AskBoxProps {
 export function AskBox({ askName, working, askOpen, shortcutSearch, shortcutAsk, onSearch, onAsk, boxRef }: AskBoxProps) {
   return (
     <div className={`rs-ask rs-bar${working ? ' is-working' : ''}`} ref={boxRef}>
-      <button type="button" className="rs-ask-field" aria-label="Search or ask" aria-haspopup="dialog" data-tooltip={`Find anything, or ask ${askName} (${shortcutSearch})`} onClick={onSearch}>
+      <button type="button" className="rs-ask-field" aria-label={`Find anything, or ask ${askName}`} aria-haspopup="dialog" data-tooltip={`Find anything, or ask ${askName} (${shortcutSearch})`} onClick={onSearch}>
         <IconSearch size={15} />
         <span>Find</span>
       </button>

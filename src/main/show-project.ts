@@ -193,3 +193,12 @@ export async function copyShowForSaveAs(sourcePlan: string, targetPlan: string):
   });
   return true;
 }
+
+/** Points the Show file at a plan that was renamed in place. Same show, same id. */
+export async function renameShowPlan(plan: string, manifest: ShowManifest): Promise<void> {
+  await atomicWriteJson(showFileFor(plan), {
+    ...manifest,
+    plan: { path: portableLink(plan, plan) || '.' },
+    updatedAt: new Date().toISOString(),
+  });
+}

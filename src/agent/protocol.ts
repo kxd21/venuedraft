@@ -161,11 +161,13 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'new_plan',
     description:
       'Start a new plan with a room already drawn, saved under Documents/VenueDraft. ' +
-      'If the open plan has unsaved changes the user is asked first.',
+      'If the open plan has unsaved changes the user is asked first. No room size yet? Give people: the room is sized ' +
+      'for that headcount, and the reply names the template that seats them (add it with layout_kits apply).',
     inputSchema: {
       type: 'object',
       properties: {
         name: str('Plan and room name, e.g. "Grand Ballroom"'),
+        people: num('Expected attendance. Kept as the show\'s target; sizes the room when no size is given'),
         ...roomFields,
         ceilingFt: num('Ceiling height in feet (optional)'),
       },
@@ -174,8 +176,17 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'open_plan',
-    description: 'Open an existing plan file (.vd, or a Room Viewer .rv4) by its full path.',
-    inputSchema: { type: 'object', properties: { path: str('Full path to the .vd or .rv4 file') }, required: ['path'] },
+    description:
+      'Open an existing plan file (.vd, or a Room Viewer .rv4) by its full path. If the reply has unsavedWork, the app ' +
+      'closed before the last changes were saved: ask the user before editing, and open again with recover true to bring them back.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: str('Full path to the .vd or .rv4 file'),
+        recover: { type: 'boolean', description: 'Open the unsaved work kept for this plan instead of the saved file' },
+      },
+      required: ['path'],
+    },
   },
   {
     name: 'open_plan_beside',
@@ -1990,6 +2001,20 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'Save the open plan to its file on disk. Give path to save a copy somewhere else (Save As), and the window then ' +
       'edits that copy. Ask the user before saving over a plan they opened.',
     inputSchema: { type: 'object', properties: { path: str('Full path for Save As (optional), ending .vd (or .rv4 to keep it for Room Viewer)') } },
+  },
+  {
+    name: 'rename_plan',
+    description:
+      'Rename a plan file where it is. Its data files, saved versions, plan folders and recent list follow, and an open plan ' +
+      'stays open. Never rename plan files any other way: that leaves their data behind.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: str('New name, without a folder or file type'),
+        path: str('Full path of the plan to rename (default: the open plan)'),
+      },
+      required: ['name'],
+    },
   },
 ];
 

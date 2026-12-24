@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
 
 import { MAX_ASK } from '../../agent/ask.js';
 import type { PlanFolderState, RecentFile } from '../../main/index.js';
@@ -16,6 +16,7 @@ import {
   Mark,
   BrandTile,
 } from './icons.js';
+import { isPlanFile, planTitle } from './plan-title.js';
 import { Sparkle } from './ai/Sparkle.js';
 import { FileMoreButton, fileKind, fileMenu, formatFileSize } from './ui/FileRow.js';
 
@@ -34,6 +35,9 @@ interface Props {
   onDuplicatePath?: (path: string) => void;
   onRevealPath?: (path: string) => void;
   onForgetPath?: (path: string) => void;
+  onRenamePath?: (path: string, name: string) => void;
+  /** Work that was never saved, when there is some. */
+  unsaved?: ReactNode;
   onOpenFolderWorkspace: (folderId?: string) => void;
   onOpenShortcuts: () => void;
   onOpenSettings: () => void;
@@ -80,6 +84,8 @@ export default function WelcomeHome({
   onDuplicatePath,
   onRevealPath,
   onForgetPath,
+  onRenamePath,
+  unsaved,
   onOpenFolderWorkspace,
   onOpenShortcuts,
   onOpenSettings,
@@ -128,7 +134,7 @@ export default function WelcomeHome({
         ) : null}
         <div className="welcome-nav-rule" />
         <button className="is-current"><Mark size={15} /> Home</button>
-        <button onClick={() => onOpenFolderWorkspace()}><IconLayers size={15} /> Folder Workspace</button>
+        <button onClick={() => onOpenFolderWorkspace()}><IconLayers size={15} /> Plan folders</button>
         <div className="welcome-nav-spacer" />
         {onOpenHelp ? (
           <button onClick={(event) => onOpenHelp(event.currentTarget)} aria-haspopup="menu"><IconHelp size={15} /> Help</button>
@@ -174,6 +180,8 @@ export default function WelcomeHome({
           </button>
         </form>
 
+        {unsaved}
+
         {firstRun && (
           <section className="welcome-start" aria-label="Get started">
             <button className="welcome-start-card" onClick={onOpenPlan}>
@@ -209,10 +217,10 @@ export default function WelcomeHome({
                   title={entry.unavailableMessage ? `${entry.unavailableMessage}\n${entry.path}` : entry.path}
                 >
                   <span className={`welcome-plan-preview preview-${index % 4}`} aria-hidden="true"><i /><i /><i /><i /><b /></span>
-                  <span className="welcome-card-copy"><strong>{entry.name.replace(/\.[^.]+$/, '').replace(/^(VD\.)+/i, '')}</strong><small>{fileKind(entry.extension).label}{entry.size ? ` · ${formatFileSize(entry.size)}` : ''} · {entry.folder}</small><small>{entry.unavailable ? entry.unavailableMessage : openedLabel(entry.openedAt)}</small></span>
+                  <span className="welcome-card-copy"><strong>{planTitle(entry.name)}</strong><small>{fileKind(entry.extension).label}{entry.size ? ` · ${formatFileSize(entry.size)}` : ''} · {entry.folder}</small><small>{entry.unavailable ? entry.unavailableMessage : openedLabel(entry.openedAt)}</small></span>
                 </button>
                 <FileMoreButton
-                  name={entry.name.replace(/\.[^.]+$/, '')}
+                  name={planTitle(entry.name)}
                   items={fileMenu({
                     path: entry.path,
                     onOpen: () => onOpenPath(entry.path),
@@ -222,6 +230,9 @@ export default function WelcomeHome({
                     actions: [
                       ...(onDuplicatePath && !entry.unavailable
                         ? [{ id: 'duplicate', label: 'Start from this (open a copy)', onSelect: () => onDuplicatePath(entry.path) }]
+                        : []),
+                      ...(onRenamePath && !entry.unavailable && isPlanFile(entry.extension)
+                        ? [{ id: 'rename', label: 'Rename…', onSelect: () => onRenamePath(entry.path, entry.name) }]
                         : []),
                       ...(onForgetPath ? [{ id: 'forget', label: 'Remove from recent shows', danger: true, onSelect: () => onForgetPath(entry.path) }] : []),
                     ],
@@ -252,7 +263,7 @@ export default function WelcomeHome({
 
         {(!firstRun || hasFolders) && (
         <section className="welcome-section welcome-folders">
-          <header><span><h2>Plan folders</h2><small>Group plans without moving the files.</small></span><button onClick={() => onOpenFolderWorkspace()}>Open Folder Workspace</button></header>
+          <header><span><h2>Plan folders</h2><small>Group plans without moving the files.</small></span><button onClick={() => onOpenFolderWorkspace()}>Organize folders</button></header>
           <div className="welcome-folder-grid">
             {featuredFolders.map((folder) => {
               const planCount = folders?.plans.filter((plan) => plan.folderId === folder.id).length ?? 0;

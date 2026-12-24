@@ -85,6 +85,8 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'plan.save': 'save_plan',
   'plan.fix-show': 'fix_show',
   'plan.save-as': 'save_plan',
+  'plan.rename': 'rename_plan',
+  'plan.close': 'run_command',
   'plan.print': 'export_plan',
   'plan.export-dxf': 'export_plan',
   'plan.export-svg': 'export_plan',
@@ -273,7 +275,8 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'inventory:get-photo', // search_library
     'inventory:health', // list_inventory needsALook, search_library
     'versions:compare', // plan_versions list
-    'recovery:list', // list_recent_plans
+    'recovery:list', // list_recent_plans unsavedWork
+    'recovery:open', // open_plan recover: true
     'pdf:agent-reply', // read_pdf_plan's own reply path
     'app:whats-new-banner', // get_app_info releases
   ],
@@ -295,7 +298,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'inventory:thumbnails',
     'inventory:cancel-harvest',
     'recovery:dismiss',
-    'recovery:open',
     'plan:preview-gear',
     'plan:reload-shapes',
     'control-surface:reveal-stream-deck',

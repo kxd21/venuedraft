@@ -230,6 +230,13 @@ import {
   VD_EXTENSION,
   vdFileName,
 } from './brand.js';
+import {
+  copyPlanSidecars,
+  movePlanFiles,
+  PLAN_SIDECAR_SUFFIXES,
+  renamedPlanPath,
+  withPlanExtension,
+} from './plan-files.js';
 import { printHtmlToPdf, printPlanToPdf, SCALES, type PrintRequest } from './print.js';
 import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
@@ -308,6 +315,8 @@ import { atomicWriteFile, atomicWriteJson } from './storage.js';
 import {
   copyShowForSaveAs,
   linkShow,
+  loadShowManifest,
+  renameShowPlan,
   showFileFor,
   showLinkState,
   type ShowLinkState,
@@ -1721,7 +1730,7 @@ async function writeCrewPacket(
   const show = brief?.name?.trim() || session.loaded.name.replace(/\.[^.]+$/, '');
   let target = typeof request.path === 'string' && request.path ? request.path : '';
   if (!target) {
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Save crew packet',
       defaultPath: `${show} crew packet.pdf`,
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -2396,6 +2405,7 @@ const RESULT_CHANNELS = new Set([
   'control-surface:save-loupedeck-profile',
   'control-surface:save-deck-profiles',
   'recovery:dismiss',
+  'file:rename',
   'plan-folders:create',
   'plan-folders:rename',
   'plan-folders:update',
@@ -3385,6 +3395,23 @@ function applyEdit(
 }
 
 /**
+ * File dialogs belong to the plan window that asked for them. Without a parent
+ * they can open behind it on Windows and Linux, with the plan still editable
+ * in front, and the app looks stuck.
+ */
+function showSaveDialogHere(options: Electron.SaveDialogOptions): Promise<Electron.SaveDialogReturnValue> {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showSaveDialog(mainWindow, options)
+    : dialog.showSaveDialog(options);
+}
+
+function showOpenDialogHere(options: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue> {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showOpenDialog(mainWindow, options)
+    : dialog.showOpenDialog(options);
+}
+
+/**
  * Save As from a plan (.vd or .rv4) offers VenueDraft's own .vd first, named
  * "VD.<plan>", and still offers .rv4 for Room Viewer. Rooms, shapes and the
  * other Room Viewer types keep their own type.
@@ -3429,13 +3456,18 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
     // An assistant's Save As names its own path; there is no dialog to show.
     target = explicitTarget;
   } else if (saveAs) {
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Save plan as',
       defaultPath: saveAsDefaultPath(source),
       filters: saveAsFilters(source),
     });
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
-    target = grantPath(result.filePath);
+    target = withPlanExtension(result.filePath, source, PLAN_EXTENSIONS);
+    // The dialog asked about the name as typed, not the one with .vd added.
+    if (target !== result.filePath && existsSync(target) && !samePath(target, source)) {
+      return { ok: false, reason: `“${planBaseName(target)}” already exists there. Choose another name.` };
+    }
+    target = grantPath(target);
   }
   const overwritingSource = samePath(target, source);
 
@@ -3569,6 +3601,11 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
   }
 
   s.path = target;
+  // The title, the tab and the recovery copy all read the name from here.
+  s.loaded.path = target;
+  s.loaded.name = basename(target);
+  s.loaded.extension = extname(target).toLowerCase();
+  s.loaded.byteLength = bytes.byteLength;
   s.markSaved(bytes, body);
   try {
     // After the plan lands, never before: the companion fingerprints the bytes
@@ -3669,7 +3706,7 @@ async function saveGearDocumentCore(saveAs: boolean): Promise<SaveGearResult> {
           '-',
         ) || 'Gear list';
       const suggested = state.path ?? `${base}${GEAR_EXTENSION}`;
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Save gear list',
         defaultPath: suggested,
         filters: [{ name: 'VenueDraft gear list', extensions: ['gear.json'] }],
@@ -5981,7 +6018,23 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   const startupLink = controlUrlFromArgv(process.argv);
   if (startupLink) handleControlUrl(startupLink);
 
-  handle('recovery:list', async (): Promise<RecoveryEntry[]> => listRecoveries(recoveryRoot), []);
+  // The copy kept for work that is open right now is a safety net, not lost work.
+  handle('recovery:list', async (): Promise<RecoveryEntry[]> => {
+    const live = new Set<string>();
+    for (const ctx of planContexts.values()) {
+      const current = ctx === liveContext;
+      const open = current ? session : ctx.session;
+      const active = current ? activePlanRecoveryId : ctx.activePlanRecoveryId;
+      if (active) live.add(active);
+      if (open && (open.dirty || (current && planSidecarPending))) {
+        live.add(recoveryId('plan', canonicalPath(open.path)));
+      }
+    }
+    if (activeGearRecoveryId) live.add(activeGearRecoveryId);
+    const gearKey = gear?.dirty ? currentGearRecoveryKey() : null;
+    if (gearKey) live.add(recoveryId('gear', gearKey));
+    return (await listRecoveries(recoveryRoot)).filter((entry) => !live.has(entry.id));
+  }, []);
 
   handle('recovery:open', async (_event, id: string) => {
     const recovered = await readRecovery(recoveryRoot, id);
@@ -6072,8 +6125,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   });
 
   handle('dialog:open-file', async () => {
-    const result = await dialog.showOpenDialog({
-      title: 'Open a Room Viewer plan',
+    const result = await showOpenDialogHere({
+      title: 'Open a plan',
       properties: ['openFile'],
       filters: [
         { name: 'VenueDraft and Room Viewer plans', extensions: PLAN_EXTENSIONS.map((e) => e.slice(1)) },
@@ -6097,8 +6150,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
     if (process.env.GROUNDPLAN_E2E_FOLDER_CANCEL === '1') return null;
 
-    const result = await dialog.showOpenDialog({
-      title: 'Choose a folder of Room Viewer files',
+    const result = await showOpenDialogHere({
+      title: 'Choose a folder of plans',
       properties: ['openDirectory'],
     });
     if (result.canceled || !result.filePaths[0]) return null;
@@ -6152,7 +6205,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) {
       throw new Error('that plan folder no longer exists');
     }
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Add plans to folder',
       defaultPath: session?.path ? dirname(session.path) : undefined,
       properties: ['openFile', 'multiSelections'],
@@ -6346,6 +6399,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       message: string;
       detail?: string;
       confirmLabel?: string;
+      cancelLabel?: string;
       danger?: boolean;
     }) => {
       if (!options || typeof options.message !== 'string' || typeof options.title !== 'string') {
@@ -6356,8 +6410,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         title: options.title.slice(0, 120),
         message: options.message.slice(0, 500),
         detail: typeof options.detail === 'string' ? options.detail.slice(0, 2_000) : undefined,
-        buttons: ['Cancel', options.confirmLabel?.slice(0, 80) || 'Continue'],
-        defaultId: 0,
+        buttons: [options.cancelLabel?.slice(0, 80) || 'Cancel', options.confirmLabel?.slice(0, 80) || 'Continue'],
+        // Naming both answers makes it a choice, and the offer is the first one.
+        defaultId: options.cancelLabel ? 1 : 0,
         cancelId: 0,
         noLink: true,
       };
@@ -6795,7 +6850,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('inventory:export-pack', async () => {
     const busy = inventoryBusyReason();
     if (busy) return { ok: false, reason: busy };
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Export inventory pack for other computers',
       properties: ['openDirectory', 'createDirectory'],
       buttonLabel: 'Export here',
@@ -6811,7 +6866,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('inventory:import-pack', async () => {
     const busy = inventoryBusyReason();
     if (busy) return { ok: false, reason: busy };
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Import inventory pack',
       properties: ['openDirectory'],
       buttonLabel: 'Import from here',
@@ -6838,7 +6893,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (harvestRunning) {
       return { ok: false, reason: 'an Equipment Library scan is already running' };
     }
-    const chosen = await dialog.showOpenDialog({
+    const chosen = await showOpenDialogHere({
       title: 'Import symbols from plans',
       message: 'Choose a folder of plans to take drawn symbols from.',
       properties: ['openDirectory'],
@@ -6944,7 +6999,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('inventory:import', async () => {
     const busy = inventoryBusyReason();
     if (busy) return { ok: false, reason: busy };
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Add to the equipment inventory',
       properties: ['openFile', 'multiSelections'],
       filters: [
@@ -7498,7 +7553,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       if (!(await confirmDiscard('gear'))) return null;
       source = grantPath(requireGrantedPath(e2eImport, ['.pdf']));
     } else {
-      const result = await dialog.showOpenDialog({
+      const result = await showOpenDialogHere({
         title: 'Import a gear list',
         properties: ['openFile'],
         filters: [{ name: 'Gear list PDF', extensions: ['pdf'] }],
@@ -7568,7 +7623,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle('gear:open', async () => {
     if (gearSaving) throw new Error('wait for the current gear-list save to finish');
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Open a gear list',
       properties: ['openFile'],
       filters: [{ name: 'VenueDraft gear list', extensions: ['json'] }],
@@ -7647,7 +7702,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const list = gear?.lists[listIndex];
     if (!list) return null;
     const { toCsv } = await import('../gear/model.js');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export gear list as CSV',
       defaultPath: `${list.title.replace(/[\\/:*?"<>|]/g, '-')}.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -8616,7 +8671,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       if (!text) {
         let path = typeof options?.path === 'string' ? options.path : '';
         if (!path) {
-          const picked = await dialog.showOpenDialog({
+          const picked = await showOpenDialogHere({
             title: 'Import patch list',
             filters: [{ name: 'Patch list', extensions: ['csv', 'tsv', 'txt'] }],
             properties: ['openFile'],
@@ -8655,7 +8710,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     let target = typeof options?.path === 'string' ? options.path.trim() : '';
     if (!target) {
       const base = session.loaded.name.replace(/\.[^.]+$/, '');
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Export patch list',
         defaultPath: `${base} patch list.csv`,
         filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -9018,17 +9073,73 @@ function seedSeatingTemplate(
         n += 1;
       }
       copyFileSync(sourcePath, target);
-      const companionSrc = `${sourcePath}.groundplan.json`;
-      if (existsSync(companionSrc)) {
-        try {
-          copyFileSync(companionSrc, `${target}.groundplan.json`);
-        } catch {
-          /* companion is optional */
-        }
-      }
+      await copyPlanSidecars(sourcePath, target);
       return openPath(target);
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  /**
+   * Renames a plan where it is, with everything that belongs to it, and
+   * updates every list that knows it by its old path. An open plan stays open,
+   * unsaved changes included.
+   */
+  handle('file:rename', async (_event, rawPath: string, name: string) => {
+    if (typeof rawPath !== 'string' || typeof name !== 'string') return { ok: false, reason: 'type a name for the plan' };
+    if (planSaving) return { ok: false, reason: 'wait for the current plan save to finish' };
+    const from = requireGrantedPath(rawPath, PLAN_EXTENSIONS);
+    const target = renamedPlanPath(from, name);
+    if (target === from) return { ok: true, path: from };
+    if (planOpenElsewhere(from, liveContext)) {
+      return { ok: false, reason: 'that plan is open in another VenueDraft window. Rename it there' };
+    }
+    const open = session && samePath(session.path, from) ? session : null;
+    const kept = recoveryRoot ? recoveryId('plan', canonicalPath(from)) : null;
+    if (kept && !(open && (planNeedsRecovery(open) || activePlanRecoveryId === kept))) {
+      const waiting = (await listRecoveries(recoveryRoot)).some((entry) => entry.id === kept);
+      if (waiting) return { ok: false, reason: 'that plan has unsaved work waiting. Open it first to keep or drop that work' };
+    }
+    planSaving = true;
+    try {
+      if (open) {
+        cancelPlanRecoverySchedule();
+        await Promise.all([planRecoveryWrite, dimensionWrite, objectLinkWrite]);
+      }
+      const show = await loadShowManifest(from).catch(() => null);
+      await movePlanFiles(from, target);
+      const to = grantPath(target);
+      for (const suffix of PLAN_SIDECAR_SUFFIXES) {
+        if (existsSync(`${to}${suffix}`)) grantPath(`${to}${suffix}`);
+      }
+      if (show) await renameShowPlan(to, show).catch(() => undefined);
+      if (open) {
+        open.path = to;
+        open.loaded.path = to;
+        open.loaded.name = basename(to);
+        if (kept) await removeRecovery(recoveryRoot, kept);
+        if (activePlanRecoveryId === kept) activePlanRecoveryId = null;
+        if (planNeedsRecovery(open)) schedulePlanRecovery(open);
+      }
+      const was = pathIdentity(from);
+      const openedAt = recentOpenedAt.get(from);
+      const listed = recentFiles.some((entry) => pathIdentity(entry) === was);
+      if (listed) {
+        recentFiles = recentFiles.map((entry) => (pathIdentity(entry) === was ? to : entry));
+        recentOpenedAt.delete(from);
+        recentOpenedAt.set(to, openedAt ?? Date.now());
+        app.addRecentDocument(to);
+        persistRecents();
+        persistRecentTimes();
+      }
+      if (planFolders.memberships.some((entry) => pathIdentity(entry.path) === was)) {
+        await mutatePlanFolders((next) => {
+          for (const entry of next.memberships) if (pathIdentity(entry.path) === was) entry.path = to;
+        });
+      }
+      return { ok: true, path: to, ...(open ? { doc: describe(open) } : {}) };
+    } finally {
+      planSaving = false;
     }
   });
 
@@ -10679,7 +10790,7 @@ function seedSeatingTemplate(
     const filePath = agentTarget
       ? agentTarget
       : (
-          await dialog.showSaveDialog({
+          await showSaveDialogHere({
             title: 'Save the fixed show as a copy',
             defaultPath: fixedCopyName(saveAsDefaultPath(s.path)),
             filters: saveAsFilters(s.path),
@@ -10847,7 +10958,7 @@ function seedSeatingTemplate(
     ) {
       throw new Error('invalid or oversized SVG export');
     }
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export plan as SVG',
       defaultPath: payload.suggestedName,
       filters: [{ name: 'SVG image', extensions: ['svg'] }],
@@ -10874,7 +10985,7 @@ function seedSeatingTemplate(
       if (payload.kind === 'pdf' ? typeof payload.html !== 'string' || payload.html.length > 50 * 1024 * 1024 : !(payload.data instanceof Uint8Array) || payload.data.byteLength > 500 * 1024 * 1024) {
         throw new Error('invalid or oversized export');
       }
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: kind.title,
         defaultPath: payload.suggestedName,
         filters: [{ name: kind.name, extensions: [payload.kind] }],
@@ -10926,7 +11037,7 @@ function seedSeatingTemplate(
     if (!session) return null;
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: summary ? 'Export item counts' : 'Export schedule',
       defaultPath: `${base}${summary ? ' counts' : ' schedule'}.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -10955,7 +11066,7 @@ function seedSeatingTemplate(
     }
     const csv = hangPlotToCsv(items);
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export hang plot',
       defaultPath: `${base} hang plot.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -10978,7 +11089,7 @@ function seedSeatingTemplate(
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
     let target = typeof options?.path === 'string' && options.path ? options.path : '';
     if (!target) {
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Save pull sheet',
         defaultPath: `${base} pull sheet.pdf`,
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -11006,7 +11117,7 @@ function seedSeatingTemplate(
     const { lines } = planAllocation(session, Array.isArray(owned) ? owned : [], cableStock());
     const csv = buildPullSheet(lines);
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export pull sheet',
       defaultPath: `${base} pull sheet.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -11031,7 +11142,7 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
 
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const chosen = await dialog.showSaveDialog({
+    const chosen = await showSaveDialogHere({
       title: 'Export DXF for CAD',
       defaultPath: `${base}.dxf`,
       filters: [{ name: 'DXF drawing', extensions: ['dxf'] }],
@@ -11072,7 +11183,7 @@ function seedSeatingTemplate(
   handle(
     'print:pdf',
     async (_event, payload: Omit<PrintRequest, 'printedOn'> & { suggestedName: string }) => {
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Print plan to PDF',
         defaultPath: payload.suggestedName,
         filters: [{ name: 'PDF', extensions: ['pdf'] }],

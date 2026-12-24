@@ -318,6 +318,8 @@ const api = {
     message: string;
     detail?: string;
     confirmLabel?: string;
+    /** Names the other answer when it is a real choice, not just Cancel. */
+    cancelLabel?: string;
     danger?: boolean;
   }): Promise<boolean> => ipcRenderer.invoke('app:confirm', options),
   setDocumentState: (state: { path?: string; name?: string; dirty?: boolean }): Promise<void> =>
@@ -818,6 +820,12 @@ const api = {
     path: string,
   ): Promise<{ ok: boolean; reason?: string; doc?: unknown; path?: string }> =>
     ipcRenderer.invoke('file:duplicate-path', path),
+  /** Renames a plan in place, with its data files. `doc` comes back when it is the open plan. */
+  renamePlan: (
+    path: string,
+    name: string,
+  ): Promise<{ ok: boolean; reason?: string; path?: string; doc?: unknown }> =>
+    ipcRenderer.invoke('file:rename', path, name),
   importLayoutKit: (): Promise<{
     ok: boolean;
     cancelled?: boolean;

@@ -27,7 +27,7 @@ VenueDraft draws floor plans for live events: the room, staging, seating, AV, ri
 6. save_plan when the user is happy (path makes a copy), export_plan for pdf/svg/dxf/png/csv, pull-sheet, pull-sheet-pdf, crew-packet, hang-plot or report without dialogs.
 
 ## Which tool for which job
-- Plans: new_plan, open_plan (list_recent_plans gives paths), save_plan. plan_versions save before a big change so the user can go back; restore brings a snapshot back as one Undo step; rename and delete tidy them.
+- Plans: new_plan (people sizes the room for a headcount), open_plan (list_recent_plans gives paths; unsavedWork in the reply means ask, then open again with recover true), save_plan, rename_plan (never rename the file yourself: its data files must follow). plan_versions save before a big change so the user can go back; restore brings a snapshot back as one Undo step; rename and delete tidy them.
 - Old Room Viewer shows: fix_show lists items drawn twice on one spot and consoles, chairs or lecterns drawn backwards; apply true fixes both, then save_plan to a new path keeps a fixed copy.
 - Gear list (Gear tab): gear_list import {path} reads a pull sheet PDF; status, add rows by department, tick prep, match rows to library gear, compare against the plan, link, export-csv.
 - Checking a show against its pull sheet: gear_list compare {path} reads the pull sheet PDF and compares it with the open plan in one call, without touching the Gear tab. Count speakers and hangs from the pull sheet, not photos: hangs × boxes must equal the pull sheet total (name a hang "Kiva II array x8"). Run gear_list compare before calling a show built, and fix or explain every missing or extra row.
