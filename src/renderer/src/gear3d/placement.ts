@@ -17,7 +17,7 @@
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
 import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, isPlanOnlySymbol, type GearKind } from './recipes.js';
-import { TECH_DRAPE } from '../elevation-profiles.js';
+import { TECH_DRAPE, drapeHeight } from '../elevation-profiles.js';
 import { unturnedFront } from '../../../format/drawn-front.js';
 import { chairFrontFromTurn, convexHull, frontFromTurn, minAreaRect, type Rect } from '../../../format/footprint.js';
 
@@ -81,6 +81,8 @@ export interface DrapeRun {
   openings: DrapeOpening[];
   /** Short tech drape (masking a tech table): never carries screens. */
   tech: boolean;
+  /** Ends that turn a corner into another run: the cloth carries on, so no upright shows there. */
+  corners?: { start: boolean; end: boolean };
 }
 
 export interface Room3D {
@@ -924,6 +926,106 @@ function screenAspect(name: string): number {
 }
 
 /**
+ * Marks the ends where one run turns a corner into another, and carries both
+ * to the point where their lines cross, so the cloth closes at the corner.
+ */
+export function joinCorners(runs: DrapeRun[]): void {
+  type End = { run: DrapeRun; side: 'start' | 'end' };
+  const at = (e: End): P => (e.side === 'start' ? e.run.joints[0]! : e.run.joints[e.run.joints.length - 1]!);
+  const ends: End[] = runs.filter((r) => r.joints.length > 1).flatMap((run) => [{ run, side: 'start' as const }, { run, side: 'end' as const }]);
+  const meet = JOINT_SNAP * 1.5;
+  for (let i = 0; i < ends.length; i++) {
+    for (let j = i + 1; j < ends.length; j++) {
+      const e = ends[i]!;
+      const f = ends[j]!;
+      if (e.run === f.run) continue;
+      const p = at(e);
+      const q = at(f);
+      if (Math.hypot(p[0] - q[0], p[1] - q[1]) > meet) continue;
+      for (const x of [e, f]) (x.run.corners ??= { start: false, end: false })[x.side] = true;
+      const dir = (x: End): P => {
+        const a = x.run.joints[0]!;
+        const b = x.run.joints[x.run.joints.length - 1]!;
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        return [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+      };
+      const u = dir(e);
+      const v = dir(f);
+      const cross = u[0] * v[1] - u[1] * v[0];
+      if (Math.abs(cross) < 0.2) continue;
+      const t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / cross;
+      const c: P = [p[0] + u[0] * t, p[1] + u[1] * t];
+      if (Math.hypot(c[0] - p[0], c[1] - p[1]) > meet || Math.hypot(c[0] - q[0], c[1] - q[1]) > meet) continue;
+      for (const x of [e, f]) x.run.joints[x.side === 'start' ? 0 : x.run.joints.length - 1] = [c[0], c[1]];
+    }
+  }
+}
+
+/** Drape this low masks what it wraps (a camera riser, a tech table) rather than backing a stage. */
+const LOW_DRAPE = 6 * FT;
+
+/**
+ * Low drape wrapped round three sides of something shows its cloth to the
+ * outside on every side, with the pipe and end uprights inside. Runs are
+ * otherwise faced one by one towards the audience, which would turn some
+ * sides of a wrap inside out. Call after joinCorners.
+ */
+export function faceWrapsOut(runs: DrapeRun[]): void {
+  const first = (r: DrapeRun) => r.joints[0]!;
+  const last = (r: DrapeRun) => r.joints[r.joints.length - 1]!;
+  const same = (p: P, q: P) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= JOINT_SNAP * 1.5;
+  /** Which side of the run's line a point is on: positive is the face side. */
+  const side = (r: DrapeRun, p: P) => {
+    const a = first(r);
+    const b = last(r);
+    return -(p[0] - a[0]) * (b[1] - a[1]) + (p[1] - a[1]) * (b[0] - a[0]);
+  };
+  const mid = (r: DrapeRun): P => [(first(r)[0] + last(r)[0]) / 2, (first(r)[1] + last(r)[1]) / 2];
+  const low = (r: DrapeRun) => r.sectionNames.every((n) => drapeHeight(n) <= LOW_DRAPE);
+  for (const back of runs) {
+    if (!back.corners?.start || !back.corners.end || !low(back)) continue;
+    const beside = (p: P) => runs.find((r) => r !== back && r.corners && low(r) && (same(first(r), p) || same(last(r), p)));
+    const l = beside(first(back));
+    const r = beside(last(back));
+    if (!l || !r || l === r) continue;
+    // Both sides must run off the same way; a zigzag wraps nothing.
+    if (side(back, mid(l)) * side(back, mid(r)) <= 0) continue;
+    const inside: P = [(mid(l)[0] + mid(r)[0]) / 2, (mid(l)[1] + mid(r)[1]) / 2];
+    for (const run of [back, l, r]) {
+      if (side(run, inside) <= 0) continue;
+      run.joints.reverse();
+      run.sectionIds.reverse();
+      run.sectionNames.reverse();
+      run.corners = { start: run.corners!.end, end: run.corners!.start };
+    }
+  }
+}
+
+/**
+ * How far an upright placed on a drape line has to step back to stand behind
+ * the cloth, as a plan offset; null when it is not on a line.
+ */
+export function behindDrape(x: number, y: number, runs: DrapeRun[]): P | null {
+  const BACK = 11 * IN; // a base plate's half, clear of the pleats
+  for (const run of runs) {
+    const a = run.joints[0];
+    const b = run.joints[run.joints.length - 1];
+    if (!a || !b) continue;
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < FT) continue;
+    const ux = (b[0] - a[0]) / len;
+    const uy = (b[1] - a[1]) / len;
+    const t = (x - a[0]) * ux + (y - a[1]) * uy;
+    // The run's face is on its left.
+    const off = -(x - a[0]) * uy + (y - a[1]) * ux;
+    if (t < -6 * IN || t > len + 6 * IN || Math.abs(off) > FT) continue;
+    const back = Math.min(0, -BACK - off);
+    return [-uy * back, ux * back];
+  }
+  return null;
+}
+
+/**
  * Screens in the drape line: placed screen items standing on it, and, where
  * a projector is aimed at the drape with no screen there, the screen it
  * implies (width from throw distance and lens). Neighbouring screens are
@@ -956,6 +1058,8 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
     openings: [],
     tech: c.names.some((n) => TECH_DRAPE.test(n)),
   }));
+  joinCorners(runs);
+  faceWrapsOut(runs);
   // Screens stand with their bottom at 48″, as the Front/Side views draw them.
   const BOTTOM = 48 * IN;
 

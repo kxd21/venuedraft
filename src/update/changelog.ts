@@ -28,6 +28,15 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.15',
+    date: '2026-12-24',
+    title: 'Cleaner drape',
+    changes: [
+      { kind: 'improved', text: 'Drape and tech drape hang as one cloth in 3D, Front and Side, with no poles showing in the middle or at corners.' },
+      { kind: 'improved', text: 'Low drape around a camera riser shows its cloth on the outside of every side.' },
+    ],
+  },
+  {
     version: '1.4.14',
     date: '2026-12-24',
     title: 'Nothing covers anything else',

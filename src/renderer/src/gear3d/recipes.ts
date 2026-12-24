@@ -247,7 +247,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       trussTower(k, w, d, input.trim ?? 16 * FT);
       return true;
     case 'drape':
-      pipeAndDrape(k, w, d, (drapeHeight(name) / UNITS_PER_INCH) * IN);
+      pipeAndDrape(k, w, d, (drapeHeight(name) / UNITS_PER_INCH) * IN, drapeFabric(name));
       return true;
     case 'drape-upright':
       upright(k, heightFromName(name) ?? 8 * FT);
@@ -1208,13 +1208,12 @@ function upright(k: Kit, h: number): void {
   k.cyl(0.02, h, { mat: 'metal:silver' });
 }
 
-function pipeAndDrape(k: Kit, w: number, d: number, h: number): void {
+/** One section on its own: the cloth in front, an upright behind it at each end. */
+function pipeAndDrape(k: Kit, w: number, d: number, h: number, fabric: string): void {
   const long = Math.max(w, d);
-  k.group({ ry: d > w ? 90 : 0 }, (k) => {
-    k.mirrorX((k) => k.group({ at: [long / 2, 0, 0] }, (k) => upright(k, h)));
-    k.rod([-long / 2, h - 0.02, 0], [long / 2, h - 0.02, 0], 0.016, { mat: 'metal:silver' });
-    k.group({ at: [0, 0.03, 0] }, (k) => k.drape(long - 0.04, h - 0.06, { mat: 'fabric:velour', depth: 0.07 }));
-  });
+  k.group({ ry: d > w ? 90 : 0 }, (k) =>
+    k.group({ at: [-long / 2, 0, 0] }, (k) => drapeSection(k, long, h, [], { start: true, end: true }, fabric)),
+  );
 }
 
 /** Height of a material lift's forks: the name's height, else a foot under trim (truss sits on them). */
@@ -1428,8 +1427,11 @@ export function drapeFabric(name: string): string {
 
 /**
  * One section of a pipe-and-drape run, `len` long, in its own frame: x runs
- * along the run from 0 to `len`, the drape faces +z. The uprights, bases and
- * top pipe stand behind the cloth, hidden, as a dressed drape line looks.
+ * along the run from 0 to `len`, the drape faces +z. The cloth runs from edge
+ * to edge, so joined sections close up with no slit between them. `ends` says
+ * where an upright stands: only at the open ends of a drape line, behind the
+ * cloth. Uprights between sections and at corners are inside the cloth and
+ * are not drawn, from either side.
  * `cuts` are screen holes (x from and to, bottom and top, metres): the drape
  * stops either side, a pleated valance dresses the screen from its top edge
  * up to the drape top, and a pleated skirt runs from its bottom edge to the
@@ -1442,6 +1444,7 @@ export function drapeSection(
   cuts: Array<{ x0: number; x1: number; bottom: number; top: number }>,
   ends: { start: boolean; end: boolean },
   fabric = 'fabric:velour',
+  corners: { start?: boolean; end?: boolean } = {},
 ): void {
   const behind = -0.1; // hardware sits this far behind the cloth
   const hardware = (x: number) =>
@@ -1449,9 +1452,13 @@ export function drapeSection(
       k.box(0.45, 0.012, 0.3, { at: [0, 0, -0.12], mat: 'metal:#6d7178', r: 0.003 });
       k.cyl(0.02, h - 0.05, { mat: 'metal:silver' });
     });
-  if (ends.start) hardware(0);
-  if (ends.end) hardware(len);
-  k.rod([0, h - 0.07, behind], [len, h - 0.07, behind], 0.016, { mat: 'metal:silver' });
+  // Just inside the edge, so the cloth covers the pole from the front.
+  const inset = Math.min(0.04, len / 4);
+  if (ends.start) hardware(inset);
+  if (ends.end) hardware(len - inset);
+  // At a corner the pipe stops short, clear of the next leg's cloth.
+  const clear = Math.min(0.15, len / 4);
+  k.rod([corners.start ? clear : 0, h - 0.07, behind], [len - (corners.end ? clear : 0), h - 0.07, behind], 0.016, { mat: 'metal:silver' });
   const sorted = [...cuts].sort((a, b) => a.x0 - b.x0);
   const panel = (x0: number, x1: number, y0: number, y1: number, dress = false) => {
     const w = x1 - x0;
@@ -1463,7 +1470,7 @@ export function drapeSection(
     );
   };
   const lap = 2 * IN; // valance and skirt overlap the drape either side
-  let x = 0.02;
+  let x = 0;
   for (const c of sorted) {
     const x0 = Math.max(0, c.x0);
     const x1 = Math.min(len, c.x1);
@@ -1473,7 +1480,7 @@ export function drapeSection(
     if (c.top < h - 0.03) panel(Math.max(0, x0 - lap), Math.min(len, x1 + lap), c.top + 0.01, h, true); // valance
     x = x1;
   }
-  panel(x, len - 0.02, 0.01, h);
+  panel(x, len, 0.01, h);
 }
 
 /** A screen set into a drape line: surface, black border, the frame behind. */

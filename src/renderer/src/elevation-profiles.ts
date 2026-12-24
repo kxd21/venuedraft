@@ -31,7 +31,7 @@ const FT = 12 * IN;
 
 export type ProfileOp =
   /** Closed outline, filled with the sheet colour (or ink) before stroking. */
-  | { k: 'shape'; pts: number[]; fill?: 'sheet' | 'ink' }
+  | { k: 'shape'; pts: number[]; fill?: 'sheet' | 'ink'; /** Fill only: the outline is drawn by other ops. */ bare?: boolean }
   /** Open polyline, stroked only. */
   | { k: 'line'; pts: number[]; thin?: boolean }
   | { k: 'circle'; cx: number; cy: number; r: number; fill?: 'sheet' | 'ink'; thin?: boolean };
@@ -56,6 +56,17 @@ export interface ProfileInput {
   trimHeight?: number;
   /** On a material lift's forks, or a console on a table: drawn without its own stand or desk. */
   mounted?: boolean;
+  /**
+   * Drape: which edges (as seen) another section carries on from. The cloth
+   * runs through there and the upright inside it is not drawn. `near` is the
+   * end towards the viewer, for a section seen edge-on.
+   */
+  joined?: { left?: boolean; right?: boolean; near?: boolean };
+}
+
+/** Whether a drape section shows its cloth in this view (else it is seen edge-on). */
+export function drapeShowsCloth(span: number, across: number, facing: 'front' | 'side'): boolean {
+  return span >= 2 * FT || span > across * 2 || (facing === 'front' && span >= across);
 }
 
 /** A console set 18" to 4' up sits on a table, so it needs no desk of its own. */
@@ -1031,13 +1042,31 @@ export function elevationProfile(input: ProfileInput): Profile {
     case 'drape': {
       const h = drapeHeight(name);
       const foot = 18 * IN;
-      if (facing === 'front' || span > across * 2) {
-        ops.push(rect(-foot / 2, 0, foot / 2, 0.75 * IN, 'sheet'), rect(span - foot / 2, 0, span + foot / 2, 0.75 * IN, 'sheet'));
-        ops.push({ k: 'shape', fill: 'sheet', pts: [1 * IN, 0.75 * IN, span - 1 * IN, 0.75 * IN, span - 1 * IN, h, 1 * IN, h] });
+      const { left = false, right = false, near = false } = input.joined ?? {};
+      if (drapeShowsCloth(span, across, facing)) {
+        if (!left) ops.push(rect(-foot / 2, 0, foot / 2, 0.75 * IN, 'sheet'));
+        if (!right) ops.push(rect(span - foot / 2, 0, span + foot / 2, 0.75 * IN, 'sheet'));
+        // The cloth runs on past a joined edge, so no line is drawn there.
+        const c0 = left ? 0 : 1 * IN;
+        const c1 = right ? span : span - 1 * IN;
+        ops.push({ k: 'shape', fill: 'sheet', bare: true, pts: [c0, 0.75 * IN, c1, 0.75 * IN, c1, h, c0, h] });
+        ops.push(line(c0, 0.75 * IN, c1, 0.75 * IN));
+        if (!left) ops.push(line(c0, 0.75 * IN, c0, h));
+        if (!right) ops.push(line(c1, 0.75 * IN, c1, h));
         // Folds.
         for (let x = 4 * IN; x < span - 3 * IN; x += 4 * IN) ops.push(thin(x, 1 * IN, x + (x % 8 === 0 ? 0.6 : -0.6) * IN, h - 1.5 * IN));
-        ops.push(line(-0.75 * IN, 0.75 * IN, -0.75 * IN, h + 1 * IN), line(span + 0.75 * IN, 0.75 * IN, span + 0.75 * IN, h + 1 * IN));
-        ops.push(rect(-1 * IN, h - 0.5 * IN, span + 1 * IN, h + 1 * IN, 'sheet')); // crossbar
+        if (!left) ops.push(line(-0.75 * IN, 0.75 * IN, -0.75 * IN, h + 1 * IN));
+        if (!right) ops.push(line(span + 0.75 * IN, 0.75 * IN, span + 0.75 * IN, h + 1 * IN));
+        // Crossbar.
+        const b0 = left ? 0 : -1 * IN;
+        const b1 = right ? span : span + 1 * IN;
+        ops.push({ k: 'shape', fill: 'sheet', bare: true, pts: [b0, h - 0.5 * IN, b1, h - 0.5 * IN, b1, h + 1 * IN, b0, h + 1 * IN] });
+        ops.push(line(b0, h - 0.5 * IN, b1, h - 0.5 * IN), line(b0, h + 1 * IN, b1, h + 1 * IN));
+        if (!left) ops.push(line(b0, h - 0.5 * IN, b0, h + 1 * IN));
+        if (!right) ops.push(line(b1, h - 0.5 * IN, b1, h + 1 * IN));
+      } else if (near) {
+        // Edge-on with more drape in front of it: only the cloth's edge.
+        ops.push(rect(mid - 1.5 * IN, 0.75 * IN, mid + 1.5 * IN, h, 'sheet'));
       } else {
         ops.push(rect(mid - foot / 2, 0, mid + foot / 2, 0.75 * IN, 'sheet'));
         ops.push(rect(mid - 0.75 * IN, 0.75 * IN, mid + 0.75 * IN, h + 1 * IN, 'sheet'));

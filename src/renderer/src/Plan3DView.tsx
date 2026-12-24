@@ -35,7 +35,7 @@ import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, restsOnTable } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { behindDrape, ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
@@ -240,6 +240,7 @@ function reverseRun(run: DrapeRun): DrapeRun {
     joints: [...run.joints].reverse(),
     sectionIds: [...run.sectionIds].reverse(),
     sectionNames: [...run.sectionNames].reverse(),
+    ...(run.corners ? { corners: { start: run.corners.end, end: run.corners.start } } : {}),
     openings: run.openings.map((o) => ({ ...o, at: len - o.at })).sort((p, q) => p.at - q.at),
   };
 }
@@ -728,6 +729,8 @@ export function buildScene(
     list.push(it);
     groups.set(key, list);
   }
+  // An upright placed on a drape line stands behind the cloth, not through it.
+  const stepBack = (it: Item3D): [number, number] => (it.kind === 'drape-upright' ? behindDrape(it.x, it.y, room.drapes) : null) ?? [0, 0];
   const itemsGroup = new THREE.Group();
   scene.add(itemsGroup);
   const mtx = new THREE.Matrix4();
@@ -749,7 +752,8 @@ export function buildScene(
       const ids: number[] = [];
       list.forEach((it, i) => {
         q.setFromAxisAngle(up, facingAngle(it));
-        mtx.compose(new THREE.Vector3(it.x * M, deckUnder(it) + baseOf(it.id), worldZ(it.y)), q, one);
+        const [ox, oy] = stepBack(it);
+        mtx.compose(new THREE.Vector3((it.x + ox) * M, deckUnder(it) + baseOf(it.id), worldZ(it.y + oy)), q, one);
         mesh.setMatrixAt(i, mtx);
         ids.push(it.id);
       });
@@ -762,7 +766,8 @@ export function buildScene(
     for (const it of list) {
       const box = model.box.clone();
       const phi = facingAngle(it);
-      box.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(it.x * M, deckUnder(it) + baseOf(it.id), worldZ(it.y)), new THREE.Quaternion().setFromAxisAngle(up, phi), one));
+      const [ox, oy] = stepBack(it);
+      box.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3((it.x + ox) * M, deckUnder(it) + baseOf(it.id), worldZ(it.y + oy)), new THREE.Quaternion().setFromAxisAngle(up, phi), one));
       footprints.set(it.id, box);
     }
   }
@@ -809,8 +814,9 @@ export function buildScene(
         .map((o) => ({ x0: o.at - o.width / 2 - from, x1: o.at + o.width / 2 - from, bottom: o.bottom, top: o.top }))
         .filter((c) => c.x1 > 0 && c.x0 < len);
       const kit = new Kit();
-      // An upright that would stand in front of a screen is left out: the
-      // screen's own frame carries the drape there.
+      // Uprights stand only at the line's open ends: between sections and at
+      // corners the cloth covers them. One that would stand in front of a
+      // screen is left out too: the screen's own frame carries the drape there.
       const inScreen = (x: number) => openings.some((o) => Math.abs(x - o.at) < o.width / 2 + 0.05);
       drapeSection(
         kit,
@@ -818,10 +824,11 @@ export function buildScene(
         h,
         cuts,
         {
-          start: !inScreen(from),
-          end: i === run.sectionIds.length - 1 && !inScreen(from + len),
+          start: i === 0 && !run.corners?.start && !inScreen(from),
+          end: i === run.sectionIds.length - 1 && !run.corners?.end && !inScreen(from + len),
         },
         drapeFabric(run.sectionNames[i] ?? run.sectionNames[0] ?? ''),
+        { start: i === 0 && !!run.corners?.start, end: i === run.sectionIds.length - 1 && !!run.corners?.end },
       );
       const model = kit.build();
       const origin = new THREE.Vector3(p[0] * M, runBase, worldZ(p[1]));
