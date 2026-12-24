@@ -5,8 +5,8 @@
  * wrong on a ballroom plan and never match a print. Project the click onto the
  * closest wall run and return the facing angle along that wall.
  *
- * `wallSetback` places furniture a fixed distance *in from* the nearest wall —
- * speakers, lecterns, cable ends — without moving the wall itself.
+ * `wallSetback` places a point a fixed distance *in from* the nearest wall, and
+ * `wallGapShift` does the same for the nearest edge of a drawn item.
  */
 
 import type { Point } from './rv.js';
@@ -115,6 +115,42 @@ export function wallSetback(
   const toPointY = y - onWall.y;
   const alongLeft = toPointX * leftNx + toPointY * leftNy;
   return alongLeft >= 0 ? a : b;
+}
+
+/**
+ * How far to shift a thing so the side nearest the wall ends up `distance` off it.
+ *
+ * `points` is what is drawn; the gap is measured to its nearest edge, not to its
+ * centre, because that is the space a crew walks through behind it.
+ */
+export function wallGapShift(
+  walls: WallSegment[],
+  points: Point[],
+  distance: number,
+  room?: RoomModel | null,
+): { dx: number; dy: number; angle: number } | null {
+  if (!points.length) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    minX = Math.min(minX, p.x);
+    minY = Math.min(minY, p.y);
+    maxX = Math.max(maxX, p.x);
+    maxY = Math.max(maxY, p.y);
+  }
+  const cx = (minX + maxX) / 2;
+  const cy = (minY + maxY) / 2;
+  // One foot in gives the direction into the room; the wall point gives the origin.
+  const inside = wallSetback(walls, cx, cy, UNITS_PER_FOOT, room);
+  const onWall = wallSetback(walls, cx, cy, 0, room);
+  if (!inside || !onWall || !(distance >= 0) || !Number.isFinite(distance)) return null;
+  const nx = (inside.x - onWall.x) / UNITS_PER_FOOT;
+  const ny = (inside.y - onWall.y) / UNITS_PER_FOOT;
+  let gap = Infinity;
+  for (const p of points) gap = Math.min(gap, (p.x - onWall.x) * nx + (p.y - onWall.y) * ny);
+  return { dx: nx * (distance - gap), dy: ny * (distance - gap), angle: onWall.angle };
 }
 
 function projectOntoSegment(

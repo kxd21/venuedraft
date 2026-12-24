@@ -149,7 +149,7 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
             className="command-palette-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={onSearchGear ? 'Search commands or gear, or ask your AI…' : 'Search commands, or ask your AI…'}
+            placeholder={onSearchGear ? 'Commands, gear, or a request' : 'Commands, or a request'}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded="true"

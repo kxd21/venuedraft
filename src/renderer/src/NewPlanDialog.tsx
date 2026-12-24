@@ -1398,7 +1398,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                 ? 'Nothing is created until the last step.'
                 : step === 'room'
                   ? 'You can change all of this later.'
-                  : 'Creates an autosaved plan in Documents/VenueDraft.'}
+                  : 'Saves in Documents/VenueDraft.'}
             </span>
           </div>
           {step === 'start' ? (

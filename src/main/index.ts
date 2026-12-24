@@ -202,7 +202,7 @@ import {
   findMatchingShape,
   prefersDoorSynthesis,
 } from '../format/place.js';
-import { doorFacingTurn, nearestWallSnap, roomSideOf, wallSetback, wantsWallSnap } from '../format/wall-snap.js';
+import { doorFacingTurn, nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap } from '../format/wall-snap.js';
 import { arrayGrid } from '../format/array-grid.js';
 import { deriveRoom } from '../format/room.js';
 import { isLibrary } from '../format/library.js';
@@ -9113,8 +9113,9 @@ function seedSeatingTemplate(
         extra = { buildList: result.buildList, warnings: result.warnings };
         return result;
       });
-      if (reply.ok && reply.created && reply.created.length >= 2) {
-        linkObjects(reply.created[0]!, reply.created[1]!, 'stage-stairs');
+      if (reply.ok && reply.created) {
+        const [deck, ...flights] = reply.created;
+        for (const flight of flights) linkObjects(deck!, flight, 'stage-stairs');
       }
       return { ...reply, ...extra };
     },
@@ -10163,63 +10164,60 @@ function seedSeatingTemplate(
         const mode = options?.mode === 'group' ? 'group' : 'each';
         const faceWall = options?.faceWall !== false && ids.length === 1;
 
-        type Target = { id: number; fromX: number; fromY: number };
-        const targets: Target[] = [];
+        // Stage and stairs, or a stack, keep together: each linked set is one unit.
+        const units: number[][] = [];
+        const taken = new Set<number>();
         for (const id of ids) {
-          const node = s.index.byId.get(id);
-          if (!node) continue;
-          const centre = nodeCentre(node);
-          if (!centre) continue;
-          targets.push({ id, fromX: centre.x, fromY: centre.y });
+          if (taken.has(id) || !s.index.byId.has(id)) continue;
+          const unit = expandLinkedIds([id]).filter((each) => !taken.has(each) && s.index.byId.has(each));
+          for (const each of unit) taken.add(each);
+          units.push(unit);
         }
-        if (!targets.length) return { ok: false, reason: 'could not locate the selection' };
+        if (!units.length) return { ok: false, reason: 'could not locate the selection' };
 
-        if (mode === 'group') {
-          const cx = targets.reduce((sum, t) => sum + t.fromX, 0) / targets.length;
-          const cy = targets.reduce((sum, t) => sum + t.fromY, 0) / targets.length;
-          const setback = wallSetback(room.walls, cx, cy, dist, room);
-          if (!setback) return { ok: false, reason: 'no wall found near the selection' };
-          const dx = setback.x - cx;
-          const dy = setback.y - cy;
-          for (const t of targets) {
-            const node = s.index.byId.get(t.id);
-            if (!node) continue;
-            const moved = moveNode(s.loaded.document, node, dx, dy);
-            if (!moved.ok) return moved;
+        const drawn = new Map<number, { x: number; y: number }[]>();
+        for (const primitive of s.scene.primitives) {
+          if (primitive.type === 'text' || !taken.has(primitive.selectId)) continue;
+          const points = drawn.get(primitive.selectId) ?? [];
+          for (let i = 0; i + 1 < primitive.pts.length; i += 2) {
+            const x = primitive.pts[i]!;
+            const y = primitive.pts[i + 1]!;
+            if (Number.isFinite(x) && Number.isFinite(y)) points.push({ x, y });
           }
-          if (faceWall && targets.length === 1) {
-            const node = s.index.byId.get(targets[0]!.id);
-            const facing = node ? shapeFacing(node) : null;
-            if (node && facing != null) {
-              let delta = setback.angle - facing;
-              while (delta > Math.PI) delta -= Math.PI * 2;
-              while (delta < -Math.PI) delta += Math.PI * 2;
-              if (Math.abs(delta) > 1e-6) {
-                const turned = rotateNode(s.loaded.document, node, delta);
-                if (!turned.ok) return turned;
-              }
-            }
-          }
-          return { ok: true };
+          drawn.set(primitive.selectId, points);
         }
+        const pointsOf = (id: number): { x: number; y: number }[] => {
+          const points = drawn.get(id);
+          if (points?.length) return points;
+          const centre = nodeCentre(s.index.byId.get(id)!);
+          return centre ? [centre] : [];
+        };
 
         let movedCount = 0;
-        for (const t of targets) {
-          const setback = wallSetback(room.walls, t.fromX, t.fromY, dist, room);
-          if (!setback) continue;
-          const node = s.index.byId.get(t.id);
-          if (!node) continue;
-          const moved = moveNode(s.loaded.document, node, setback.x - t.fromX, setback.y - t.fromY);
-          if (!moved.ok) return moved;
+        for (const unit of mode === 'group' ? [units.flat()] : units) {
+          let points = unit.flatMap(pointsOf);
+          const node = s.index.byId.get(unit[0]!)!;
+          const centre = nodeCentre(node);
           const facing = shapeFacing(node);
-          if (faceWall && targets.length === 1 && facing != null) {
-            let delta = setback.angle - facing;
-            while (delta > Math.PI) delta -= Math.PI * 2;
-            while (delta < -Math.PI) delta += Math.PI * 2;
+          if (faceWall && unit.length === 1 && facing != null && centre) {
+            const wall = wallGapShift(room.walls, points, dist, room);
+            const delta = wall ? Math.atan2(Math.sin(wall.angle - facing), Math.cos(wall.angle - facing)) : 0;
             if (Math.abs(delta) > 1e-6) {
               const turned = rotateNode(s.loaded.document, node, delta);
               if (!turned.ok) return turned;
+              const cos = Math.cos(delta);
+              const sin = Math.sin(delta);
+              points = points.map(({ x, y }) => ({
+                x: centre.x + (x - centre.x) * cos - (y - centre.y) * sin,
+                y: centre.y + (x - centre.x) * sin + (y - centre.y) * cos,
+              }));
             }
+          }
+          const shift = wallGapShift(room.walls, points, dist, room);
+          if (!shift) continue;
+          for (const id of unit) {
+            const moved = moveNode(s.loaded.document, s.index.byId.get(id)!, shift.dx, shift.dy);
+            if (!moved.ok) return moved;
           }
           movedCount += 1;
         }

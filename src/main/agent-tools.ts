@@ -53,7 +53,7 @@ import { AI_FEATURES } from '../agent/coverage.js';
 import { floorMembership, placedItems, planCeiling } from './plan-model.js';
 import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
-import { kindForWords } from '../inventory/model.js';
+import { kindForWords } from '../inventory/classify.js';
 import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';

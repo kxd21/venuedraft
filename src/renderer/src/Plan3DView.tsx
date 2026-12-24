@@ -21,6 +21,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { releaseContext, softwareRenderer } from './gear3d/software-gl.js';
 import { graphicsQuality, graphicsSnapshot, shadowMapSize, subscribeGraphics, viewPixelRatios, type GraphicsQuality } from './graphics-quality.js';
@@ -41,6 +42,7 @@ import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, lift
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
+import { IconFit, IconMinus, IconPlus, IconRotateViewLeft } from './icons.js';
 import { WALK_START, WalkView, type WalkState } from './walk-view.js';
 import { MAX_SAVED_VIEWS, newViewId, nextViewName, type SavedView } from '../../format/saved-views.js';
 import { seatControl } from './seat-control.js';
@@ -59,7 +61,12 @@ import { M, planX, planY, worldZ, yawAlong, yawFacing } from './gear3d/frame.js'
 
 type WallMode = 'auto' | 'up' | 'low';
 
+/** Height of the 3D view's own bars, with their gap. */
+const OWN_BAR = 50;
+
 interface Props {
+  /** Where the zoom buttons go: the bar along the bottom, as in the plan. */
+  zoomSlot?: HTMLElement | null;
   /** What the bars and panels over the view cover. */
   insets?: ViewInsets;
   scene: Scene;
@@ -928,9 +935,11 @@ export function buildScene(
   const bounds = new THREE.Box3(new THREE.Vector3(minX, groundY, minZ), new THREE.Vector3(maxX, Math.max(Math.min(ceiling, 6), topY > 0 ? Math.min(topY, 30) : 0), maxZ));
 
   const viewFrom = new THREE.Vector2(0.28, 1);
-  if (room.stage && room.audience) {
-    // World (x, z) from the stage to the audience.
-    const v = new THREE.Vector2(room.audience[0] - room.stage[0], -(room.audience[1] - room.stage[1]));
+  if (room.stage) {
+    // World (x, z) from the stage to the audience, or to the open floor
+    // before any chairs are in.
+    const [ax, az] = room.audience ? [room.audience[0], -room.audience[1]] : [(minX + maxX) / 2, (minZ + maxZ) / 2];
+    const v = new THREE.Vector2(ax - room.stage[0], az + room.stage[1]);
     if (v.length() > 1) viewFrom.copy(v.normalize()).rotateAround(new THREE.Vector2(), 0.3);
   }
   viewFrom.normalize();
@@ -1349,7 +1358,8 @@ export function Plan3DView(props: Props) {
   const resizeRef = useRef<() => void>(() => undefined);
   const { top: inTop, right: inRight, bottom: inBottom, left: inLeft } = props.insets ?? NO_INSETS;
   useEffect(() => {
-    insetsRef.current = { top: inTop, right: inRight, bottom: inBottom, left: inLeft };
+    // The 3D view's own bars cover a strip inside the shell's, top and bottom.
+    insetsRef.current = { top: inTop && inTop + OWN_BAR, right: inRight, bottom: inBottom && inBottom + OWN_BAR, left: inLeft };
     resizeRef.current();
   }, [inTop, inRight, inBottom, inLeft]);
   const viewsRef = useRef(views);
@@ -2167,6 +2177,27 @@ export function Plan3DView(props: Props) {
 
   const down = useRef<{ x: number; y: number } | null>(null);
 
+  const zoomSlot = props.zoomSlot;
+  const moveCluster = (
+    <div className={zoomSlot ? 'zoom-cluster' : 'plan-3d-hud plan-3d-nav'} role="toolbar" aria-label="Move the 3D view">
+      <button type="button" className="icon-btn" title="Zoom out (-)" aria-label="Zoom out" onClick={() => stateRef.current?.nudge(0, 1.25)}>
+        <IconMinus />
+      </button>
+      <button type="button" className="icon-btn" title="Zoom in (+)" aria-label="Zoom in" onClick={() => stateRef.current?.nudge(0, 0.8)}>
+        <IconPlus />
+      </button>
+      <button type="button" className="icon-btn" title="Fit the room (double-click, or 0)" aria-label="Fit the room" onClick={() => stateRef.current?.fit()}>
+        <IconFit />
+      </button>
+      <button type="button" className="icon-btn" title="Turn left (Shift+Left)" aria-label="Turn left" onClick={() => stateRef.current?.nudge(Math.PI / 8, 0)}>
+        <IconRotateViewLeft />
+      </button>
+      <button type="button" className="icon-btn is-mirrored" title="Turn right (Shift+Right)" aria-label="Turn right" onClick={() => stateRef.current?.nudge(-Math.PI / 8, 0)}>
+        <IconRotateViewLeft />
+      </button>
+    </div>
+  );
+
   return (
     <div
       className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
@@ -2434,9 +2465,20 @@ export function Plan3DView(props: Props) {
             {label}
           </button>
         ))}
-        <button type="button" className="plan-3d-fit" onClick={() => stateRef.current?.fit()} title="Fit the room (double-click, or 0)">
-          Fit
-        </button>
+        <span className="plan-3d-sep" aria-hidden="true" />
+        <span>Look from</span>
+        {(
+          [
+            ['front', 'Front', 'From the audience'],
+            ['top', 'Top', 'Straight down'],
+            ['left', 'Left', 'From the left side'],
+            ['right', 'Right', 'From the right side'],
+          ] as const
+        ).map(([preset, label, title]) => (
+          <button key={preset} type="button" title={title} onClick={() => stateRef.current?.view(preset)}>
+            {label}
+          </button>
+        ))}
         {stacked ? (
           <>
             <span className="plan-3d-sep" aria-hidden="true" />
@@ -2509,33 +2551,7 @@ export function Plan3DView(props: Props) {
           </button>
         </div>
       ) : null}
-      <div className="plan-3d-hud plan-3d-nav" role="toolbar" aria-label="Move the 3D view">
-        <button type="button" title="Turn left (Shift+Left)" aria-label="Turn left" onClick={() => stateRef.current?.nudge(Math.PI / 8, 0)}>
-          ⟲
-        </button>
-        <button type="button" title="Turn right (Shift+Right)" aria-label="Turn right" onClick={() => stateRef.current?.nudge(-Math.PI / 8, 0)}>
-          ⟳
-        </button>
-        <button type="button" title="Zoom out (-)" aria-label="Zoom out" onClick={() => stateRef.current?.nudge(0, 1.25)}>
-          −
-        </button>
-        <button type="button" title="Zoom in (+)" aria-label="Zoom in" onClick={() => stateRef.current?.nudge(0, 0.8)}>
-          +
-        </button>
-        <span className="plan-3d-sep" aria-hidden="true" />
-        {(
-          [
-            ['front', 'Front', 'From the audience'],
-            ['top', 'Top', 'Straight down'],
-            ['left', 'Left', 'From the left side'],
-            ['right', 'Right', 'From the right side'],
-          ] as const
-        ).map(([preset, label, title]) => (
-          <button key={preset} type="button" title={title} onClick={() => stateRef.current?.view(preset)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {zoomSlot ? createPortal(moveCluster, zoomSlot) : moveCluster}
       {failed ? null : (
         <SeatViewHud
           state={seatState}

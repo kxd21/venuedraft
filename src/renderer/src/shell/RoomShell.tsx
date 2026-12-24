@@ -7,7 +7,7 @@
  */
 import type { ReactNode, Ref } from 'react';
 
-import { IconCablePower, IconChair, IconCheck, IconExport, IconGearCase, IconHome, IconRoomOutline } from '../icons.js';
+import { IconCablePower, IconChair, IconCheck, IconExport, IconGearCase, IconHome, IconRoomOutline, IconSearch } from '../icons.js';
 import { STEPS, type StepContent, type StepId, type StepOption } from './steps.js';
 
 const STEP_ICONS: Record<StepId, ReactNode> = {
@@ -178,9 +178,9 @@ interface AskBoxProps {
 export function AskBox({ askName, working, workingText, askOpen, shortcutSearch, shortcutAsk, onSearch, onAsk, boxRef }: AskBoxProps) {
   return (
     <div className={`rs-ask rs-bar${working ? ' is-working' : ''}`} ref={boxRef}>
-      <button type="button" className="rs-ask-field" aria-label="Search or ask" aria-haspopup="dialog" onClick={onSearch}>
-        <span>{working ? workingText : `Find anything, or ask ${askName}`}</span>
-        <kbd>{shortcutSearch}</kbd>
+      <button type="button" className="rs-ask-field" aria-label="Search or ask" aria-haspopup="dialog" data-tooltip={`Find anything, or ask ${askName} (${shortcutSearch})`} onClick={onSearch}>
+        <IconSearch size={15} />
+        <span>{working ? workingText : 'Find'}</span>
       </button>
       <button
         type="button"

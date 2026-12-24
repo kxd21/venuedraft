@@ -390,3 +390,8 @@ export function isListOnly(item: { name: string; category?: string; categoryBy?:
   return verdict.category === 'not-drawn' && verdict.reason !== UNRECOGNISED;
 }
 
+/** The kind of gear a crew word means, or null when it names none. */
+export function kindForWords(query: string): Category | null {
+  const kind = classify(query).category;
+  return kind === 'not-drawn' ? null : kind;
+}

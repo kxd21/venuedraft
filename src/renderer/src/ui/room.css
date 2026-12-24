@@ -615,23 +615,26 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-ask {
-  min-width: 170px;
-  flex: 1 1 200px;
+  flex: none;
+  margin-left: auto;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field {
-  min-width: 0;
-  flex: 1;
-  justify-content: space-between;
-  color: var(--rm-ink-3);
+  gap: 8px;
+  color: var(--rm-ink);
+}
+
+.rs-ask-field > svg {
+  flex: none;
 }
 
 .rs-ask-field > span {
+  max-width: 170px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-:is(.app, :root)[data-theme]:not(#vd) :is(.rs-ask-field, .rs-row) kbd {
+:is(.app, :root)[data-theme]:not(#vd) .rs-row kbd {
   flex: none;
   padding: 0;
   border: 0;
@@ -643,7 +646,7 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
-  padding: 0 22px;
+  padding: 0 18px;
   background: var(--rm-soft);
   color: var(--rm-ink);
 }
@@ -706,8 +709,9 @@
 }
 
 /* The options row stops where the block begins. */
-.app:has(.body.is-right-open) .rs-options-row {
-  max-width: calc(100% - var(--rs-right, 340px) - 10px);
+/* Stops short of whatever is on the right: the block, or a wider calculator. */
+.app .rs-options-row {
+  max-width: calc(100% - max(0px, var(--in-r, 0px) - var(--rm-edge-gap)) - var(--rm-gap));
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.canvas-wrap, .elevation-canvas) {
@@ -1070,6 +1074,11 @@
   border-radius: var(--rm-r-lg);
 }
 
+/* In 3D it clears the bar over the bottom one. */
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d) .ai-pill-live {
+  bottom: calc(var(--in-b, 78px) + 56px);
+}
+
 /* -------------------------------------------------------------- soft corners */
 
 /* Everything you press or type in has the same corner. Round is left for
@@ -1168,15 +1177,15 @@
   scrollbar-color: var(--rm-soft) transparent;
 }
 
-/* Ask AI takes the block's place too. */
+/* Ask AI is a small card over the Ask button, as tall as what it holds. */
 :is(.app, :root)[data-theme]:not(#vd) .ask-ai {
   z-index: 40;
-  top: var(--rm-under-tiles);
+  top: auto;
   right: var(--rm-edge-gap);
   bottom: var(--rm-over-bottom);
-  width: 360px;
+  width: 320px;
   height: auto;
-  max-height: none;
+  max-height: min(420px, calc(100% - var(--rm-under-tiles) - var(--rm-over-bottom)));
   border: 0;
   border-radius: var(--rm-r-lg);
   background: var(--rm-glass-solid);
@@ -1259,7 +1268,7 @@
 
 /* 3D: its own bars sit just above the bottom bar. */
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud:not(.plan-3d-edit) {
-  bottom: calc(var(--in-b, 0px) + 8px);
+  bottom: max(var(--in-b, 0px), 12px);
   left: calc(max(var(--in-l, 0px), 2px) + 10px);
   border-radius: var(--rm-r-lg);
 }
@@ -1275,7 +1284,7 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top {
-  top: calc(var(--in-t, 0px) + 4px);
+  top: max(var(--in-t, 0px), 12px);
   right: calc(var(--in-r, 0px) + 14px);
 }
 
@@ -1403,13 +1412,6 @@
 }
 
 /* The edit bar sits over the room and camera bars, clear of the seat bar. */
-:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit {
-  top: auto;
-  bottom: calc(var(--in-b, 0px) + 52px);
-  left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
-  max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 40px);
-}
-
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-note {
   bottom: calc(var(--in-b, 0px) + 98px);
 }
@@ -1464,17 +1466,10 @@
   display: none;
 }
 
-:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit:not(.is-on) {
-  bottom: calc(var(--in-b, 0px) + 8px);
-}
-
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud > span:first-child {
   padding-left: 12px;
 }
 
-:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top button:not(.seat-icon-btn) {
-  padding-inline: 9px;
-}
 
 /* ----------------------------------------------------------- small windows */
 
@@ -1494,15 +1489,6 @@
 
   :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-bar button:not(.rs-ask button) {
     padding-inline: 10px;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-ask {
-    min-width: 0;
-    flex: 1 1 64px;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-ask-field kbd {
-    display: none;
   }
 
   :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
@@ -1527,23 +1513,6 @@
   :is(.app, :root)[data-theme]:not(#vd) .rs-title > button.rs-name {
     min-width: 84px;
     padding: 0 10px;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-ask-field {
-    display: none;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
-    width: 100%;
-    padding: 0 12px;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom.is-ask-only .rs-ask-field {
-    display: flex;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom.is-ask-only .rs-ask .rs-ask-go {
-    width: auto;
   }
 
   :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-bar button:not(.rs-ask button) {
@@ -1711,14 +1680,6 @@
 }
 
 @media (max-width: 1180px) {
-  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom:not(.is-ask-only) .rs-ask-field {
-    display: none;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
-    flex: 1;
-  }
-
   :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
     height: auto;
     min-height: var(--rm-row);
@@ -1780,4 +1741,125 @@
   background: var(--rm-glass-solid);
   box-shadow: inset 0 0 0 1px var(--rm-line), var(--rm-shadow);
   color: var(--rm-ink);
+}
+
+/* Calculators follow the block: a black main button, gray notes, roomy fields. */
+:is(.app, :root)[data-theme]:not(#vd) .calc-place button.calc-primary,
+:is(.app, :root)[data-theme]:not(#vd) .calc-place button.calc-primary:hover:not(:disabled) {
+  height: 36px;
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .calc-caution {
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-raised);
+  color: var(--rm-ink-2);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .calc-field input {
+  padding: 0 10px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .space-calculator-mark {
+  background: var(--rm-raised);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .calc-segmented button.is-active,
+:is(.app, :root)[data-theme]:not(#vd) .calc-segmented button.is-active:hover:not(:disabled) {
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+/* Boxes that ring themselves don't ring the input inside them as well. */
+:is(.app, :root)[data-theme]:not(#vd) .search:focus-within input:focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .inspector :is(input, textarea):focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .space-calculator :is(input, select):focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .sheet :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea):focus-visible {
+  outline: none;
+}
+
+/* The hint sits under the message, not wrapped into it. */
+:is(.app, :root)[data-theme]:not(#vd) .tool-state-hint {
+  display: block;
+}
+
+/* Find opens as a small list over its button, and the plan stays in view.
+   Where there is no bar along the bottom (Home), it opens in the middle. */
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette-backdrop {
+  display: block;
+  padding: 0;
+  background: transparent;
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette {
+  position: fixed;
+  right: 12px;
+  bottom: 78px;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(330px, calc(100vh - 160px));
+  margin: 0;
+  border-radius: var(--rm-r-lg, 14px);
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) :is(.command-palette-footer, .command-palette-item-meta em) {
+  display: none;
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette-item-copy small {
+  display: none;
+}
+
+/* 3D: words on the top bar, like the options row, and one bar over the bottom. */
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top :is(.seat-toggle, .seat-outline, .seat-primary):not(.is-right) > svg:first-child {
+  display: none;
+}
+
+.zoom-cluster .is-mirrored > svg {
+  transform: scaleX(-1);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top button:not(.seat-icon-btn, .is-right) {
+  padding: 0 7px;
+}
+
+/* Edit waits at the right end of the bar; its tools open in a row above. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit {
+  top: auto;
+  right: calc(max(var(--in-r, 0px), 2px) + 10px);
+  bottom: max(var(--in-b, 0px), 12px);
+  left: auto;
+  transform: none;
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit.is-on {
+  right: auto;
+  bottom: calc(max(var(--in-b, 0px), 12px) + 50px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
+  flex-wrap: wrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud:not(.plan-3d-edit, .plan-3d-nav) {
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 84px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top button.seat-primary {
+  margin-left: auto;
+  padding: 0 12px;
 }

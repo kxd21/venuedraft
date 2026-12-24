@@ -1342,7 +1342,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'set_wall_distance',
     description:
-      'Move objects so each sits a set distance off the nearest wall (like Setback from wall), optionally turning ' +
+      'Move objects so each has a set gap between its near edge and the nearest wall, optionally turning ' +
       'each to face away from that wall. mode "group" moves them together and keeps their arrangement.',
     inputSchema: {
       type: 'object',

@@ -136,6 +136,7 @@ import {
   IconDrawPolygon,
   IconDrawRect,
   IconDuplicate,
+  IconProjector,
   IconEdit,
   IconExport,
   IconEye,
@@ -536,21 +537,7 @@ const FLAT_ONLY_TOOLS = new Set(['direct-select', 'measure', 'line', 'rect', 'el
 
 function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
-  switch (method) {
-    case 'matched':
-      return `Placed${item} from the plan's own shapes`;
-    case 'library':
-      return `Placed${item} from a shape library`;
-    case 'symbol':
-      return `Placed${item} from a harvested symbol`;
-    case 'traced':
-      return `Placed${item} from a traced outline`;
-    case 'synthesized':
-      return `Placed${item} with a drawn outline`;
-    case 'box':
-    default:
-      return `Placed${item} as a sized box`;
-  }
+  return !method || method === 'box' ? `Placed${item} as a sized box` : `Placed${item}`;
 }
 
 interface PlanTab {
@@ -1190,6 +1177,8 @@ export function App() {
   const [roomCeilingHeight, setRoomCeilingHeight] = useState<number>(0);
   const [elevationDraft, setElevationDraft] = useState('');
   const [elevationKey, setElevationKey] = useState<string | null>(null);
+  /** The height box when several items are picked: one height for the lot. */
+  const [manyHeightDraft, setManyHeightDraft] = useState('');
   const [sightlineMarkers, setSightlineMarkers] = useState<
     Array<{ x: number; y: number; verdict: string }>
   >([]);
@@ -3068,7 +3057,6 @@ export function App() {
         return;
       }
       setView('plan');
-      showStatus(`Click the plan to place ${description} · drag a placed piece to adjust it`);
     },
     [dispatchTool, notify, showStatus],
   );
@@ -3090,7 +3078,6 @@ export function App() {
         return;
       }
       setView('plan');
-      showStatus(`Click the plan to place ${name} · drag a placed piece to adjust it`);
     },
     [dispatchTool, notify, rememberRecentInventory, showStatus],
   );
@@ -3152,12 +3139,30 @@ export function App() {
     return { x: (extent.minX + extent.maxX) / 2, y: extent.minY };
   }, [doc?.scene.roomExtent, stageRebuildOrigin]);
 
-  // LED wall: centered on the back wall, two feet in, facing the room.
+  // LED wall: two feet in from the back of the stage when there is one, else
+  // from the back wall, facing the room.
   const ledWallOrigin = useMemo(() => {
     const extent = doc?.scene.roomExtent;
     if (!extent) return { x: 0, y: 0 };
-    return { x: (extent.minX + extent.maxX) / 2, y: extent.minY + 2 * UNITS_PER_FOOT };
-  }, [doc?.scene.roomExtent]);
+    let stage: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+    for (const prim of doc.scene.primitives) {
+      if (prim.type === 'text' || !/^stage \d/i.test(prim.owner ?? '')) continue;
+      stage ??= { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        stage.minX = Math.min(stage.minX, prim.pts[i]!);
+        stage.maxX = Math.max(stage.maxX, prim.pts[i]!);
+        stage.minY = Math.min(stage.minY, prim.pts[i + 1]!);
+        stage.maxY = Math.max(stage.maxY, prim.pts[i + 1]!);
+      }
+    }
+    const inset = 2 * UNITS_PER_FOOT;
+    if (!stage || !Number.isFinite(stage.minX)) {
+      return { x: (extent.minX + extent.maxX) / 2, y: extent.minY + inset };
+    }
+    const x = (stage.minX + stage.maxX) / 2;
+    const atTop = stage.minY + stage.maxY > extent.minY + extent.maxY;
+    return atTop ? { x, y: stage.maxY - inset, rotationDeg: 180 } : { x, y: stage.minY + inset };
+  }, [doc?.scene]);
 
   const armInsertLeaf = useCallback(
     (leafId: string) => {
@@ -3810,10 +3815,11 @@ export function App() {
    * Calculate → Lens: puts the projector at the computed throw in front of the
    * selected screen (or a new one at the head of the room), with a dimension.
    */
+  const [lensAsk, setLensAsk] = useState(0);
   const calculatorScreen = useMemo(() => {
     if (selectedId == null || !doc) return null;
     const owner = doc.scene.primitives.find((p) => p.selectId === selectedId && p.owner)?.owner;
-    return owner && /screen|fast\s*fold|e-?z\s*fold|projection|led\s*wall|monitor|display/i.test(owner) ? owner : null;
+    return owner && /screen|fast\s*fold|e-?z\s*fold|projection/i.test(owner) ? owner : null;
   }, [doc, selectedId]);
   const calculatorScreenHint = calculatorScreen
     ? `Goes in front of the selected ${calculatorScreen}, facing it.`
@@ -4541,6 +4547,31 @@ export function App() {
     },
     [doc?.editable, notify, showStatus],
   );
+
+  // Several items show the height they share, or an empty box when they differ.
+  useEffect(() => {
+    setManyHeightDraft('');
+    if (selectedIds.length < 2 || !doc) return;
+    let live = true;
+    void api.selectionElevations(selectedIds).then((rows) => {
+      if (!live) return;
+      const heights = rows.filter((row) => row.key).map((row) => row.elevation);
+      const first = heights[0];
+      if (first && heights.every((each) => Math.abs(each - first) < 1)) setManyHeightDraft(formatLength(first, unitSystem));
+    });
+    return () => {
+      live = false;
+    };
+  }, [selectedIds, doc?.revision, unitSystem]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const commitManyHeight = () => {
+    const height = manyHeightDraft.trim() ? parseLength(manyHeightDraft, unitSystem) : null;
+    if (manyHeightDraft.trim() && !(height != null && height >= 0)) {
+      notify('Enter a valid height');
+      return;
+    }
+    void liftInThreeD(selectedIds, height);
+  };
 
   /* ── Floors ─────────────────────────────────────────────────────────── */
   const [floorsInfo, setFloorsInfo] = useState<FloorsInfo>(EMPTY_FLOORS);
@@ -5570,6 +5601,7 @@ export function App() {
 
       if (mod && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setAskOpen(false);
         setCommandPaletteOpen((open) => !open);
         return;
       }
@@ -7889,6 +7921,9 @@ export function App() {
         submenu: layerSubmenu(disciplines[0]!, { forSelection: true }),
       });
     }
+    if (calculatorScreen) {
+      entries.push({ id: 'projector', label: 'Add a projector', disabled: !editable, onSelect: () => runCommand('calc.lens') });
+    }
     entries.push(
       isolationFocusIds != null
         ? { id: 'exit-solo', label: focusLayerId ? 'Leave layer focus' : 'Show everything', onSelect: () => runCommand(focusLayerId ? 'view.focus-layer-exit' : 'isolation.exit') }
@@ -7974,9 +8009,9 @@ export function App() {
             ? 0
             : refineRoomOpen
               ? 360
-              : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0, askOpen ? 360 : 0),
+              : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
       }),
-    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, askOpen, cableDockShown, cableDockHeight],
+    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, cableDockShown, cableDockHeight],
   );
   const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
   /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
@@ -8553,6 +8588,11 @@ export function App() {
           openOverlay('calculator');
           closeOverlay('seating');
           return;
+        case 'calc.lens':
+          setLensAsk((n) => n + 1);
+          openOverlay('calculator');
+          closeOverlay('seating');
+          return;
         case 'calc.pop-out':
           popOutCalculator();
           return;
@@ -8825,7 +8865,10 @@ export function App() {
       askOpen={askOpen}
       shortcutSearch={shortcut('K')}
       shortcutAsk={shortcut('J')}
-      onSearch={() => setCommandPaletteOpen(true)}
+      onSearch={() => {
+        setAskOpen(false);
+        setCommandPaletteOpen(true);
+      }}
       onAsk={() => (askOpen ? setAskOpen(false) : openAskAi())}
     />
   );
@@ -10377,6 +10420,18 @@ export function App() {
                   <IconDuplicate size={14} />
                   <span>Duplicate</span>
                 </button>
+                {calculatorScreen && (
+                  <button
+                    type="button"
+                    className="object-tools-text-btn"
+                    disabled={!doc?.editable}
+                    onClick={() => runCommand('calc.lens')}
+                    data-tooltip="Pick a lens and place the projector"
+                  >
+                    <IconProjector size={14} />
+                    <span>Projector</span>
+                  </button>
+                )}
                 <button
                   className="object-tools-text-btn is-danger"
                   onClick={deleteSelection}
@@ -12029,6 +12084,7 @@ export function App() {
               {planView === '3d' && doc ? (
                 <Suspense fallback={<div className="plan-3d" aria-busy="true" />}>
                   <Plan3DView
+                    zoomSlot={zoomSlot}
                     insets={canvasInsets}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
@@ -13025,7 +13081,7 @@ export function App() {
                 )}
                 {tool.tool.kind === 'stamp' && (
                   <small className="tool-state-hint">
-                    {placeTurn ? ` · turned ${placeTurn}°` : ''} · R turns 15° · [ ] 90°
+                    {placeTurn ? `Turned ${placeTurn}° · ` : ''}R turns 15° · [ ] 90°
                   </small>
                 )}
               </span>
@@ -14497,6 +14553,30 @@ export function App() {
                       </button>
                     </div>
 
+                    <div className="tool-group">
+                      <span className="tool-label">Height off floor</span>
+                      <div className="field-row">
+                        <div className="field">
+                          <label htmlFor="many-height">Bottom of each</label>
+                          <input
+                            id="many-height"
+                            className="num"
+                            value={manyHeightDraft}
+                            placeholder="Auto"
+                            disabled={!doc.editable}
+                            onChange={(e) => setManyHeightDraft(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') commitManyHeight();
+                            }}
+                          />
+                        </div>
+                        <div className="field" style={{ justifyContent: 'flex-end' }}>
+                          <button type="button" className="btn-outline" disabled={!doc.editable} onClick={commitManyHeight}>
+                            Apply
+                          </button>
+                        </div>
+                      </div>
+                    </div>
                     <div className="tool-group layer-scope-move">
                       <span className="tool-label">Nudge</span>
                       <div className="layer-nudge-control" aria-label="Move selected group">
@@ -14515,7 +14595,7 @@ export function App() {
                     {canTransformSelection && (
                       <div className="tool-group">
                         <span className="tool-label">Rotate &amp; mirror</span>
-                        <div className="text-action-row selection-rotate-row">
+                        <div className="text-action-row selection-rotate-row is-pairs">
                           <button type="button" className="text-action" onClick={() => rotateSelection(-90)} disabled={!doc.editable}>
                             Turn group −90°
                           </button>
@@ -14547,10 +14627,10 @@ export function App() {
                           Turns the whole bank about its center (positions move). Use this for angled seating wings.
                         </p>
                         <span className="tool-label" style={{ marginTop: 10 }}>
-                          Chair facing
+                          Turn each in place
                         </span>
                         <p className="hint">
-                          Turns each item in place. Good for straightening chairs.
+                          Each item turns on its own spot. Good for straightening chairs.
                         </p>
                         <div className="text-action-row selection-rotate-row">
                           <button
@@ -14559,7 +14639,7 @@ export function App() {
                             disabled={!doc.editable}
                             onClick={() => void orientSelection(0)}
                           >
-                            Straighten to 0°
+                            Straighten
                           </button>
                           <button
                             type="button"
@@ -14584,8 +14664,8 @@ export function App() {
                               key={deg}
                               type="button"
                               disabled={!doc.editable}
-                              aria-label={`Set chair facing to ${deg}°`}
-                              title={`Set chair facing to ${deg}°`}
+                              aria-label={`Turn each to ${deg}°`}
+                              title={`Turn each to ${deg}°`}
                               onClick={() => void orientSelection(deg)}
                             >
                               {deg}°
@@ -15297,7 +15377,7 @@ export function App() {
                                 }}
                                 onScrubEnd={() => endTransformScrub(() => void commitElevation())}
                               >
-                                Z height
+                                Height off floor
                               </ScrubLabel>
                             </div>
                             <div className="size-row">
@@ -15307,7 +15387,7 @@ export function App() {
                                 value={elevationDraft}
                                 onChange={(event) => setElevationDraft(event.target.value)}
                                 disabled={!doc.editable}
-                                placeholder={unitSystem === 'metric' ? '1.2m' : "3'"}
+                                placeholder="Auto"
                                 title="Hang height above the floor"
                                 onBlur={() => void commitElevation()}
                                 onKeyDown={(e) => {
@@ -16030,6 +16110,8 @@ export function App() {
           onClose={() => closeOverlay('calculator')}
           onPlaceProjector={doc?.editable ? (placement) => void placeProjectionFromCalculator(placement) : undefined}
           placeProjectorHint={calculatorScreenHint}
+          lensAsk={lensAsk}
+          screenName={calculatorScreen}
           onPopOut={popOutCalculator}
         />
         {doc && wallsEditArmed && !refineRoomOpen && (

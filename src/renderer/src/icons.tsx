@@ -115,6 +115,16 @@ export function IconMoon({ size = 16, className }: IconProps) {
   );
 }
 
+export function IconProjector({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+      <rect x="1.7" y="4.7" width="12.6" height="6.6" rx="1.6" />
+      <circle cx="10.6" cy="8" r="1.9" />
+      <path d="M4 7h2.4M4.3 11.3v1.6M11.7 11.3v1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconDuplicate({ size = 16, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>

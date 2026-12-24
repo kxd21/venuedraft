@@ -615,6 +615,14 @@ export const COMMAND_CATALOG: CommandDef[] = [
     keywords: ['calculator', 'math', 'stream deck', 'loupedeck'],
   },
   {
+    id: 'calc.lens',
+    title: 'Projector and lens',
+    subtitle: 'Pick a lens, then place the projector in front of a screen',
+    section: 'Show',
+    keywords: ['projector', 'lens', 'throw', 'projection', 'screen'],
+    when: (c) => c.workspace === 'plan',
+  },
+  {
     id: 'inventory.new-item',
     title: 'New asset',
     subtitle: 'Add a piece of gear to the inventory',

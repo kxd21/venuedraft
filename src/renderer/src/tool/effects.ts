@@ -85,17 +85,9 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
         };
       }
       const status = reply.ok
-        ? reply.method === 'matched'
-          ? `Placed ${effect.description} from the plan's own shapes`
-          : reply.method === 'library'
-            ? `Placed ${effect.description} from a shape library`
-            : reply.method === 'symbol'
-              ? `Placed ${effect.description} from a harvested symbol`
-              : reply.method === 'traced'
-                ? `Placed ${effect.description} from a traced outline`
-                : reply.method === 'synthesized'
-                  ? `Placed ${effect.description} with a drawn outline`
-                  : `Placed ${effect.description} as a sized box`
+        ? reply.method === 'box'
+          ? `Placed ${effect.description} as a sized box`
+          : `Placed ${effect.description}`
         : undefined;
       return { ...reply, status };
     }
@@ -110,17 +102,9 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
         };
       }
       const status = reply.ok
-        ? reply.method === 'matched'
-          ? `Placed ${effect.name} from the plan's own shapes`
-          : reply.method === 'library'
-            ? `Placed ${effect.name} from a shape library`
-            : reply.method === 'symbol'
-              ? `Placed ${effect.name} from a harvested symbol`
-              : reply.method === 'traced'
-                ? `Placed ${effect.name} from a traced outline`
-                : reply.method === 'synthesized'
-                  ? `Placed ${effect.name} with a drawn outline`
-                  : `Placed ${effect.name} as a sized box`
+        ? reply.method === 'box'
+          ? `Placed ${effect.name} as a sized box`
+          : `Placed ${effect.name}`
         : undefined;
       return { ...reply, status };
     }

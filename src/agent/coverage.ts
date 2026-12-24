@@ -153,6 +153,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'calc.open': 'calculate_projection',
   'calc.pop-out': 'calculate_projection',
   'calc.quick': 'calculate_projection',
+  'calc.lens': 'place_projector',
   'inventory.new-item': 'run_command',
   'edit.undo': 'undo',
   'edit.redo': 'redo',

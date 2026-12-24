@@ -200,7 +200,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
     return {
       options: [
         { id: 'add', label: 'Add gear', hint: 'Search, then click the plan to place', active: onPlan && state.panel === 'gear', disabled: locked, run: () => act.gearPanel('gear') },
-        { id: 'job-lists', label: 'From a list', hint: 'Place what a job’s gear list calls for', active: onPlan && state.panel === 'lists', disabled: locked, run: () => act.gearPanel('lists') },
+        { id: 'projector', label: 'Projector', hint: 'Select a screen first to aim at it', disabled: locked, run: cmd('calc.lens') },
         { id: 'pull', label: 'Pull sheet', hint: 'What this plan needs against stock', active: onPlan && state.panel === 'pull', disabled: locked, run: () => act.gearPanel('pull') },
         { id: 'gear-list', label: 'Gear list', hint: 'The gear list for this show', active: state.view === 'gear', run: () => act.view(state.view === 'gear' ? 'plan' : 'gear') },
         { id: 'inventory', label: 'Inventory', hint: 'All the gear you own', active: state.view === 'inventory', run: () => act.view(state.view === 'inventory' ? 'plan' : 'inventory') },
@@ -209,6 +209,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
       groups: [
         {
           rows: [
+            { id: 'job-lists', label: 'Add from a list', disabled: locked, run: () => act.gearPanel('lists') },
             { id: 'gear-list', label: 'Gear list', value: facts.gearPieces == null ? 'None open' : count(facts.gearPieces, 'piece'), run: () => act.view('gear') },
             { id: 'inventory', label: 'Inventory', value: count(facts.inventory, 'item'), run: () => act.view('inventory') },
             { id: 'layouts', label: 'Ready-made layouts', run: cmd('plan.templates') },

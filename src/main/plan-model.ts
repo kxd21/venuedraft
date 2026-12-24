@@ -2004,23 +2004,30 @@ export function addStage(
   // Stairs stay a sibling so the stage still measures as its deck footprint
   // (resize / inventory counts stay honest). They are linked in the editor so
   // move / delete / duplicate keep the pair together.
-  const stairPolys = stairDeckOutlines(build);
-  if (stairPolys.length) {
-    const xs = stairPolys.flatMap((poly) => poly.map((p) => p.x));
-    const ys = stairPolys.flatMap((poly) => poly.map((p) => p.y));
+  // Each flight is its own piece, drawn facing up the page and then turned, so
+  // the 3D, Front and Side views know which way it climbs.
+  for (const flight of build.stairs) {
+    const polys = stairDeckOutlines({ ...build, stairs: [flight] });
+    if (!polys.length) continue;
+    const xs = polys.flatMap((poly) => poly.map((p) => p.x));
+    const ys = polys.flatMap((poly) => poly.map((p) => p.y));
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const local = stairPolys.map((poly) => poly.map((p) => ({ x: p.x - cx, y: p.y - cy })));
-    const stair = createShape(doc, {
-      name: `Stairs · ${name}`,
-      x: cx,
-      y: cy,
-      outline: local,
-    });
-    if (stair.ok && stair.node) {
-      const placed = host ? appendChild(doc, host, stair.node) : addRoot(doc, stair.node);
-      if (placed.ok) created.push(stair.node.id);
-    }
+    const turn = { front: 0, left: Math.PI / 2, back: Math.PI, right: -Math.PI / 2 }[flight.edge];
+    const cos = Math.round(Math.cos(turn));
+    const sin = Math.round(Math.sin(turn));
+    const local = polys.map((poly) =>
+      poly.map((p) => ({
+        x: (p.x - cx) * cos + (p.y - cy) * sin,
+        y: (p.y - cy) * cos - (p.x - cx) * sin,
+      })),
+    );
+    const stair = createShape(doc, { name: `Stairs · ${name}`, x: cx, y: cy, outline: local });
+    if (!stair.ok || !stair.node) continue;
+    const placed = host ? appendChild(doc, host, stair.node) : addRoot(doc, stair.node);
+    if (!placed.ok) continue;
+    if (turn) rotateNode(doc, stair.node, turn);
+    created.push(stair.node.id);
   }
 
   state.stage = build;
@@ -2095,7 +2102,7 @@ export function setInstanceElevation(
     ok: true,
     note:
       elevation != null && elevation >= 0
-        ? `Height set to ${(elevation / UNITS_PER_FOOT).toFixed(2)} ft above floor`
+        ? `Height set to ${formatLength(elevation, units)} off the floor`
         : 'Height cleared',
   };
 }

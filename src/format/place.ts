@@ -320,7 +320,7 @@ export function placeGear(
   moveNode(doc, copy, x - anchor.x, y - anchor.y);
 
   if (matched) {
-    return { ok: true, created: result.created, method: 'matched' };
+    return { ok: true, created: [copy.id], method: 'matched' };
   }
 
   // Synthesized: rename it and resize its outline. A size the inventory holds is
@@ -352,7 +352,7 @@ export function placeGear(
   // drawn that way), which would leave the new box invisible on paper. A new
   // item is drawn in black.
   inkWhitePens(doc, copy);
-  return { ok: true, created: result.created, method: 'box', size };
+  return { ok: true, created: [copy.id], method: 'box', size };
 }
 
 /**

@@ -19,6 +19,7 @@ import {
   type Category,
   type CategoryLayer,
   type ItemView,
+  kindForWords,
 } from './classify.js';
 
 export type SizeSource = 'parsed' | 'user' | 'unknown' | 'symbol';
@@ -764,12 +765,6 @@ export function searchInventory(
   // kind of gear they mean instead of an empty list.
   const kind = kindForWords(query);
   return kind ? searchInventory(inventory, '', department, kind) : found;
-}
-
-/** The kind of gear a crew word means, or null when it names none. */
-export function kindForWords(query: string): Category | null {
-  const kind = classify(query).category;
-  return kind === 'not-drawn' ? null : kind;
 }
 
 /** Parses a CSV export back into items, for bulk loading from a spreadsheet. */

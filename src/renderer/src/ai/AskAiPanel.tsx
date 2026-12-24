@@ -90,7 +90,7 @@ export function AskAiPanel({ assistant, situation, draft, onDraft, onAsk, onUndo
 
   const found = apps.filter((a) => a.installed || a.stale);
   const offered = found.length ? found : apps.slice(0, 3);
-  const folded = foldActivity(work).slice(-8).reverse();
+  const folded = foldActivity(work).slice(-3).reverse();
   const target = app ? shortAppName(app) : name;
 
   return (
@@ -173,7 +173,7 @@ export function AskAiPanel({ assistant, situation, draft, onDraft, onAsk, onUndo
                 placeholder={situation.selected ? `What should change about ${situation.selected === 1 ? 'this' : 'these'}?` : situation.hasDoc ? 'What should change on this plan?' : 'Describe the room you need'}
                 value={draft}
                 maxLength={MAX_ASK}
-                rows={4}
+                rows={2}
                 onChange={(event) => onDraft(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {

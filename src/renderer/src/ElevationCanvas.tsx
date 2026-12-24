@@ -233,8 +233,8 @@ export function placeItems(
     const elev = given || (onLift ?? onDeck);
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
-    // A chair shows face-on or edge-on depending on its saved turn.
-    const seat = category === 'chair' && item.facing != null ? chairElevation(item.facing, planView) : null;
+    // Chairs and steps show face-on or edge-on depending on their saved turn.
+    const seat = (category === 'chair' || category === 'stairs') && item.facing != null ? chairElevation(item.facing, planView) : null;
     const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null });
     const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
