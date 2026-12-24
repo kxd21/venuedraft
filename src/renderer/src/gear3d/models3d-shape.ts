@@ -33,3 +33,33 @@ export function lensRings(count: number): Array<[number, number]> {
   const outer = Math.round(count * 0.6);
   return [[1, 0], [count - 1 - outer, 0.42], [outer, 0.8]];
 }
+
+/** Cam-lock colors for 120/208V three-phase: ground, neutral, phases A, B and C. */
+export const CAM_COLORS = ['#2f8f4e', '#ececea', '#0f1011', '#c8322b', '#2f62c4'] as const;
+
+const across = (n: number, pitch: number): number[] => Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * pitch);
+
+/**
+ * Panels of the 400A distro rack, in panel inches: x from the middle, y up
+ * from the bottom of a 19" wide, 32.5" tall rack opening. Shared by the 3D
+ * model and the Front view, so both show the same connectors.
+ */
+export const DISTRO = {
+  caster: 4,
+  panelW: 19,
+  panelH: 32.5,
+  /** Plates (bottom, top) on the front and the back. */
+  front: [[0, 7], [7, 11], [11, 15], [15, 27.5], [27.5, 32.5]],
+  back: [[0, 9], [9, 18], [18, 32.5]],
+  multipinY: [5, 2],
+  twistY: 9,
+  duplexY: 13,
+  breakerY: [17.2, 21.2, 25.2],
+  breakersPerRow: 20,
+  /** Breakers sit in two banks of ten. */
+  breakerX: (i: number): number => (i - 9.5) * 0.86 + (i < 10 ? -0.4 : 0.4),
+  camY: [13.5, 4.5],
+  five: across(5, 3.5),
+  six: across(6, 3),
+  eight: across(8, 2.25),
+} as const;

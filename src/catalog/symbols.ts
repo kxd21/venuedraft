@@ -24,6 +24,7 @@
 
 import { CATALOG_UNITS_PER_INCH, type CatalogProduct } from './model.js';
 import { trussSymbol } from './truss-symbols.js';
+import { POWER_DISTRO_400 } from '../inventory/power-distro.js';
 
 /** One outline. Points are `[x0, y0, x1, y1, …]` around the insertion point. */
 export interface SymbolPath {
@@ -89,6 +90,28 @@ const FALLBACK_SIZE: Record<string, [number, number]> = {
   'cross-base': [24, 24],
   'floor-stand': [50, 20],
 };
+
+/**
+ * A rolling power distro from above, outlets up the page (+y): road case with
+ * its door seams and side handles, the five cam-lock feeders standing out of
+ * the back, and a lightning bolt on the lid that still reads when small.
+ */
+function rollingDistro(hw: number, hd: number): SymbolPath[] {
+  const cam = 1.1 * INCH;
+  const back = -hd + 1.8 * INCH; // the case stops here; the feeders fill the rest
+  const paths = [roundRect(-hw, back, hw, hd, 1 * INCH)];
+  const seam = 3 * INCH;
+  paths.push(line(-hw, hd - seam, hw, hd - seam), line(-hw, back + seam, hw, back + seam));
+  for (const x of spread(5, -hw * 0.75, hw * 0.75)) paths.push(rect(x - cam, -hd, x + cam, back));
+  // Outlets along the front edge.
+  for (const x of spread(6, -hw * 0.85, hw * 0.85)) paths.push(rect(x - cam, hd - seam * 0.72, x + cam, hd - seam * 0.28));
+  for (const s of [-1, 1]) paths.push(rect(s * hw - s * 1.6 * INCH, -3 * INCH, s * hw, 3 * INCH));
+  const cy = (hd + back) / 2;
+  const b = Math.min(hw, hd) * 0.5;
+  const bolt = [0.15, 1, -0.5, -0.12, -0.04, -0.12, -0.15, -1, 0.5, 0.12, 0.04, 0.12];
+  paths.push({ points: bolt.map((n, i) => (i % 2 ? cy + n * b : n * b)), closed: true });
+  return paths;
+}
 
 const MM = INCH / 25.4;
 
@@ -682,6 +705,10 @@ export function generateSymbol(product: CatalogProduct): GeneratedSymbol {
     }
 
     case 'power': {
+      if (POWER_DISTRO_400.test(`${product.model ?? ''} ${product.name ?? ''}`)) {
+        paths.push(...rollingDistro(hw, hd));
+        break;
+      }
       // Road-case distro: handles at the ends, the cam-lock input row, a
       // breaker panel, output receptacles, and the power mark.
       paths.push(roundRect(-hw, -hd, hw, hd, Math.min(hw, hd) * 0.06));

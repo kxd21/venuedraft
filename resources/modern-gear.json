@@ -3976,13 +3976,16 @@
     "name": "400A Power Distribution",
     "category": "power",
     "dimensions": {
-      "width": 300,
-      "depth": 240
+      "width": 240,
+      "depth": 260
     },
     "specifications": {
-      "Service": "400A, 3 phase",
-      "Plan footprint": "typical rolling road-case distro",
-      "Dimensions source": "Nominal size; no published size for this item"
+      "Service": "400A, 3 phase, 120/208V",
+      "Height": "39.5 in",
+      "Input": "5-wire cam-lock, in and through",
+      "Outputs": "(16) 6-circuit multipin, (6) L21-30, (6) duplex Edison",
+      "Plan footprint": "rolling road-case rack",
+      "Dimensions source": "Typical rolling 400A rack (Lex Presidential PowerRACK, 26in x 24in x 39.5in)"
     },
     "department": "Power"
   },

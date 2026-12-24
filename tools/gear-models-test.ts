@@ -26,13 +26,17 @@ const names: Array<[string, string, string]> = [
   ['Yamaha QL5', 'mixer', 'yamaha-ql5'],
   ['High End Systems Road Hog 4', 'lighting-console', 'hes-road-hog-4'],
   ['Blackmagic URSA Broadcast G2 Camera on Tripod', 'camera', 'blackmagic-ursa-broadcast'],
+  ['400A Power Distribution', 'rack', 'power-distro-400a'],
   ['Datavideo PTC-200 PTZ Camera on Pipe Stand', 'camera', 'ptz-camera'],
 ];
 for (const [name, kind, id] of names) {
   assert.equal(gearModel(name)?.id, id, `${name} matches its model`);
   assert.equal(gearKind(name), kind, `${name} draws in 3D as ${kind}`);
-  assert.equal(elevationCategory(name), kind, `${name} draws in Front/Side as ${kind}`);
+  assert.equal(elevationCategory(name), kind === 'rack' ? 'not-drawn' : kind, `${name} draws in Front/Side as ${kind}`);
 }
+// However the shop writes it, but not its cable or the smaller distro.
+for (const name of ['400A Power Distro', '400A DISTRO', '400 Amp Distro']) assert.equal(gearModel(name)?.id, 'power-distro-400a', name);
+for (const name of ['400A Distro Feeder Cable', '200A Power Distro', '1400A distro']) assert.equal(gearModel(name), null, name);
 // Look-alikes stay on their own models.
 assert.equal(gearModel('Yamaha QL1'), null);
 assert.equal(gearModel('High End Systems SolaFrame 1000'), null);
@@ -50,7 +54,7 @@ for (const m of GEAR_MODELS) {
   const b = k.build().box;
   assert.ok(b.min.y > -0.01, `${name} stands on the floor`);
   const tall = b.max.y / M;
-  if (m.kind === 'moving-light' || m.kind === 'subwoofer') {
+  if (m.kind === 'moving-light' || m.kind === 'subwoofer' || m.look === 'power-distro') {
     assert.ok(Math.abs(tall - m.h) / m.h < 0.12, `${name}: ${tall.toFixed(1)} in tall, spec ${m.h.toFixed(1)} in`);
     assert.ok(Math.abs((b.max.x - b.min.x) / M - m.w) < 1.5, `${name} is as wide as its spec`);
   }
@@ -63,7 +67,7 @@ for (const m of GEAR_MODELS) {
     const p = elevationProfile({ name, span: (facing === 'front' ? m.w : m.d) * UNITS, across: (facing === 'front' ? m.d : m.w) * UNITS, facing });
     assert.ok(p.ops.length >= 4, `${name} ${facing} has line art`);
     const h = p.height / UNITS;
-    if (m.kind === 'moving-light' || m.kind === 'subwoofer') assert.ok(Math.abs(h - m.h) / m.h < 0.12, `${name} ${facing}: ${h.toFixed(1)} in, spec ${m.h.toFixed(1)}`);
+    if (m.kind === 'moving-light' || m.kind === 'subwoofer' || m.look === 'power-distro') assert.ok(Math.abs(h - m.h) / m.h < 0.12, `${name} ${facing}: ${h.toFixed(1)} in, spec ${m.h.toFixed(1)}`);
     const k3 = new Kit();
     buildGear(k3, { name, w: m.w * M, d: m.d * M });
     const h3 = k3.build().box.max.y / M;
