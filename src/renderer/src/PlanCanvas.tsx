@@ -66,6 +66,7 @@ import {
   twoFingerView,
   bearingDegrees,
 } from './view-rotation.js';
+import type { ViewSpot } from './view-spot.js';
 
 const UNITS_PER_FOOT = 120;
 const UNITS_PER_INCH = 10;
@@ -136,6 +137,8 @@ interface Props {
   /** The active floor's part of the room (a balcony, a mezzanine): a dashed outline with its name. */
   floorArea?: { x: number; y: number; width: number; height: number; label: string } | null;
   fitToken: number;
+  /** Where you were working, kept for the next view (view-spot.ts). */
+  spot?: { current: ViewSpot | null };
   /** What the bars and panels over the plan cover; fits and jumps use the clear part. */
   insets?: ViewInsets;
   /** Where the zoom and turn buttons go; over the plan without one. */
@@ -401,14 +404,16 @@ function hitTestWall(
  * keeps small text readable at overview zoom.
  */
 const LABEL_MIN_PX = 9;
-function labelFontPx(size: number | undefined, scale: number): number {
-  return Math.min(4000, Math.max(LABEL_MIN_PX, (size ?? 9) * 10 * scale));
+/** A measurement is there to be read, and thin colored digits need the room. */
+const MEASURE_MIN_PX = 11;
+function labelFontPx(size: number | undefined, scale: number, measurement = false): number {
+  return Math.min(4000, Math.max(measurement ? MEASURE_MIN_PX : LABEL_MIN_PX, (size ?? 9) * 10 * scale));
 }
 
 /** How much bigger a text draws than its true size, when the minimum applies. */
 function labelGrowth(p: ScenePrimitive, scale: number): number {
   if (p.type !== 'text' || !p.text || p.nodeId !== p.selectId) return 1;
-  return labelFontPx(p.textStyle?.size, scale) / ((p.textStyle?.size ?? 9) * 10 * scale);
+  return labelFontPx(p.textStyle?.size, scale, p.discipline === 'measurements') / ((p.textStyle?.size ?? 9) * 10 * scale);
 }
 
 function growBounds(b: Bounds, grow: number): Bounds {
@@ -442,6 +447,24 @@ function colorRefToCss(color: number, paper: boolean): string {
     }
   }
   return `rgb(${r},${g},${b})`;
+}
+
+/**
+ * A measurement's digits, moved toward white (or black on paper) just until
+ * they read. The line keeps the color that was picked; strokes this thin lose
+ * about a point of contrast to smoothing, so the aim is above the usual 4.5.
+ */
+export function readableInk(color: number, paper: boolean): string {
+  const css = colorRefToCss(color, paper);
+  const rgb = (css.startsWith('#') ? [1, 3, 5].map((i) => parseInt(css.slice(i, i + 2), 16)) : css.match(/\d+/g)!.map(Number)) as number[];
+  const luminance = (c: number[]) => {
+    const [r, g, b] = c.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (c: number[]) => (paper ? 1.05 / (luminance(c) + 0.05) : (luminance(c) + 0.05) / 0.05);
+  let ink = rgb;
+  for (let t = 0.05; contrast(ink) < 6 && t <= 1; t += 0.05) ink = rgb.map((v) => Math.round(v + ((paper ? 0 : 255) - v) * t));
+  return `rgb(${ink.join(',')})`;
 }
 
 /**
@@ -487,6 +510,7 @@ export function PlanCanvas({
   sightlineMarkers = [],
   floorArea = null,
   fitToken,
+  spot,
   insets = NO_INSETS,
   zoomSlot,
   zoomRequest,
@@ -1324,8 +1348,43 @@ export function PlanCanvas({
     if (!scene) return;
     // Only record the token once a fit actually happened, so a canvas that has
     // no size yet is fitted on the render that gives it one.
-    if (fitRef.current()) fittedFor.current = fitToken;
-  }, [fitToken, scene, size.width]);
+    if (fitRef.current()) {
+      // Back from 3D: the same part of the plan as you left it.
+      const was = fittedFor.current == null ? spot?.current : null;
+      const el = wrapRef.current;
+      if (was && !was.whole && was.fit === fitToken && el) {
+        const area = clearArea(el.clientWidth, el.clientHeight, insetsRef.current);
+        const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+        const at = screenToFrame(middle, { x: el.clientWidth / 2, y: el.clientHeight / 2 }, targetRotationRef.current);
+        const scale = Math.min(4, Math.max(0.0015, area.height / was.span));
+        const next = { scale, offsetX: at.x - was.x * scale, offsetY: at.y + was.y * scale };
+        viewRef.current = next;
+        setView(next);
+      }
+      fittedFor.current = fitToken;
+    }
+  }, [fitToken, scene, size.width, spot]);
+
+  // Closing (3D, Front, another page): remember what was in view.
+  useLayoutEffect(() => {
+    const el = wrapRef.current;
+    return () => {
+      if (!spot || !el || fittedFor.current == null) return;
+      const { width, height } = sheetSizeRef.current;
+      if (width < 10 || height < 10) return;
+      const v = viewRef.current;
+      const area = clearArea(width, height, insetsRef.current);
+      const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+      const at = screenToFrame(middle, { x: width / 2, y: height / 2 }, targetRotationRef.current);
+      spot.current = {
+        x: (at.x - v.offsetX) / v.scale,
+        y: (v.offsetY - at.y) / v.scale,
+        span: area.height / v.scale,
+        whole: v === fittedRef.current,
+        fit: fittedFor.current,
+      };
+    };
+  }, [spot]);
 
   useEffect(() => {
     onZoom?.(view.scale);
@@ -1587,7 +1646,9 @@ export function PlanCanvas({
           case 'text': {
             if (!p.text || textEditor?.nodeId === p.nodeId) break;
             const style = p.textStyle;
-            const fontPx = labelFontPx(style?.size, scale);
+            const measurement = p.discipline === 'measurements';
+            const fontPx = labelFontPx(style?.size, scale, measurement);
+            if (measurement && !isSelected && !isHovered) ctx.fillStyle = readableInk(p.color, paper);
             const family = (style?.family || 'Arial').replace(/["\\]/g, '');
             const lines = p.text.replace(/\r/g, '').split('\n');
             const lineHeight = fontPx * 1.2;
@@ -1610,7 +1671,7 @@ export function PlanCanvas({
             // A dimension's value sits on the middle of its own line. Room
             // Viewer breaks the line behind the number; without that the line
             // ran straight through it and read as struck out.
-            const knockout = p.discipline === 'measurements' && !isSelected && !isHovered;
+            const knockout = measurement && !isSelected && !isHovered;
             lines.forEach((line, index) => {
               const y = (index - (lines.length - 1) / 2) * lineHeight;
               if (knockout) {

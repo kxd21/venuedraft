@@ -39,6 +39,13 @@ function baseName(name: string): string {
   return name.replace(/\.pdf$/i, '').trim() || 'Floor plan';
 }
 
+/** Plain words for a file that did not open. */
+function unreadablePdf(name: string, error: unknown): string {
+  return error instanceof Error && error.name === 'PasswordException'
+    ? `“${name}” has a password. Save a copy without one and try again.`
+    : `“${name}” could not be opened. It may be damaged.`;
+}
+
 /**
  * Build plan from PDF.
  *
@@ -53,6 +60,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
   const [pageNumber, setPageNumber] = useState(1);
+  const [pageCount, setPageCount] = useState(1);
   const [rendered, setRendered] = useState<RenderedPage | null>(null);
   const [vectors, setVectors] = useState<PdfPageVectors | null>(null);
   const [clicks, setClicks] = useState<PixelPoint[]>([]);
@@ -60,6 +68,12 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
   const [gap, setGap] = useState(0.8);
   const [busy, setBusy] = useState<string | null>(null);
   const [name, setName] = useState('');
+  /** Why the last file or page could not be read, shown in the dialog. */
+  const [problem, setProblem] = useState<string | null>(null);
+  /** The last file that opened, to go back to when the next one does not. */
+  const readable = useRef<{ name: string; bytes: Uint8Array } | null>(null);
+  /** The keyboard's crosshair on the page, in page pixels. */
+  const [cursor, setCursor] = useState<PixelPoint | null>(null);
   const [intoOpenPlan, setIntoOpenPlan] = useState(false);
   const [names, setNames] = useState<FurnitureNames | null>(null);
   const [include, setInclude] = useState({
@@ -95,19 +109,20 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
   const loadFile = useCallback(
     async (picked: File) => {
       if (!/\.pdf$/i.test(picked.name) && picked.type !== 'application/pdf') {
-        onError('Choose a PDF floor plan.');
+        setProblem('That is not a PDF. Choose a PDF floor plan.');
         return;
       }
       if (picked.size > MAX_BYTES) {
-        onError('Choose a PDF smaller than 60 MB.');
+        setProblem('Choose a PDF smaller than 60 MB.');
         return;
       }
       const bytes = new Uint8Array(await picked.arrayBuffer());
+      setProblem(null);
       setFile({ name: picked.name, bytes });
       setPageNumber(1);
       setName(baseName(picked.name));
     },
-    [onError],
+    [],
   );
 
   useEffect(() => {
@@ -120,26 +135,42 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
     let cancelled = false;
     setBusy('Reading the page…');
     setClicks([]);
+    setCursor(null);
     setWidthDraft('');
     void Promise.all([renderPdfPage(file.bytes, pageNumber), readPageVectors(file.bytes, pageNumber)])
       .then(([page, lines]) => {
         if (cancelled) return;
+        readable.current = file;
         setRendered(page);
+        setPageCount(page.pageCount);
         setVectors(lines);
       })
-      .catch((error) => onError(error instanceof Error ? error.message : 'That PDF could not be read.'))
+      .catch((error) => {
+        if (cancelled) return;
+        setBusy(null);
+        // Never leave the last page up under the name of a file that did not open.
+        setRendered(null);
+        setVectors(null);
+        const samePlan = readable.current === file;
+        setProblem(samePlan ? `Page ${pageNumber} could not be read. Try another page.` : unreadablePdf(file.name, error));
+        if (samePlan) return;
+        setFile(readable.current);
+        setName(readable.current ? baseName(readable.current.name) : '');
+      })
       .finally(() => {
         if (!cancelled) setBusy(null);
       });
     return () => {
       cancelled = true;
     };
-  }, [file, pageNumber, onError]);
+  }, [file, pageNumber]);
 
   const knownWidth = useMemo(() => {
     const value = widthDraft.trim() ? parseLength(widthDraft, units) : null;
     return value && value > 0 ? value : undefined;
   }, [widthDraft, units]);
+
+  const badWidth = widthDraft.trim() !== '' && knownWidth === undefined;
 
   const analysis: PageAnalysis | null = useMemo(() => {
     if (!rendered || !vectors) return null;
@@ -247,7 +278,24 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
       context.arc(c.x, c.y, line * 3, 0, Math.PI * 2);
       context.fill();
     }
-  }, [rendered, foundation, clicks]);
+    if (cursor) {
+      const arm = line * 9;
+      context.lineWidth = line;
+      context.strokeStyle = accent;
+      context.beginPath();
+      context.arc(cursor.x, cursor.y, line * 5, 0, Math.PI * 2);
+      context.moveTo(cursor.x - arm, cursor.y);
+      context.lineTo(cursor.x + arm, cursor.y);
+      context.moveTo(cursor.x, cursor.y - arm);
+      context.lineTo(cursor.x, cursor.y + arm);
+      context.stroke();
+    }
+  }, [rendered, foundation, clicks, cursor]);
+
+  const pick = (point: PixelPoint, add: boolean) => {
+    setProblem(null);
+    setClicks((previous) => (add ? [...previous, point] : [point]));
+  };
 
   const onCanvasClick = (event: React.MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current;
@@ -260,8 +308,30 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
     const x = (event.clientX - left) / fit;
     const y = (event.clientY - top) / fit;
     if (x < 0 || y < 0 || x > canvas.width || y > canvas.height) return;
-    const point = { x, y };
-    setClicks((previous) => (event.shiftKey || event.metaKey || event.ctrlKey ? [...previous, point] : [point]));
+    setCursor(null);
+    pick({ x, y }, event.shiftKey || event.metaKey || event.ctrlKey);
+  };
+
+  // The same pick without a mouse: arrows move a crosshair, Enter picks.
+  const onCanvasKey = (event: React.KeyboardEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas || !rendered) return;
+    const at = cursor ?? clicks[clicks.length - 1] ?? { x: canvas.width / 2, y: canvas.height / 2 };
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      setCursor(at);
+      pick(at, event.shiftKey);
+      return;
+    }
+    const step = Math.max(canvas.width, canvas.height) * (event.shiftKey ? 0.005 : 0.025);
+    const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+    const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+    if (!dx && !dy) return;
+    event.preventDefault();
+    setCursor({
+      x: Math.min(canvas.width, Math.max(0, at.x + dx)),
+      y: Math.min(canvas.height, Math.max(0, at.y + dy)),
+    });
   };
 
   const canBuild = !!foundation?.ok && !!foundation.room && foundation.scale.unitsPerPoint > 0 && !busy;
@@ -309,6 +379,15 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
       : 'No dimension labels found. Type the room’s real width below.';
   })();
 
+  // The one thing left to do, beside the button it unlocks.
+  const nextStep = !file || !rendered || busy || canBuild
+    ? null
+    : !foundation?.room
+      ? 'Next: click inside the room.'
+      : badWidth
+        ? 'Next: fix the room width.'
+        : 'Next: type the room width.';
+
   const seats = foundation ? foundationSeatCount(foundation) : 0;
   const chairs = foundation?.items.filter((i) => i.kind === 'chair').length ?? 0;
   const loose = (foundation?.items.length ?? 0) - chairs;
@@ -321,6 +400,12 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
         aria-modal="true"
         aria-labelledby="pdf-import-title"
         onClick={(event) => event.stopPropagation()}
+        onDragOver={(event) => event.preventDefault()}
+        onDrop={(event) => {
+          event.preventDefault();
+          const dropped = event.dataTransfer.files?.[0];
+          if (dropped && !busy) void loadFile(dropped);
+        }}
       >
         <SheetHeader
           eyebrow="Import"
@@ -343,20 +428,13 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
           }}
         />
         {!file ? (
-          <div
-            className="pdf-import-empty"
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-              event.preventDefault();
-              const dropped = event.dataTransfer.files?.[0];
-              if (dropped) void loadFile(dropped);
-            }}
-          >
+          <div className="pdf-import-empty">
             <IconFile size={28} />
             <p className="pdf-import-empty-title">Drop a floor plan PDF here</p>
             <p className="pdf-import-empty-copy">
               CAD and Room Viewer PDFs are read exactly. For a picture, click the room and enter one length.
             </p>
+            {problem ? <p className="pdf-import-problem" role="alert">{problem}</p> : null}
             <button type="button" className="btn-primary" onClick={() => inputRef.current?.click()}>
               Choose PDF…
             </button>
@@ -369,9 +447,18 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
                   ref={canvasRef}
                   className="pdf-import-canvas"
                   onClick={onCanvasClick}
-                  aria-label="Floor plan page. Click inside a room to pick it; Shift-click to add another area."
+                  onKeyDown={onCanvasKey}
+                  onBlur={() => setCursor(null)}
+                  tabIndex={0}
+                  role="application"
+                  aria-label="Floor plan page. Arrow keys move the crosshair, Enter picks the room under it, Shift+Enter adds another area."
                 />
               ) : null}
+              <span className="sr-only" role="status">
+                {cursor && rendered
+                  ? `${Math.round((cursor.x / rendered.image.width) * 100)}% across, ${Math.round((cursor.y / rendered.image.height) * 100)}% down`
+                  : ''}
+              </span>
               {busy ? <div className="pdf-import-busy" role="status">{busy}</div> : null}
             </div>
             <aside className="pdf-import-side">
@@ -381,15 +468,19 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
                   Change…
                 </button>
               </div>
-              {rendered && rendered.pageCount > 1 ? (
+              {problem ? <p className="pdf-import-problem" role="alert">{problem}</p> : null}
+              {pageCount > 1 ? (
                 <div className="pdf-import-pages" role="group" aria-label="Page">
-                  {Array.from({ length: rendered.pageCount }, (_, i) => i + 1).map((n) => (
+                  {Array.from({ length: pageCount }, (_, i) => i + 1).map((n) => (
                     <button
                       key={n}
                       type="button"
                       className={n === pageNumber ? 'is-active' : ''}
                       aria-pressed={n === pageNumber}
-                      onClick={() => setPageNumber(n)}
+                      onClick={() => {
+                        setProblem(null);
+                        setPageNumber(n);
+                      }}
                       disabled={!!busy}
                     >
                       Page {n}
@@ -401,7 +492,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
               <section className="pdf-import-step">
                 <h3>1. Room</h3>
                 {foundation?.room ? (
-                  <p className="pdf-import-found">{describeFoundation(foundation)}</p>
+                  <p className="pdf-import-found" role="status">{describeFoundation(foundation)}</p>
                 ) : null}
                 <p className="pdf-import-hint">
                   {clicks.length
@@ -453,11 +544,14 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
                           : `e.g. 60' 0"`
                     }
                     onChange={(event) => setWidthDraft(event.target.value)}
+                    aria-invalid={badWidth || undefined}
                     aria-describedby="pdf-import-width-help"
                   />
                 </label>
-                <p id="pdf-import-width-help" className="pdf-import-hint">
-                  {foundation?.scale.source === 'dimensions'
+                <p id="pdf-import-width-help" className={badWidth ? 'pdf-import-problem' : 'pdf-import-hint'}>
+                  {badWidth
+                    ? `That is not a length. Try ${units === 'metric' ? '18.3m' : `60' 6"`}.`
+                    : foundation?.scale.source === 'dimensions'
                     ? 'Only type a width to override the labels.'
                     : 'One real measurement sets the scale for everything on the page.'}
                 </p>
@@ -559,15 +653,15 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
             </aside>
           </div>
         )}
-        <footer className="sheet-actions pdf-import-footer">
-          <span>Each step lands on Undo. No AI is used: the same PDF always builds the same plan.</span>
+        <div className="sheet-actions pdf-import-footer">
+          <span role="status">{nextStep ?? 'You can undo each step.'}</span>
           <button type="button" onClick={onClose} disabled={!!busy}>
             Cancel
           </button>
           <button type="button" className="btn-primary" onClick={() => void build()} disabled={!canBuild}>
             Build plan
           </button>
-        </footer>
+        </div>
       </section>
     </div>
   );

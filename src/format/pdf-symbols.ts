@@ -110,6 +110,36 @@ function fingerprint(points: PdfPoint[], closed: boolean, curved: boolean): { ke
 }
 
 /**
+ * A turned copy measures a hair off, and a hair is enough to round to the next
+ * step: groups one step apart in every measure are one symbol.
+ */
+function mergeNearKeys(byKey: Map<string, Outline[]>): void {
+  const parsed = [...byKey.keys()].map((key) => {
+    const [n, closed, curved, ...sizes] = key.split('|');
+    return { key, kind: `${n}|${closed}|${curved}`, sizes: sizes.map(Number) };
+  });
+  const byKind = new Map<string, typeof parsed>();
+  for (const p of parsed) (byKind.get(p.kind) ?? byKind.set(p.kind, []).get(p.kind)!).push(p);
+  for (const list of byKind.values()) {
+    // The most copied outline takes in its neighbours, never a chain of them.
+    list.sort((a, b) => byKey.get(b.key)!.length - byKey.get(a.key)!.length);
+    const taken = new Set<string>();
+    for (const main of list) {
+      if (taken.has(main.key)) continue;
+      const step = Math.max(main.sizes[3]!, 1) * 0.0101;
+      for (const other of list) {
+        if (other === main || taken.has(other.key) || byKey.get(other.key)!.length > byKey.get(main.key)!.length) continue;
+        if (!main.sizes.every((v, i) => Math.abs(v - other.sizes[i]!) <= step + 0.1)) continue;
+        byKey.get(main.key)!.push(...byKey.get(other.key)!);
+        byKey.delete(other.key);
+        taken.add(other.key);
+      }
+      taken.add(main.key);
+    }
+  }
+}
+
+/**
  * Which way a copy points, degrees: its long spread axis, with the end where
  * its vertices bunch picked by their skew. Copies of one outline share their
  * vertices, so this turns exactly with the copy, whatever order a CAD program
@@ -154,12 +184,59 @@ function heading(points: PdfPoint[], cx: number, cy: number): number | null {
   return (phi * 180) / Math.PI;
 }
 
+/**
+ * Turn of a balanced outline (a table, a deck) from another copy of it: its
+ * long axis has no front, so the turn is between -90 and 90. 0 when turning
+ * the first copy that far does not land on this one better than leaving it.
+ */
+function axisTurn(copy: Outline, ref: Outline): number {
+  const axis = longAxis(copy.path.points, copy.cx, copy.cy);
+  const from = longAxis(ref.path.points, ref.cx, ref.cy);
+  if (axis === null || from === null) return 0;
+  const d = squared((((axis - from) % 180) + 180) % 180);
+  const turn = d > 90 ? d - 180 : d;
+  return turn !== 0 && misfit(copy, ref, turn) < misfit(copy, ref, 0) * 0.5 ? turn : 0;
+}
+
+/** How far the vertices of `ref`, turned about its centre, land from those of `copy`. */
+function misfit(copy: Outline, ref: Outline, deg: number): number {
+  const cos = Math.cos((deg * Math.PI) / 180);
+  const sin = Math.sin((deg * Math.PI) / 180);
+  const every = Math.ceil(ref.path.points.length / 40);
+  let sum = 0;
+  for (let i = 0; i < ref.path.points.length; i += every) {
+    const p = ref.path.points[i]!;
+    const x = copy.cx + (p.x - ref.cx) * cos - (p.y - ref.cy) * sin;
+    const y = copy.cy + (p.x - ref.cx) * sin + (p.y - ref.cy) * cos;
+    let nearest = Infinity;
+    for (const q of copy.path.points) nearest = Math.min(nearest, Math.hypot(q.x - x, q.y - y));
+    sum += nearest;
+  }
+  return sum;
+}
+
+function longAxis(points: PdfPoint[], cx: number, cy: number): number | null {
+  let sxx = 0;
+  let syy = 0;
+  let sxy = 0;
+  for (const p of points) {
+    sxx += (p.x - cx) ** 2;
+    syy += (p.y - cy) ** 2;
+    sxy += (p.x - cx) * (p.y - cy);
+  }
+  if (Math.hypot(sxx - syy, 2 * sxy) < 0.05 * (sxx + syy)) return null;
+  return (0.5 * Math.atan2(2 * sxy, sxx - syy) * 180) / Math.PI;
+}
+
 const norm = (deg: number) => {
   let d = deg % 360;
   if (d <= -180) d += 360;
   if (d > 180) d -= 360;
   return d;
 };
+
+/** Rounded corners pull a table's heading a little off a quarter or half turn. */
+const squared = (deg: number) => [90, 180, -90, -180].find((square) => Math.abs(deg - square) < 2.5) ?? deg;
 
 /** Finds every symbol drawn four or more times, most copies first. */
 export function findPdfBlocks(paths: PdfPath[], pageSize: { width: number; height: number }, options: FindBlocksOptions = {}): PdfBlock[] {
@@ -201,6 +278,7 @@ export function findPdfBlocks(paths: PdfPath[], pageSize: { width: number; heigh
     if (list) list.push(o);
     else byKey.set(o.key, [o]);
   }
+  mergeNearKeys(byKey);
 
   // 2. Each group of copies, measured in its own unturned frame.
   interface Group {
@@ -216,7 +294,12 @@ export function findPdfBlocks(paths: PdfPath[], pageSize: { width: number; heigh
     const ref = list[0]!;
     const refPts = ref.path.points;
     const refAngle = heading(refPts, ref.cx, ref.cy);
-    const turns = list.map((o) => (refAngle === null ? 0 : norm((heading(o.path.points, o.cx, o.cy) ?? refAngle) - refAngle)));
+    const turns = list.map((o) => {
+      if (refAngle === null) return axisTurn(o, ref);
+      const turn = squared(norm((heading(o.path.points, o.cx, o.cy) ?? refAngle) - refAngle));
+      // Two symbols that only measure alike have no turn between them.
+      return Math.abs(turn) < 1 || misfit(o, ref, turn) < misfit(o, ref, 0) ? turn : 0;
+    });
     // The most common turn is "unturned".
     const tally = new Map<number, number>();
     for (const t of turns) tally.set(Math.round(t), (tally.get(Math.round(t)) ?? 0) + 1);
@@ -272,7 +355,7 @@ export function findPdfBlocks(paths: PdfPath[], pageSize: { width: number; heigh
     let partOf = false;
     for (const k of kept) {
       if (g.reach > k.reach) continue;
-      const near = new Map<string, Array<{ x: number; y: number }>>();
+      const near = new Map<string, PdfBlockInstance[]>();
       for (const i of k.block.instances) {
         const key = `${Math.floor(i.x / cell)},${Math.floor(i.y / cell)}`;
         const l = near.get(key);
@@ -286,7 +369,14 @@ export function findPdfBlocks(paths: PdfPath[], pageSize: { width: number; heigh
         for (let dx = -span; dx <= span; dx++) {
           for (let dy = -span; dy <= span; dy++) {
             for (const j of near.get(`${cx + dx},${cy + dy}`) ?? []) {
-              if (Math.hypot(i.x - j.x, i.y - j.y) <= k.reach) return true;
+              // In the copy's own box, not just near it: desk chairs stand beside their table.
+              const r = (-j.rotation * Math.PI) / 180;
+              const [x, y] = [i.x - j.x, i.y - j.y];
+              if (
+                Math.abs(x * Math.cos(r) - y * Math.sin(r)) <= k.block.width / 2 &&
+                Math.abs(x * Math.sin(r) + y * Math.cos(r)) <= k.block.depth / 2
+              )
+                return true;
             }
           }
         }

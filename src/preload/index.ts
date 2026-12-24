@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
+import type { PlanPreview } from '../format/plan-preview.js';
 import type {
   OpenResult,
   DirectoryEntry,
@@ -197,6 +198,7 @@ const api = {
   closePlan: (): Promise<boolean> => ipcRenderer.invoke('file:close-plan'),
   listDirectory: (path: string): Promise<DirectoryEntry[]> => ipcRenderer.invoke('dir:list', path),
   recentFiles: (): Promise<RecentFile[]> => ipcRenderer.invoke('app:recent'),
+  recentPreview: (path: string): Promise<PlanPreview | null> => ipcRenderer.invoke('app:recent-preview', path),
   recentRemove: (path: string): Promise<boolean> => ipcRenderer.invoke('app:recent-remove', path),
   /** Interface size: 'auto' or a percentage. Answers the zoom now in use and what Auto would pick here. */
   setUiScale: (mode: 'auto' | number): Promise<{ mode: 'auto' | number; zoom: number; auto: number; fullScreen: boolean }> =>
@@ -318,6 +320,8 @@ const api = {
     message: string;
     detail?: string;
     confirmLabel?: string;
+    /** Names the other answer when it is a real choice, not just Cancel. */
+    cancelLabel?: string;
     danger?: boolean;
   }): Promise<boolean> => ipcRenderer.invoke('app:confirm', options),
   setDocumentState: (state: { path?: string; name?: string; dirty?: boolean }): Promise<void> =>
@@ -818,6 +822,12 @@ const api = {
     path: string,
   ): Promise<{ ok: boolean; reason?: string; doc?: unknown; path?: string }> =>
     ipcRenderer.invoke('file:duplicate-path', path),
+  /** Renames a plan in place, with its data files. `doc` comes back when it is the open plan. */
+  renamePlan: (
+    path: string,
+    name: string,
+  ): Promise<{ ok: boolean; reason?: string; path?: string; doc?: unknown }> =>
+    ipcRenderer.invoke('file:rename', path, name),
   importLayoutKit: (): Promise<{
     ok: boolean;
     cancelled?: boolean;
@@ -1429,7 +1439,7 @@ const api = {
     ipcRenderer.on('pdf:agent-request', listener);
     return () => ipcRenderer.removeListener('pdf:agent-request', listener);
   },
-  pdfAgentReply: (id: string, reply: { ok: boolean; reason?: string; result?: unknown }): Promise<boolean> =>
+  pdfAgentReply: (id: string, reply: { ok: boolean; reason?: string; result?: unknown; imagePng?: string }): Promise<boolean> =>
     ipcRenderer.invoke('pdf:agent-reply', id, reply),
 
   /** The user's assistant asked about window state (layers, selection, view, the sheet). */

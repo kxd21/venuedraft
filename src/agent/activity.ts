@@ -140,6 +140,7 @@ const WORDS: Record<string, readonly [string, string]> = {
   run_steps: ['Working through a list of steps', 'Finished a list of steps'],
   help: ['Reading the guide', 'Read the guide'],
   save_plan: ['Saving the plan', 'Saved the plan'],
+  rename_plan: ['Renaming the plan', 'Renamed the plan'],
 };
 
 export function activityLabel(tool: string, running: boolean): string {

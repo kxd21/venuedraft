@@ -62,6 +62,8 @@ export interface FoundationStage {
   rotation: number;
   label?: string;
   decks: number;
+  /** A platform the drawing does not call the stage, on a page that has one: a front of house or camera riser. */
+  riser?: string;
 }
 
 export interface FoundationScreen {
@@ -424,7 +426,9 @@ function findRoom(
   for (const w of widths) {
     const heavy = candidates.filter((s) => s.width >= w * 0.9 && s.len >= pageSize * 0.01);
     const ring = outerLoop(heavy, pageSize * 0.012);
-    if (ring && Math.abs(polygonArea(ring)) >= pageSize * pageSize * 0.05) return ring;
+    if (ring && Math.abs(polygonArea(ring)) >= pageSize * pageSize * 0.05) {
+      return exactRing(ring, candidates.filter((s) => s.width >= w * 0.9 && s.len >= pageSize * 0.002), pageSize);
+    }
   }
 
   // No weight stands out: the largest closed outline on the page that is not the border.
@@ -439,6 +443,24 @@ function findRoom(
     }
   }
   return best && bestArea >= pageSize * pageSize * 0.05 ? best : null;
+}
+
+/**
+ * The same room walked again with ends joined only where they really meet. The
+ * loose pass finds the room on a sheet with gaps in its walls, but on a big
+ * sheet its reach is over a foot: it cuts across curved corners and zigzags
+ * between the two faces of a wall. The loose ring stands when no tight one
+ * closes round the same room.
+ */
+function exactRing(loose: PdfPoint[], segs: Seg[], pageSize: number): PdfPoint[] {
+  const area = Math.abs(polygonArea(loose));
+  for (const reach of [0.001, 0.002, 0.003]) {
+    const ring = outerLoop(segs, pageSize * reach);
+    if (!ring) continue;
+    const ratio = Math.abs(polygonArea(ring)) / area;
+    if (ratio > 0.97 && ratio < 1.05) return ring;
+  }
+  return loose;
 }
 
 /**
@@ -751,6 +773,7 @@ function findStages(
   decks.forEach((_, i) => groups.set(find(i), [...(groups.get(find(i)) ?? []), i]));
 
   const stages: FoundationStage[] = [];
+  const pieces = new Map<FoundationStage, FoundationStage[]>();
   for (const members of groups.values()) {
     const all = members.flatMap((i) => decks[i]!.corners);
     const angle = decks[members[0]!]!.angle;
@@ -780,18 +803,109 @@ function findStages(
       (t) => /stage|riser|platform/i.test(t.str) && dist(t, centre) < Math.max(along, across) * 0.75,
     );
     if (!label && (members.length < 2 || area < 64)) continue;
-    stages.push({
+    // Nearest inch: decks come in whole sizes, and 24' 0.1" reads as noise.
+    const inch = (points: number) => Math.round((points * k) / 10) * 10;
+    const stage: FoundationStage = {
       x: centre.x,
       y: centre.y,
-      // Nearest inch: decks come in whole sizes, and 24' 0.1" reads as noise.
-      width: Math.round((along * k) / 10) * 10,
-      depth: Math.round((across * k) / 10) * 10,
+      width: inch(along),
+      depth: inch(across),
       rotation: angle,
       label: label?.str,
       decks: members.length,
+    };
+    stages.push(stage);
+    const boxes = members.map((i) => {
+      const us = decks[i]!.corners.map((p) => p.x * ux + p.y * uy);
+      const vs = decks[i]!.corners.map((p) => -p.x * uy + p.y * ux);
+      return { u0: Math.min(...us), u1: Math.max(...us), v0: Math.min(...vs), v1: Math.max(...vs) };
     });
+    const parts = splitPlatform(boxes, 0.1 * ft, 3.5 * ft);
+    if (parts.length > 1) {
+      pieces.set(
+        stage,
+        parts.map((r) => {
+          const [u, v] = [(r.u0 + r.u1) / 2, (r.v0 + r.v1) / 2];
+          return { ...stage, x: u * ux - v * uy, y: u * uy + v * ux, width: inch(r.u1 - r.u0), depth: inch(r.v1 - r.v0) };
+        }),
+      );
+    }
   }
-  return stages;
+  const areaOf = (s: FoundationStage) => (pieces.get(s) ?? [s]).reduce((sum, piece) => sum + piece.width * piece.depth, 0);
+  nameRisers(stages, texts, areaOf);
+  return stages.flatMap((s) => pieces.get(s)?.map((piece) => ({ ...piece, riser: s.riser })) ?? [s]);
+}
+
+interface DeckBox {
+  u0: number;
+  u1: number;
+  v0: number;
+  v1: number;
+}
+
+/**
+ * Decks set in an L, T or U, as the few rectangles that cover them: their one
+ * box would take in floor with chairs on it. Decks that fill their box, or
+ * that need more than four rectangles, come back as nothing.
+ */
+export function splitPlatform(decks: DeckBox[], tolerance: number, narrowest: number): DeckBox[] {
+  const edges = (values: number[]) => values.sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1]! > tolerance);
+  const us = edges(decks.flatMap((d) => [d.u0, d.u1]));
+  const vs = edges(decks.flatMap((d) => [d.v0, d.v1]));
+  const open = us.slice(1).map((u1, i) =>
+    vs.slice(1).map((v1, j) => {
+      const u = (us[i]! + u1) / 2;
+      const v = (vs[j]! + v1) / 2;
+      return decks.some((d) => u > d.u0 && u < d.u1 && v > d.v0 && v < d.v1);
+    }),
+  );
+  const areaOf = (d: DeckBox) => (d.u1 - d.u0) * (d.v1 - d.v0);
+  const covered = open.reduce((sum, column, i) => sum + column.reduce((s, on, j) => s + (on ? areaOf({ u0: us[i]!, u1: us[i + 1]!, v0: vs[j]!, v1: vs[j + 1]! }) : 0), 0), 0);
+  const box = (us[us.length - 1]! - us[0]!) * (vs[vs.length - 1]! - vs[0]!);
+  if (covered > box * 0.9) return [];
+
+  const parts: DeckBox[] = [];
+  while (open.some((column) => column.some(Boolean))) {
+    // The biggest rectangle of decks still open.
+    let best: { part: DeckBox; i0: number; i1: number; j0: number; j1: number } | null = null;
+    for (let i0 = 0; i0 < open.length; i0++) {
+      for (let j0 = 0; j0 < vs.length - 1; j0++) {
+        let deepest = vs.length - 1;
+        for (let i1 = i0; i1 < open.length; i1++) {
+          let j1 = j0;
+          while (j1 < deepest && open[i1]![j1]) j1++;
+          deepest = j1;
+          if (deepest === j0) break;
+          const part = { u0: us[i0]!, u1: us[i1 + 1]!, v0: vs[j0]!, v1: vs[deepest]! };
+          if (!best || areaOf(part) > areaOf(best.part)) best = { part, i0, i1, j0, j1: deepest };
+        }
+      }
+    }
+    if (!best) break;
+    for (let i = best.i0; i <= best.i1; i++) for (let j = best.j0; j < best.j1; j++) open[i]![j] = false;
+    parts.push(best.part);
+    if (parts.length > 4 || Math.min(best.part.u1 - best.part.u0, best.part.v1 - best.part.v0) < narrowest) return [];
+  }
+  return parts;
+}
+
+/**
+ * One platform is the stage: the one labeled so, else the biggest. The others
+ * are risers, named for the label beside them ("FOH", "Camera").
+ */
+function nameRisers(stages: FoundationStage[], texts: PdfTextRun[], size: (s: FoundationStage) => number): void {
+  if (stages.length < 2) return;
+  const labeled = stages.filter((s) => /stage/i.test(s.label ?? ''));
+  const main = (labeled.length ? labeled : stages).reduce((a, b) => (size(b) > size(a) ? b : a));
+  for (const s of stages) {
+    if (s === main || /stage/i.test(s.label ?? '') || size(s) > size(main) * 0.6) continue;
+    const near = texts
+      .map((t) => ({ said: t.str.match(/\b(FOH|front of house|cameras?|control|tech|DJ|band|drums?|press)\b/i)?.[1], t, away: dist(t, s) }))
+      // Only a label nearer to this platform than to the stage is its own.
+      .filter(({ said, t, away }) => said && away < dist(t, main))
+      .sort((x, y) => x.away - y.away)[0]?.said;
+    s.riser = near ? `${/^foh$/i.test(near) ? 'FOH' : near.replace(/^./, (l) => l.toUpperCase())} Riser` : 'Riser';
+  }
 }
 
 function findScreens(texts: PdfTextRun[], room: PdfPoint[] | null): FoundationScreen[] {

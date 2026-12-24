@@ -53,7 +53,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
   { id: 'print', level: 'plan', label: 'Print', hint: 'Starting values for Print to PDF.', terms: 'print pdf' },
   { id: 'cad', level: 'plan', label: 'CAD export', hint: 'What goes with a DXF export.', terms: 'dxf cad export' },
   { id: 'appearance', level: 'app', label: 'Appearance', hint: 'Theme, information density and help cues.', terms: 'theme look' },
-  { id: 'panels', level: 'app', label: 'Side panels', hint: 'Which panels are open beside the plan.', terms: 'panel side rail' },
+  { id: 'panels', level: 'app', label: 'Side panels', hint: 'Which panel is open beside the plan. One at a time.', terms: 'panel side rail' },
   { id: 'draw', level: 'app', label: 'Draw toolbar', hint: 'Where the Draw panel sits and how large it is.', terms: 'dock toolbar tools' },
   { id: 'gear', level: 'app', label: 'Gear and inventory', hint: 'How imported gear becomes reusable plan items.', terms: 'gear inventory assets equipment' },
   { id: 'ai', level: 'app', label: 'AI assistants', hint: 'Let the AI you already use draw for you, with nothing leaving this computer.', terms: 'ai claude chatgpt mcp' },

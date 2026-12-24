@@ -36,7 +36,7 @@ export const AI_FEATURES: readonly string[] = [
   'Drape and truss runs that join at their uprights; tech drape (3-5 ft) for FOH masking; drape height comes from its name, 8 ft by default, never over 30 ft; screens cut into a drape run get a valance and skirt in 3D.',
   'Perimeter lighting pipes: a pipe along a wall near the ceiling with a white or black valance and lights hung under it, with valance piece count, weight and a planning rating (add_perimeter_pipe).',
   'Heights: set_elevation hangs projectors, speakers and truss; Front/Side elevations and the 3D view show them.',
-  'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA and PTZ cameras draw as themselves in Front/Side and 3D (get_object model3d).',
+  'Real fixtures: named movers, the SB15m, Color Force, QL5, Road Hog 4, URSA, PTZ cameras, power distros, multiview stands, wireless racks, com base stations, video switchers and recorders, printers and forklifts draw as themselves in Front/Side and 3D (get_object model3d).',
   'Anywhere in space: place_items takes x, y, height (elevationFt or onTopOf) and rotation; get_object gives what an item is, its 3D size, weight and rating.',
   'The Ask box in the bottom bar: the user types a request there, sees each thing you do in plain words, and can undo all of it in one click.',
   'Plan check: one list of everything that needs a look, each with where it is and, when there is a safe one, the fix.',
@@ -85,6 +85,8 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'plan.save': 'save_plan',
   'plan.fix-show': 'fix_show',
   'plan.save-as': 'save_plan',
+  'plan.rename': 'rename_plan',
+  'plan.close': 'run_command',
   'plan.print': 'export_plan',
   'plan.export-dxf': 'export_plan',
   'plan.export-svg': 'export_plan',
@@ -273,7 +275,8 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'inventory:get-photo', // search_library
     'inventory:health', // list_inventory needsALook, search_library
     'versions:compare', // plan_versions list
-    'recovery:list', // list_recent_plans
+    'recovery:list', // list_recent_plans unsavedWork
+    'recovery:open', // open_plan recover: true
     'pdf:agent-reply', // read_pdf_plan's own reply path
     'app:whats-new-banner', // get_app_info releases
   ],
@@ -282,6 +285,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'app:set-document-state',
     'app:rename-notice',
     'app:whats-new-seen',
+    'app:recent-preview',
     'app:recent-remove',
     'dialog:open-file',
     'dialog:open-folder',
@@ -295,7 +299,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'inventory:thumbnails',
     'inventory:cancel-harvest',
     'recovery:dismiss',
-    'recovery:open',
     'plan:preview-gear',
     'plan:reload-shapes',
     'control-surface:reveal-stream-deck',

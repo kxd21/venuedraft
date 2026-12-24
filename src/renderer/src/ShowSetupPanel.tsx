@@ -356,13 +356,13 @@ export default function ShowSetupPanel({
       {hasRoom && (
         <section className="show-setup-next-card">
           <h3>Layout</h3>
-          <p>Start from a ready-made layout, then adjust.</p>
+          <p>Start from a template, then adjust.</p>
 
           <div className="show-setup-kit-hero">
             <div className="show-setup-kit-hero-head">
               <span><IconLayers size={18} /></span>
               <div>
-                <strong>Start from a ready-made layout</strong>
+                <strong>Start from a template</strong>
                 <small>
                   {appliedKitId && appliedKitId === selectedKit
                     ? 'On this plan now'
@@ -376,6 +376,7 @@ export default function ShowSetupPanel({
             </div>
             <Select
               id="show-kit-select"
+              aria-label="Template"
               className="show-setup-kit-select"
               value={selectedKit}
               disabled={!editable || kitsBusy || !kits.length}
@@ -448,7 +449,7 @@ export default function ShowSetupPanel({
         {advancedOpen && (
           <div className="show-setup-advanced-body">
             <div className="field">
-              <label htmlFor="show-kit-advanced-select">Ready-made layout</label>
+              <label htmlFor="show-kit-advanced-select">Template</label>
               <Select id="show-kit-advanced-select" value={selectedKit} disabled={kitsBusy || !kits.length} onChange={(event) => setSelectedKit(event.target.value)}>
                 {!kits.length && <option value="">No layouts yet</option>}
                 {kits.map((kit) => <option key={kit.id} value={kit.id}>{kit.name}</option>)}

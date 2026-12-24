@@ -28,6 +28,7 @@ import { chooseSymbol } from './match.js';
 import { normaliseName, type Inventory, type InventoryItem } from './model.js';
 import { INVENTORY_ASSET_DIRECTORY, manageInventorySymbols } from './store.js';
 import { MODERN_GEAR_MAP_REASON } from './library-pack.js';
+import { sameDistro } from './power-distro.js';
 
 /** True when the row carries geometry placement can use. */
 export function hasLiveOutline(item: InventoryItem): boolean {
@@ -37,7 +38,7 @@ export function hasLiveOutline(item: InventoryItem): boolean {
 
 /** Loose key: punctuation and spacing differences don't make a different shape. */
 export function looseName(name: string): string {
-  return normaliseName(name)
+  return sameDistro(normaliseName(name))
     .replace(/[″]/g, '"')
     .replace(/[′]/g, "'")
     .replace(/\s*([x'"/\-–(),])\s*/g, '$1')

@@ -11,6 +11,7 @@ import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import type { LedWallRequest } from '../format/led.js';
+import type { InstanceOverride } from '../format/definition.js';
 import {
   deleteVersion,
   listVersions,
@@ -84,6 +85,7 @@ import {
   setupInstructions,
   type PairingTargetId,
 } from './agent-pairing.js';
+import { readPlanPreview } from './preview-store.js';
 import { libraryThumbnail, symbolThumbnail, type Thumbnail } from '../format/thumbnail.js';
 import { toDxf } from '../format/dxf.js';
 import { applyPatch, loadSettings, saveSettings, type Settings } from './settings.js';
@@ -208,11 +210,17 @@ import { arrayGrid } from '../format/array-grid.js';
 import { deriveRoom } from '../format/room.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
+import type { OverlapCandidate } from '../format/overlap.js';
+import { ownKind, sameGear } from '../gear/same-gear.js';
+import { namedFootprintFt } from '../format/small-gear.js';
+import { agentCallSteps, noteAgentCall } from './agent-calls.js';
+import { likelyGear, type BlockSize, type SheetGear } from '../gear/likely-blocks.js';
 import {
   decideOverlap,
   supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
+  overlapsAtHeight,
   translateBox,
   worldAabb,
   clearanceIssues,
@@ -230,12 +238,20 @@ import {
   VD_EXTENSION,
   vdFileName,
 } from './brand.js';
+import {
+  copyPlanSidecars,
+  movePlanFiles,
+  PLAN_SIDECAR_SUFFIXES,
+  renamedPlanPath,
+  withPlanExtension,
+} from './plan-files.js';
 import { printHtmlToPdf, printPlanToPdf, SCALES, type PrintRequest } from './print.js';
 import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
 import { scheduleToCsv, scheduleSummaryCsv, entryKey, type Schedule } from '../format/schedule.js';
+import { planTitle } from '../renderer/src/plan-title.js';
 import { importGearPdf } from '../gear/import-pdf.js';
 import { loadGearFileWithStatus, saveGearFile, GEAR_EXTENSION } from '../gear/store.js';
 import {
@@ -252,7 +268,7 @@ import {
   type GearTotals,
   type RemovedGearItem,
 } from '../gear/model.js';
-import { reconcile, type ReconcileReport } from '../gear/reconcile.js';
+import { pullRows, reconcile, type ReconcileReport } from '../gear/reconcile.js';
 import {
   emptyInventory,
   mergeItems,
@@ -308,6 +324,8 @@ import { atomicWriteFile, atomicWriteJson } from './storage.js';
 import {
   copyShowForSaveAs,
   linkShow,
+  loadShowManifest,
+  renameShowPlan,
   showFileFor,
   showLinkState,
   type ShowLinkState,
@@ -354,6 +372,7 @@ import {
   moveRoomCorner,
   offsetRoomWall,
   openPlanModel,
+  sidecarWarning,
   placeScreenProjectorPair,
   placeProjection,
   type ProjectionRequest,
@@ -411,6 +430,8 @@ import {
   cableRises,
   setAim,
   overrideKeysById,
+  overridesById,
+  carryOverrides,
   rekeyOverrides,
   planPatchList,
   planPatchReport,
@@ -1250,12 +1271,18 @@ function chairsOfTables(s: Session, ids: number[]): number[] {
 }
 
 type EditRunResult = {
+  /** Copies made, each with the item it came from (or that item's saved height, layer and aim). */
+  copies?: Array<{ from: number | InstanceOverride; to: number }>;
   ok: boolean;
   reason?: string;
   text?: string;
   created?: number[];
   placed?: number;
   method?: 'matched' | 'library' | 'symbol' | 'traced' | 'synthesized' | 'box';
+  /** The library item whose drawing was used, when it is not the name asked for. */
+  drawnAs?: string;
+  /** That drawing is only the same kind of thing, not the same product. */
+  standIn?: boolean;
   overlaps?: Array<{ id: number; name: string; area: number; fraction: number }>;
   suggested?: { x: number; y: number };
   numbered?: number;
@@ -1291,9 +1318,12 @@ function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
  * A light dropped on a flown truss hangs from it, and a console dropped on a
  * table stands on it. Says so, or returns null when nothing holds the item.
  */
-function restNewItem(doc: RVDocument, id: number, name: string, box: { minX: number; minY: number; maxX: number; maxY: number }): string | null {
-  const s = session;
-  if (!s) return null;
+function restOf(
+  doc: RVDocument,
+  id: number,
+  name: string,
+  box: { minX: number; minY: number; maxX: number; maxY: number },
+): { key: string; height: number; tall: number; how: 'on' | 'from' } | null {
   const items = placedItems(doc);
   const item = items.find((candidate) => candidate.nodeId === id);
   if (!item) return null;
@@ -1305,10 +1335,19 @@ function restNewItem(doc: RVDocument, id: number, name: string, box: { minX: num
   const support = supportFor(name, box, others);
   if (!support) return null;
   const tall = Math.max(0, item.top - item.elevation);
-  const height = support.how === 'from' ? Math.max(0, support.height - tall) : support.height;
-  if (!setInstanceElevation(s, item.key, height, unitSystem()).ok) return null;
+  return { key: item.key, height: support.how === 'from' ? Math.max(0, support.height - tall) : support.height, tall, how: support.how };
+}
+
+/** Puts a new item at the height restOf found for it, and says so. */
+function restNewItem(rest: ReturnType<typeof restOf>): string | null {
+  if (!session || !rest || !setInstanceElevation(session, rest.key, rest.height, unitSystem()).ok) return null;
   planSidecarPending = true;
-  return support.how === 'from' ? 'hangs from the truss' : 'on the table';
+  return rest.how === 'from' ? 'hangs from the truss' : 'on the table';
+}
+
+/** `others`, less what an item between these heights passes over or under. */
+function atSameHeight(doc: RVDocument, others: OverlapCandidate[], bottom: number, top: number): OverlapCandidate[] {
+  return overlapsAtHeight(others, new Map(placedItems(doc).map((item) => [item.nodeId, item])), bottom, top);
 }
 
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
@@ -1338,7 +1377,9 @@ function settlePlacedOverlap(
     const subject = worldAabb(node);
     if (!subject) continue;
     const subjectName = shapeCatalogueName(node);
-    const decision = decideOverlap(subject, others, placeAt, { ...options, subjectName });
+    const resting = restOf(doc, id, subjectName, subject);
+    const inTheWay = resting?.how === 'from' ? atSameHeight(doc, others, resting.height, resting.height + resting.tall) : others;
+    const decision = decideOverlap(subject, inTheWay, placeAt, { ...options, subjectName });
     if (!decision.ok) {
       return {
         ok: false,
@@ -1347,7 +1388,7 @@ function settlePlacedOverlap(
         suggested: decision.suggested,
       };
     }
-    const rest = decision.nudge ? null : restNewItem(doc, id, subjectName, subject);
+    const rest = decision.nudge ? null : restNewItem(resting);
     if (rest) return { ...result, text: result.text ?? rest };
     if (decision.nudge) {
       for (const cid of created) {
@@ -1382,6 +1423,8 @@ function resolveMoveDelta(
   const subject = translateBox(primary, dx, dy);
   let others = onSameFloor(overlapCandidatesFromDocument(doc, { excludeIds: movers }), [nodeId]);
   others = excludeStackOnPairs([nodeId], others, objectLinkKinds);
+  const held = placedItems(doc).find((item) => item.nodeId === nodeId);
+  if (held && held.elevation > 0) others = atSameHeight(doc, others, held.elevation, held.top);
   const centre = {
     x: (primary.minX + primary.maxX) / 2 + dx,
     y: (primary.minY + primary.maxY) / 2 + dy,
@@ -1549,6 +1592,8 @@ interface PlanObjectClipboard {
   nodes: RVNode[];
   sourcePath: string;
   sourceName: string;
+  /** Heights, layers and aims of the copied items, by item id in `source`. */
+  saved: Map<number, InstanceOverride>;
   /** Centre of the copied items in the source plan, for dropping at a point. */
   centre: { x: number; y: number } | null;
   /** Consecutive pastes into one plan staircase instead of landing on top of each other. */
@@ -1581,6 +1626,7 @@ function copyPlanObjects(ids: number[]) {
     nodes,
     sourcePath: s.path,
     sourceName: s.loaded.name,
+    saved: overridesById(source),
     centre: selectionCentre(s, ids),
     pasteCount: 0,
   };
@@ -1721,7 +1767,7 @@ async function writeCrewPacket(
   const show = brief?.name?.trim() || session.loaded.name.replace(/\.[^.]+$/, '');
   let target = typeof request.path === 'string' && request.path ? request.path : '';
   if (!target) {
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Save crew packet',
       defaultPath: `${show} crew packet.pdf`,
       filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -1879,6 +1925,8 @@ let gear: {
   notice?: string;
   /** Complete-file digest used to reject overwriting an external revision. */
   savedDigest?: string;
+  /** What a pull sheet PDF was read as: until it is changed, importing it again loses nothing. */
+  imported?: string;
 } | null = null;
 let gearSaving = false;
 let lastRemovedGear:
@@ -2396,6 +2444,7 @@ const RESULT_CHANNELS = new Set([
   'control-surface:save-loupedeck-profile',
   'control-surface:save-deck-profiles',
   'recovery:dismiss',
+  'file:rename',
   'plan-folders:create',
   'plan-folders:rename',
   'plan-folders:update',
@@ -2806,6 +2855,8 @@ const agentToolDispatch = createAgentDispatcher({
     return scheduleToCsv(schedule, placementElevations(session));
   },
   gearState: () => gearState(),
+  callSteps: (calls) => agentCallSteps(agentSession(), calls),
+  sidecarWarning: () => (session ? sidecarWarning(session) : null),
   photo: async (path, region, maxPx) => {
     const facts = readPhotoFile(await readFile(path));
     return { ...drawPhoto(facts.image, facts.orientation, region, maxPx), lensMm: facts.lensMm };
@@ -2928,6 +2979,8 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
         `It takes: ${stray.takes.join(', ') || 'no arguments'}.`,
     };
   }
+  const unsaved = unsavedInTheWay(tool, args ?? {});
+  if (unsaved) return { ok: false, reason: unsaved };
   if (tool === 'run_steps') {
     const steps = Array.isArray(args.steps) ? (args.steps as Array<{ tool?: unknown; args?: unknown }>) : [];
     if (!steps.length) return { ok: false, reason: 'steps must list at least one {tool, args}' };
@@ -3011,7 +3064,7 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
       },
     };
   }
-  if (tool === 'read_pdf_plan') return pdfAgentRequest(tool, args);
+  if (tool === 'read_pdf_plan') return withLikelyGear(await pdfAgentRequest(tool, args), Number(args.listIndex) || 0);
   if (tool === 'build_from_pdf') {
     const built = await pdfAgentRequest(tool, args);
     if (!built.ok || !Array.isArray(args.blocks) || !args.blocks.length) return built;
@@ -3099,6 +3152,7 @@ const watchedAgentDispatch: AgentDispatch = async (tool, args, client) => {
   const plan = agentSession();
   // A plan the call only opened may carry the user's own edits; one it made cannot.
   const made = plan !== before && (tool === 'new_plan' || tool === 'build_from_pdf');
+  if (plan && plan === before) noteAgentCall(plan, mark, tool);
   if (plan && (plan === before || made) && plan.historyMark() !== (made ? null : mark)) {
     const run = agentRuns.get(plan);
     // Joined to the last run only when it is recent, was not followed by a new
@@ -3115,6 +3169,38 @@ const watchedAgentDispatch: AgentDispatch = async (tool, args, client) => {
   sendAgentActivity();
   return reply;
 };
+
+/**
+ * Adds what each repeated block probably is (read_pdf_plan), from the open pull
+ * sheet: the library items its rows name, matched by drawn size and count.
+ */
+function withLikelyGear(reply: BridgeCallReply, listIndex: number): BridgeCallReply {
+  const result = reply.result as { repeatedBlocks?: Array<BlockSize & { looksLike?: string }> } | undefined;
+  if (!reply.ok || !result?.repeatedBlocks?.length) return reply;
+  const list = gear?.lists[listIndex];
+  if (!list) {
+    return { ...reply, result: { ...result, likelyGearHint: 'Open the pull sheet first (gear_list import) and read again: each block then lists the gear it probably is.' } };
+  }
+  const sheet: SheetGear[] = [];
+  for (const { name, quantity } of pullRows(list).listed.values()) {
+    const item = sameGear(inventory.items, name);
+    if (item?.width && item.height) {
+      sheet.push({ library: item.name, listed: quantity, widthFt: item.width / UNITS_PER_FOOT, depthFt: item.height / UNITS_PER_FOOT });
+    }
+  }
+  const round = (feet: number) => Math.round(feet * 100) / 100;
+  return {
+    ...reply,
+    result: {
+      ...result,
+      repeatedBlocks: result.repeatedBlocks.map((block) => {
+        const likely = block.looksLike === 'chair' ? [] : likelyGear(block, sheet);
+        return likely.length ? { ...block, likely: likely.map((l) => ({ ...l, widthFt: round(l.widthFt), depthFt: round(l.depthFt) })) } : block;
+      }),
+      likelyGearHint: 'likely: pull sheet gear of about that size and count, a guess. Check it against the picture and labels before placing.',
+    },
+  };
+}
 
 /**
  * Puts a library item on every copy of a repeated block on a CAD drawing
@@ -3330,6 +3416,15 @@ function applyEdit(
     const beforeFloors = options?.sidecarOnly ? null : placedIdsForFloors(s);
     result = run(s);
     if (result.ok && keyed) rekeyOverrides(s, keyed);
+    if (result.ok && result.copies?.length) {
+      const saved = overridesById(s.loaded.document);
+      const carried = new Map<number, InstanceOverride>();
+      for (const { from, to } of result.copies) {
+        const override = typeof from === 'number' ? saved.get(from) : from;
+        if (override) carried.set(to, override);
+      }
+      if (carryOverrides(s, carried, unitSystem())) planSidecarPending = true;
+    }
     if (result.ok && beforeFloors) tagNewItemsWithFloor(s, beforeFloors);
     if (!result.ok) {
       // Nothing changed; drop both halves of the transaction. The rollback
@@ -3385,6 +3480,23 @@ function applyEdit(
 }
 
 /**
+ * File dialogs belong to the plan window that asked for them. Without a parent
+ * they can open behind it on Windows and Linux, with the plan still editable
+ * in front, and the app looks stuck.
+ */
+function showSaveDialogHere(options: Electron.SaveDialogOptions): Promise<Electron.SaveDialogReturnValue> {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showSaveDialog(mainWindow, options)
+    : dialog.showSaveDialog(options);
+}
+
+function showOpenDialogHere(options: Electron.OpenDialogOptions): Promise<Electron.OpenDialogReturnValue> {
+  return mainWindow && !mainWindow.isDestroyed()
+    ? dialog.showOpenDialog(mainWindow, options)
+    : dialog.showOpenDialog(options);
+}
+
+/**
  * Save As from a plan (.vd or .rv4) offers VenueDraft's own .vd first, named
  * "VD.<plan>", and still offers .rv4 for Room Viewer. Rooms, shapes and the
  * other Room Viewer types keep their own type.
@@ -3429,13 +3541,18 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
     // An assistant's Save As names its own path; there is no dialog to show.
     target = explicitTarget;
   } else if (saveAs) {
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Save plan as',
       defaultPath: saveAsDefaultPath(source),
       filters: saveAsFilters(source),
     });
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
-    target = grantPath(result.filePath);
+    target = withPlanExtension(result.filePath, source, PLAN_EXTENSIONS);
+    // The dialog asked about the name as typed, not the one with .vd added.
+    if (target !== result.filePath && existsSync(target) && !samePath(target, source)) {
+      return { ok: false, reason: `“${planBaseName(target)}” already exists there. Choose another name.` };
+    }
+    target = grantPath(target);
   }
   const overwritingSource = samePath(target, source);
 
@@ -3569,6 +3686,11 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
   }
 
   s.path = target;
+  // The title, the tab and the recovery copy all read the name from here.
+  s.loaded.path = target;
+  s.loaded.name = basename(target);
+  s.loaded.extension = extname(target).toLowerCase();
+  s.loaded.byteLength = bytes.byteLength;
   s.markSaved(bytes, body);
   try {
     // After the plan lands, never before: the companion fingerprints the bytes
@@ -3669,7 +3791,7 @@ async function saveGearDocumentCore(saveAs: boolean): Promise<SaveGearResult> {
           '-',
         ) || 'Gear list';
       const suggested = state.path ?? `${base}${GEAR_EXTENSION}`;
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Save gear list',
         defaultPath: suggested,
         filters: [{ name: 'VenueDraft gear list', extensions: ['gear.json'] }],
@@ -3846,9 +3968,29 @@ async function askRendererDiscard(work: string): Promise<'cancel' | 'save' | 'di
   });
 }
 
+const gearDigest = (lists: GearList[]) => sha256(Buffer.from(JSON.stringify(lists)));
+
+/** The gear list holds work that is nowhere else: not saved, and not simply a pull sheet as it was read. */
+const gearHasEdits = () => !!gear?.dirty && gear.imported !== gearDigest(gear.lists);
+
+/**
+ * Why an assistant's call would stop at the "Save changes?" question, or null.
+ * Nobody may be at the screen to answer it, so the call would hang: it is told
+ * to save first instead. Nothing is ever thrown away for it.
+ */
+function unsavedInTheWay(tool: string, args: Record<string, unknown>): string | null {
+  if (tool === 'gear_list' && ['new', 'open', 'import'].includes(String(args.action))) {
+    return gearHasEdits() ? 'the open gear list has unsaved changes: gear_list {action: "save"} first, or ask the user. compare {path} checks a pull sheet without opening it' : null;
+  }
+  if (tool !== 'open_plan' && tool !== 'new_plan' && !(tool === 'build_from_pdf' && args.intoOpenPlan !== true)) return null;
+  const plan = agentSession();
+  if (!plan || !(plan.dirty || (plan === session && planSidecarPending))) return null;
+  return `"${plan.loaded.name}" has unsaved changes: save_plan first (path saves a copy), or open_plan_beside to leave it open. Ask the user if the changes may not be theirs to keep`;
+}
+
 async function confirmDiscard(kind: 'plan' | 'gear' | 'all'): Promise<boolean> {
   const dirtyPlan = !!(session && (session.dirty || planSidecarPending));
-  const dirtyGear = !!gear?.dirty;
+  const dirtyGear = kind === 'gear' ? gearHasEdits() : !!gear?.dirty;
   const needsPlan = kind !== 'gear' && dirtyPlan;
   const needsGear = kind !== 'plan' && dirtyGear;
   if (!needsPlan && !needsGear) return true;
@@ -3896,7 +4038,9 @@ async function confirmDiscard(kind: 'plan' | 'gear' | 'all'): Promise<boolean> {
     needsPlan && needsGear
       ? 'the open plan and gear list'
       : needsPlan
-        ? `“${session?.loaded.name ?? 'the open plan'}”`
+        ? session
+          ? `“${planTitle(session.loaded.name)}”`
+          : 'the open plan'
         : 'the open gear list';
   const options: Electron.MessageBoxOptions = {
     type: 'warning',
@@ -5981,7 +6125,23 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   const startupLink = controlUrlFromArgv(process.argv);
   if (startupLink) handleControlUrl(startupLink);
 
-  handle('recovery:list', async (): Promise<RecoveryEntry[]> => listRecoveries(recoveryRoot), []);
+  // The copy kept for work that is open right now is a safety net, not lost work.
+  handle('recovery:list', async (): Promise<RecoveryEntry[]> => {
+    const live = new Set<string>();
+    for (const ctx of planContexts.values()) {
+      const current = ctx === liveContext;
+      const open = current ? session : ctx.session;
+      const active = current ? activePlanRecoveryId : ctx.activePlanRecoveryId;
+      if (active) live.add(active);
+      if (open && (open.dirty || (current && planSidecarPending))) {
+        live.add(recoveryId('plan', canonicalPath(open.path)));
+      }
+    }
+    if (activeGearRecoveryId) live.add(activeGearRecoveryId);
+    const gearKey = gear?.dirty ? currentGearRecoveryKey() : null;
+    if (gearKey) live.add(recoveryId('gear', gearKey));
+    return (await listRecoveries(recoveryRoot)).filter((entry) => !live.has(entry.id));
+  }, []);
 
   handle('recovery:open', async (_event, id: string) => {
     const recovered = await readRecovery(recoveryRoot, id);
@@ -6072,8 +6232,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   });
 
   handle('dialog:open-file', async () => {
-    const result = await dialog.showOpenDialog({
-      title: 'Open a Room Viewer plan',
+    const result = await showOpenDialogHere({
+      title: 'Open a plan',
       properties: ['openFile'],
       filters: [
         { name: 'VenueDraft and Room Viewer plans', extensions: PLAN_EXTENSIONS.map((e) => e.slice(1)) },
@@ -6097,8 +6257,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
     if (process.env.GROUNDPLAN_E2E_FOLDER_CANCEL === '1') return null;
 
-    const result = await dialog.showOpenDialog({
-      title: 'Choose a folder of Room Viewer files',
+    const result = await showOpenDialogHere({
+      title: 'Choose a folder of plans',
       properties: ['openDirectory'],
     });
     if (result.canceled || !result.filePaths[0]) return null;
@@ -6152,7 +6312,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) {
       throw new Error('that plan folder no longer exists');
     }
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Add plans to folder',
       defaultPath: session?.path ? dirname(session.path) : undefined,
       properties: ['openFile', 'multiSelections'],
@@ -6346,6 +6506,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       message: string;
       detail?: string;
       confirmLabel?: string;
+      cancelLabel?: string;
       danger?: boolean;
     }) => {
       if (!options || typeof options.message !== 'string' || typeof options.title !== 'string') {
@@ -6356,8 +6517,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         title: options.title.slice(0, 120),
         message: options.message.slice(0, 500),
         detail: typeof options.detail === 'string' ? options.detail.slice(0, 2_000) : undefined,
-        buttons: ['Cancel', options.confirmLabel?.slice(0, 80) || 'Continue'],
-        defaultId: 0,
+        buttons: [options.cancelLabel?.slice(0, 80) || 'Cancel', options.confirmLabel?.slice(0, 80) || 'Continue'],
+        // Naming both answers makes it a choice, and the offer is the first one.
+        defaultId: options.cancelLabel ? 1 : 0,
         cancelId: 0,
         noLink: true,
       };
@@ -6454,14 +6616,22 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const dy = drop ? drop.dy : offset;
     const reply = applyEdit((s) => {
       const created: number[] = [];
+      const copies: NonNullable<EditRunResult['copies']> = [];
       for (const node of clipboard.nodes) {
         const imported = importDetachedObject(s.loaded.document, clipboard.source, node, dx, dy);
         if (!imported.ok) return imported;
-        if (imported.created) created.push(...imported.created);
+        // The item itself, not the outline inside it: these ids become the selection.
+        if (imported.created?.length) created.push(imported.created[0]!);
+        const saved = clipboard.saved.get(node.id);
+        if (!saved || imported.created?.[0] == null) continue;
+        // Stage sets belong to the plan they were made in.
+        const { sets: _sets, ...anywhere } = saved;
+        copies.push({ from: s.path === clipboard.sourcePath ? saved : anywhere, to: imported.created[0] });
       }
       return {
         ok: true,
         created,
+        copies,
         text: `${clipboard.nodes.length} item${clipboard.nodes.length === 1 ? '' : 's'} from ${clipboard.sourceName}`,
       };
     });
@@ -6692,7 +6862,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return duplicateNode(s.loaded.document, s.index, node, dx, dy);
+      const result = duplicateNode(s.loaded.document, s.index, node, dx, dy);
+      return { ...result, copies: result.created?.length ? [{ from: nodeId, to: result.created[0]! }] : undefined };
     }),
   );
 
@@ -6795,7 +6966,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('inventory:export-pack', async () => {
     const busy = inventoryBusyReason();
     if (busy) return { ok: false, reason: busy };
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Export inventory pack for other computers',
       properties: ['openDirectory', 'createDirectory'],
       buttonLabel: 'Export here',
@@ -6811,7 +6982,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('inventory:import-pack', async () => {
     const busy = inventoryBusyReason();
     if (busy) return { ok: false, reason: busy };
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Import inventory pack',
       properties: ['openDirectory'],
       buttonLabel: 'Import from here',
@@ -6838,7 +7009,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (harvestRunning) {
       return { ok: false, reason: 'an Equipment Library scan is already running' };
     }
-    const chosen = await dialog.showOpenDialog({
+    const chosen = await showOpenDialogHere({
       title: 'Import symbols from plans',
       message: 'Choose a folder of plans to take drawn symbols from.',
       properties: ['openDirectory'],
@@ -6944,7 +7115,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('inventory:import', async () => {
     const busy = inventoryBusyReason();
     if (busy) return { ok: false, reason: busy };
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Add to the equipment inventory',
       properties: ['openFile', 'multiSelections'],
       filters: [
@@ -7498,7 +7669,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       if (!(await confirmDiscard('gear'))) return null;
       source = grantPath(requireGrantedPath(e2eImport, ['.pdf']));
     } else {
-      const result = await dialog.showOpenDialog({
+      const result = await showOpenDialogHere({
         title: 'Import a gear list',
         properties: ['openFile'],
         filters: [{ name: 'Gear list PDF', extensions: ['pdf'] }],
@@ -7509,7 +7680,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
     await enforceFileSize(source, MAX_IMPORT_BYTES);
     const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
-    gear = { lists, dirty: true };
+    gear = { lists, dirty: true, imported: gearDigest(lists) };
     lastRemovedGear = null;
     activeGearRecoveryId = null;
     scheduleGearRecovery();
@@ -7524,7 +7695,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     source = requireGrantedPath(source, ['.pdf']);
     await enforceFileSize(source, MAX_IMPORT_BYTES);
     const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
-    gear = { lists, dirty: true };
+    gear = { lists, dirty: true, imported: gearDigest(lists) };
     lastRemovedGear = null;
     activeGearRecoveryId = null;
     scheduleGearRecovery();
@@ -7568,7 +7739,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle('gear:open', async () => {
     if (gearSaving) throw new Error('wait for the current gear-list save to finish');
-    const result = await dialog.showOpenDialog({
+    const result = await showOpenDialogHere({
       title: 'Open a gear list',
       properties: ['openFile'],
       filters: [{ name: 'VenueDraft gear list', extensions: ['json'] }],
@@ -7647,7 +7818,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const list = gear?.lists[listIndex];
     if (!list) return null;
     const { toCsv } = await import('../gear/model.js');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export gear list as CSV',
       defaultPath: `${list.title.replace(/[\\/:*?"<>|]/g, '-')}.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -7799,8 +7970,18 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
 
     const placeAt = { x: atX, y: atY };
+    // Set when the drawing is borrowed: the item keeps the name it was asked
+    // for, which carries its height ("Velour Drape 16'H") and the pull sheet row.
+    let keepAs: string | null = null;
     const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => settlePlacedOverlap(s.loaded.document, paintNew(s, run(s), desc), placeAt, options));
+      applyEdit((s) => {
+        const placed = run(s);
+        if (keepAs && placed.ok && placed.created?.length) {
+          const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
+          if (node) renameNode(s.loaded.document, node, keepAs);
+        }
+        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, desc), placeAt, options);
+      });
 
     const extraTurn = placementTurnRadians(options);
     const alignIfDoor = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
@@ -7880,6 +8061,31 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       return { ok: false, reason: resolveFailureMessage(resolved) ?? 'ambiguous inventory name' };
     }
 
+    // The same product under another name: "Black Velour Drape 16'H x 14.5'W"
+    // is the library's "Velour Drape 16'H x 14'6\"W".
+    const same = isFlownPipe(desc) ? null : sameGear(inventory.items, desc);
+    if (same) {
+      keepAs = desc;
+      const placed = await placeMatched(same);
+      return placed.ok ? { ...placed, drawnAs: same.name } : placed;
+    }
+
+    const kin = ownKind(inventory.items, desc);
+    if (kin) {
+      keepAs = desc;
+      const placed = await placeMatched(kin);
+      return placed.ok ? { ...placed, drawnAs: kin.name, standIn: true } : placed;
+    }
+
+    // A deck or surround named with its size is that size, not the nearest
+    // stock riser or the monitor a DSM surround hides.
+    const named = namedFootprintFt(desc);
+    if (named) {
+      const known = { width: named.widthFt * UNITS_PER_FOOT, height: named.depthFt * UNITS_PER_FOOT };
+      const sized = alignIfDoor(guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known)));
+      return sized.ok ? { ...sized, method: 'named size' } : sized;
+    }
+
     // A miniature camera with no inventory row still draws as itself.
     if (isMiniCamera(desc)) {
       const icon = miniCameraIcon(desc);
@@ -7900,28 +8106,20 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           symbolCache.set(choice.symbolPath, source);
         }
         const lookFor = choice.symbolName;
-        // The drawing is borrowed; the item keeps the name it was asked for,
-        // which carries its height ("Velour Drape 16'H") and the pull sheet row.
-        const named = <T extends EditRunResult>(s: Session, placed: T): T => {
-          const node = placed.ok && placed.created?.length ? indexDocument(s.loaded.document).byId.get(placed.created[0]!) : undefined;
-          if (node) renameNode(s.loaded.document, node, desc);
-          return placed;
-        };
+        keepAs = desc;
+        const borrowed = { drawnAs: lookFor, standIn: true };
         if (isLibrary(source)) {
-          const built = guarded((s) =>
-            named(s, placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY)),
-          );
-          if (built.ok) return alignIfDoor({ ...built, method: built.method ?? 'library' });
+          const built = guarded((s) => placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY));
+          if (built.ok) return { ...alignIfDoor({ ...built, method: built.method ?? 'library' }), ...borrowed };
           if (built.overlaps) return built;
         }
-        const imported = guarded((s) =>
-          named(s, importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY)),
-        );
-        if (imported.ok) return alignIfDoor({ ...imported, method: imported.method ?? 'symbol' });
+        const imported = guarded((s) => importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY));
+        if (imported.ok) return { ...alignIfDoor({ ...imported, method: imported.method ?? 'symbol' }), ...borrowed };
         if (imported.overlaps) return imported;
       } catch {
         // Fall through to synthesis.
       }
+      keepAs = null;
     }
 
     return alignIfDoor(
@@ -8616,7 +8814,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       if (!text) {
         let path = typeof options?.path === 'string' ? options.path : '';
         if (!path) {
-          const picked = await dialog.showOpenDialog({
+          const picked = await showOpenDialogHere({
             title: 'Import patch list',
             filters: [{ name: 'Patch list', extensions: ['csv', 'tsv', 'txt'] }],
             properties: ['openFile'],
@@ -8655,7 +8853,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     let target = typeof options?.path === 'string' ? options.path.trim() : '';
     if (!target) {
       const base = session.loaded.name.replace(/\.[^.]+$/, '');
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Export patch list',
         defaultPath: `${base} patch list.csv`,
         filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -9018,17 +9216,73 @@ function seedSeatingTemplate(
         n += 1;
       }
       copyFileSync(sourcePath, target);
-      const companionSrc = `${sourcePath}.groundplan.json`;
-      if (existsSync(companionSrc)) {
-        try {
-          copyFileSync(companionSrc, `${target}.groundplan.json`);
-        } catch {
-          /* companion is optional */
-        }
-      }
+      await copyPlanSidecars(sourcePath, target);
       return openPath(target);
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  /**
+   * Renames a plan where it is, with everything that belongs to it, and
+   * updates every list that knows it by its old path. An open plan stays open,
+   * unsaved changes included.
+   */
+  handle('file:rename', async (_event, rawPath: string, name: string) => {
+    if (typeof rawPath !== 'string' || typeof name !== 'string') return { ok: false, reason: 'type a name for the plan' };
+    if (planSaving) return { ok: false, reason: 'wait for the current plan save to finish' };
+    const from = requireGrantedPath(rawPath, PLAN_EXTENSIONS);
+    const target = renamedPlanPath(from, name);
+    if (target === from) return { ok: true, path: from };
+    if (planOpenElsewhere(from, liveContext)) {
+      return { ok: false, reason: 'that plan is open in another VenueDraft window. Rename it there' };
+    }
+    const open = session && samePath(session.path, from) ? session : null;
+    const kept = recoveryRoot ? recoveryId('plan', canonicalPath(from)) : null;
+    if (kept && !(open && (planNeedsRecovery(open) || activePlanRecoveryId === kept))) {
+      const waiting = (await listRecoveries(recoveryRoot)).some((entry) => entry.id === kept);
+      if (waiting) return { ok: false, reason: 'that plan has unsaved work waiting. Open it first to keep or drop that work' };
+    }
+    planSaving = true;
+    try {
+      if (open) {
+        cancelPlanRecoverySchedule();
+        await Promise.all([planRecoveryWrite, dimensionWrite, objectLinkWrite]);
+      }
+      const show = await loadShowManifest(from).catch(() => null);
+      await movePlanFiles(from, target);
+      const to = grantPath(target);
+      for (const suffix of PLAN_SIDECAR_SUFFIXES) {
+        if (existsSync(`${to}${suffix}`)) grantPath(`${to}${suffix}`);
+      }
+      if (show) await renameShowPlan(to, show).catch(() => undefined);
+      if (open) {
+        open.path = to;
+        open.loaded.path = to;
+        open.loaded.name = basename(to);
+        if (kept) await removeRecovery(recoveryRoot, kept);
+        if (activePlanRecoveryId === kept) activePlanRecoveryId = null;
+        if (planNeedsRecovery(open)) schedulePlanRecovery(open);
+      }
+      const was = pathIdentity(from);
+      const openedAt = recentOpenedAt.get(from);
+      const listed = recentFiles.some((entry) => pathIdentity(entry) === was);
+      if (listed) {
+        recentFiles = recentFiles.map((entry) => (pathIdentity(entry) === was ? to : entry));
+        recentOpenedAt.delete(from);
+        recentOpenedAt.set(to, openedAt ?? Date.now());
+        app.addRecentDocument(to);
+        persistRecents();
+        persistRecentTimes();
+      }
+      if (planFolders.memberships.some((entry) => pathIdentity(entry.path) === was)) {
+        await mutatePlanFolders((next) => {
+          for (const entry of next.memberships) if (pathIdentity(entry.path) === was) entry.path = to;
+        });
+      }
+      return { ok: true, path: to, ...(open ? { doc: describe(open) } : {}) };
+    } finally {
+      planSaving = false;
     }
   });
 
@@ -10109,7 +10363,12 @@ function seedSeatingTemplate(
             if (near) moveNode(s.loaded.document, copy, mirrorAt.x - near.x, mirrorAt.y - near.y);
           }
         }
-        return { ok: true, created: created.length ? created : undefined, text: moveText };
+        return {
+          ok: true,
+          created: created.length ? created : undefined,
+          copies: [...newByOld].map(([from, to]) => ({ from, to })),
+          text: moveText,
+        };
       }, { skipRoundTripVerify });
     },
   );
@@ -10142,7 +10401,7 @@ function seedSeatingTemplate(
         if (!next) return { ok: false, reason: 'the copy could not be located' };
         node = next;
       }
-      return { ok: true, created };
+      return { ok: true, created, copies: created.slice(1).map((to) => ({ from: nodeId, to })) };
     }),
   );
 
@@ -10166,7 +10425,7 @@ function seedSeatingTemplate(
           gapY: gapY != null && Number(gapY) > 0 ? Number(gapY) : undefined,
         });
         if (result.ok) s.index = indexDocument(s.loaded.document);
-        return result;
+        return { ...result, copies: result.created?.slice(1).map((to) => ({ from: nodeId, to })) };
       }),
   );
 
@@ -10679,7 +10938,7 @@ function seedSeatingTemplate(
     const filePath = agentTarget
       ? agentTarget
       : (
-          await dialog.showSaveDialog({
+          await showSaveDialogHere({
             title: 'Save the fixed show as a copy',
             defaultPath: fixedCopyName(saveAsDefaultPath(s.path)),
             filters: saveAsFilters(s.path),
@@ -10827,6 +11086,13 @@ function seedSeatingTemplate(
     }
   });
 
+  // The picture on a recent show's card. Only for plans on the list.
+  handle('app:recent-preview', async (_event, path: string) => {
+    if (typeof path !== 'string' || !recentFiles.includes(path)) return null;
+    // One that cannot be read just has no picture; opening it says why.
+    return readPlanPreview(join(app.getPath('userData'), 'plan-previews'), path).catch(() => null);
+  });
+
   // Forget one recent plan. The file itself is untouched.
   handle('app:recent-remove', (_event, path: string) => {
     if (typeof path !== 'string') return false;
@@ -10847,7 +11113,7 @@ function seedSeatingTemplate(
     ) {
       throw new Error('invalid or oversized SVG export');
     }
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export plan as SVG',
       defaultPath: payload.suggestedName,
       filters: [{ name: 'SVG image', extensions: ['svg'] }],
@@ -10874,7 +11140,7 @@ function seedSeatingTemplate(
       if (payload.kind === 'pdf' ? typeof payload.html !== 'string' || payload.html.length > 50 * 1024 * 1024 : !(payload.data instanceof Uint8Array) || payload.data.byteLength > 500 * 1024 * 1024) {
         throw new Error('invalid or oversized export');
       }
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: kind.title,
         defaultPath: payload.suggestedName,
         filters: [{ name: kind.name, extensions: [payload.kind] }],
@@ -10926,7 +11192,7 @@ function seedSeatingTemplate(
     if (!session) return null;
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: summary ? 'Export item counts' : 'Export schedule',
       defaultPath: `${base}${summary ? ' counts' : ' schedule'}.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -10955,7 +11221,7 @@ function seedSeatingTemplate(
     }
     const csv = hangPlotToCsv(items);
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export hang plot',
       defaultPath: `${base} hang plot.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -10978,7 +11244,7 @@ function seedSeatingTemplate(
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
     let target = typeof options?.path === 'string' && options.path ? options.path : '';
     if (!target) {
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Save pull sheet',
         defaultPath: `${base} pull sheet.pdf`,
         filters: [{ name: 'PDF', extensions: ['pdf'] }],
@@ -11006,7 +11272,7 @@ function seedSeatingTemplate(
     const { lines } = planAllocation(session, Array.isArray(owned) ? owned : [], cableStock());
     const csv = buildPullSheet(lines);
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const result = await dialog.showSaveDialog({
+    const result = await showSaveDialogHere({
       title: 'Export pull sheet',
       defaultPath: `${base} pull sheet.csv`,
       filters: [{ name: 'CSV', extensions: ['csv'] }],
@@ -11031,7 +11297,7 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
 
     const base = session.loaded.name.replace(/\.[^.]+$/, '');
-    const chosen = await dialog.showSaveDialog({
+    const chosen = await showSaveDialogHere({
       title: 'Export DXF for CAD',
       defaultPath: `${base}.dxf`,
       filters: [{ name: 'DXF drawing', extensions: ['dxf'] }],
@@ -11072,7 +11338,7 @@ function seedSeatingTemplate(
   handle(
     'print:pdf',
     async (_event, payload: Omit<PrintRequest, 'printedOn'> & { suggestedName: string }) => {
-      const result = await dialog.showSaveDialog({
+      const result = await showSaveDialogHere({
         title: 'Print plan to PDF',
         defaultPath: payload.suggestedName,
         filters: [{ name: 'PDF', extensions: ['pdf'] }],

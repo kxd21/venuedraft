@@ -118,7 +118,7 @@ export default function CrewPacketDialog({ planName, cables, busy, onClose, onEx
             })}
           </fieldset>
         </div>
-        <footer className="sheet-actions crew-packet-actions">
+        <div className="sheet-actions crew-packet-actions">
           <button type="button" disabled={busy} onClick={() => onPullSheet(company)}>
             Pull sheet only…
           </button>
@@ -134,7 +134,7 @@ export default function CrewPacketDialog({ planName, cables, busy, onClose, onEx
           >
             {busy ? 'Making PDF…' : 'Save PDF…'}
           </button>
-        </footer>
+        </div>
       </div>
     </div>
   );

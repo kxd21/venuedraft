@@ -39,7 +39,7 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import { formatLength, type UnitSystem } from '../../format/units.js';
 import { IN } from './gear3d/kit.js';
 import { M, planX, planY, worldZ } from './gear3d/frame.js';
-import { TextTags } from './seat-text.js';
+import { TextTags, type TagBox } from './seat-text.js';
 import type { Item3D, Room3D } from './gear3d/placement.js';
 import { seatControl } from './seat-control.js';
 import type { SavedPin, SavedView } from '../../format/saved-views.js';
@@ -108,6 +108,8 @@ export interface SeatHost {
   camera: THREE.PerspectiveCamera;
   controls: OrbitControls;
   request: () => void;
+  /** Called before a seat is chosen or taken, so a walk ends first. */
+  beforeSit?: () => void;
   /** True while a picture or video is made: the room sits mid-frame, not beside the panels. */
   picture?: (on: boolean) => void;
   scene: () => THREE.Scene | null;
@@ -354,6 +356,10 @@ function ease(t: number): number {
   return t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 }
 
+/** What floats over the 3D view: its own bars, the app's, and the status line. */
+const COVERS =
+  '.seat-bar, .plan-3d-hud, .seat-banner, .plan-3d-walk, .rs-bar, .rs-options-row > *, .rail, .inspector, .statusbar, .arming, .canvas-mode-chip, .floors-stack';
+
 export class SeatView {
   private host: SeatHost;
   private onChange: (s: SeatState) => void;
@@ -372,6 +378,8 @@ export class SeatView {
   private overlay = new THREE.Group();
   private hover: THREE.Box3Helper | null = null;
   private labels: Array<{ el: HTMLDivElement; at: THREE.Vector3 }> = [];
+  /** Where the distance labels sit on screen, so the plan's tags keep clear. */
+  private labelBoxes: TagBox[] = [];
   private layer: HTMLDivElement;
   private drag: {
     id: number;
@@ -400,6 +408,7 @@ export class SeatView {
   private rated = new Map<number, SeatRating>();
   private ratingMesh: THREE.InstancedMesh | null = null;
   private ratingTimer = 0;
+  private hintTimer: number | undefined;
   /** Plan text as tags in 3D, and the Text tool's typing box. */
   private tags: TextTags;
   private textLayer: HTMLDivElement;
@@ -425,6 +434,7 @@ export class SeatView {
       texts: () => host.labels?.() ?? [],
       addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
       request: host.request,
+      taken: () => [...this.barBoxes(), ...this.labelBoxes],
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -467,6 +477,7 @@ export class SeatView {
       this.set({ mode: 'off', hint: 'This plan has no chairs yet, so add seating first.' });
       return;
     }
+    this.host.beforeSit?.();
     const chosen = selected.map((id) => this.seats.find((s) => s.id === id)).find(Boolean);
     if (chosen) this.sit(chosen);
     else this.set({ mode: 'pick', hint: 'Click a chair to sit in it.' });
@@ -1059,7 +1070,13 @@ export class SeatView {
     if (!room || !this.host.scene()) return;
     this.rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick() });
     if (!this.rated.size) {
-      this.set({ ratingCounts: null, seatRating: '', hint: 'Add a screen or a stage to rate the seats.' });
+      // Nothing is colored, so the button must not look on.
+      this.set({
+        ratings: false,
+        ratingCounts: null,
+        seatRating: '',
+        hint: this.seats.length ? 'Add a screen or a stage to rate the seats.' : 'This plan has no chairs yet, so add seating first.',
+      });
       return;
     }
     const counts: [number, number, number] = [0, 0, 0];
@@ -1250,7 +1267,18 @@ export class SeatView {
     this.onFrame?.();
   }
 
+  /** Every bar and panel over the view: a tag behind one could not be read. */
+  private barBoxes(): TagBox[] {
+    const view = this.host.wrap.getBoundingClientRect();
+    return [...document.querySelectorAll<HTMLElement>(COVERS)].flatMap((bar) => {
+      const r = bar.getBoundingClientRect();
+      if (!r.width || !r.height) return [];
+      return [{ x: (r.left + r.right) / 2 - view.left, y: r.bottom - view.top, w: r.width, h: r.height }];
+    });
+  }
+
   private placeLabels(): void {
+    this.labelBoxes = [];
     if (!this.labels.length) return;
     const { camera, canvas } = this.host;
     const w = canvas.clientWidth;
@@ -1260,7 +1288,20 @@ export class SeatView {
       v.copy(l.at).project(camera);
       const behind = v.z > 1 || v.z < -1;
       l.el.style.display = behind ? 'none' : '';
-      if (!behind) l.el.style.transform = `translate(${((v.x + 1) / 2) * w}px, ${((1 - v.y) / 2) * h}px) translate(-50%, -50%)`;
+      if (behind) continue;
+      const x = ((v.x + 1) / 2) * w;
+      const y = ((1 - v.y) / 2) * h;
+      l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      this.labelBoxes.push({ x, y, w: 0, h: 0 });
+    }
+    // Sizes last, in one go: reading them between writes would lay out each time.
+    let i = 0;
+    for (const l of this.labels) {
+      if (l.el.style.display === 'none') continue;
+      const box = this.labelBoxes[i++]!;
+      box.w = l.el.offsetWidth;
+      box.h = l.el.offsetHeight;
+      box.y += box.h / 2;
     }
   }
 
@@ -1270,6 +1311,7 @@ export class SeatView {
     this.clearHover();
     this.clearOverlay();
     window.clearTimeout(this.ratingTimer);
+    window.clearTimeout(this.hintTimer);
     this.clearRatings();
     this.layer.remove();
     this.tags.dispose();
@@ -1305,6 +1347,7 @@ export class SeatView {
   }
 
   private sit(seat: Seat): void {
+    this.host.beforeSit?.();
     this.clearHover();
     const { camera, controls } = this.host;
     if (!this.home) {
@@ -1540,6 +1583,7 @@ export class SeatView {
           else if (st.measuring) this.setMeasuring(false);
           else if (st.texting) this.setTexting(false);
           else if (this.active) this.exit();
+          else if (st.hint) this.set({ hint: '' });
           else used = false;
           break;
         default:
@@ -1871,6 +1915,11 @@ export class SeatView {
 
   private set(patch: Partial<SeatState>): void {
     this.state = { ...this.state, ...patch };
+    // Outside seat view a hint answers one click, so it leaves on its own.
+    if (patch.hint !== undefined) {
+      window.clearTimeout(this.hintTimer);
+      if (patch.hint && this.state.mode === 'off') this.hintTimer = window.setTimeout(() => this.set({ hint: '' }), 6000);
+    }
     this.onChange(this.state);
   }
 }

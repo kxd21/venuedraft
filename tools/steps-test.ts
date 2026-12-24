@@ -54,7 +54,7 @@ for (const need of [
     'room.edit', 'room.outline', 'plan.dimension-room', 'plan.dimension-room-corners', 'floors.add', 'seating.planner',
     'seating.variant-save', 'stage.build', 'led.build', 'plan.templates', 'view.sight', 'view.cable-mode', 'calc.open', 'calc.quick', 'calc.lens',
     'inventory.new-item', 'shape.wizard', 'plan.reload-gear', 'plan.fix-show', 'tool.measure', 'plan.print', 'plan.crew-packet',
-    'plan.pull-sheet-pdf', 'plan.export-dxf', 'plan.export-svg', 'plan.save', 'plan.save-as', 'plan.open', 'plan.open-folder',
+    'plan.pull-sheet-pdf', 'plan.export-dxf', 'plan.export-svg', 'plan.save', 'plan.save-as', 'plan.rename', 'plan.close', 'plan.open', 'plan.open-folder',
     'plan.import-pdf', 'plan.new', 'window.open-beside',
   ].map((id) => `command:${id}`),
 ]) assert.ok(did.has(need), `nothing in the steps does ${need}`);

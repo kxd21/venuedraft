@@ -6,9 +6,10 @@
  */
 
 import { UNITS_PER_INCH } from '../../format/units.js';
+import { outlines, showGear } from '../../gear/show-gear.js';
 import { gearModel, moverLook, type GearModel, type ModelLook } from './gear-models.js';
 import type { ProfileOp } from './elevation-profiles.js';
-import { lensRings, moverHead, moverHeight } from './gear3d/models3d-shape.js';
+import { DISTRO, lensRings, moverHead, moverHeight } from './gear3d/models3d-shape.js';
 
 const IN = UNITS_PER_INCH;
 const FT = 12 * IN;
@@ -40,6 +41,18 @@ export function pushModelProfile(ops: ProfileOp[], input: ModelProfileInput): bo
 
 /** Line art for a named model, or null when the name has no look of its own. */
 export function modelProfile(input: ModelProfileInput): ProfileOp[] | null {
+  const shown = showGear(input.name);
+  if (shown) {
+    const front = input.facing === 'front';
+    const mid = input.span / 2;
+    return outlines(shown, front ? 'front' : 'side', front ? input.span : input.across, front ? input.across : input.span, IN).map((o) =>
+      o.circle
+        ? circle(mid + o.circle.x, o.circle.y, o.circle.r, 'sheet')
+        : o.open
+          ? line(...o.pts.map((n, i) => (i % 2 ? n : mid + n)))
+          : { k: 'shape', fill: 'sheet', pts: o.pts.map((n, i) => (i % 2 ? n : mid + n)) },
+    );
+  }
   const model = gearModel(input.name);
   const look = model?.look ?? (input.category === 'moving-light' ? moverLook(input.name) : null);
   if (!look) return null;
@@ -51,6 +64,8 @@ export function modelProfile(input: ModelProfileInput): ProfileOp[] | null {
       return mover(look, span, across, facing, model);
     case 'sub-compact':
       return sub(span, model!.h * IN, facing);
+    case 'monitor-compact':
+      return monitor(span, model!.h * IN, facing);
     case 'batten-cells':
       return batten(span, model!, facing);
     case 'mixer-digital':
@@ -60,6 +75,8 @@ export function modelProfile(input: ModelProfileInput): ProfileOp[] | null {
       return broadcastCamera(span, facing);
     case 'camera-ptz':
       return ptz(span, input.name, facing);
+    case 'power-distro':
+      return powerDistro(span, model!.h * IN, facing);
   }
   return null;
 }
@@ -146,6 +163,25 @@ function sub(span: number, h: number, facing: 'front' | 'side'): ProfileOp[] {
   ops.push(rect(span * 0.15, h, span * 0.85, h + 0.5 * IN, 'sheet')); // coupling bars
   ops.push(rect(span / 2 - 1 * IN, h, span / 2 + 1 * IN, h + 0.6 * IN, 'sheet')); // pole cup
   return ops;
+}
+
+function monitor(span: number, h: number, facing: 'front' | 'side'): ProfileOp[] {
+  if (facing === 'side') {
+    return [
+      { k: 'shape', fill: 'sheet', pts: [0, 0, span, h * 0.12, span, h * 0.88, 0, h] },
+      thin(0.5 * IN, 0.2 * IN, 0.5 * IN, h - 0.2 * IN), // baffle edge
+      circle(span * 0.5, h / 2, 0.5 * IN), // stand mount
+      circle(span * 0.5, h / 2, 0.2 * IN, undefined, true),
+    ];
+  }
+  const r = Math.min(span * 0.28, h * 0.4);
+  return [
+    rect(0, 0, span, h, 'sheet'),
+    circle(span * 0.36, h / 2, r),
+    circle(span * 0.36, h / 2, r * 0.35, undefined, true),
+    rect(span * 0.72, h * 0.5, span * 0.94, h * 0.85), // horn
+    ...[0.15, 0.25, 0.35].map((y) => circle(span * 0.83, h * y, 0.25 * IN)), // level knobs
+  ];
 }
 
 function batten(span: number, model: GearModel, facing: 'front' | 'side'): ProfileOp[] {
@@ -263,5 +299,37 @@ function ptz(span: number, name: string, facing: 'front' | 'side'): ProfileOp[] 
   ops.push({ k: 'shape', fill: 'sheet', pts: [mid - hw / 2, top + 4 * IN, mid + hw / 2 - 1 * IN, top + 4 * IN, mid + hw / 2, top + 5 * IN, mid + hw / 2, top + 7.6 * IN, mid + hw / 2 - 1 * IN, top + 8.3 * IN, mid - hw / 2, top + 8.3 * IN] });
   if (facing === 'front') ops.push(circle(mid, top + 6.1 * IN, 1.5 * IN, 'sheet'), circle(mid, top + 6.1 * IN, 1 * IN));
   else ops.push(rect(mid + hw / 2, top + 4.8 * IN, mid + hw / 2 + 0.5 * IN, top + 7.4 * IN, 'sheet'));
+  return ops;
+}
+
+/** Rolling 400A distro: the front panel's breakers and connectors, or the road case from the side. */
+function powerDistro(span: number, h: number, facing: 'front' | 'side'): ProfileOp[] {
+  const wheel = DISTRO.caster * IN;
+  const ops: ProfileOp[] = [];
+  for (const x of [3 * IN, span - 3 * IN]) ops.push(circle(x, wheel * 0.45, wheel * 0.45, 'sheet'), rect(x - 1.8 * IN, wheel * 0.85, x + 1.8 * IN, wheel, 'sheet'));
+  ops.push(rect(0, wheel, span, h, 'sheet'));
+  const edge = 1 * IN;
+  ops.push({ k: 'line', thin: true, pts: [edge, wheel + edge, span - edge, wheel + edge, span - edge, h - edge, edge, h - edge, edge, wheel + edge] });
+  const mid = span / 2;
+  if (facing === 'side') {
+    // Recessed handle, and the seams where the front and back doors come off.
+    const y = wheel + (h - wheel) * 0.6;
+    ops.push(rect(mid - 3.5 * IN, y - 2.5 * IN, mid + 3.5 * IN, y + 2.5 * IN), rect(mid - 2.2 * IN, y + 0.4 * IN, mid + 2.2 * IN, y + 1.2 * IN, 'ink'));
+    for (const x of [3 * IN, span - 3 * IN]) ops.push(thin(x, wheel + edge, x, h - edge));
+    return ops;
+  }
+  const u = Math.min(DISTRO.panelW * IN, span - 2.4 * IN) / DISTRO.panelW;
+  const v = (h - wheel - 3 * IN) / DISTRO.panelH;
+  const X = (x: number): number => mid + x * u;
+  const Y = (y: number): number => wheel + 1.5 * IN + y * v;
+  const box = (x: number, y: number, w: number, t: number, fill?: 'sheet' | 'ink'): ProfileOp => rect(X(x - w / 2), Y(y - t / 2), X(x + w / 2), Y(y + t / 2), fill);
+  for (const [, top] of DISTRO.front.slice(0, -1)) ops.push(thin(X(-DISTRO.panelW / 2), Y(top), X(DISTRO.panelW / 2), Y(top)));
+  ops.push(box(-6, 30.3, 4.2, 1.8, 'ink'), box(5.4, 30.3, 5.4, 3), box(5.4, 30.3, 1.2, 1.2, 'ink')); // meter, main breaker
+  for (const y of DISTRO.breakerY) for (let i = 0; i < DISTRO.breakersPerRow; i++) ops.push(thin(X(DISTRO.breakerX(i)), Y(y - 0.95), X(DISTRO.breakerX(i)), Y(y + 0.95)));
+  for (const x of DISTRO.six) {
+    ops.push(box(x, DISTRO.duplexY, 1.7, 2.7), thin(X(x - 0.85), Y(DISTRO.duplexY), X(x + 0.85), Y(DISTRO.duplexY)));
+    ops.push(circle(X(x), Y(DISTRO.twistY), 1.2 * u), circle(X(x), Y(DISTRO.twistY), 0.7 * u, undefined, true));
+  }
+  for (const y of DISTRO.multipinY) for (const x of DISTRO.eight) ops.push(circle(X(x), Y(y), 0.95 * u), circle(X(x), Y(y), 0.5 * u, undefined, true));
   return ops;
 }

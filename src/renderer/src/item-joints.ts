@@ -477,11 +477,12 @@ export function connectedRun(items: Map<number, JointItem>, id: number): number[
  * offset that puts the copy's near joint on the original's far joint, at the
  * same angle. Null for an upright, or for a section joined at both ends (it
  * has no free end). A section joined at neither end carries on past its
- * second joint.
+ * second joint, or past the one further along `prefer` when a direction is given.
  */
 export function nextSectionOffset(
   items: Map<number, JointItem>,
   id: number,
+  prefer?: Point,
 ): { dx: number; dy: number; mirrorAt?: Point } | null {
   const item = items.get(id);
   if (!item || item.upright || item.joints.length !== 2) return null;
@@ -490,7 +491,8 @@ export function nextSectionOffset(
   const isJoined = (p: Point) => joined.some((j) => Math.hypot(j.x - p.x, j.y - p.y) <= JOINED_EPSILON);
   if (isJoined(a) && isJoined(b)) return null;
   // Carry on away from the joined end; with neither joined, toward the second.
-  const [from, to] = isJoined(b) ? [b, a] : [a, b];
+  const backward = isJoined(b) || (!isJoined(a) && !!prefer && (b.x - a.x) * prefer.x + (b.y - a.y) * prefer.y < 0);
+  const [from, to] = backward ? [b, a] : [a, b];
   // A staggered section is copied mirrored across its long axis, its near
   // joint put back on `to` afterwards, so the run stays straight.
   return item.staggered

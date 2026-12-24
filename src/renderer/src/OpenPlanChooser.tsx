@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { RecentFile } from '../../main/index.js';
 import { IconFolder, IconPlus, IconSearch } from './icons.js';
 import { FileRow } from './ui/FileRow.js';
+import { isPlanFile } from './plan-title.js';
 import SheetHeader from './SheetHeader.js';
 
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
   onDuplicatePath?: (path: string) => void;
   onRevealPath?: (path: string) => void;
   onForgetPath?: (path: string) => void;
+  onRenamePath?: (path: string, name: string) => void;
   onClose: () => void;
 }
 
@@ -44,6 +46,7 @@ export default function OpenPlanChooser({
   onDuplicatePath,
   onRevealPath,
   onForgetPath,
+  onRenamePath,
   onClose,
 }: Props) {
   const [query, setQuery] = useState('');
@@ -141,6 +144,9 @@ export default function OpenPlanChooser({
                     actions={[
                       ...(onDuplicatePath
                         ? [{ id: 'duplicate', label: 'Start from this (open a copy)', disabled: !!entry.unavailable || busy, onSelect: () => onDuplicatePath(entry.path) }]
+                        : []),
+                      ...(onRenamePath && isPlanFile(entry.extension)
+                        ? [{ id: 'rename', label: 'Rename…', disabled: !!entry.unavailable || busy, onSelect: () => onRenamePath(entry.path, entry.name) }]
                         : []),
                       ...(onForgetPath
                         ? [{ id: 'forget', label: 'Remove from recent shows', danger: true, onSelect: () => onForgetPath(entry.path) }]

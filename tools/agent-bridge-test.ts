@@ -156,6 +156,8 @@ async function main() {
     invoke: async (channel, ...args) => {
       invoked.push({ channel, args });
       if (channel === 'plan:place-gear') return { ok: true, created: [9001], method: 'library', doc: { fake: true } };
+      // The app answers with the brief itself, not wrapped in { brief }.
+      if (channel === 'plan:show-brief') return { version: 2, name: 'Gala', targetAttendance: 250 };
       if (channel === 'edit:undo') return invoked.filter((c) => c.channel === 'edit:undo').length <= 2 ? { fake: true } : null;
       return { ok: true, doc: { fake: true } };
     },
@@ -168,6 +170,13 @@ async function main() {
   const plan = await dispatch('get_plan', {});
   const room = (plan.result as { room: { widthFt: number; depthFt: number } }).room;
   check('get_plan reports the room in feet', Math.abs(room.widthFt - 100) < 1 && Math.abs(room.depthFt - 50) < 1, room);
+
+  const expected = await dispatch('get_report', { kind: 'seating' });
+  check(
+    'reports read the people expected from the show details',
+    (expected.result as { targetAttendance?: number })?.targetAttendance === 250,
+    expected,
+  );
 
   const placed = await dispatch('place_items', {
     items: [{ name: 'Double Door', xFt: 10, yFt: 0, rotationDeg: 90 }],

@@ -248,6 +248,20 @@ export function readArchitecture(scene: Scene, doorItems: P[][]): Architecture {
   };
   const ends = (g: Seg[]): P[] => [g[0]![0], g[g.length - 1]![1]];
   const touches = (p: P, segs: Seg[]) => segs.some((s) => distToSeg(p, s) <= TOUCH);
+  // Two leaders run from one note to two spots: their tips meet at a sliver of
+  // an angle no room has. That meeting does not hold either of them up.
+  const leaderTip = (g: Seg[], other: Seg): boolean => {
+    if (g.length !== 1) return false;
+    return ends(g).some((tip, k) => {
+      const near = [0, 1].find((n) => Math.hypot(other[n]![0] - tip[0], other[n]![1] - tip[1]) <= TOUCH * 2);
+      if (near === undefined) return false;
+      const far = ends(g)[1 - k]!;
+      const a = Math.atan2(far[1] - tip[1], far[0] - tip[0]);
+      const b = Math.atan2(other[1 - near]![1] - other[near]![1], other[1 - near]![0] - other[near]![0]);
+      const turn = Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+      return turn > 0.02 && turn < Math.PI / 9;
+    });
+  };
   const parent = groups.map((_, i) => i);
   const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i]!)));
   for (let i = 0; i < groups.length; i++) {
@@ -269,7 +283,7 @@ export function readArchitecture(scene: Scene, doorItems: P[][]): Architecture {
     }
     for (const i of members) {
       const g = groups[i]!;
-      const others = [...wallSegs, ...members.filter((j) => j !== i).flatMap((j) => groups[j]!)];
+      const others = [...wallSegs, ...members.filter((j) => j !== i).flatMap((j) => groups[j]!)].filter((s) => !leaderTip(g, s));
       const closed = Math.hypot(g[0]![0][0] - g[g.length - 1]![1][0], g[0]![0][1] - g[g.length - 1]![1][1]) < 1;
       // A free end (touching nothing) means a leader line or a sketch stroke.
       if (!closed && !ends(g).every((p) => touches(p, others))) floorLines.push(...g);
@@ -370,7 +384,7 @@ function circleCentres(item: RawItem): P[] {
   return out;
 }
 
-const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium']);
+const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium', 'surround', 'laptop', 'desk-monitor']);
 // Lights light the stage, so they aim at it like cameras and projectors do.
 /** Stage monitors: foldback and floor wedges aim at the stage, not the house. */
 const FOLDBACK = /\bfold\s*-?\s*back\b|\bwedges?\b|\bstage\s*monitor\b/i;
@@ -468,6 +482,20 @@ export function readRoom(scene: Scene): Room3D {
     if (best) rowDir.set(c.id, Math.atan2(best.rect.cy - c.rect.cy, best.rect.cx - c.rect.cx));
   }
 
+  /** Desk gear faces whoever sits at it: the nearest chair within arm's reach of the desk. */
+  const nearestChair = (r: Rect): P | null => {
+    let best: P | null = null;
+    let bestD = 42 * IN;
+    for (const c of chairs) {
+      const away = Math.hypot(c.rect.cx - r.cx, c.rect.cy - r.cy);
+      if (away < bestD) {
+        bestD = away;
+        best = [c.rect.cx, c.rect.cy];
+      }
+    }
+    return best;
+  };
+
   const items: Item3D[] = shaped.map((s) => {
     const { rect } = s;
     let target: P | null = null;
@@ -491,6 +519,8 @@ export function readRoom(scene: Scene): Room3D {
     } else if (s.kind === 'speaker' && FOLDBACK.test(s.name)) {
       // Foldback and wedges are for the people on stage: they point back at it.
       target = stage ?? roomMid;
+    } else if ((s.kind === 'laptop' || s.kind === 'desk-monitor') && nearestChair(rect)) {
+      target = nearestChair(rect);
     } else if (FACES_AUDIENCE.has(s.kind)) {
       target = audience ?? roomMid;
     } else if (FACES_STAGE.has(s.kind)) {
@@ -525,7 +555,10 @@ export function readRoom(scene: Scene): Room3D {
     // a guess and spun both round). Gear nobody turned still guesses, but only
     // between the drawing's front and back, never its sides.
     const turn = scene.turns?.[s.id];
-    const natural = target && planFront == null && hasDrawnFront(s.kind) && turn != null ? unturnedFront(s.name) : null;
+    // A rack has nothing to aim at, so its drawing alone says where its front
+    // is, turned or not: a power distro's feeders go to the wall they are drawn at.
+    const byDrawing = s.kind === 'rack';
+    const natural = (target || byDrawing) && planFront == null && hasDrawnFront(s.kind) && turn != null ? unturnedFront(s.name) : null;
     let guessedBack = false;
     let fromDrawing = false;
     let gearFront: number | null = null;
@@ -536,7 +569,7 @@ export function readRoom(scene: Scene): Room3D {
       const front = square && Number.isFinite(turn) ? turn! + natural : frontFromTurn(turn, rect.angle, natural);
       const allowed = (a: number) => square || sides.some((o) => angleBetween(o, a) < (10 * Math.PI) / 180);
       if (front != null && allowed(front)) {
-        if (Math.abs(Math.sin(turn! / 2)) > 1e-3) gearFront = front;
+        if (byDrawing || Math.abs(Math.sin(turn! / 2)) > 1e-3) gearFront = front;
         else {
           sides = [front, front + Math.PI];
           fromDrawing = true;

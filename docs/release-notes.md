@@ -11,6 +11,17 @@ the right installer for your computer. Already installed? Use
 
 ### New in this build
 
+- **Nothing covers anything else.** Bars, menus and 3D labels keep clear of
+  each other in every view and window size.
+- **3D opens where you were working,** and Top brings you back to it.
+- **More real gear:** power distros, com bases, switchers, racks, a forklift,
+  stanchions, laptops and road cases.
+- **Type how many people are coming** and New plan picks a room that fits.
+- **Unsaved work comes back** from Home after a crash.
+- **Rename, close or show a plan in its folder** from the plan name menu.
+
+### Also in 1.4.13
+
 - **A new look** in black and white: seven steps along the top, each with its
   own options, and the plan fills the window.
 - **Ask** sends a request to your own AI app. See what it did, and undo it all

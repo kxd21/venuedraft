@@ -8,6 +8,7 @@
  */
 
 import { classify, type Category } from '../inventory/classify.js';
+import { showGear } from '../gear/show-gear.js';
 import {
   besidePosition,
   describeOverlap,
@@ -190,6 +191,23 @@ export function excludeStackOnPairs(
   });
 }
 
+/**
+ * Leaves out what an item up in the air passes over, or under: a light on a
+ * flown truss does not hit the stage and carpet below it. Things with no known
+ * height stay in.
+ */
+export function overlapsAtHeight(
+  others: OverlapCandidate[],
+  heights: ReadonlyMap<number, { elevation: number; top: number }>,
+  bottom: number,
+  top: number,
+): OverlapCandidate[] {
+  return others.filter((other) => {
+    const at = heights.get(other.id);
+    return !at || (at.top > bottom && at.elevation < top);
+  });
+}
+
 export function translateBox(box: Box, dx: number, dy: number): Box {
   return {
     minX: box.minX + dx,
@@ -230,6 +248,8 @@ export function supportFor(
 }
 
 function sitsOnTables(name: string): boolean {
+  const shown = showGear(name);
+  if (shown) return shown.desk === true;
   const kind = objectCategory(name);
   if (kind === 'lighting-console' || kind === 'mixer' || kind === 'flat-panel' || kind === 'projector') return true;
   return kind === 'not-drawn' && TABLETOP_WORDS.test(name) && !/\b(table|desk|cart)\b/i.test(name);

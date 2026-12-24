@@ -12,7 +12,9 @@
  * "Wash") still pick up the matching look through lookFor().
  */
 
+import { isRoadCase } from '../../format/small-gear.js';
 import type { Category } from '../../inventory/classify.js';
+import { POWER_DISTRO_400 } from '../../inventory/power-distro.js';
 
 export type ModelLook =
   /** Moving head with a long profile/spot head: framing module, zoom tube, front lens. */
@@ -23,6 +25,8 @@ export type ModelLook =
   | 'mover-pixel'
   /** Compact sub with a full-face steel grille, side handles and top coupling bars. */
   | 'sub-compact'
+  /** Small active monitor: woofer grille, tweeter horn, controls on the front, mic-stand mount. */
+  | 'monitor-compact'
   /** Linear LED batten on trunnion floor feet with square cells along its face. */
   | 'batten-cells'
   /** Digital mixer with fader bays near the operator and a touch screen higher up. */
@@ -32,7 +36,9 @@ export type ModelLook =
   /** Broadcast camera on a fluid head: box lens, studio viewfinder, pan bars. */
   | 'camera-broadcast'
   /** Robotic PTZ camera: base, turning yoke and a round-nosed head on a stand. */
-  | 'camera-ptz';
+  | 'camera-ptz'
+  /** Rolling power distro: breakers and outlets on the front, cam-lock feeders on the back. */
+  | 'power-distro';
 
 export interface GearModel {
   id: string;
@@ -60,6 +66,16 @@ export const GEAR_MODELS: GearModel[] = [
     d: mm(520),
     h: mm(429),
     source: 'https://l-acoustics.com/products/sb15m',
+  },
+  {
+    id: 'behringer-b205d',
+    match: /\bb\s?-?205\s?-?d\b/i,
+    kind: 'speaker',
+    look: 'monitor-compact',
+    w: mm(290),
+    d: mm(185),
+    h: mm(220),
+    source: 'https://www.thomann.co.uk/behringer_b_205d.htm',
   },
   {
     id: 'martin-mac-aura-pxl',
@@ -161,10 +177,27 @@ export const GEAR_MODELS: GearModel[] = [
     h: 8,
     source: 'typical PTZ size, no single model',
   },
+  {
+    // A shop's "400A Power Distro" names no maker, so this is a typical
+    // rolling 400A three-phase rack: cam-lock in and through, 16 six-circuit
+    // multipins (120V and 208V), 6 L21-30, 6 duplex Edison, 60 branch breakers.
+    // The classifier has no power kind; the kind stays 'not-drawn' and
+    // gearKind() files it with racks.
+    id: 'power-distro-400a',
+    match: POWER_DISTRO_400,
+    kind: 'not-drawn',
+    look: 'power-distro',
+    w: 24,
+    d: 26,
+    h: 39.5,
+    source: 'https://filmandvideolighting.com/lex-presidential-rolling-powerrack-400-amp-with-48-120vac-circuits.html',
+  },
 ];
 
 /** The named model for a gear name, or null. */
 export function gearModel(name: string): GearModel | null {
+  // "SB15m Case" is the case, not the sub.
+  if (isRoadCase(name)) return null;
   for (const m of GEAR_MODELS) if (m.match.test(name)) return m;
   return null;
 }

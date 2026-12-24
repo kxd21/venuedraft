@@ -75,6 +75,40 @@ function distToPolygon(p: P, poly: P[]): number {
   return Math.min(...poly.map((a, i) => distToSegment(p, a, poly[(i + 1) % poly.length]!)));
 }
 
+/**
+ * The wall that makes one side of the room: the longest straight run on that
+ * side, which in a room with a notch or a curved corner is not the edge of its
+ * bounding box. `at` is how far in it stands, `from`-`to` what it spans.
+ */
+export function mainWallOf(
+  walls: PerimeterWall[],
+  side: Side,
+  room: { widthFt: number; depthFt: number },
+): { at: number; from: number; to: number } | null {
+  const upright = side === 'left' || side === 'right';
+  const middle = (upright ? room.widthFt : room.depthFt) / 2;
+  const runs: Array<{ at: number; from: number; to: number; length: number }> = [];
+  for (const w of walls) {
+    const [across1, across2, along1, along2] = upright ? [w.x1, w.x2, w.y1, w.y2] : [w.y1, w.y2, w.x1, w.x2];
+    const length = Math.abs(along2 - along1);
+    // Square to the room within a couple of degrees, and in that side's half.
+    if (length < 1 || Math.abs(across2 - across1) > length * 0.04) continue;
+    const at = (across1 + across2) / 2;
+    if (side === 'left' || side === 'top' ? at > middle : at < middle) continue;
+    const [from, to] = [Math.min(along1, along2), Math.max(along1, along2)];
+    // Pieces either side of a door are one wall.
+    const same = runs.find((r) => Math.abs(r.at - at) <= JOIN);
+    if (same) {
+      same.at = (same.at * same.length + at * length) / (same.length + length);
+      same.from = Math.min(same.from, from);
+      same.to = Math.max(same.to, to);
+      same.length += length;
+    } else runs.push({ at, from, to, length });
+  }
+  const best = runs.sort((a, b) => b.length - a.length)[0];
+  return best ? { at: best.at, from: best.from, to: best.to } : null;
+}
+
 const area = (poly: P[]): number => poly.reduce((sum, a, i) => sum + a.x * poly[(i + 1) % poly.length]!.y - poly[(i + 1) % poly.length]!.x * a.y, 0) / 2;
 
 interface Edge {

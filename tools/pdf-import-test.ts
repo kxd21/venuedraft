@@ -16,6 +16,7 @@ import { readPdfPageVectors } from '../src/format/pdf-vectors.js';
 import { analyzePdfFoundation, foundationSeatCount, readDimensionLabel } from '../src/format/pdf-foundation.js';
 import { pickRasterRoom } from '../src/format/raster-room.js';
 import { parseScaleText } from '../src/format/pdf-symbols.js';
+import { buildFoundation } from '../src/renderer/src/pdf-import.js';
 import type { PdfPath, PdfPoint } from '../src/format/pdf-vectors.js';
 import { UNITS_PER_FOOT, loadBuffer } from '../src/format/index.js';
 import { createBlankPlan } from '../src/format/blank.js';
@@ -36,6 +37,46 @@ function check(name: string, ok: boolean, detail?: string): void {
 }
 
 const near = (a: number, b: number, tol: number): boolean => Math.abs(a - b) <= tol;
+
+/**
+ * An 80' x 60' room on a big sheet (18 points to the foot), as a CAD program
+ * draws it: both faces of a 6 in wall, and one corner rounded in short lines.
+ */
+async function curvedCornerRoom(): Promise<void> {
+  const ft = 18;
+  const face = (inset: number): PdfPoint[] => {
+    const at = (x: number, y: number) => ({ x: 300 + x * ft, y: 200 + y * ft });
+    const corner = Array.from({ length: 25 }, (_, i) => {
+      const a = -Math.PI / 2 + (i / 24) * (Math.PI / 2);
+      return at(65 + (15 - inset) * Math.cos(a), 15 + (15 - inset) * Math.sin(a));
+    });
+    return [at(inset, inset), ...corner, at(80 - inset, 60 - inset), at(inset, 60 - inset)];
+  };
+  const lines = [0, 0.5].flatMap((inset) => {
+    const pts = face(inset);
+    return pts.map((p, i) => {
+      const q = pts[(i + 1) % pts.length]!;
+      return `${p.x.toFixed(2)} ${p.y.toFixed(2)} m ${q.x.toFixed(2)} ${q.y.toFixed(2)} l S`;
+    });
+  });
+  const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as never;
+  const page = await readPdfPageVectors(pdfjs, makePdf(['0.72 w', ...lines].join('\n'), 2400, 1600), 1);
+  const plan = analyzePdfFoundation(page, { pointsPerFoot: ft });
+  const room = plan.room ?? [];
+  // How far each traced corner is from the wall's outer face, in feet.
+  const outer = face(0).map((p) => ({ x: (p.x - plan.anchor.x) / ft, y: (p.y - plan.anchor.y) / ft }));
+  const off = (p: PdfPoint, ring: PdfPoint[]) =>
+    Math.min(
+      ...ring.map((a, i) => {
+        const b = ring[(i + 1) % ring.length]!;
+        const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / ((b.x - a.x) ** 2 + (b.y - a.y) ** 2)));
+        return Math.hypot(p.x - a.x - t * (b.x - a.x), p.y - a.y - t * (b.y - a.y));
+      }),
+    );
+  const traced = room.map((p) => ({ x: p.x / UNITS_PER_FOOT, y: p.y / UNITS_PER_FOOT }));
+  const worst = traced.length ? Math.max(...outer.map((p) => off(p, traced)), ...traced.map((p) => off(p, outer))) : Infinity;
+  check('a curved corner is traced along the wall, not cut across', worst < 0.25, `${worst.toFixed(2)} ft off, ${room.length} corners`);
+}
 
 // ---------------------------------------------------------------- 1. vector
 
@@ -111,6 +152,7 @@ for (const t of tables) {
 }
 
 async function main(): Promise<void> {
+  await curvedCornerRoom();
   const pdfjs = (await import('pdfjs-dist/legacy/build/pdf.mjs')) as never;
   const page = await readPdfPageVectors(pdfjs, makePdf(parts.join('\n')), 1);
   check('pdf.js reads the drawn paths', page.paths.length > 20, `${page.paths.length} paths`);
@@ -338,8 +380,54 @@ async function main(): Promise<void> {
     check('each copy lands on its spot', !!chairs && truth.every((t) => chairs.instances.some((i) => near(i.x, t.x, 1.5) && near(i.y, t.y, 2))));
     // The curved back is the heavy side: up the page (90°), so they face down.
     check('the chair back is found', chairs?.heavySideDeg !== null && near(chairs?.heavySideDeg ?? 0, 90, 5), String(chairs?.heavySideDeg));
+    // Six tables, two of them turned a quarter, and front of house decks set in an L.
+    const rect = (cx: number, cy: number, w: number, d: number): PdfPath => ({
+      ...line({ x: 0, y: 0 }, { x: 0, y: 0 }),
+      points: [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({ x: x0 + (cx + (i! * w) / 2) * ppf, y: y0 + (cy + (j! * d) / 2) * ppf })),
+      closed: true,
+    });
+    const words = (str: string, x: number, y: number) => ({ str, x: x0 + x * ppf, y: y0 + y * ppf, size: 12, angle: 0, width: 80 });
+    const tables = [[10, 5, 6, 2.5], [18, 5, 6, 2.5], [26, 5, 6, 2.5], [34, 5, 6, 2.5], [70, 6, 2.5005, 5.9995], [75, 6, 2.5005, 5.9995]] as const;
+    const decks = [[44, 12, 8, 6], [52, 12, 8, 6], [60, 12, 8, 6], [68, 12, 8, 6], [44, 18, 8, 6], [52, 18, 8, 6], [60, 18, 8, 6], [68, 18, 8, 6], [84, 54, 8, 6], [92, 54, 8, 6], [93, 47, 6, 8]] as const;
+    const show = analyzePdfFoundation(
+      { ...page, paths: [...paths, ...tables.map(([cx, cy, w, d]) => rect(cx, cy, w, d)), ...decks.map(([cx, cy, w, d]) => rect(cx, cy, w, d))], texts: [words("Stage 32' x 12'", 56, 15), words('Front of House', 86, 55)] as never },
+      { pointsPerFoot: ppf },
+    );
+    const six = show.blocks.find((b) => near(b.width / ppf, 6, 0.1) && near(b.depth / ppf, 2.5, 0.1));
+    check('tables turned a quarter stay with their block', six?.instances.length === 6 && six.instances.filter((i) => near(Math.abs(i.rotation), 90, 1)).length === 2, JSON.stringify(six));
+    const riser = show.stages.filter((st) => st.riser);
+    const area = riser.reduce((sum, st) => sum + (st.width * st.depth) / UNITS_PER_FOOT ** 2, 0);
+    check('decks in an L are two risers, not one box', riser.length === 2 && near(area, 144, 2), JSON.stringify(show.stages));
+    check('a plain stage stays one piece', show.stages.filter((st) => !st.riser).length === 1, JSON.stringify(show.stages));
     const stated = analyzePdfFoundation(page, { pointsPerFoot: 36 });
     check('a stated scale wins', stated.scale.source === 'stated' && near(stated.roomWidth / UNITS_PER_FOOT, 50, 0.5));
+  }
+  // A chair is drawn facing up the page, and each one must end up looking at its table.
+  {
+    const turns = new Map<number, number>();
+    let next = 1;
+    const facings = [0, 90, 180, -90];
+    const api = {
+      placeGear: async () => ({ ok: true, created: [next++] }),
+      batch: async (_kind: string, ids: number[], clockwise: number) => {
+        turns.set(ids[0]!, clockwise);
+        return { ok: true };
+      },
+    };
+    const foundation = {
+      ok: true,
+      room: [],
+      roomWidth: 6000,
+      roomDepth: 6000,
+      dividers: [],
+      tables: [],
+      stages: [],
+      screens: [],
+      items: facings.map((rotation) => ({ kind: 'chair', x: 0, y: 0, width: 200, depth: 200, rotation })),
+    };
+    await buildFoundation(api as never, foundation as never, { items: true, chair: 'Banquet Chair' } as never);
+    const looks = facings.map((_, i) => ((90 - (turns.get(i + 1) ?? 0)) % 360 + 360) % 360);
+    check('chairs from a picture face their table', looks.join() === facings.map((f) => (f + 360) % 360).join(), looks.join());
   }
   check('1/4" = 1\' is 18 points a foot', parseScaleText('1/4" = 1\'') === 18);
   check('3/16" = 1\'-0" reads', parseScaleText('3/16" = 1\'-0"') === 13.5);

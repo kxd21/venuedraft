@@ -15,7 +15,7 @@ import {
   addBucket,
   type AddCategoryId,
 } from './add-categories.js';
-import { IconCheck, IconEdit, IconPlus, IconSearch } from './icons.js';
+import { IconEdit, IconPlus, IconSearch } from './icons.js';
 import { GEAR_GROUPS, gearGroup, type GearGroup } from '../../inventory/groups.js';
 import { MOUNTING_LABELS, mountingOf, mountingRank } from '../../inventory/mounting.js';
 
@@ -56,7 +56,6 @@ interface Props {
   onPlaceStock: (leafId: string) => void;
   armedInventoryId?: string | null;
   armedStockName?: string | null;
-  onStopPlacement: () => void;
   onCreateItem: () => void;
   onManageInventory: () => void;
   units: UnitSystem;
@@ -250,7 +249,6 @@ export function AddPanel({
   onPlaceStock,
   armedInventoryId,
   armedStockName,
-  onStopPlacement,
   onCreateItem,
   onManageInventory,
   units,
@@ -333,11 +331,6 @@ export function AddPanel({
   // Reset pagination when the visible set shrinks for a new filter.
   const shown = filtered.slice(0, visibleCount);
 
-  const armedItem = viewItems.find(
-    (item) =>
-      (item.id != null && item.id === armedInventoryId) ||
-      (item.leafId != null && item.placeName === armedStockName),
-  );
 
   // In a flat search list there is no group heading above the row, so the row names its own group.
   const renderFlatRow = (item: AddPanelItem) => renderRow(item, true);
@@ -411,21 +404,6 @@ export function AddPanel({
 
   return (
     <div className="add-panel">
-      {armedItem && (
-        <div className="add-placement-status" role="status">
-          <span className="add-placement-status-icon" aria-hidden>
-            <IconCheck size={13} />
-          </span>
-          <span className="add-placement-status-copy">
-            <strong>{armedItem.name}</strong>
-            <small>Click the plan to place. Esc stops.</small>
-          </span>
-          <button type="button" onClick={onStopPlacement}>
-            Stop
-          </button>
-        </div>
-      )}
-
       <div className="search inventory-palette-search">
         <IconSearch size={13} />
         <input

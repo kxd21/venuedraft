@@ -20,10 +20,11 @@ import {
   type PageShape,
   type PdfFoundation,
 } from '../../format/pdf-foundation.js';
-import { readPdfPageVectors, type PdfPageVectors, type PdfPoint } from '../../format/pdf-vectors.js';
+import { readPdfPageVectors, type PdfPageVectors, type PdfPoint, type PdfTextRun } from '../../format/pdf-vectors.js';
 import { parseScaleText, type PdfBlock } from '../../format/pdf-symbols.js';
 import { pickRasterRoom, type PixelPoint, type RasterRoomResult } from '../../format/raster-room.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../../format/units.js';
+import { markedPage } from './pdf-marked-page.js';
 import { filterSeatingAssets, pickPreferredSeatingName, PREFERRED_SEATING_CHAIRS } from './seating-options.js';
 
 /** Longest edge of the picture the room is picked from, pixels. */
@@ -195,6 +196,7 @@ export interface BuildTarget {
     stairs?: Array<'front' | 'back' | 'left' | 'right'>,
   ): Promise<Reply>;
   batch(kind: 'rotate', ids: number[], a?: number): Promise<Reply>;
+  relabel?(nodeId: number, text: string): Promise<Reply>;
 }
 
 export interface BuildChoices {
@@ -345,8 +347,8 @@ export async function buildFoundation(
       if (!reply.ok) continue;
       placed++;
       const id = reply.created?.[0];
-      // Chairs are drawn facing down the sheet (−y); tables lie along x.
-      const turn = item.kind === 'chair' ? item.rotation + 90 : item.rotation;
+      // Chairs are drawn facing up the sheet (+y); tables lie along x.
+      const turn = item.kind === 'chair' ? item.rotation - 90 : item.rotation;
       const normal = ((Math.round(turn) % 360) + 360) % 360;
       // The drawing's angles are counterclockwise; batch turns clockwise.
       if (id != null && normal !== 0) keep(await api.batch('rotate', [id], -normal));
@@ -384,7 +386,16 @@ export async function buildFoundation(
       if (!quarter && !square && reply.created?.length) {
         for (const id of reply.created) keep(await api.batch('rotate', [id], -turn));
       }
-      notes.push(`Stage ${feetText(stage.width)} × ${feetText(stage.depth)}${stage.label ? ` (${stage.label})` : ''}.`);
+      const deck = reply.created?.[0];
+      if (stage.riser && deck != null && api.relabel) {
+        const across = (units: number) => `${Math.round(units / UNITS_PER_FOOT)}'`;
+        keep(await api.relabel(deck, `${stage.riser} ${across(width)} x ${across(depth)} x 24"`));
+      }
+      notes.push(
+        stage.riser
+          ? `${stage.riser} ${feetText(stage.width)} × ${feetText(stage.depth)}: not labeled as the stage, height guessed at 24 in; check it.`
+          : `Stage ${feetText(stage.width)} × ${feetText(stage.depth)}${stage.label ? ` (${stage.label})` : ''}, 24 in high unless you change it.`,
+      );
     }
   }
 
@@ -476,6 +487,22 @@ function chairLike(b: PdfBlock, k: number): boolean {
   return b.heavySideDeg !== null && w >= 13 && d >= 13 && w <= 32 && d <= 32;
 }
 
+/** Said to be a chair only where chairs are: a few small blocks beside hundreds of chairs are lights or speakers. */
+function saidChair(b: PdfBlock, all: PdfBlock[], k: number): boolean {
+  const most = Math.max(...all.filter((o) => chairLike(o, k)).map((o) => o.instances.length));
+  return chairLike(b, k) && (b.instances.length >= 8 && b.instances.length >= most * 0.02 || b.instances.length === most);
+}
+
+/** Not the tripod feet and knobs inside a bigger symbol. */
+const SMALLEST_FT = 0.5;
+const worthListing = (b: PdfBlock, k: number): boolean => (Math.max(b.width, b.depth) * k) / UNITS_PER_FOOT >= SMALLEST_FT;
+
+/** Gear people sit on, which turns to face away from its back. */
+const SEAT_NAME = /\b(chairs?|chiavari|stools?|sofas?|seats?|recliners?)\b/i;
+
+/** Copies listed one by one up to here; past it the first is enough. */
+const LIST_COPIES = 40;
+
 /**
  * Where every copy of the blocks lands, the way place_items takes them: centre
  * in feet from the room's top-left corner on screen, rotationDeg clockwise.
@@ -484,13 +511,13 @@ function chairLike(b: PdfBlock, k: number): boolean {
  */
 export function blockPlacements(
   f: PdfFoundation,
-  picks: Array<{ id: string; name: string; rotationOffsetDeg?: number }>,
+  picks: Array<{ id: string; name: string; rotationOffsetDeg?: number; elevationFt?: number }>,
   shift: { xFt?: number; yFt?: number } = {},
-): { items: Array<{ name: string; xFt: number; yFt: number; rotationDeg: number }>; unknown: string[] } {
+): { items: Array<{ name: string; xFt: number; yFt: number; rotationDeg: number; elevationFt?: number }>; unknown: string[] } {
   const k = f.scale.unitsPerPoint;
   const left = -f.roomWidth / 2;
   const top = f.roomDepth / 2;
-  const items: Array<{ name: string; xFt: number; yFt: number; rotationDeg: number }> = [];
+  const items: Array<{ name: string; xFt: number; yFt: number; rotationDeg: number; elevationFt?: number }> = [];
   const unknown: string[] = [];
   for (const pick of picks) {
     const block = f.blocks.find((b) => b.id.toLowerCase() === String(pick.id).toLowerCase());
@@ -498,7 +525,7 @@ export function blockPlacements(
       unknown.push(String(pick.id));
       continue;
     }
-    const base = (chairLike(block, k) ? -90 - (block.heavySideDeg ?? 0) : 0) + (pick.rotationOffsetDeg ?? 0);
+    const base = (chairLike(block, k) && SEAT_NAME.test(pick.name) ? -90 - (block.heavySideDeg ?? 0) : 0) + (pick.rotationOffsetDeg ?? 0);
     for (const i of block.instances) {
       const x = (i.x - f.anchor.x) * k;
       const y = (i.y - f.anchor.y) * k;
@@ -507,20 +534,43 @@ export function blockPlacements(
         xFt: Math.round(((x - left) / UNITS_PER_FOOT + (shift.xFt ?? 0)) * 100) / 100,
         yFt: Math.round(((top - y) / UNITS_PER_FOOT + (shift.yFt ?? 0)) * 100) / 100,
         rotationDeg: turn(base - i.rotation),
+        ...(typeof pick.elevationFt === 'number' && pick.elevationFt > 0 ? { elevationFt: pick.elevationFt } : {}),
       });
     }
   }
   return { items, unknown };
 }
 
+/** Words written on the drawing in or beside the room, with where: they name what is drawn there. */
+function pageLabels(
+  f: PdfFoundation,
+  texts: PdfTextRun[],
+  onPage: (p: { x: number; y: number }) => { xFt: number; yFt: number },
+): Array<{ text: string; xFt: number; yFt: number }> {
+  const [wide, deep] = [feet(f.roomWidth), feet(f.roomDepth)];
+  const out: Array<{ text: string; xFt: number; yFt: number }> = [];
+  for (const t of texts) {
+    const text = t.str.trim();
+    // Not dimensions, chair numbers or stray letters.
+    if (text.length < 2 || !/[a-z]{2}/i.test(text)) continue;
+    const spot = onPage(t);
+    if (spot.xFt < -5 || spot.yFt < -5 || spot.xFt > wide + 5 || spot.yFt > deep + 5) continue;
+    if (out.some((o) => o.text === text && Math.hypot(o.xFt - spot.xFt, o.yFt - spot.yFt) < 1)) continue;
+    out.push({ text: text.slice(0, 80), ...spot });
+  }
+  return out.slice(0, 80);
+}
+
 /**
  * The foundation as an assistant reads plans: feet from the room's top-left
  * corner on screen, x right, y down (see main/agent-tools.ts).
  */
-export function foundationForAssistant(f: PdfFoundation, pageCount: number, picture: boolean) {
+export function foundationForAssistant(f: PdfFoundation, pageCount: number, picture: boolean, texts: PdfTextRun[] = []) {
   const left = -f.roomWidth / 2;
   const top = f.roomDepth / 2;
   const at = (p: { x: number; y: number }) => ({ xFt: feet(p.x - left), yFt: feet(top - p.y) });
+  const onPage = (p: { x: number; y: number }) =>
+    at({ x: (p.x - f.anchor.x) * f.scale.unitsPerPoint, y: (p.y - f.anchor.y) * f.scale.unitsPerPoint });
   return {
     pageCount,
     page: picture ? 'picture (no drawn lines): give roomPoints and roomWidthFt' : 'drawn lines',
@@ -547,11 +597,12 @@ export function foundationForAssistant(f: PdfFoundation, pageCount: number, pict
       depthFt: feet(st.depth),
       rotationDeg: Math.round(st.rotation),
       label: st.label,
+      riser: st.riser,
     })),
     screens: f.screens.map((sc) => ({ ...at(sc), label: sc.label, rotationDeg: Math.round(sc.rotation) })),
     repeatedBlocks:
       f.room && f.scale.unitsPerPoint
-        ? f.blocks.slice(0, 25).map((b) => {
+        ? f.blocks.filter((b) => worthListing(b, f.scale.unitsPerPoint)).slice(0, 25).map((b) => {
             const k = f.scale.unitsPerPoint;
             const turns: Record<string, number> = {};
             for (const i of b.instances) {
@@ -564,15 +615,19 @@ export function foundationForAssistant(f: PdfFoundation, pageCount: number, pict
               copies: b.instances.length,
               widthFt: feet(b.width * k),
               depthFt: feet(b.depth * k),
-              looksLike: chairLike(b, k) ? 'chair' : undefined,
+              looksLike: saidChair(b, f.blocks, k) ? 'chair' : undefined,
               turnsDeg: turns,
-              firstAt: at({ x: (first.x - f.anchor.x) * k, y: (first.y - f.anchor.y) * k }),
+              // [xFt, yFt] of each copy: a row along one line is a truss, a ring is a table.
+              ...(b.instances.length <= LIST_COPIES
+                ? { at: b.instances.map((i) => onPage(i)).map((p) => [p.xFt, p.yFt]) }
+                : { firstAt: onPage(first) }),
             };
           })
         : [],
     repeatedBlocksHint: f.blocks.length
-      ? 'Repeated symbols on the drawing (chairs, gear). place_pdf_blocks puts a library item on every copy of a block in one call.'
+      ? 'Repeated symbols on the drawing (chairs, gear). place_pdf_blocks puts a library item on every copy of a block in one call; give flown gear its elevationFt.'
       : undefined,
+    labels: f.room && f.scale.unitsPerPoint ? pageLabels(f, texts, onPage) : [],
     coordinates: 'feet from the room’s top-left corner on screen; x right, y down',
   };
 }
@@ -581,7 +636,7 @@ export function foundationForAssistant(f: PdfFoundation, pageCount: number, pict
 export async function runPdfAgentRequest(
   request: PdfAgentRequest,
   api: BuildTarget & { inventoryList(query: string, department: string | null): Promise<{ items?: unknown[] }> },
-): Promise<{ ok: boolean; reason?: string; result?: unknown; doc?: unknown; newPlan?: boolean }> {
+): Promise<{ ok: boolean; reason?: string; result?: unknown; doc?: unknown; newPlan?: boolean; imagePng?: string }> {
   const args = request.args ?? {};
   const pageNumber = typeof args.page === 'number' && args.page >= 1 ? Math.floor(args.page) : 1;
   const rendered = await renderPdfPage(request.bytes, pageNumber);
@@ -603,14 +658,19 @@ export async function runPdfAgentRequest(
     knownRoomWidth: widthFt ? widthFt * UNITS_PER_FOOT : undefined,
     pointsPerFoot,
   });
-  const summary = foundationForAssistant(analysis.foundation, rendered.pageCount, analysis.picture);
-  if (request.tool === 'read_pdf_plan') return { ok: true, result: summary };
+  const summary = foundationForAssistant(analysis.foundation, rendered.pageCount, analysis.picture, vectors.texts);
+  if (request.tool === 'read_pdf_plan') {
+    const imagePng = args.picture === false
+      ? null
+      : markedPage(analysis.foundation, rendered, analysis.foundation.blocks.filter((b) => worthListing(b, analysis.foundation.scale.unitsPerPoint)).slice(0, 25));
+    return { ok: true, result: summary, ...(imagePng ? { imagePng } : {}) };
+  }
   if (request.tool === 'pdf_block_positions') {
     const f = analysis.foundation;
     if (!f.room || !f.scale.unitsPerPoint) {
       return { ok: false, reason: f.reason ?? 'the room or its scale was not found; give scale, or roomPoints and roomWidthFt' };
     }
-    const picks = Array.isArray(args.blocks) ? (args.blocks as Array<{ id: string; name: string; rotationOffsetDeg?: number }>) : [];
+    const picks = Array.isArray(args.blocks) ? (args.blocks as Array<{ id: string; name: string; rotationOffsetDeg?: number; elevationFt?: number }>) : [];
     const placed = blockPlacements(f, picks, {
       xFt: typeof args.offsetXFt === 'number' ? args.offsetXFt : 0,
       yFt: typeof args.offsetYFt === 'number' ? args.offsetYFt : 0,

@@ -37,7 +37,7 @@ export default function SheetHeader({
   trailing,
 }: Props) {
   return (
-    <header className="sheet-header">
+    <div className="sheet-header">
       {mark != null ? (
         <span className="sheet-header-mark" aria-hidden>
           {mark}
@@ -61,6 +61,6 @@ export default function SheetHeader({
           <IconClose size={14} />
         </button>
       ) : null}
-    </header>
+    </div>
   );
 }

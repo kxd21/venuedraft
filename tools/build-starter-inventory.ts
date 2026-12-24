@@ -649,8 +649,14 @@ console.log(
 // Re-attach them after every rebuild so Create → Door / Place gear keep real
 // swing marks instead of falling back to boxes.
 if (existsSync(assetDir)) {
-  const pack = readdirSync(assetDir).find((name) => /card-party-symbols-.*\.rv4$/i.test(name));
-  if (pack) {
+  // Named by content hash like every other asset, or the app drops it on load.
+  // It is the only .rv4 here; the shape libraries are .stk, .add and .lib.
+  const pack = readdirSync(assetDir).find((name) => /^[0-9a-f]{64}\.rv4$/i.test(name));
+  if (!pack) {
+    console.error('the door symbol file is missing from inventory-assets');
+    process.exit(1);
+  }
+  {
     // Run tsx through this same Node rather than `npx`: on Windows `npx` is a
     // .cmd shim that execFileSync cannot spawn without a shell (ENOENT), which
     // stopped every Windows package build here.

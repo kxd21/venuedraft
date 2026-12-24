@@ -9,8 +9,10 @@
  */
 
 import { gearModel, moverLook, type GearModel, type ModelLook } from '../gear-models.js';
+import { showGear } from '../../../gear/show-gear.js';
 import { FT, IN, Kit } from './kit.js';
-import { lensRings, moverHead, moverHeight } from './models3d-shape.js';
+import { buildShowGear } from './show-gear3d.js';
+import { CAM_COLORS, DISTRO, lensRings, moverHead, moverHeight } from './models3d-shape.js';
 
 const DEG = Math.PI / 180;
 
@@ -27,6 +29,11 @@ export interface ModelInput {
 
 /** Builds the named model's look. Returns false when the name has no look of its own. */
 export function buildModel(k: Kit, input: ModelInput): boolean {
+  const shown = showGear(input.name);
+  if (shown) {
+    buildShowGear(k, shown, input.w, input.d);
+    return true;
+  }
   const model = gearModel(input.name);
   const look = model?.look ?? (input.kind === 'moving-light' ? moverLook(input.name) : null);
   if (!look) return false;
@@ -46,6 +53,9 @@ export function buildModel(k: Kit, input: ModelInput): boolean {
     case 'sub-compact':
       subCompact(k, w, d, model!.h * IN);
       return true;
+    case 'monitor-compact':
+      monitorCompact(k, w, d, model!.h * IN);
+      return true;
     case 'batten-cells':
       battenCells(k, w, d, model!);
       return true;
@@ -58,6 +68,9 @@ export function buildModel(k: Kit, input: ModelInput): boolean {
       return true;
     case 'camera-ptz':
       ptzCamera(k, w, d, input.name, !!input.mounted);
+      return true;
+    case 'power-distro':
+      powerDistro(k, w, d, model!.h * IN);
       return true;
   }
   return false;
@@ -128,6 +141,19 @@ function subCompact(k: Kit, w: number, d: number, h: number): void {
     k.box(0.03, 0.012, d * 0.7, { at: [w * 0.3, h, 0], mat: 'metal:#3a3a3a', r: 0.003 }); // coupling bar
   });
   k.cyl(0.025, 0.012, { at: [0, h, 0], mat: 'metal:#3a3a3a' }); // 35 mm pole cup
+}
+
+/** Small active monitor (B205D class), on its rubber feet. */
+function monitorCompact(k: Kit, w: number, d: number, h: number): void {
+  k.box(w, h, d, { mat: 'satin:#1c1d1f', r: 0.02 });
+  const woofer = Math.min(w * 0.28, h * 0.4);
+  k.group({ at: [-w * 0.14, h / 2, d / 2], rot: [90, 0, 0] }, (k) => {
+    k.cyl(woofer, 0.004, { mat: 'metal:#3a3c3f' });
+    k.cyl(woofer * 0.9, 0.006, { mat: 'matte:#101113' });
+    k.cyl(woofer * 0.35, 0.009, { mat: 'satin:#26282b' });
+  });
+  k.box(w * 0.22, h * 0.35, 0.005, { at: [w * 0.33, h * 0.5, d / 2], mat: 'matte:#0d0e0f', r: 0.002 }); // horn
+  for (const y of [0.15, 0.25, 0.35]) k.group({ at: [w * 0.33, h * y, d / 2], rot: [90, 0, 0] }, (k) => k.cyl(0.006, 0.01, { mat: 'metal:silver' }));
 }
 
 /** LED batten (Color Force class) tilted up on end trunnions with floor feet; square cells along the face. */
@@ -298,5 +324,91 @@ function ptzCamera(k: Kit, w: number, d: number, name: string, mounted: boolean)
       k.cyl(0.03, 0.003, { at: [0, 0.012, 0], mat: 'glass:#9fc1e8' });
     });
     k.box(0.02, 0.008, 0.01, { at: [0, 0.21, 0.05], mat: 'glow:#ff3030' });
+  });
+}
+
+/**
+ * Rolling 400A distro in a road case with its doors off. Front: meter and main
+ * breaker, branch breakers, duplex Edison, L21-30, then two rows of six-circuit
+ * multipins. Back: five cam-lock inlets and five feed-throughs in phase colors.
+ */
+function powerDistro(k: Kit, w: number, d: number, h: number): void {
+  const wheel = DISTRO.caster * IN;
+  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+    const x = sx * (w / 2 - 0.08);
+    const z = sz * (d / 2 - 0.08);
+    k.box(0.09, 0.01, 0.09, { at: [x, wheel - 0.01, z], mat: 'metal:silver', r: 0 });
+    k.group({ at: [x - 0.018, wheel * 0.45, z], rot: [0, 0, -90] }, (k) => k.cyl(wheel * 0.45, 0.036, { mat: 'rubber:#222' }));
+  }
+  const body = h - wheel;
+  k.box(w - 0.012, body - 0.006, d - 0.012, { at: [0, wheel, 0], mat: 'satin:#1b1c1e', r: 0.006 });
+  // Aluminum edging on all twelve edges, steel ball corners.
+  const e = 0.024;
+  for (const sy of [0, 1]) {
+    const y = wheel + sy * (body - e);
+    for (const s of [1, -1]) {
+      k.box(w, e, e, { at: [0, y, s * (d - e) / 2], mat: 'metal:aluminium', r: 0.003 });
+      k.box(e, e, d, { at: [s * (w - e) / 2, y, 0], mat: 'metal:aluminium', r: 0.003 });
+      for (const t of [1, -1]) k.sphere(0.024, { at: [s * (w / 2 - 0.014), y - 0.012, t * (d / 2 - 0.014)], mat: 'metal:silver' });
+    }
+  }
+  for (const sx of [1, -1]) for (const sz of [1, -1]) k.box(e, body, e, { at: [sx * (w - e) / 2, wheel, sz * (d - e) / 2], mat: 'metal:aluminium', r: 0.003 });
+  // Recessed spring handle on each side.
+  k.mirrorX((k) => {
+    k.box(0.004, 0.13, 0.18, { at: [w / 2 - 0.005, wheel + body * 0.55, 0], mat: 'metal:silver', r: 0 });
+    k.box(0.004, 0.1, 0.15, { at: [w / 2 - 0.003, wheel + body * 0.55 + 0.015, 0], mat: 'matte:ink', r: 0 });
+    k.box(0.016, 0.02, 0.11, { at: [w / 2, wheel + body * 0.55 + 0.055, 0], mat: 'rubber:#111', r: 0.006 });
+  });
+
+  const pw = Math.min(DISTRO.panelW * IN, w - 0.06);
+  const u = pw / DISTRO.panelW; // one panel inch across
+  const y0 = wheel + 1.5 * IN;
+  const v = (body - 3 * IN) / DISTRO.panelH; // one panel inch up
+  const face = (k: Kit, plates: ReadonlyArray<readonly [number, number]>): void => {
+    k.box(pw + 0.012, DISTRO.panelH * v, 0.004, { mat: 'matte:ink', r: 0 });
+    for (const [a, b] of plates) k.box(pw, (b - a) * v - 0.003, 0.004, { at: [0, a * v, 0.003], mat: 'satin:#4a4e54', r: 0 });
+  };
+  /** Round connector standing out of the panel at (x, y) panel inches. */
+  const plug = (k: Kit, x: number, y: number, r: number, out: number, mat: string, inner: string): void => {
+    k.group({ at: [x * u, y * v, 0.005], rot: [90, 0, 0] }, (k) => {
+      k.cyl(r * u, out, { mat });
+      k.cyl(r * u * 0.72, 0.002, { at: [0, out, 0], mat: inner });
+    });
+  };
+
+  k.group({ at: [0, y0, d / 2 - 0.004] }, (k) => {
+    face(k, DISTRO.front);
+    // Meter, phase lights and the 400A main.
+    k.box(4.2 * u, 1.8 * v, 0.004, { at: [-6 * u, 29.6 * v, 0.006], mat: 'matte:#0a0a0a', r: 0 });
+    k.array(3, [1.2 * u, 0, 0], (k) => k.box(0.8 * u, 0.9 * v, 0.002, { at: [-6 * u, 30.05 * v, 0.009], mat: 'glow:#ff3b30', r: 0 }));
+    k.array(3, [1.1 * u, 0, 0], (k) => k.sphere(0.35 * u, { at: [-1.2 * u, 30.15 * v, 0.006], squash: 0.6, mat: 'glow:#ffb347' }));
+    k.box(5.4 * u, 3 * v, 0.02, { at: [5.4 * u, 29 * v, 0.014], mat: 'satin:#111', r: 0.003 });
+    k.box(1.2 * u, 1.2 * v, 0.03, { at: [5.4 * u, 30.2 * v, 0.03], mat: 'satin:#c8322b', r: 0.003 });
+    // Branch breakers.
+    for (const y of DISTRO.breakerY) {
+      for (let i = 0; i < DISTRO.breakersPerRow; i++) {
+        const x = DISTRO.breakerX(i);
+        k.box(0.72 * u, 1.9 * v, 0.008, { at: [x * u, (y - 0.95) * v, 0.007], mat: 'satin:#121314', r: 0 });
+        k.box(0.34 * u, 0.6 * v, 0.008, { at: [x * u, y * v, 0.014], mat: 'satin:#e8e8e4', r: 0 });
+      }
+    }
+    // Duplex Edison.
+    for (const x of DISTRO.six) {
+      k.box(1.7 * u, 2.7 * v, 0.004, { at: [x * u, (DISTRO.duplexY - 1.35) * v, 0.007], mat: 'satin:#e8e8e4', r: 0 });
+      for (const dy of [-0.62, 0.62]) for (const dx of [-0.25, 0.25]) k.box(0.12 * u, 0.45 * v, 0.002, { at: [(x + dx) * u, (DISTRO.duplexY + dy - 0.22) * v, 0.0095], mat: 'matte:ink', r: 0 });
+    }
+    for (const x of DISTRO.six) plug(k, x, DISTRO.twistY, 1.2, 0.02, 'satin:#1b1c1e', 'satin:#9a9da2');
+    // Six-circuit multipins: 120V over 208V, told apart by their collars.
+    DISTRO.multipinY.forEach((y, row) => {
+      for (const x of DISTRO.eight) plug(k, x, y, 0.95, 0.028, row ? 'metal:#8d6a2f' : 'metal:silver', 'matte:ink');
+    });
+  });
+
+  k.group({ at: [0, y0, -(d / 2 - 0.004)], ry: 180 }, (k) => {
+    face(k, DISTRO.back);
+    k.array(6, [0, 1.1 * v, 0], (k) => k.box(12 * u, 0.35 * v, 0.002, { at: [0, 25 * v, 0.006], mat: 'matte:ink', r: 0 })); // vents
+    CAM_COLORS.forEach((c, i) => {
+      for (const y of DISTRO.camY) plug(k, DISTRO.five[i]!, y, 1.15, 0.045, `satin:${c}`, 'metal:#a8874a');
+    });
   });
 }

@@ -48,6 +48,14 @@ const smallFold = inventory.items.find((i) => /6' x 8'/.test(i.name))!;
 bottle.timesSeen = 99;
 smallFold.timesSeen = 50;
 
+// A pull sheet's "400A Power Distro" is the library's "400A Power Distribution", not the 200A one or a box.
+{
+  const power = emptyInventory();
+  mergeItems(power, [{ name: '200A Power Distro' }, { name: '400A Power Distribution' }]);
+  const hit = resolveInventoryQuery(power, '400A Power Distro');
+  check('400A Power Distro finds the 400A rack', hit.status === 'unique' && hit.item.name === '400A Power Distribution', hit.status);
+}
+
 const mixer = resolveInventoryQuery(inventory, 'Mixer');
 check('Mixer resolves exact', mixer.status === 'exact' && mixer.item.name === 'Mixer', mixer.status);
 check(

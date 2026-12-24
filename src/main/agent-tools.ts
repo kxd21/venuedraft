@@ -11,12 +11,13 @@
  * short, plain results back that a model can reason about.
  */
 
+import { suggestQuickStartForGuests } from '../format/quick-start.js';
 import { loupedeckLayout } from '../shell/loupedeck-layout.js';
 import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import { UNITS_PER_FOOT, type RVNode } from '../format/rv.js';
-import { HD_PANEL, PANEL_TYPES, panelsForPixels, parsePixels, type LedWingRequest } from '../format/led.js';
+import { arcChord, arcLengthFor, HD_PANEL, PANEL_TYPES, panelSpec, panelsForPixels, parsePixels, type LedWingRequest } from '../format/led.js';
 import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
@@ -35,30 +36,34 @@ import {
 } from '../format/projection.js';
 import { PROJECTORS } from '../format/projector-lenses.js';
 import { findSavedView, parseSavedViews } from '../format/saved-views.js';
+import { seatIssue } from '../format/readiness.js';
 import { classifyFurnitureName, countFurniture } from '../renderer/src/furniture-counts.js';
 import { readRoom } from '../renderer/src/gear3d/placement.js';
 import { showHealth } from '../renderer/src/gear3d/show-health.js';
 import { findBackwardDrawings, findDuplicateItems } from '../format/fix-show.js';
 import { ITEM_SOURCES, SCHEDULE_FIELDS, SOURCE_FIELD, type ItemSource, type ScheduleEntry } from '../format/schedule.js';
-import { planPerimeter, SIDES, type Side } from '../format/perimeter.js';
+import { mainWallOf, planPerimeter, SIDES, type Side } from '../format/perimeter.js';
 import { cleanSets, isInSet, neverTogether, setNames } from '../format/sets.js';
 import { focalPxToLens, meetSightLines, mirrorSightLine, photoPointHeight, photoPointToPlan, projectPoint, sightLine, solvePhoto, type PhotoMark, type SightLine } from '../format/photo-match.js';
 import { coverHalfTan, photoSvg, type PhotoLayers, type PlanBox } from './photo-overlay.js';
 import { buildStableSchedule, setItemSources } from './schedule-metadata.js';
-import { toCsv, type GearItem, type GearList } from '../gear/model.js';
-import { GENERIC_ROW_WORDS, isModelToken, KIND_WORDS, matchScore, searchTokens } from '../gear/match.js';
-import { compactReconcile, type ReconcileReport } from '../gear/reconcile.js';
+import { toCsv, walkItems, type GearItem, type GearList } from '../gear/model.js';
+import { compareNames, GENERIC_ROW_WORDS, isModelToken, matchScore, searchTokens } from '../gear/match.js';
+import { sameGear } from '../gear/same-gear.js';
+import { drawnFromAbove } from '../inventory/match.js';
+import { compactReconcile, notWorthDrawing, pullRows, type ReconcileReport } from '../gear/reconcile.js';
 import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
 import { floorMembership, placedItems, planCeiling } from './plan-model.js';
 import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
 import { kindForWords } from '../inventory/classify.js';
-import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
+import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type Conflict, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import type { FloorsInfo } from '../format/floors.js';
+import { showGear } from '../gear/show-gear.js';
 import { gearModel } from '../renderer/src/gear-models.js';
 import { PHONE_LENS_MM, STANDING_EYE_FT, describePose, lensFovDeg, photoCameraPose, type PhotoLook } from '../renderer/src/photo-camera.js';
 
@@ -119,6 +124,10 @@ export interface AgentHostContext {
   /** Any picture as a smaller JPEG data URL. */
   shrinkPicture?(png: Buffer, maxPx: number): { href: string; width: number; height: number };
   /** The open gear list document (Gear tab), or null. */
+  /** What was lost because the file beside the plan is missing or older than it (heights, aims). */
+  sidecarWarning?(): string | null;
+  /** Undo steps the assistant's last calls take, or why that cannot be said. */
+  callSteps?(calls: number): { steps: number; tools: string[] } | { reason: string };
   gearState?(): { path?: string; dirty: boolean; lists: GearList[] } | null;
   /** Objects that travel with this one (stage and its stairs, stacks). */
   linked?(id: number): number[];
@@ -132,6 +141,8 @@ interface EditReply {
   note?: string;
   text?: string;
   method?: string;
+  drawnAs?: string;
+  standIn?: boolean;
   warnings?: string[];
   buildList?: unknown;
   path?: string;
@@ -161,6 +172,27 @@ function frameOf(session: Session | null): Frame {
     widthFt: unitsToFeet(extent.maxX - extent.minX),
     depthFt: unitsToFeet(extent.maxY - extent.minY),
   };
+}
+
+const hundredths = (feet: number) => Math.round(feet * 100) / 100;
+
+/** A clash as assistants read plans: feet from the room's top-left corner, never the file's own units. */
+const clashInFeet = (frame: Frame) => ({ x, y, sitOn, ...clash }: Conflict) => ({
+  ...clash,
+  xFt: hundredths(unitsToFeet(x - frame.originX)),
+  yFt: hundredths(unitsToFeet(frame.originY - y)),
+  ...(sitOn ? { sitOn: { id: sitOn.id, name: sitOn.name, onName: sitOn.onName, heightFt: hundredths(unitsToFeet(sitOn.heightUnits)) } } : {}),
+});
+
+/** Where a side of the room really is, feet. Null when no wall runs along that side. */
+function roomSide(session: Session, frame: Frame, side: Side): { at: number; from: number; to: number } | null {
+  const walls = readRoom(session.scene).walls.map((w) => ({
+    x1: unitsToFeet(w.x0 - frame.originX),
+    y1: unitsToFeet(frame.originY - w.y0),
+    x2: unitsToFeet(w.x1 - frame.originX),
+    y2: unitsToFeet(frame.originY - w.y1),
+  }));
+  return mainWallOf(walls, side, { widthFt: frame.widthFt ?? 0, depthFt: frame.depthFt ?? 0 });
 }
 
 /** Files match_photo accepts (HEIC gets a reason of its own). */
@@ -486,6 +518,8 @@ function detailObject(
   // Named gear drawn as its real fixture in Front/Side and 3D (gear-models.ts).
   const model = typeof out.name === 'string' ? gearModel(out.name) : null;
   if (model) out.model3d = { id: model.id, look: model.look, specIn: { w: +model.w.toFixed(1), d: +model.d.toFixed(1), h: +model.h.toFixed(1) } };
+  const shown = typeof out.name === 'string' ? showGear(out.name) : null;
+  if (shown) out.model3d = { id: shown.id, look: shown.id, specIn: { w: shown.w, d: shown.d, h: shown.h } };
   const partners = linked?.(id).filter((other) => other !== id) ?? [];
   if (partners.length) out.linkedWith = partners;
   const item = joints?.get(id);
@@ -903,6 +937,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
     'copy_objects',
     'new_plan',
     'open_plan',
+    'rename_plan',
     'calculate_projection',
     'export_plan',
     'list_recent_plans',
@@ -960,6 +995,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const before = await ui('view.set', {});
             await ui('view.set', { mode: args.view });
             // Elevations draw at once; 3D builds its scene and eases the camera.
+            // 3D opens where the person was working. A picture for you shows the
+            // whole room, and leaves their spot on the plan as it was.
+            if (args.view === '3d' && before.mode !== '3d') {
+              await pause(300);
+              await ui('view.camera', { camera: 'fit', peek: true });
+            }
             await pause(args.view === '3d' ? 1500 : 600);
             const png = await ctx.capturePng();
             if (args.keepView !== true && before.mode && before.mode !== args.view) await ui('view.set', { mode: before.mode });
@@ -1099,7 +1140,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 look: { turnDeg: camera.turnDeg, tiltDeg: camera.tiltDeg },
                 fovDeg: (2 * Math.atan(halfTan) * 180) / Math.PI,
               });
-              await ui('view.camera', { pose, now: true });
+              await ui('view.camera', { pose, now: true, peek: before.mode !== '3d' });
               await pause(300);
               const shot = await ui('seat.export', { what: 'picture' });
               layers.render = { ...ctx.shrinkPicture(Buffer.from(String(shot.base64 ?? ''), 'base64'), 1600), halfTan };
@@ -1310,16 +1351,14 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               const inventory = (session.scene as { inventory?: Array<{ name: string; count?: number; category?: string }> })
                 .inventory ?? [];
               const { chairs, tables } = countFurniture(inventory);
-              const brief = (await ctx.invoke('plan:show-brief').catch(() => null)) as {
-                brief?: { targetAttendance?: number };
-              } | null;
+              const brief = await showBrief(ctx);
               return {
                 ok: true,
                 result: {
                   kind: 'seating',
                   chairs,
                   tables,
-                  targetAttendance: brief?.brief?.targetAttendance,
+                  targetAttendance: brief?.targetAttendance,
                   byName: inventory
                     .filter((row) => row.category === 'chair' || row.category === 'table' || classifyFurnitureName(row.name) !== 'gear')
                     .map((row) => ({ name: row.name, count: row.count ?? 1 })),
@@ -1591,7 +1630,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             ok: true,
             result: {
               checked: focus ? focus.size : items.length,
-              clashes: report.conflicts.slice(0, limit).map((c) => ({ ...c })),
+              clashes: report.conflicts.slice(0, limit).map(clashInFeet(frameOf(session))),
               moreClashes: report.conflicts.length > limit ? report.conflicts.length - limit : undefined,
               loadProblems: problems.slice(0, limit),
               loadsOk: report.loads.filter((l) => l.status === 'ok').map((l) => ({ id: l.id, name: l.name, note: l.note })),
@@ -1930,7 +1969,24 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             case 'import': {
               if (!ctx.allowFile) throw new Error('opening files needs the VenueDraft app');
               const path = ctx.allowFile(String(args.path ?? ''), args.action === 'open' ? ['.json'] : ['.pdf']);
-              return show((await ctx.invoke(args.action === 'open' ? 'gear:open-path' : 'gear:import-path', path)) as never);
+              const opened = await show((await ctx.invoke(args.action === 'open' ? 'gear:open-path' : 'gear:import-path', path)) as never);
+              if (!opened.ok) return opened;
+              // A real pull sheet is hundreds of rows: say what is in it, not all of it.
+              const read = state();
+              return {
+                ok: true,
+                result: {
+                  ok: true,
+                  open: true,
+                  path: read?.path,
+                  lists: (read?.lists ?? []).map((list, i) => ({
+                    listIndex: i,
+                    title: list.title,
+                    departments: list.departments.map((d) => ({ id: d.id, name: d.name, rows: walkItems({ ...list, departments: [d] }).length })),
+                  })),
+                  next: 'match gives the short list of gear to draw; status gives every row with its id',
+                },
+              };
             }
             case 'restore':
               return show((await ctx.invoke('gear:restore-last')) as never);
@@ -1972,63 +2028,52 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 items?: Array<{ name: string; department?: string; category?: string; view?: string; width?: number; height?: number }>;
               };
               const library = (inventory?.items ?? [])
-                .filter((item) => !item.view || item.view === 'plan' || item.view === 'top')
-                .map((item) => ({ item, tokens: searchTokens(`${item.name} ${item.category ?? ''}`) }));
-              const flat: Array<{ department: string; item: GearItem }> = [];
-              const walk = (department: string, items: GearItem[]) => {
-                for (const item of items) {
-                  flat.push({ department, item });
-                  walk(department, item.children);
-                }
-              };
-              for (const d of list.departments) walk(d.name, d.items);
-              // A model number ("SB15m", "ULXD2", "PXL") says more than "speaker".
-              // Not "4k", "1080p", "60hz", "12ru" or "nl4": those are specs any number of products share.
-              const isModel = isModelToken;
-              const weight = (t: string) => (isModel(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
+                .filter(drawnFromAbove)
+                .map((item) => ({ ...item, tokens: searchTokens(`${item.name} ${item.category ?? ''}`) }));
+              // Rows the plan never draws (cable, cases, drape hardware) are only
+              // counted: on a real pull sheet they are most of it.
               const matched: unknown[] = [];
               const unsure: unknown[] = [];
               const missing: unknown[] = [];
-              for (const { department, item } of flat) {
-                const words = searchTokens(item.description);
-                if (!words.length) continue;
-                const total = words.reduce((sum, w) => sum + weight(w), 0);
-                const scored = library
-                  .map(({ item: lib, tokens }) => {
-                    let hit = 0;
-                    for (const w of words) if (matchScore([w], tokens) > 0) hit += weight(w);
-                    return { lib, share: hit / total, model: words.some((w) => isModel(w) && matchScore([w], tokens) > 0) };
-                  })
-                  .filter((r) => r.share > 0)
-                  .sort((a, b) => b.share - a.share || a.lib.name.length - b.lib.name.length);
-                const top = scored[0];
-                const row = { itemId: item.id, department, quantity: item.quantity, description: item.description };
-                if (words.every((w) => GENERIC_ROW_WORDS.has(w))) continue;
-                // A different size or kind is a different thing: an 8' drape is not a 16' one, a wash light is
-                // not a spot, a speaker case is not the speaker.
-                const libWords = top ? searchTokens(top.lib.name) : [];
-                const sizes = (list: string[]) => list.filter((w) => /^\d+(\.\d+)?['"]/.test(w));
-                const sizeClash = sizes(words).length > 0 && sizes(libWords).length > 0 && !sizes(words).every((w) => libWords.includes(w));
-                const kindClash = [...KIND_WORDS].some((k) => words.includes(k) !== libWords.includes(k));
-                if (top && !sizeClash && !kindClash && ((top.model && top.share >= 0.5) || top.share >= 0.8)) {
-                  matched.push({ ...row, library: top.lib.name, widthFt: finite(top.lib.width) ? unitsToFeet(top.lib.width) : undefined, depthFt: finite(top.lib.height) ? unitsToFeet(top.lib.height) : undefined });
-                } else if (top && top.share >= 0.4) {
-                  unsure.push({ ...row, candidates: scored.slice(0, 3).map((r) => r.lib.name) });
-                } else {
-                  missing.push(row);
+              let notDrawn = 0;
+              const { listed } = pullRows(list);
+              const weight = (t: string) => (isModelToken(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
+              const size = (units: number | undefined) => (finite(units) ? hundredths(unitsToFeet(units)) : undefined);
+              for (const { name: description, quantity, department } of listed.values()) {
+                const words = searchTokens(description);
+                if (!words.length || words.every((w) => GENERIC_ROW_WORDS.has(w))) continue;
+                const row = { quantity, description, department };
+                const same = sameGear(library, description);
+                if (same) {
+                  matched.push({ ...row, library: same.name, widthFt: size(same.width), depthFt: size(same.height) });
+                  continue;
                 }
+                if (notWorthDrawing(description)) {
+                  notDrawn++;
+                  continue;
+                }
+                // Close guesses: at least half the words that matter, and nothing
+                // that makes it other gear (a size, a wash for a spot, a case).
+                const total = words.reduce((sum, w) => sum + weight(w), 0);
+                const close = library
+                  .map((lib) => ({ lib, share: words.reduce((sum, w) => sum + (matchScore([w], lib.tokens) > 0 ? weight(w) : 0), 0) / total }))
+                  .filter((r) => r.share >= 0.5 && words.length > 1 && !compareNames(description, r.lib.name).clash)
+                  .sort((x, y) => y.share - x.share || x.lib.name.length - y.lib.name.length);
+                if (close.length) unsure.push({ ...row, candidates: close.slice(0, 3).map((r) => r.lib.name) });
+                else missing.push(row);
               }
               return {
                 ok: true,
                 result: {
-                  rows: flat.length,
+                  rows: listed.size,
                   matched,
                   unsure,
                   missing,
+                  notDrawn,
                   note:
-                    'matched: place by the library name. unsure: check the candidates with search_library. missing: not in the ' +
-                    'library (many are cables and parts nobody draws); for gear that is drawn, place the closest item and rename ' +
-                    'it, or add it with edit_gear.',
+                    'This is the list to draw. matched: place by the library name. unsure: check the candidates with ' +
+                    'search_library. missing: not in the library; place it by its own name (it draws by kind or as a box) or add it ' +
+                    'with edit_gear. notDrawn: cable, cases and hardware nobody draws, only counted.',
                 },
               };
             }
@@ -2100,10 +2145,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             // The same pick Show Setup offers: the brief's headcount and layout
             // first, else the biggest kit that fits the room as drawn.
             const frame = frameOf(ctx.session());
-            const briefReply = ctx.session()
-              ? ((await ctx.invoke('plan:show-brief').catch(() => null)) as { brief?: ShowBrief } | null)
-              : null;
-            const suggestion = suggestKit(kits, briefReply?.brief ?? null, {
+            const suggestion = suggestKit(kits, ctx.session() ? await showBrief(ctx) : null, {
               widthFt: frame.widthFt ?? undefined,
               depthFt: frame.depthFt ?? undefined,
             });
@@ -2337,6 +2379,16 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           let id = Number(args.id);
           const count = finite(args.count) ? Math.max(1, Math.min(40, Math.floor(args.count))) : 1;
           const made: number[] = [];
+          const frame = frameOf(session);
+          // Which way the run goes from a section joined at neither end: as
+          // asked, else to the side with more room, never blindly to the left.
+          const ways: Record<string, { x: number; y: number }> = { left: { x: -1, y: 0 }, right: { x: 1, y: 0 }, up: { x: 0, y: 1 }, down: { x: 0, y: -1 } };
+          const toward = args.toward === undefined ? undefined : ways[String(args.toward)];
+          if (args.toward !== undefined && !toward) throw new Error('toward must be left, right, up or down (on screen)');
+          const inRoom = (x: number, y: number) =>
+            frame.widthFt == null || frame.depthFt == null ||
+            (x >= frame.originX - 12 && x <= frame.originX + feetToUnits(frame.widthFt) + 12 && y <= frame.originY + 12 && y >= frame.originY - feetToUnits(frame.depthFt) - 12);
+          const outside: number[] = [];
           for (let i = 0; i < count; i++) {
             const live = ctx.session() ?? session;
             const items = jointItems(live);
@@ -2345,8 +2397,15 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 `object ${id} is not a drape or truss section with joints (get_object shows joints); place a section first`,
               );
             }
-            const offset = nextSectionOffset(items, id);
+            const [j0, j1] = items.get(id)!.joints;
+            const open = j0 && j1 && frame.widthFt != null && frame.depthFt != null
+              ? { x: frame.originX + feetToUnits(frame.widthFt) / 2 - (j0.x + j1.x) / 2, y: frame.originY - feetToUnits(frame.depthFt) / 2 - (j0.y + j1.y) / 2 }
+              : undefined;
+            const offset = nextSectionOffset(items, id, toward ?? open);
             if (!offset) return { ok: false, reason: `section ${id} is joined at both ends; add from the section at the end of the run` };
+            if (i === 0 && toward && offset.dx * toward.x + offset.dy * toward.y < 0) {
+              return { ok: false, reason: `section ${id}'s free end points the other way; name the section at the ${String(args.toward)} end of the run` };
+            }
             const copied = await call(
               'edit:batch',
               'duplicate',
@@ -2372,8 +2431,24 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               }
             }
             id = fresh;
+            const ends = jointItems(ctx.session() ?? live).get(fresh)?.joints ?? [];
+            if (ends.some((p) => !inRoom(p.x, p.y))) outside.push(fresh);
           }
-          return { ok: true, result: { ok: true, created: made, lastSection: id } };
+          const last = jointItems(ctx.session() ?? session).get(id)?.joints ?? [];
+          const feetAt = (p: { x: number; y: number }) => ({
+            xFt: Math.round(unitsToFeet(p.x - frame.originX) * 100) / 100,
+            yFt: Math.round(unitsToFeet(frame.originY - p.y) * 100) / 100,
+          });
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              created: made,
+              lastSection: id,
+              lastSectionEnds: last.map(feetAt),
+              ...(outside.length ? { outsideRoom: outside, warning: `${outside.length} of ${made.length} sections reach past the room walls. If that is wrong, undo {calls: 1} and give toward.` } : {}),
+            },
+          };
         }
 
         case 'draw_arc': {
@@ -2464,22 +2539,48 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'add_led_wall': {
           needPlan();
-          requireNumbers(args, ['xFt', 'yFt']);
+          const ledEnds = ['x1Ft', 'y1Ft', 'x2Ft', 'y2Ft'].some((k) => args[k] !== undefined);
+          if (ledEnds) {
+            // From end to end, as walls are measured off a drawing.
+            if (args.xFt !== undefined || args.yFt !== undefined || args.rotationDeg !== undefined || args.columns !== undefined || args.pixels !== undefined) {
+              throw new Error('give the two ends (x1Ft, y1Ft, x2Ft, y2Ft) or xFt, yFt, columns and rotationDeg, not both: the ends set all of those');
+            }
+            requireNumbers(args, ['x1Ft', 'y1Ft', 'x2Ft', 'y2Ft', 'rows']);
+          } else requireNumbers(args, ['xFt', 'yFt']);
           const picture = typeof args.pixels === 'string' ? parsePixels(args.pixels) : null;
           if (args.pixels != null && !picture) throw new Error('pixels must look like "1920x1080"');
-          if (!picture) requireNumbers(args, ['columns', 'rows']);
+          if (!picture && !ledEnds) requireNumbers(args, ['columns', 'rows']);
           const panel = typeof args.panel === 'string' && args.panel.trim() ? args.panel.trim() : picture ? HD_PANEL : '';
           if (!panel) throw new Error('panel is required');
+          const curveDeg = finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined;
+          let fit: { xFt: number; yFt: number; rotationDeg: number; askedFt: number; drawnFt: number } | null = null;
+          if (ledEnds) {
+            const spec = panelSpec(panel);
+            if (!spec) throw new Error(`no panel called ${panel}; panels are ${PANEL_TYPES.map((p) => p.id).join(', ')}`);
+            const [x1, y1, x2, y2] = [Number(args.x1Ft), Number(args.y1Ft), Number(args.x2Ft), Number(args.y2Ft)];
+            const askedFt = Math.hypot(x2 - x1, y2 - y1);
+            const bend = ((curveDeg ?? 0) * Math.PI) / 180;
+            const columnFt = spec.widthMm / 304.8;
+            const columns = Math.max(1, Math.round(arcLengthFor(askedFt, bend) / columnFt));
+            args = { ...args, columns };
+            fit = {
+              xFt: (x1 + x2) / 2,
+              yFt: (y1 + y2) / 2,
+              rotationDeg: Math.round(((Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI) * 100) / 100,
+              askedFt: Math.round(askedFt * 100) / 100,
+              drawnFt: Math.round(arcChord(columns * columnFt, bend) * 100) / 100,
+            };
+          }
           const counts = picture ? panelsForPixels(panel, picture.wide, picture.high) : { columns: Number(args.columns), rows: Number(args.rows) };
           if (!counts) throw new Error(`no panel called ${panel}; panels are ${PANEL_TYPES.map((p) => p.id).join(', ')}`);
-          const point = at(args.xFt, args.yFt);
+          const point = fit ? at(fit.xFt, fit.yFt) : at(args.xFt, args.yFt);
           const reply = (await call('plan:led-wall', point.x, point.y, {
             panel,
             columns: Math.max(1, Math.floor(counts.columns)),
             rows: Math.max(1, Math.floor(counts.rows)),
             name: typeof args.name === 'string' ? args.name : undefined,
-            rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
-            curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
+            rotationDeg: fit ? fit.rotationDeg : finite(args.rotationDeg) ? args.rotationDeg : undefined,
+            curveDeg,
             wings: wingsOf(args.wings),
           })) as EditReply & { wall?: unknown };
           if (!reply.ok) return finish(reply);
@@ -2490,6 +2591,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             wall: reply.wall,
             buildList: reply.buildList,
             ids: made,
+            ...(fit ? { endToEndFt: { asked: fit.askedFt, drawn: fit.drawnFt }, columns: args.columns } : {}),
             ...(made.length > 1 ? { wingIds: { stageLeft: made[1], stageRight: made[2] } } : {}),
           });
         }
@@ -2516,13 +2618,16 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (frame.widthFt == null || frame.depthFt == null) throw new Error('the plan has no room walls yet; give the ends x1Ft, y1Ft, x2Ft, y2Ft');
             const offset = finite(args.offsetFt) ? Math.max(0, args.offsetFt) : 1.5;
             const across = wall === 'left' || wall === 'right';
-            const wallLength = across ? frame.depthFt : frame.widthFt;
+            const found = roomSide(session, frame, wall);
+            const from = found?.from ?? 0;
+            const wallLength = found ? found.to - found.from : across ? frame.depthFt : frame.widthFt;
             // Clear of the walls at each end by as much as it stands off its own.
             const clear = Math.max(1, offset);
             const length = finite(args.lengthFt) ? args.lengthFt : wallLength - 2 * clear;
             if (!(length > 0)) throw new Error(`the ${wall} wall is too short for a pipe; give lengthFt`);
-            const start = finite(args.startFt) ? args.startFt : (wallLength - length) / 2;
-            const line = wall === 'left' ? offset : wall === 'right' ? frame.widthFt - offset : wall === 'top' ? offset : frame.depthFt - offset;
+            const start = from + (finite(args.startFt) ? args.startFt : (wallLength - length) / 2);
+            const inward = wall === 'left' || wall === 'top' ? offset : -offset;
+            const line = (found?.at ?? (wall === 'left' || wall === 'top' ? 0 : wall === 'right' ? frame.widthFt : frame.depthFt)) + inward;
             if (across) [x1, y1, x2, y2] = [line, start, line, start + length];
             else [x1, y1, x2, y2] = [start, line, start + length, line];
           }
@@ -2669,10 +2774,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const path = ctx.outputPath(args.path, PAPERWORK[kind]);
             let show: Record<string, string | undefined> | undefined;
             if (kind === 'report') {
-              const reply = (await ctx.invoke('plan:show-brief').catch(() => null)) as {
-                brief?: { name?: string; client?: string; venue?: string; eventStart?: string };
-              } | null;
-              const brief = reply?.brief;
+              const brief = await showBrief(ctx);
               show = { event: brief?.name || undefined, client: brief?.client, venue: brief?.venue, date: brief?.eventStart };
             }
             await ctx.writeFile(path, await ctx.paperwork(kind, show));
@@ -2749,9 +2851,18 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'list_recent_plans': {
           const recent = ((await ctx.invoke('app:recent').catch(() => [])) ?? []) as Array<Record<string, unknown>>;
+          const unsaved = new Set((await unsavedPlans(ctx)).map((entry) => entry.sourcePath));
           return {
             ok: true,
-            result: { plans: recent.slice(0, 30).map((r) => ({ name: r.name, path: r.path, folder: r.folder, modified: r.modified })) },
+            result: {
+              plans: recent.slice(0, 30).map((r) => ({
+                name: r.name,
+                path: r.path,
+                folder: r.folder,
+                modified: r.modified,
+                ...(unsaved.has(r.path as string) ? { unsavedWork: true } : {}),
+              })),
+            },
           };
         }
 
@@ -2768,23 +2879,74 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'new_plan': {
           const name = typeof args.name === 'string' && args.name.trim() ? args.name.trim() : 'Untitled plan';
+          const people = finite(args.people) && args.people >= 1 ? Math.floor(args.people) : null;
+          const sized = finite(args.widthFt) || finite(args.depthFt) || finite(args.diameterFt);
+          const pick = people ? suggestQuickStartForGuests(people) : null;
           const reply = await call('file:new', {
             name,
-            room: roomSpec(args),
-            ceilingHeight: optionalFeet(args.ceilingFt),
+            room: roomSpec(pick && !sized ? { ...args, widthFt: pick.width, depthFt: pick.depth } : args),
+            ceilingHeight: optionalFeet(args.ceilingFt ?? (pick && !sized ? pick.ceilingFt : undefined)),
             autosave: true,
           });
           if (reply.ok && reply.doc) ctx.showDoc(reply.doc, true);
           if (!reply.ok) return finish(reply);
-          return { ok: true, result: { ok: true, file: (reply.doc as { path?: string })?.path, ...describeRoom(ctx) } };
+          const file = (reply.doc as { path?: string })?.path;
+          if (people) {
+            const brief = await call('plan:show-brief-set', { targetAttendance: people });
+            if (brief.ok && brief.doc) ctx.showDoc(brief.doc, false);
+          }
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              file,
+              ...describeRoom(ctx),
+              ...(pick ? { suggestedLayout: { id: pick.kitId, name: pick.label, seats: pick.seats, add: 'layout_kits apply with this id' } } : {}),
+            },
+          };
         }
 
         case 'open_plan': {
           if (typeof args.path !== 'string' || !args.path) throw new Error('path is required');
+          if (args.recover === true) {
+            const waiting = (await unsavedPlans(ctx)).find((entry) => entry.sourcePath === args.path);
+            if (!waiting) throw new Error('there is no unsaved work kept for that plan');
+            const back = (await ctx.invoke('recovery:open', waiting.id)) as { doc?: Parameters<typeof ctx.showDoc>[0] } | null;
+            if (!back?.doc) return { ok: false, reason: 'the user kept the open plan' };
+            ctx.showDoc(back.doc, true);
+            return { ok: true, result: { ok: true, file: args.path, ...describeRoom(ctx), note: 'This is the unsaved work. save_plan keeps it.' } };
+          }
           const doc = await ctx.openPlan(args.path);
           if (!doc) return { ok: false, reason: 'that file could not be opened' };
           ctx.showDoc(doc, true);
-          return { ok: true, result: { ok: true, file: doc.path, ...describeRoom(ctx) } };
+          const warning = ctx.sidecarWarning?.();
+          const waiting = (await unsavedPlans(ctx)).find((entry) => entry.sourcePath === doc.path);
+          return {
+            ok: true,
+            result: {
+              ok: true,
+              file: doc.path,
+              ...describeRoom(ctx),
+              ...(warning ? { warning } : {}),
+              ...(waiting
+                ? {
+                    unsavedWork: {
+                      from: waiting.updatedAt,
+                      note: 'The app closed before these changes were saved. Ask the user before editing: open_plan with recover true brings them back; an edit to this saved copy replaces them.',
+                    },
+                  }
+                : {}),
+            },
+          };
+        }
+
+        case 'rename_plan': {
+          const from = typeof args.path === 'string' && args.path.trim() ? args.path.trim() : ctx.session()?.path;
+          if (!from) throw new Error('no plan is open, so give path');
+          if (typeof args.name !== 'string' || !args.name.trim()) throw new Error('name is required');
+          const reply = await call('file:rename', from, args.name.trim());
+          if (reply.ok && reply.doc) ctx.showDoc(reply.doc, false);
+          return finish(reply, { file: reply.path });
         }
 
         case 'set_room': {
@@ -3042,6 +3204,10 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const id = placed.created?.[0];
             // A line array's box count is in its name: set it before anything keys off the name.
             const extra: Record<string, unknown> = {};
+            if (placed.drawnAs) extra.drawnAs = placed.drawnAs;
+            if (placed.standIn) extra.note = `the library has no "${name}": the plan borrows the drawing of "${placed.drawnAs}". Check it, or place a closer item`;
+            if (placed.method === 'box') extra.note = `the library has no "${name}": drawn as a plain box`;
+            if (placed.text) extra.placed = placed.text;
             if (id != null && item.boxes != null) {
               if (lastDoc) ctx.showDoc(lastDoc, false);
               const set = await setBoxes(id, item.boxes);
@@ -3115,7 +3281,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               of: list.length,
               results,
               setsNote: tagged && !tagged.ok ? tagged.reason : undefined,
-              clashes: report?.conflicts.length ? report.conflicts : undefined,
+              clashes: report?.conflicts.length ? report.conflicts.map(clashInFeet(frameOf(session))) : undefined,
               loadProblems: loadProblems?.length ? loadProblems : undefined,
             },
           };
@@ -3277,7 +3443,18 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             // Already kept clear of gear above; the flat check would also refuse what hangs overhead.
             allowOverlap: true,
           });
-          return reply.ok ? { ...reply, result: { ...(reply.result as Record<string, unknown>), ...evenly } } : reply;
+          if (!reply.ok) return reply;
+          const done = reply.result as Record<string, unknown>;
+          const short = count !== undefined && Number(done.placed) < count ? count - Number(done.placed) : 0;
+          return {
+            ...reply,
+            result: {
+              ...done,
+              ...(count !== undefined ? { of: count } : {}),
+              ...(short ? { short, warning: `${short} of ${count} did not fit (see skipped). Place ${short === 1 ? 'it' : 'them'} by hand, or give a smaller offsetFt or more walls.` } : {}),
+              ...evenly,
+            },
+          };
         }
 
         case 'stage_sets': {
@@ -3791,7 +3968,16 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'undo':
         case 'redo': {
           needPlan();
-          const steps = tool === 'undo' && finite(args.steps) ? Math.max(1, Math.min(50, Math.floor(args.steps))) : 1;
+          let steps = tool === 'undo' && finite(args.steps) ? Math.max(1, Math.min(50, Math.floor(args.steps))) : 1;
+          let undid: string[] | undefined;
+          if (tool === 'undo' && args.calls !== undefined) {
+            if (args.steps !== undefined) throw new Error('give calls or steps, not both');
+            if (!finite(args.calls) || args.calls < 1) throw new Error('calls must be 1 or more');
+            const found = ctx.callSteps?.(Math.floor(args.calls)) ?? { reason: 'calls cannot be counted here; use steps' };
+            if ('reason' in found) return { ok: false, reason: found.reason };
+            steps = found.steps;
+            undid = found.tools;
+          }
           let done = 0;
           let doc: unknown = null;
           for (let i = 0; i < steps; i++) {
@@ -3802,7 +3988,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           }
           if (doc) ctx.showDoc(doc, false);
           return done
-            ? { ok: true, result: { ok: true, steps: done } }
+            ? { ok: true, result: { ok: true, steps: done, undid } }
             : { ok: false, reason: `nothing to ${tool}` };
         }
 
@@ -3842,6 +4028,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const warnings = spaceWarnings(spatialCheck(items), 200, items);
           const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene), findBackwardDrawings(session.scene));
           const rows: Array<Record<string, unknown>> = [];
+          const seats = countFurniture(
+            (session.scene as { inventory?: Array<{ name: string; count?: number; category?: string }> }).inventory ?? [],
+          ).chairs;
+          const seating = seats > 0 ? seatIssue(seats, (await showBrief(ctx))?.targetAttendance) : null;
+          if (seating) rows.push({ kind: 'seats', ids: [], text: `${seating.title}. ${seating.detail}` });
           for (const w of warnings) {
             rows.push({
               kind: w.kind,
@@ -3902,6 +4093,19 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
   }
 
   return dispatch;
+}
+
+/** The open show's details, or null when none are set. The app answers with the brief itself. */
+async function showBrief(ctx: AgentHostContext): Promise<ShowBrief | null> {
+  return (await ctx.invoke('plan:show-brief').catch(() => null)) as ShowBrief | null;
+}
+
+/** Plans whose last changes were never saved because the app closed first. */
+async function unsavedPlans(ctx: AgentHostContext): Promise<Array<{ id: string; sourcePath?: string; updatedAt: string }>> {
+  const kept = (await ctx.invoke('recovery:list').catch(() => [])) as
+    | Array<{ id: string; kind: string; sourcePath?: string; updatedAt: string }>
+    | null;
+  return (kept ?? []).filter((entry) => entry.kind === 'plan');
 }
 
 function describeRoom(ctx: AgentHostContext): Record<string, unknown> {

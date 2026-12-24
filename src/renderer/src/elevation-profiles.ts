@@ -20,7 +20,10 @@ import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, lineArrayBoxes, mountingOf } from '../../inventory/mounting.js';
 import { isFlownPipe, pipeValanceFt } from '../../inventory/flown-pipe.js';
 
+import { drapeHungAt, smallGear, smallGearHeight } from '../../format/small-gear.js';
+import { smallGearProfile } from './elevation-props.js';
 import { pushModelProfile } from './elevation-models.js';
+import { showGear } from '../../gear/show-gear.js';
 import { modelKind } from './gear-models.js';
 
 const IN = UNITS_PER_INCH;
@@ -122,6 +125,8 @@ export const DRAPE_MAX = 30 * FT;
 export const DRAPE_SECTION = 10 * FT;
 
 function drapeHeightAsNamed(name: string): number {
+  const hung = drapeHungAt(name);
+  if (hung) return hung * FT;
   const full = nameHeight(name);
   if (full != null) return full;
   const two = name.match(/\d+(?:\.\d+)?\s*(?:['’]|ft)?\s*[xX×]\s*(\d+(?:\.\d+)?)\s*(['’]|ft|feet|["”]|in)/);
@@ -333,6 +338,8 @@ export function elevationCategory(name: string): Category {
   // Speaker models the inventory calls plain speakers. Subs by model: EAW SB,
   // Meyer 650/700/500/600 HP/R2, EAW BH bass horns.
   if (SUB_MODEL.test(name)) return 'subwoofer';
+  // Show gear with its own drawing: a forklift is no truss lift, a multiview stand no single panel.
+  if (showGear(name)) return 'not-drawn';
   // A countdown timer for presenters, not a loudspeaker.
   if (/\btimer\b|\bclock\b/i.test(name)) return 'flat-panel';
   // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
@@ -433,6 +440,11 @@ export function elevationProfile(input: ProfileInput): Profile {
   let cat: Profile['category'] = category;
 
   if (isFlownPipe(name)) return boundsOf('truss', flownPipeProfile(span, across, input.trimHeight ?? 16 * FT, name, input.mounted), span);
+
+  // Show gear is drawn from its own parts list, whatever words its name holds.
+  if (showGear(name) && pushModelProfile(ops, { name, category, span, across, facing })) return boundsOf(category, ops, span);
+  const small = smallGear(name);
+  if (small) return boundsOf('generic', smallGearProfile(small, span, across, smallGearHeight(small, name) * IN, facing), span);
 
   if (LED_WALL.test(name)) {
     // LED video wall: cabinets from the base to the named height, seams every

@@ -126,6 +126,7 @@ function names() {
   check('a stage deck is a deck', compareNames("Intellistage 4' x 4' Stage Deck", 'IntelliStage 4\' x 4\' Deck 24"').score > 0);
   check('a PTZ with its model left off', compareNames('Data Video 4K PTZ Camera', 'Datavideo PTC-200 PTZ Camera on Pipe Stand').score > 0);
   check('SB15m is not SB18', compareNames('L-Acoustics SB15M Subwoofer', 'SB18 sub').score === 0);
+  check('a 12\' ladder is a 12\' A-frame ladder', compareNames("12' Ladder", "12' A-Frame Ladder").score > 0 && compareNames("8' Ladder", "12' A-Frame Ladder").score === 0);
   check('K8.2 matches', compareNames('QSC K8.2 Speaker', 'QSC K8.2').score > 0);
   check('a plain chair is not a director\'s chair', compareNames("Director's Chair", 'Chair').score === 0);
   check('valance drop from the pull sheet', valanceDrop("White Valence Tie On 3'H x 10'W") === 3 && valanceDrop("White Valance Tie On 1'H x 10'W") === 1);
@@ -225,6 +226,51 @@ function wrongShow() {
   check('pipe length from the drawing when the name has none', byWidth?.drawn === 7, byWidth);
 }
 
+/** Packages, per-foot rows and dressed truss: the gear is drawn, under other words. */
+function drawnUnderOtherWords() {
+  const list: GearList = {
+    id: 'l3',
+    revision: 1,
+    title: 'Scenic',
+    departments: [
+      {
+        id: 'd1',
+        name: 'Everything',
+        items: [
+          item(2, '55" Down Stage Monitor Package', [item(2, '65" 4K LED TV'), item(20, 'White DSM Hardset Surround - per ft.')]),
+          item(1, 'Spy Camera Package', [item(1, 'Marshall Mini HD Camera')]),
+          item(1, 'Multiview Monitor Package', [item(4, '27" Dell Computer Monitor')]),
+          item(1, 'Stage & DSM Aluminum Surround Package'),
+          item(2, 'K&M Pole for L-Acoustics Speakers'),
+          item(4, 'QSC K8.2 Speaker'),
+          item(8, "White Valence Tie On 1'H x 10'W"),
+        ],
+      },
+    ],
+  };
+  const drawn: Scene['inventory'] = [
+    { name: '55" DSM on Floor Stand', count: 2 },
+    { name: 'White DSM Hardset Surround 12\' x 30"H', count: 1 },
+    { name: 'White DSM Hardset Surround 4\' x 30"H', count: 2 },
+    { name: '27" Monitor', count: 4 },
+    { name: 'Stage 32\' x 12\' x 24" White Surround', count: 1 },
+    { name: 'QSC K8.2 Front Fill on Sub Pole', count: 2 },
+    { name: 'QSC K8.2 Speaker', count: 2 },
+    { name: '12" Box Truss 5 ft White Wrap 1\' Skirt', count: 15, widthsFt: Array(15).fill(5) },
+    { name: 'White Riser 29.5\' x 1.5\' x 36" (LED Base)', count: 2 },
+  ];
+  const report = reconcile(list, scene(drawn));
+  const surround = row(report, /per ft/);
+  check('a surround sold by the foot is 20 ft, not 3 pieces', surround?.status === 'match' && surround.drawn === 20, surround);
+  check('the TV inside a drawn DSM package is not missing', !row(report, /4K LED TV/) && !row(report, /Multiview/), report.rows);
+  check('a stage named with its surround has it', row(report, /Aluminum Surround/)?.status === 'match', row(report, /Aluminum/));
+  check('a speaker on a sub pole accounts for its pole', row(report, /K&M Pole/)?.status === 'match' && row(report, /K8\.2/)?.status === 'match', report.rows);
+  check("75 ft of truss with a 1' skirt is 8 panels", row(report, /1'H/)?.status === 'match', row(report, /1'H/));
+  check('risers under an LED wall are not extra gear', !row(report, /LED Base/), row(report, /LED Base/));
+  check('a package with nothing drawn is one line', report.rows.filter((r) => /Spy|Marshall/.test(r.name)).length === 1 && report.missingOnPlan === 1, report.rows);
+  check('rows are consistent', consistent(report));
+}
+
 /** Bentley Cesium, Dec 2026: a wing lost a column and two lights were drawn twice. */
 function ledAndCounts() {
   const list: GearList = {
@@ -286,6 +332,7 @@ async function main() {
   rightShow();
   wrongShow();
   ledAndCounts();
+  drawnUnderOtherWords();
   await realJob();
   let failed = 0;
   for (const [n, ok, d] of checks) {
