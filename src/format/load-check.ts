@@ -671,14 +671,15 @@ export function spatialCheck(items: SpatialItem[], focus?: Set<number>): Spatial
     if (list) carried.set(chair.id, list.filter(({ item }) => !onTables.has(item.id)));
   }
 
-  // Gear hung from truss is held by the truss, not by a lift it happens to be over.
+  // Gear hung from truss is held by the truss, not by a lift it happens to be
+  // over, or an LED wall whose top comes up to the lights (Bentley's center wall).
   const onTruss = new Set<number>();
   for (const support of items) {
     if (support.category !== 'truss') continue;
     for (const { item } of carried.get(support.id) ?? []) onTruss.add(item.id);
   }
   for (const support of items) {
-    if (support.category !== 'lift') continue;
+    if (support.category !== 'lift' && !LED_WALL.test(support.name)) continue;
     const list = carried.get(support.id);
     if (list) carried.set(support.id, list.filter(({ item }) => !onTruss.has(item.id)));
   }

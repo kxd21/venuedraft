@@ -257,6 +257,8 @@ const INFERENCE: Array<{
   { test: /\bpipe\s*(&|and)?\s*drape\b|\bdrape\b|\bmasking\b/i, category: 'drape', height: 12 * FT, obstruction: 'full' },
   { test: /\bscreen\b|\bprojection surface\b|\bfast[- ]?fold\b/i, category: 'screen', elevation: 3 * FT, height: 9 * FT, obstruction: 'full', aspect: { w: 16, h: 9 } },
   { test: /\b(led )?wall\b|\bvideo wall\b/i, category: 'screen', elevation: 3 * FT, height: 9 * FT, obstruction: 'full', aspect: { w: 16, h: 9 } },
+  // A wall's curved ends, drawn a column at a time: "SL LED Wing 13.1' W x 13.1' H".
+  { test: /^(?!.*\b(?:cases?|carts?|crates?|racks?|dolly)\b).*\bled\s*(?:video\s*)?(?:wings?|columns?)\b/i, category: 'screen', elevation: 3 * FT, height: 9 * FT, obstruction: 'full', aspect: { w: 16, h: 9 } },
   { test: /\b(tv|monitor|display|plasma)\b/i, category: 'screen', elevation: 4 * FT, height: 3 * FT, obstruction: 'full', aspect: { w: 16, h: 9 } },
   { test: /\bprojector\b/i, category: 'projector', elevation: 3 * FT, height: 12 * IN, obstruction: 'partial' },
   { test: /\b(stage|riser|deck|platform)\b/i, category: 'stage', height: 24 * IN, obstruction: 'none' },
