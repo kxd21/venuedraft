@@ -46257,8 +46257,8 @@
       "name": "Door - Double (Out)",
       "department": "Doors",
       "category": "door",
-      "width": 723,
-      "height": 399,
+      "width": 721,
+      "height": 398.9,
       "sizeSource": "symbol",
       "timesSeen": 0,
       "legacyTimesSeen": 0,
@@ -46266,14 +46266,77 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Double (Out)",
-      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
+      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
       "symbolAsset": {
-        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
-        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
+        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
       },
       "mappedBy": "user",
-      "mapReason": "Room Viewer library StockShapes.stk",
-      "addedAt": "2026-07-29T16:31:28.030Z"
+      "mapReason": "harvested from 5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4 (plan outline)",
+      "addedAt": "2026-07-29T16:31:28.030Z",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -0.5,
+              164.6,
+              -1.5,
+              -43.4,
+              -157.5,
+              -197.4,
+              -360.5,
+              -195.4
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -360.5,
+              164.6,
+              -360.5,
+              -197.4
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              360.2,
+              -199.2,
+              152.2,
+              -198.2,
+              -1.8,
+              -42.2,
+              0.2,
+              160.8
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              360.5,
+              162.6,
+              360.5,
+              -199.4
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -348.8,
+              199.4,
+              351.2,
+              199.4,
+              351.2,
+              139.4,
+              -348.8,
+              139.4
+            ],
+            "closed": true
+          }
+        ],
+        "width": 721,
+        "height": 398.9
+      }
     },
     {
       "id": "li_rv_b2bbc4070bc6",
@@ -46289,21 +46352,40 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Single (In) Left Swing",
-      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
+      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
       "symbolAsset": {
-        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
-        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
+        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
       },
       "mappedBy": "user",
-      "mapReason": "Room Viewer library StockShapes.stk",
-      "addedAt": "2026-07-29T16:31:28.030Z"
+      "mapReason": "harvested from 5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4 (plan outline)",
+      "addedAt": "2026-07-29T16:31:28.030Z",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -180,
+              -190,
+              180,
+              -190,
+              180,
+              190,
+              -180,
+              190
+            ],
+            "closed": true
+          }
+        ],
+        "width": 360,
+        "height": 380
+      }
     },
     {
       "id": "li_rv_d20e9e97e76a",
       "name": "Door - Single (In) Right Swing",
       "department": "Doors",
       "category": "door",
-      "width": 361,
+      "width": 360,
       "height": 391,
       "sizeSource": "symbol",
       "timesSeen": 0,
@@ -46312,14 +46394,55 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Single (In) Right Swing",
-      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
+      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
       "symbolAsset": {
-        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
-        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
+        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
       },
       "mappedBy": "user",
-      "mapReason": "Room Viewer library StockShapes.stk",
-      "addedAt": "2026-07-29T16:31:28.030Z"
+      "mapReason": "harvested from 5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4 (plan outline)",
+      "addedAt": "2026-07-29T16:31:28.030Z",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              180,
+              -166.5,
+              180,
+              195.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -180,
+              -166.5,
+              -179,
+              41.5,
+              -23,
+              195.5,
+              180,
+              193.5
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -171,
+              -135.5,
+              171,
+              -135.5,
+              171,
+              -195.5,
+              -171,
+              -195.5
+            ],
+            "closed": true
+          }
+        ],
+        "width": 360,
+        "height": 391
+      }
     },
     {
       "id": "li_rv_0953bfb43ce2",
@@ -46349,8 +46472,8 @@
       "name": "Door - Single (Out) Right Swing",
       "department": "Doors",
       "category": "door",
-      "width": 362,
-      "height": 387,
+      "width": 360,
+      "height": 386.9,
       "sizeSource": "symbol",
       "timesSeen": 0,
       "legacyTimesSeen": 0,
@@ -46358,14 +46481,55 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Single (Out) Right Swing",
-      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
+      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
       "symbolAsset": {
-        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
-        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
+        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
       },
       "mappedBy": "user",
-      "mapReason": "Room Viewer library StockShapes.stk",
-      "addedAt": "2026-07-29T16:31:28.030Z"
+      "mapReason": "harvested from 5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4 (plan outline)",
+      "addedAt": "2026-07-29T16:31:28.030Z",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              180,
+              -168.6,
+              180,
+              193.4
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -180,
+              -168.6,
+              -179,
+              39.4,
+              -23,
+              193.4,
+              180,
+              191.4
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              171.5,
+              -193.4,
+              -170.5,
+              -193.4,
+              -170.5,
+              -133.4,
+              171.5,
+              -133.4
+            ],
+            "closed": true
+          }
+        ],
+        "width": 360,
+        "height": 386.9
+      }
     },
     {
       "id": "li_gear_12u42ck",

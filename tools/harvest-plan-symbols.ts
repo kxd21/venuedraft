@@ -107,7 +107,8 @@ mkdirSync(assetRoot, { recursive: true });
 
 const planBytes = readFileSync(planPath);
 const planHash = createHash('sha256').update(planBytes).digest('hex');
-const managedName = `card-party-symbols-${planHash.slice(0, 16)}.rv4`;
+// The app only trusts an asset whose name starts with its own hash.
+const managedName = `${planHash}.rv4`;
 const managedPath = join(assetRoot, managedName);
 if (!existsSync(managedPath)) copyFileSync(planPath, managedPath);
 const relativeAsset = `${INVENTORY_ASSET_DIRECTORY}/${managedName}`;

@@ -34,6 +34,9 @@ export const CHANGELOG: ReleaseEntry[] = [
     changes: [
       { kind: 'new', text: 'Rename, close or show a plan in its folder from the plan name menu.' },
       { kind: 'new', text: 'After a crash, Home shows your unsaved work with a button to bring it back.' },
+      { kind: 'new', text: 'Power distros, com bases, switchers, racks, a forklift and more are drawn as real gear in every view.' },
+      { kind: 'new', text: 'Stanchions, laptops, road cases and other small gear have their own look in 3D, Front and Side.' },
+      { kind: 'new', text: 'Check looks at truss between chain hoists, one bay at a time. Have a rigger confirm hoist points.' },
       { kind: 'improved', text: 'Type how many people are coming and New plan picks a room and layout that fit.' },
       { kind: 'improved', text: '3D opens on the part of the plan you were working on, and Top brings you back to it.' },
       { kind: 'improved', text: 'Labels in 3D keep off each other. Where they are too close, one moves up on a line, or shows as a dot until you move closer.' },
@@ -46,6 +49,8 @@ export const CHANGELOG: ReleaseEntry[] = [
       { kind: 'improved', text: 'Measurements are easier to read on black.' },
       { kind: 'improved', text: 'Settings show snap and nudge in inches or centimeters, and Restore defaults can be undone.' },
       { kind: 'improved', text: 'Build from a PDF says what to do next, and you can pick the room with the arrow keys.' },
+      { kind: 'fixed', text: 'Copies keep the height, layer and aim of the item you copied.' },
+      { kind: 'fixed', text: 'Your AI app can no longer open another plan over unsaved work.' },
       { kind: 'fixed', text: 'Bars no longer cover each other in Present, in a seat, while walking, or in small windows.' },
       { kind: 'fixed', text: 'Menus open beside their button and stay whole inside the window.' },
       { kind: 'fixed', text: 'Save as always makes a file that opens again, and shows the new name right away.' },

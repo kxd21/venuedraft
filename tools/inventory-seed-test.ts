@@ -4,9 +4,10 @@
  *   npx tsx tools/inventory-seed-test.ts
  */
 
-import { mkdtempSync, rmSync, mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { emptyInventory } from '../src/inventory/model.js';
 import { inventoryPath, loadInventory, migrateInventory } from '../src/inventory/store.js';
@@ -313,6 +314,17 @@ async function main(): Promise<void> {
     door.symbolAsset.relativePath = door.symbolPath;
     const [old] = migrateInventory({ ...pack, items: [door] }).inventory.items;
     check('a library installed with the bad name uses the outline', old.symbolPath === undefined && !!old.tracedIcon);
+  }
+
+  {
+    // Every installer rebuilds the pack first, so the build must give back exactly what is checked in.
+    const rebuilt = join(mkdtempSync(join(tmpdir(), 'gp-starter-build-')), 'starter');
+    cpSync(repoStarter!, rebuilt, { recursive: true });
+    execFileSync(process.execPath, ['--import', 'tsx', 'tools/build-starter-inventory.ts', '--out', rebuilt], { stdio: 'pipe' });
+    const read = (dir: string) => JSON.parse(readFileSync(join(dir, 'inventory.json'), 'utf8'));
+    check('packaging rebuilds the same starter gear', JSON.stringify(read(rebuilt)) === JSON.stringify(read(repoStarter!)));
+    check('packaging adds no stray symbol files', readdirSync(join(rebuilt, 'inventory-assets')).join() === readdirSync(join(repoStarter!, 'inventory-assets')).join());
+    rmSync(dirname(rebuilt), { recursive: true, force: true });
   }
 
   rmSync(root, { recursive: true, force: true });
