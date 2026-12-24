@@ -296,6 +296,12 @@ export function migrateInventory(value: unknown): {
     item.timesSeen = (item.legacyTimesSeen as number) + provenanceIds.length;
     item.addedAt = typeof item.addedAt === 'string' ? item.addedAt : new Date(0).toISOString();
     item.symbolAsset = normaliseAsset(item.symbolAsset);
+    // Four starter doors shipped with a file name the check above refuses, which
+    // left a path to nothing. Their outline draws them.
+    if (!item.symbolAsset && item.tracedIcon && typeof item.symbolPath === 'string' && item.symbolPath.startsWith(`${INVENTORY_ASSET_DIRECTORY}/`)) {
+      delete item.symbolPath;
+      report.changed = true;
+    }
     if (straightenHarvestedIcon(item)) {
       report.straightenedIcons = (report.straightenedIcons ?? 0) + 1;
       report.changed = true;

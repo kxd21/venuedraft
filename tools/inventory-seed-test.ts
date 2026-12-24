@@ -302,6 +302,19 @@ async function main(): Promise<void> {
     check('the migration reports the repair', report.straightenedIcons === 1 && report.changed);
   }
 
+  {
+    // Every bundled symbol has to survive the asset check, or its gear reads "Symbol file missing".
+    const pack = JSON.parse(readFileSync(join(repoStarter!, 'inventory.json'), 'utf8'));
+    const withSymbol = pack.items.filter((item: { symbolAsset?: unknown }) => item.symbolAsset).length;
+    const kept = migrateInventory(pack).inventory.items.filter((item) => item.symbolAsset).length;
+    check('no starter item loses its symbol on load', withSymbol > 0 && kept === withSymbol, `${kept} of ${withSymbol}`);
+    const door = structuredClone(pack.items.find((item: { name: string }) => item.name === 'Door - Double (Out)'));
+    door.symbolPath = 'inventory-assets/old-name.rv4';
+    door.symbolAsset.relativePath = door.symbolPath;
+    const [old] = migrateInventory({ ...pack, items: [door] }).inventory.items;
+    check('a library installed with the bad name uses the outline', old.symbolPath === undefined && !!old.tracedIcon);
+  }
+
   rmSync(root, { recursive: true, force: true });
   if (failed) {
     console.error(`\n${failed} check(s) failed`);

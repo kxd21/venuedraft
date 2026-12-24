@@ -95,6 +95,41 @@ export interface PlanFacts {
 }
 
 /**
+ * The seats drawn against the number expected, or null when they agree.
+ *
+ * Too many seats is a problem too. "At least the target" was the whole test,
+ * so a 900-person show that landed a 2,234-seat kit reported everything was
+ * fine, with 1,334 chairs nobody ordered, the aisles they ate, and an occupant
+ * load the fire marshal will read off the drawing rather than off the brief. A
+ * few spare is normal and is not worth a word.
+ */
+export function seatIssue(seats: number, target: number | undefined): ReadinessIssue | null {
+  if (target == null) return null;
+  const spare = seats - target;
+  if (spare < 0) {
+    return {
+      id: 'seats-short',
+      severity: 'warning',
+      title: `${(-spare).toLocaleString()} seats short of target`,
+      detail: `${seats.toLocaleString()} drawn, ${target.toLocaleString()} needed.`,
+      target: 'seating',
+      action: 'Open seating',
+    };
+  }
+  if (spare > 20 && spare > target * 0.1) {
+    return {
+      id: 'seats-excess',
+      severity: 'warning',
+      title: `${spare.toLocaleString()} more seats than the show needs`,
+      detail: `${seats.toLocaleString()} drawn for ${target.toLocaleString()}. Chairs nobody ordered take the aisles and change the occupant load.`,
+      target: 'seating',
+      action: 'Open seating',
+    };
+  }
+  return null;
+}
+
+/**
  * Compares brief against plan.
  *
  * `incomplete` means the plan cannot be judged yet — there is no room, or no
@@ -153,40 +188,8 @@ export function assessReadiness(
 
   /* Warnings: the plan is judgeable and does not match the brief. --------- */
 
-  if (seats.shortfall != null && seats.shortfall > 0) {
-    issues.push({
-      id: 'seats-short',
-      severity: 'warning',
-      title: `${seats.shortfall.toLocaleString()} seats short of target`,
-      detail: `${facts.seats.toLocaleString()} drawn, ${target!.toLocaleString()} needed.`,
-      target: 'seating',
-      action: 'Open seating',
-    });
-  }
-
-  /*
-   * Too many seats is a problem too.
-   *
-   * "At least the target" was the whole test, so a 900-person show that landed
-   * a 2,234-seat kit reported "Everything the brief asked for is on the
-   * drawing" — with 1,334 chairs nobody ordered, the aisles they ate, and an
-   * occupant load the fire marshal will read off the drawing rather than off
-   * the brief. A few spare is normal and is not worth a word; a room set for
-   * two and a half times the guest list is not a rounding error.
-   */
-  if (seats.shortfall != null && target != null) {
-    const spare = -seats.shortfall;
-    if (spare > 20 && spare > target * 0.1) {
-      issues.push({
-        id: 'seats-excess',
-        severity: 'warning',
-        title: `${spare.toLocaleString()} more seats than the show needs`,
-        detail: `${facts.seats.toLocaleString()} drawn for ${target.toLocaleString()}. Chairs nobody ordered take the aisles and change the occupant load.`,
-        target: 'seating',
-        action: 'Open seating',
-      });
-    }
-  }
+  const seating = seatIssue(facts.seats, target);
+  if (seating) issues.push(seating);
 
   if (stage.required === true && !stage.found) {
     issues.push({

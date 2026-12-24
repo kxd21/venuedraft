@@ -45,6 +45,8 @@ export const CHANGELOG: ReleaseEntry[] = [
       { kind: 'fixed', text: 'Bars no longer cover each other in Present, in a seat, while walking, or in small windows.' },
       { kind: 'fixed', text: 'Menus open beside their button and stay whole inside the window.' },
       { kind: 'fixed', text: 'Save as always makes a file that opens again, and shows the new name right away.' },
+      { kind: 'fixed', text: 'Check tells you when the seats do not match the people you expect.' },
+      { kind: 'fixed', text: 'Four starter doors no longer show "Symbol file missing".' },
       { kind: 'fixed', text: 'Sitting in a seat ends a walk, and Present puts down the item you were placing.' },
     ],
   },

@@ -36,6 +36,7 @@ import {
 } from '../format/projection.js';
 import { PROJECTORS } from '../format/projector-lenses.js';
 import { findSavedView, parseSavedViews } from '../format/saved-views.js';
+import { seatIssue } from '../format/readiness.js';
 import { classifyFurnitureName, countFurniture } from '../renderer/src/furniture-counts.js';
 import { readRoom } from '../renderer/src/gear3d/placement.js';
 import { showHealth } from '../renderer/src/gear3d/show-health.js';
@@ -1318,16 +1319,14 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               const inventory = (session.scene as { inventory?: Array<{ name: string; count?: number; category?: string }> })
                 .inventory ?? [];
               const { chairs, tables } = countFurniture(inventory);
-              const brief = (await ctx.invoke('plan:show-brief').catch(() => null)) as {
-                brief?: { targetAttendance?: number };
-              } | null;
+              const brief = await showBrief(ctx);
               return {
                 ok: true,
                 result: {
                   kind: 'seating',
                   chairs,
                   tables,
-                  targetAttendance: brief?.brief?.targetAttendance,
+                  targetAttendance: brief?.targetAttendance,
                   byName: inventory
                     .filter((row) => row.category === 'chair' || row.category === 'table' || classifyFurnitureName(row.name) !== 'gear')
                     .map((row) => ({ name: row.name, count: row.count ?? 1 })),
@@ -2108,10 +2107,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             // The same pick Show Setup offers: the brief's headcount and layout
             // first, else the biggest kit that fits the room as drawn.
             const frame = frameOf(ctx.session());
-            const briefReply = ctx.session()
-              ? ((await ctx.invoke('plan:show-brief').catch(() => null)) as { brief?: ShowBrief } | null)
-              : null;
-            const suggestion = suggestKit(kits, briefReply?.brief ?? null, {
+            const suggestion = suggestKit(kits, ctx.session() ? await showBrief(ctx) : null, {
               widthFt: frame.widthFt ?? undefined,
               depthFt: frame.depthFt ?? undefined,
             });
@@ -2677,10 +2673,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const path = ctx.outputPath(args.path, PAPERWORK[kind]);
             let show: Record<string, string | undefined> | undefined;
             if (kind === 'report') {
-              const reply = (await ctx.invoke('plan:show-brief').catch(() => null)) as {
-                brief?: { name?: string; client?: string; venue?: string; eventStart?: string };
-              } | null;
-              const brief = reply?.brief;
+              const brief = await showBrief(ctx);
               show = { event: brief?.name || undefined, client: brief?.client, venue: brief?.venue, date: brief?.eventStart };
             }
             await ctx.writeFile(path, await ctx.paperwork(kind, show));
@@ -3908,6 +3901,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const warnings = spaceWarnings(spatialCheck(items), 200, items);
           const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene), findBackwardDrawings(session.scene));
           const rows: Array<Record<string, unknown>> = [];
+          const seats = countFurniture(
+            (session.scene as { inventory?: Array<{ name: string; count?: number; category?: string }> }).inventory ?? [],
+          ).chairs;
+          const seating = seats > 0 ? seatIssue(seats, (await showBrief(ctx))?.targetAttendance) : null;
+          if (seating) rows.push({ kind: 'seats', ids: [], text: `${seating.title}. ${seating.detail}` });
           for (const w of warnings) {
             rows.push({
               kind: w.kind,
@@ -3968,6 +3966,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
   }
 
   return dispatch;
+}
+
+/** The open show's details, or null when none are set. The app answers with the brief itself. */
+async function showBrief(ctx: AgentHostContext): Promise<ShowBrief | null> {
+  return (await ctx.invoke('plan:show-brief').catch(() => null)) as ShowBrief | null;
 }
 
 /** Plans whose last changes were never saved because the app closed first. */

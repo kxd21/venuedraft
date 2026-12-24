@@ -6749,7 +6749,11 @@ export function App() {
   /** Overloads and 3D clashes, rechecked shortly after each edit. */
   const [spaceWarnings, setSpaceWarnings] = useState<Awaited<ReturnType<GroundplanApi['spaceWarnings']>>>([]);
   const spaceWarningsOpen = step === 'check' && workTab === 'step' && rightPanel;
-  const planCheck = usePlanCheck(doc?.scene, spaceWarnings);
+  const furnitureCounts = useMemo(
+    () => countFurniture(doc?.scene.inventory ?? []),
+    [doc?.scene.inventory],
+  );
+  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance);
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);
@@ -6799,10 +6803,6 @@ export function App() {
     [notify, showStatus],
   );
 
-  const furnitureCounts = useMemo(
-    () => countFurniture(doc?.scene.inventory ?? []),
-    [doc?.scene.inventory],
-  );
 
   /**
    * What the Setup checklist reports, READ OFF THE DRAWING.
@@ -13936,7 +13936,7 @@ export function App() {
               </div>
               {renderPaneColumns(
                 <StepPanel title={stepTitle} content={stepView}>
-                  {step === 'check' && <PlanCheckList check={planCheck} onShow={showPlanCheckRow} onFix={(row) => void fixPlanCheckRow(row)} />}
+                  {step === 'check' && <PlanCheckList check={planCheck} onShow={(row) => (row.step ? goToStep(row.step) : showPlanCheckRow(row))} onFix={(row) => void fixPlanCheckRow(row)} />}
                 </StepPanel>,
               )}
 

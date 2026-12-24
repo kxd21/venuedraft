@@ -1011,7 +1011,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'plan_check',
     description:
-      'Plan check, the Check step: everything in the plan that needs a look, as one list. It joins ' +
+      'Plan check, the Check step: everything in the plan that needs a look, as one list. It compares the seats with the people expected, and joins ' +
       'check_space (clashes, overloaded supports) and show_health (lone drape, chairs facing away, items drawn twice, ' +
       'gear with no 3D model). Each row has the ids, where it is, and, when a safe fix exists, the exact tool call ' +
       'that fixes it (fix.tool with fix.args). Gear drawn on a stage and chairs tucked at tables are not problems. ' +
