@@ -8025,7 +8025,7 @@ export function App() {
     () =>
       shellInsets({
         dock: cableDockShown ? cableDockHeight : 0,
-        clear: chrome === 'present' || seatFullBleed || (!planDock && !refineRoomOpen),
+        clear: chrome === 'present' || (!planDock && !refineRoomOpen),
         leftOpen: leftShown && chrome === 'normal',
         // Whatever sits on the right now: the block, or a wider panel over it.
         rightWidth:
@@ -12098,8 +12098,9 @@ export function App() {
                   <Plan3DView
                     zoomSlot={zoomSlot}
                     insets={canvasInsets}
-                    selectionBar={chrome === 'normal' && !seatFullBleed}
+                    selectionBar={chrome === 'normal'}
                     placing={tool.tool.kind === 'stamp'}
+                    lookOnly={chrome === 'present'}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
                     paper={paper}

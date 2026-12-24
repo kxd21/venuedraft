@@ -36,6 +36,7 @@
     "test:ui-stress": "node tools/run-ui-stress.mjs",
     "test:ui-stress-setup": "node tools/run-ui-stress-setup.mjs",
     "test:ui-contrast": "node tools/ui-stress-contrast.mjs",
+    "test:ui-overlaps": "node tools/ui-overlaps.mjs",
     "test:ui-usability": "node tools/ui-stress-usability.mjs",
     "test:commands": "node tools/command-run.mjs",
     "test:gear-lemg": "tsx tools/gear-lemg-import-test.ts",

@@ -1247,8 +1247,10 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .canvas-mode-chips {
-  bottom: calc(var(--in-b, 0px) + 8px);
-  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
+  top: calc(max(var(--in-t, 0px), 12px) + var(--chip-t, 0px));
+  right: calc(max(var(--in-r, 0px), 2px) + 10px);
+  bottom: auto;
+  left: auto;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .floors-stack {
@@ -1717,6 +1719,11 @@
   padding-left: calc(92px / var(--page-zoom, 1) - var(--rm-edge-gap));
 }
 
+/* What the window's own buttons take at the left of the top row. */
+.app[data-platform='darwin']:not([data-fullscreen]) {
+  --lights: calc(80px / var(--page-zoom, 1));
+}
+
 .app[data-platform='darwin'].is-chrome-present .rs-strip {
   height: 28px;
 }
@@ -1824,7 +1831,7 @@
 }
 
 /* 3D: words on the top bar, like the options row, and one bar over the bottom. */
-:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top :is(.seat-toggle, .seat-outline, .seat-primary):not(.is-right) > svg:first-child {
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar :is(.seat-toggle, .seat-outline, .seat-primary):not(.is-right) > svg:first-child {
   display: none;
 }
 
@@ -1977,7 +1984,7 @@
   flex: none;
 }
 
-@media (max-width: 1080px) {
+@media (max-width: 1240px) {
   :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field > span {
     display: none;
   }
@@ -1986,4 +1993,37 @@
   :is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
     padding: 0 12px;
   }
+}
+
+/* Presenting hides the steps, so the 3D bar stands beside the window's buttons
+   and stops before the Presenting note in the other corner. */
+:is(.app, :root)[data-theme]:not(#vd).is-chrome-present .seat-bar.is-top {
+  left: calc(12px + var(--lights, 0px));
+  max-width: calc(100% - 240px - var(--lights, 0px));
+}
+
+/* In a seat or on foot the side panels step away but the bars stay, so the
+   seat's and the walk's own controls stand over the bottom one. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d :is(.seat-bar.is-seated, .plan-3d-walk) {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 6px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seated) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 12px) + max(var(--own-b, 0px), 44px) + 14px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live {
+  max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 24px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-seated .seat-banner {
+  top: calc(max(var(--in-t, 0px), 12px) + var(--own-t, 0px) + 4px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-seat-editing .plan-3d-hud.plan-3d-edit.is-on {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 14px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d.is-seat-editing) .ai-pill-live {
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 64px);
 }

@@ -28,6 +28,19 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.14',
+    date: '2026-12-24',
+    title: 'Nothing covers anything else',
+    changes: [
+      { kind: 'improved', text: 'Labels in 3D keep off each other. Where they are too close, one moves up on a line, or shows as a dot until you move closer.' },
+      { kind: 'improved', text: 'Placing gear shows one message, clear of the other bars.' },
+      { kind: 'improved', text: 'Turn, Arrange, Duplicate and Delete show once in 3D. Shift-click Turn for 15°.' },
+      { kind: 'improved', text: 'Side-by-side panels stack in a small window, so the plan keeps its room.' },
+      { kind: 'improved', text: 'Presenting in 3D is for looking: Edit steps aside, and nothing moves by accident.' },
+      { kind: 'fixed', text: 'Bars no longer cover each other in Present, in a seat, while walking, or in small windows.' },
+    ],
+  },
+  {
     version: '1.4.13',
     date: '2026-12-24',
     title: 'A new look, your AI up front, and a faster first plan',

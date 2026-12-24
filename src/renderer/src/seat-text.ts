@@ -26,7 +26,7 @@ export interface TextHost {
   /** Adds a plan label at a plan point (plan units). Missing: read-only plan. */
   addText?: (text: string, x: number, y: number) => Promise<unknown> | void;
   request: () => void;
-  /** Other labels already on the picture, which tags keep clear of. */
+  /** Bars and distance labels already on the picture, which tags keep clear of. */
   taken?: () => TagBox[];
 }
 
@@ -155,7 +155,7 @@ export class TextTags {
       el.style.visibility = '';
       el.classList.toggle('is-dot', up == null);
       // Its line runs behind the tags below it.
-      el.style.zIndex = String(MAX_ROWS - Math.round((up ?? 0) / (box.h + TAG_GAP)));
+      el.style.zIndex = up == null ? '0' : String(1 + MAX_ROWS - Math.round(up / (box.h + TAG_GAP)));
       el.style.setProperty('--up', `${up ?? 0}px`);
       el.style.transform = `translate(${box.x}px, ${box.y - (up ?? 0)}px) translate(-50%, -100%)`;
     });

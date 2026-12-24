@@ -427,7 +427,7 @@ export class SeatView {
       texts: () => host.labels?.() ?? [],
       addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
       request: host.request,
-      taken: () => this.labelBoxes,
+      taken: () => [...this.barBoxes(), ...this.labelBoxes],
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -1251,6 +1251,14 @@ export class SeatView {
     this.placeLabels();
     this.tags.place();
     this.onFrame?.();
+  }
+
+  /** The bars over the view: a tag behind one could not be read. */
+  private barBoxes(): TagBox[] {
+    return [...this.host.wrap.querySelectorAll<HTMLElement>('.seat-bar, .plan-3d-hud, .seat-banner')].map((bar) => {
+      const left = bar.offsetLeft;
+      return { x: left + bar.offsetWidth / 2, y: bar.offsetTop + bar.offsetHeight, w: bar.offsetWidth, h: bar.offsetHeight };
+    });
   }
 
   private placeLabels(): void {

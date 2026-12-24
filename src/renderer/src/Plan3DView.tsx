@@ -72,6 +72,8 @@ interface Props {
   selectionBar?: boolean;
   /** Gear is being placed: its own message leads, so the Edit bar steps aside. */
   placing?: boolean;
+  /** Presenting to someone: look around and measure, but nothing moves. */
+  lookOnly?: boolean;
   /** Where the zoom buttons go: the bar along the bottom, as in the plan. */
   zoomSlot?: HTMLElement | null;
   /** What the bars and panels over the view cover. */
@@ -1220,7 +1222,7 @@ export function Plan3DView(props: Props) {
   const { scene: planScene, ceiling, paper, selectedIds, onSelect, hiddenIds, warningIds } = props;
   const warningBoxes = useRef<THREE.Box3Helper[]>([]);
   const units = props.units ?? 'imperial';
-  const canEdit = !!props.editable && !!props.onMove;
+  const canEdit = !!props.editable && !!props.onMove && !props.lookOnly;
   const [editOn, setEditOn] = useState(() => {
     try {
       return localStorage.getItem(EDIT_KEY) === '1';
@@ -2206,20 +2208,22 @@ export function Plan3DView(props: Props) {
     </div>
   );
 
-  // Full screen and seat view have no bar at the top, so the tools stay here.
-  const barHasEdits = !!props.selectionBar && !seatState.presenting && seatState.mode !== 'seated' && !walkState.active;
+  // Full screen has no bar at the top, so the tools stay here.
+  const barHasEdits = !!props.selectionBar && !seatState.presenting;
 
-  // How tall this view's own top bar is: it takes a second row in a narrow
-  // view, and the message over the view has to start under it (room.css).
-  const topBarShown = !failed && seatState.mode !== 'seated' && !walkState.active;
+  // How tall this view's own bar is: it takes a second row in a narrow view,
+  // and what floats beside it has to stay clear (--own-t, --own-b in room.css).
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
     const wrap = wrapRef.current;
-    const stage = wrap?.closest<HTMLElement>('.stage');
+    const app = wrap?.closest<HTMLElement>('.app');
     if (!wrap) return;
-    const bar = topBarShown ? wrap.querySelector<HTMLElement>('.seat-bar.is-top') : null;
+    const bar = wrap.querySelector<HTMLElement>('.seat-bar');
+    // A seat's bar stands at the bottom, every other one at the top.
+    const low = !!bar?.classList.contains('is-seated');
     const measure = () => {
-      stage?.style.setProperty('--own-t', `${bar?.offsetHeight ?? 0}px`);
+      app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
+      app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
       setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
     };
     measure();
@@ -2228,9 +2232,10 @@ export function Plan3DView(props: Props) {
     if (bar) watch.observe(bar);
     return () => {
       watch.disconnect();
-      stage?.style.removeProperty('--own-t');
+      app?.style.removeProperty('--own-t');
+      app?.style.removeProperty('--own-b');
     };
-  }, [topBarShown, inLeft, inRight]);
+  }, [failed, seatState.mode, walkState.active, inLeft, inRight]);
 
   return (
     <div
@@ -2340,7 +2345,7 @@ export function Plan3DView(props: Props) {
           Graphics reset. Redrawing…
         </div>
       ) : null}
-      {canEdit && !failed && !props.placing ? (
+      {canEdit && !failed && !props.placing && !seatState.measuring && !seatState.texting && seatState.mode !== 'pick' ? (
         <div className={`plan-3d-hud plan-3d-edit${editing ? ' is-on' : ''}`} role="toolbar" aria-label="Edit in 3D">
           <button
             type="button"
