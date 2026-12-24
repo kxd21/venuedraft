@@ -10765,8 +10765,13 @@ function seedSeatingTemplate(
         if (resizeTimer) clearTimeout(resizeTimer);
         resizeTimer = setTimeout(reapply, 180);
       });
-      win.on('enter-full-screen', reapply);
-      win.on('leave-full-screen', reapply);
+      // Once now, and once more when macOS has settled on the final size.
+      const reapplySettled = () => {
+        reapply();
+        setTimeout(reapply, 600);
+      };
+      win.on('enter-full-screen', reapplySettled);
+      win.on('leave-full-screen', reapplySettled);
       win.on('closed', () => {
         uiScaleModes.delete(id);
         uiScaleWatched.delete(id);
