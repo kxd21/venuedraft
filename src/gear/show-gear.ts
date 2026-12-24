@@ -2,7 +2,7 @@
  * Show gear described once as a list of parts, so its plan symbol, Front and
  * Side views and 3D look always agree: the 200A distro, multiview stand,
  * wireless rack, com base stations, small video boxes, soca box, battery
- * backup, printer and forklift.
+ * backup, printer, clear acrylic tables and forklift.
  *
  * Parts are in inches: x from the middle (right as you face the front), y up
  * from the floor or table, z towards the front. The drawing is stretched to
@@ -303,6 +303,23 @@ function forklift(): GearPart[] {
 /** `match` never takes the item's own cable, case or spare part. */
 const PIECES = /\b(cables?|feeders?|tails?|looms?|case|cover|suppl(y|ies)|adapters?|license|paper|toner)\b/i;
 
+/** Clear acrylic table: a tube at each corner, a top, and a lower shelf when it has two tiers. */
+function acrylicTable(w: number, h: number, shelf?: number): GearPart[] {
+  const e = w / 2 - 1.2;
+  const parts: GearPart[] = [box(0, h - 0.6, 0, w, 0.6, w, 'glass:#cfe0ea', { r: 0.2, top: true })];
+  for (const x of [-e, e]) for (const z of [-e, e]) {
+    parts.push(post(x, 0, z, 0.8, 0.5, INK), post(x, 0.5, z, 0.7, h - 1.1, 'glass:#cfe0ea', { top: true }));
+    // A bright collar where each tube meets a tier, so clear tables still read on a white stage.
+    for (const y of shelf ? [shelf, h - 1.2] : [h - 1.2]) parts.push(post(x, y, z, 0.95, 0.6, STEEL, { d3: true }));
+  }
+  // Polished edges catch the light.
+  for (const y of shelf ? [shelf, h - 0.6] : [h - 0.6]) for (const s of [-1, 1]) {
+    parts.push(box(0, y, s * (w / 2 - 0.1), w, 0.6, 0.2, 'satin:#8fb0c2', { d3: true }), box(s * (w / 2 - 0.1), y, 0, 0.2, 0.6, w, 'satin:#8fb0c2', { d3: true }));
+  }
+  if (shelf) parts.push(box(0, shelf, 0, w, 0.6, w, 'glass:#cfe0ea', { r: 0.2 }));
+  return parts;
+}
+
 export const SHOW_GEAR: ShowGear[] = [
   { id: 'power-distro-200a', match: /\b200\s*-?\s*a(mps?)?\b(?=.*\b(distro|distribution|power\s*rack)\b)/i, w: 24, d: 26, h: 30, parts: distro200, source: 'https://www.markertek.com/product/lex-prmk12dmr4u2/lex-prmk12d-mr4u-2lv-rb-200-amp-viceroy-rolling-powerrack-with-19-pin-l21-30-duplex-receptacles' },
   { id: 'multiview-stand', match: /\bmulti\s*-?\s*view\b(?=.*\b(monitors?|package|stand|displays?)\b)/i, w: 48.6, d: 28, h: 72, parts: multiview, source: 'four 27" monitors on a display stand, typical size' },
@@ -367,6 +384,8 @@ export const SHOW_GEAR: ShowGear[] = [
   { id: 'production-monitor-17', match: /\bpvm\s*-?\s*a?170\b|\b17\s*["”]?\s*(in(ch)?\s*)?production\s*monitor\b/i, w: 17.25, d: 6.5, h: 11.75, desk: true, parts: productionMonitor, source: 'https://www.bpm-media.de/media/pdf/23/6c/d7/EN_Sony_PVM-A170_PVM-A250.pdf' },
   { id: 'show-computer', match: /\bmedia\s*server\b|\bshow\s*computer\b|\b(computer|desktop|pc)\s*tower\b|\btower\s*(computer|pc)\b/i, w: 9, d: 18.5, h: 18.5, parts: showComputer, source: 'typical tower computer, no single model' },
   { id: 'speaker-timer', match: /\blimitimer\b/i, w: 10.5, d: 7, h: 3.1, desk: true, parts: speakerTimer, source: 'typical desk timer, no published size found' },
+  { id: 'acrylic-side-table', match: /\b(acrylic|lucite|plexi\w*)\b(?=.*\b(side|end)\s*tables?\b)/i, w: 18, d: 18, h: 30, parts: () => acrylicTable(18, 30, 14), source: 'two-tier clear table at bar-stool seat height, judged from show photos' },
+  { id: 'acrylic-water-table', match: /\b(acrylic|lucite|plexi\w*)\b(?=.*\bwater\s*tables?\b)/i, w: 18, d: 18, h: 36, parts: () => acrylicTable(18, 36), source: 'tall clear water table, judged from show photos' },
   { id: 'forklift', match: /\bfork\s*-?\s*(lift|truck)\b/i, w: 41.5, d: 120, h: 83, parts: forklift, source: 'https://www.toyotaforklift.com/forklifts/3-wheel-electric-forklift' },
 ];
 

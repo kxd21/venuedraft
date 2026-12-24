@@ -1140,13 +1140,21 @@ function addCables(
 /** Half the beam angle of a drawn beam: a 25° spot, a typical mid-zoom. */
 const BEAM_HALF = (12.5 * Math.PI) / 180;
 
+/**
+ * How strong each beam is drawn. Beams add up where they cross, so a full rig
+ * shares one glow: at full strength it whited out the chairs, tables and LED
+ * wall it was lighting.
+ */
+function beamOpacity(lights: number): number {
+  return Math.min(0.13, 0.2 / Math.max(1, lights));
+}
+
 /** A soft cone from each aimed light to its target, so the focus reads at a glance. */
 function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number; z: number }> | undefined): void {
   if (!aims?.size) return;
   const mat = new THREE.MeshBasicMaterial({
     color: '#fff1c2',
     transparent: true,
-    opacity: 0.13,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
@@ -1173,6 +1181,7 @@ function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number
     group.add(cone);
     disposables.push(geo);
   }
+  mat.opacity = beamOpacity(group.children.length);
   built.scene.add(group);
   const dispose = built.dispose;
   built.dispose = () => {

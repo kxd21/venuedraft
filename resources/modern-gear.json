@@ -2095,7 +2095,8 @@
     "category": "table-rect",
     "dimensions": {
       "width": 180,
-      "depth": 180
+      "depth": 180,
+      "height": 360
     },
     "specifications": {
       "Plan footprint": "typical side table",
@@ -4828,7 +4829,7 @@
     "dimensions": {
       "width": 180,
       "depth": 180,
-      "height": 240
+      "height": 300
     },
     "weightLb": 15,
     "specifications": {
