@@ -16,7 +16,8 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, type Profile } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
+import { displayStand } from '../../format/display-stand.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { elevationAxis } from './plan-view.js';
@@ -222,6 +223,9 @@ export function placeItems(
     }
     return null;
   };
+  const tables = items.filter((item) => /^table-/.test(elevationCategory(item.name)));
+  const onTable = (item: ElevationItem): boolean =>
+    tables.some((t) => t.id !== item.id && (t.floorBase ?? 0) === (item.floorBase ?? 0) && Math.abs(item.x - t.x) < t.width / 2 && Math.abs(item.y - t.y) < t.height / 2);
   const placed = items.map((item) => {
     const along = axis === 'y' ? item.y : item.x;
     const span = Math.max(axis === 'y' ? item.height : item.width, IN);
@@ -230,17 +234,20 @@ export function placeItems(
     const category = elevationCategory(item.name);
     const onLift = given ? null : liftUnder(item);
     const onDeck = category === 'riser' || category === 'stairs' || category === 'truss' ? 0 : deckUnder(item);
-    const elev = given || (onLift ?? onDeck);
+    // A display's set height is its picture's underside: the stand still reaches the floor.
+    const display = given ? standDisplay(item.name) : null;
+    const held = display ? displayStand(item.name, display, given, deckUnder(item), onTable(item)) : undefined;
+    const elev = held ? held.base : given || (onLift ?? onDeck);
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
     // Chairs and steps show face-on or edge-on depending on their saved turn.
     const seat = (category === 'chair' || category === 'stairs') && item.facing != null ? chairElevation(item.facing, planView) : null;
-    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given) });
+    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given), held });
     const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
     // speakers draw themselves at trim, so they move down by that much rather
     // than stacking the set height on top of trim.
-    const flownAt = given > 0 && !linkProfile ? lowestPoint(profile) : 0;
+    const flownAt = given > 0 && !linkProfile && !held ? lowestPoint(profile) : 0;
     return {
       id: item.id,
       name: item.name,

@@ -94,6 +94,7 @@ const WORDS: Record<string, readonly [string, string]> = {
   floors: ['Working on floors', 'Worked on floors'],
   walk_3d: ['Walking the room', 'Walked the room'],
   export_3d: ['Exporting 3D', 'Exported 3D'],
+  export_room_app: ['Exporting to Room App', 'Exported to Room App'],
   list_views: ['Reading saved views', 'Read saved views'],
   save_view: ['Saving a view', 'Saved a view'],
   go_to_view: ['Opening a saved view', 'Opened a saved view'],

@@ -15,6 +15,7 @@
  */
 
 import { LED_WALL, ledCurveFromName } from '../../format/led.js';
+import { CONFIDENCE_MONITOR, type DisplayStand } from '../../format/display-stand.js';
 import { UNITS_PER_INCH } from '../../format/units.js';
 import { classify, type Category } from '../../inventory/classify.js';
 import { LINE_ARRAY, lineArrayBoxes, mountingOf } from '../../inventory/mounting.js';
@@ -56,6 +57,16 @@ export interface ProfileInput {
   trimHeight?: number;
   /** On a material lift's forks, or a console on a table: drawn without its own stand or desk. */
   mounted?: boolean;
+  /** A display or screen with a set height: its picture's underside above the profile's base, and what holds it. */
+  held?: Pick<DisplayStand, 'bottom' | 'stand'>;
+}
+
+/** A display or screen on its own stand or legs, whose set height is its picture's underside. */
+export function standDisplay(name: string): 'flat-panel' | 'screen' | null {
+  const category = elevationCategory(name);
+  if (category !== 'flat-panel' && category !== 'screen') return null;
+  if (LED_WALL.test(name) || CONFIDENCE_MONITOR.test(name) || showGear(name) || smallGear(name)) return null;
+  return category;
 }
 
 /** A console set 18" to 4' up sits on a table, so it needs no desk of its own. */
@@ -626,7 +637,7 @@ export function elevationProfile(input: ProfileInput): Profile {
     ops.push(line(s0 - 0.2 * IN, 10 * IN, s1 + 0.2 * IN, 10 * IN)); // footrest
     if (!/backless/i.test(name)) ops.push(rect(facing === 'front' ? s0 + 1 * IN : s1 - 2 * IN, seat, facing === 'front' ? s1 - 1 * IN : s1 - 1 * IN, seat + 12 * IN, 'sheet'));
     cat = 'chair';
-  } else if (/\bfloor stands?\b/i.test(name)) {
+  } else if (/\bfloor stands?\b/i.test(name) && !input.held) {
     // Low wooden stand: a ledge on the floor holding a flat panel in
     // landscape, leaning back ~30° toward the presenter, braced from behind.
     // Set in a row along the stage edge as confidence monitors.
@@ -753,9 +764,13 @@ export function elevationProfile(input: ProfileInput): Profile {
     case 'screen': {
       const aspect = aspectFor(name);
       if (facing === 'front') {
-        const bottom = 48 * IN;
+        const bottom = input.held?.bottom ?? 48 * IN;
         const legW = Math.max(1.5 * IN, span * 0.015);
         const surf = screenSurface(legW, span - legW, bottom, aspect);
+        if (input.held && input.held.stand !== 'floor') {
+          ops.push(...surf.ops);
+          break;
+        }
         ops.push(rect(0, 0, legW, surf.top + 2 * IN, 'sheet'), rect(span - legW, 0, span, surf.top + 2 * IN, 'sheet'));
         ops.push(line(0, surf.top + 2 * IN, span, surf.top + 2 * IN));
         ops.push(...surf.ops);
@@ -763,28 +778,38 @@ export function elevationProfile(input: ProfileInput): Profile {
         ops.push(rect(-6 * IN, 0, legW + 6 * IN, 1.5 * IN, 'sheet'), rect(span - legW - 6 * IN, 0, span + 6 * IN, 1.5 * IN, 'sheet'));
       } else {
         // Edge-on: the leg, with a rear brace and a foot.
-        const top = 48 * IN + input.across / aspect;
+        const bottom = input.held?.bottom ?? 48 * IN;
+        const top = bottom + input.across / aspect;
         const leg = mid;
+        if (input.held && input.held.stand !== 'floor') {
+          ops.push(rect(leg - 1.5 * IN, bottom, leg + 0.75 * IN, top, 'sheet'));
+          break;
+        }
         ops.push(rect(leg - 0.75 * IN, 0, leg + 0.75 * IN, top, 'sheet'));
-        ops.push(rect(leg - 1.5 * IN, 48 * IN, leg + 0.75 * IN, top - 1 * IN, 'sheet')); // surface edge
+        ops.push(rect(leg - 1.5 * IN, bottom, leg + 0.75 * IN, top - 1 * IN, 'sheet')); // surface edge
         ops.push(line(leg, top * 0.7, leg + Math.max(span * 0.45, 36 * IN), 0));
         ops.push(rect(leg - 12 * IN, 0, leg + 12 * IN, 1.5 * IN, 'sheet'));
       }
       break;
     }
     case 'flat-panel': {
-      const bottom = 48 * IN;
+      const bottom = input.held?.bottom ?? 48 * IN;
+      const stand = input.held?.stand ?? 'floor';
+      const pole = stand !== 'none';
+      const foot = stand === 'foot' ? 1 * IN : 2 * IN;
       if (facing === 'front') {
         const h = span / (16 / 9);
-        ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet')); // pole
-        ops.push(rect(mid - Math.max(15 * IN, span * 0.3), 0, mid + Math.max(15 * IN, span * 0.3), 2 * IN, 'sheet')); // base
+        const half = stand === 'foot' ? Math.min(span * 0.23, 10 * IN) : Math.max(15 * IN, span * 0.3);
+        if (pole) ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet'));
+        if (pole) ops.push(rect(mid - half, 0, mid + half, foot, 'sheet')); // base
         ops.push(rect(0, bottom, span, bottom + h, 'sheet'));
         ops.push(rect(0.6 * IN, bottom + 0.6 * IN, span - 0.6 * IN, bottom + h - 0.6 * IN));
         ops.push(circle(mid, bottom + 1 * IN, 0.25 * IN)); // power LED
       } else {
         const h = across / (16 / 9);
-        ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet'));
-        ops.push(rect(mid - Math.max(14 * IN, span * 0.45), 0, mid + Math.max(14 * IN, span * 0.45), 2 * IN, 'sheet'));
+        const half = stand === 'foot' ? 5 * IN : Math.max(14 * IN, span * 0.45);
+        if (pole) ops.push(rect(mid - 1.5 * IN, 0, mid + 1.5 * IN, bottom + h * 0.6, 'sheet'));
+        if (pole) ops.push(rect(mid - half, 0, mid + half, foot, 'sheet'));
         ops.push({ k: 'shape', fill: 'sheet', pts: [mid - 4 * IN, bottom, mid - 1.5 * IN, bottom, mid - 1.5 * IN, bottom + h, mid - 4 * IN, bottom + h] });
         ops.push(rect(mid - 1.5 * IN, bottom + h * 0.4, mid + 1.5 * IN, bottom + h * 0.6, 'sheet')); // mount plate
       }

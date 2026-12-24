@@ -67,6 +67,8 @@ export interface DrapeOpening {
   top: number;
   /** True when no screen is placed and one is implied by a projector aimed here. */
   implied: boolean;
+  /** The placed screen it was cut for. */
+  screenId?: number;
 }
 
 /**
@@ -1001,7 +1003,7 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
       const t = along(it.x, it.y);
       if (t < 0 || t > len) continue;
       const h = it.w / screenAspect(it.name);
-      run.openings.push({ at: t, width: it.w, bottom: BOTTOM, top: BOTTOM + h, implied: false });
+      run.openings.push({ at: t, width: it.w, bottom: BOTTOM, top: BOTTOM + h, implied: false, screenId: it.id });
     }
     for (const it of items) {
       if (it.kind !== 'projector') continue;
@@ -1049,15 +1051,14 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
 }
 
 /**
- * The columns of curved LED walls that carry a truss tower: same-named narrow
- * LED pieces are one wall; walked end to end, every third column gets one
- * (about every 5 ft on 500mm cabinets), the first and last included.
+ * Curved LED walls drawn as loose narrow columns (older plans), each as its
+ * columns in order from one end: same-named narrow LED pieces that touch are
+ * one wall. A one-piece curved wall (its name carries the curve) is not here.
  */
-export function ledTowerColumns(items: Item3D[]): Set<number> {
-  const out = new Set<number>();
+export function ledColumnChains(items: Item3D[]): Item3D[][] {
+  const out: Item3D[][] = [];
   const walls = new Map<string, Item3D[]>();
   for (const it of items) {
-    // A one-piece curved wall (its name carries the curve) draws its own towers.
     if (it.kind !== 'led-wall' || it.w >= 47 * IN || ledCurveFromName(it.name) != null) continue;
     walls.set(it.name, [...(walls.get(it.name) ?? []), it]);
   }
@@ -1090,10 +1091,23 @@ export function ledTowerColumns(items: Item3D[]): Set<number> {
         ordered.push(next!);
         rest.delete(next!);
       }
-      ordered.forEach((it, i) => {
-        if (i % 3 === 0 || i === ordered.length - 1) out.add(it.id);
-      });
+      out.push(ordered);
     }
+  }
+  return out;
+}
+
+/**
+ * The columns of curved LED walls that carry a truss tower: walked end to
+ * end, every third column gets one (about every 5 ft on 500mm cabinets), the
+ * first and last included.
+ */
+export function ledTowerColumns(items: Item3D[]): Set<number> {
+  const out = new Set<number>();
+  for (const wall of ledColumnChains(items)) {
+    wall.forEach((it, i) => {
+      if (i % 3 === 0 || i === wall.length - 1) out.add(it.id);
+    });
   }
   return out;
 }

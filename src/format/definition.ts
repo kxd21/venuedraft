@@ -22,6 +22,7 @@ import { catalogSpec } from './catalog-specs.js';
 import { drapeHungAt, smallGear, smallGearHeight } from './small-gear.js';
 import { isFlownPipe, pipeUndersideFt } from '../inventory/flown-pipe.js';
 import { measureNode } from './edit.js';
+import type { ScreenRecord } from './room-show.js';
 import { walk, UNITS_PER_FOOT, UNITS_PER_INCH, type RVDocument, type RVNode } from './rv.js';
 
 /** How much of the view an item blocks, for sightline and layout work. */
@@ -217,6 +218,8 @@ export interface InstanceOverride {
   link?: 'stair' | 'elevator';
   /** Stage sets this item is there for (sets.ts). Absent: always there. */
   sets?: string[];
+  /** A screen's lasting id, pixels and LED panels (room-show.ts). */
+  screen?: ScreenRecord;
 }
 
 export const normaliseName = (text: string): string =>
@@ -538,8 +541,8 @@ export function resolveInstances(
       seats: override?.seats ?? spec.seats ?? 0,
       aspect: override?.aspect ?? spec.aspect,
       ...(override?.sets?.length ? { sets: override.sets } : {}),
-      // Being in a set says nothing about its size.
-      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets')),
+      // Being in a set, or having an export id, says nothing about its size.
+      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets' && k !== 'screen')),
     });
   }
 

@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 
+import type { RoomShow, RoomShowInfo, ScreenRecord } from '../format/room-show.js';
 import type { PlanPreview } from '../format/plan-preview.js';
 import type {
   OpenResult,
@@ -784,6 +785,15 @@ const api = {
     sections?: string[];
     skipped?: Array<{ section: string; reason: string }>;
   }> => ipcRenderer.invoke('plan:crew-packet', request),
+  /** What the plan knows about its screens and show, for the Room App export. */
+  roomShowInfo: (): Promise<RoomShowInfo> => ipcRenderer.invoke('plan:room-show-info'),
+  /** Writes the Room App show folder, asking where, and keeps the screens' ids with the plan. */
+  saveRoomShow: (request: {
+    show: RoomShow;
+    glb: Uint8Array | null;
+    records: Array<{ nodeIds: number[]; record: ScreenRecord }>;
+  }): Promise<{ ok: boolean; reason?: string; cancelled?: boolean; path?: string; files?: string[] }> =>
+    ipcRenderer.invoke('plan:room-show-save', request),
   pullSheetPdf: (options?: { company?: string }): Promise<{ ok: boolean; reason?: string; cancelled?: boolean; path?: string; lines?: number }> =>
     ipcRenderer.invoke('plan:pull-sheet-pdf', options),
   loadLayoutKit: (

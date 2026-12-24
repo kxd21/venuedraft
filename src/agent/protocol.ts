@@ -602,7 +602,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'set_height',
     description:
       'Set how high objects sit: the underside\'s height above the floor, in feet (a truss trim, a monitor on a ' +
-      'shelf, a speaker flown overhead). 0 stands them on the floor; clear: true goes back to the usual height for ' +
+      'shelf, a speaker flown overhead). On a display or screen it is the underside of the picture; the stand still ' +
+      'reaches the floor. 0 stands them on the floor; clear: true goes back to the usual height for ' +
       'that kind of gear. One undo step for all of them. The 3D view, elevations and reports use it.',
     inputSchema: {
       type: 'object',
@@ -1277,6 +1278,38 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         holdSeconds: num('video: seconds to hold on each view'),
       },
       required: ['what', 'path'],
+    },
+  },
+  {
+    name: 'export_room_app',
+    description:
+      "Write the show folder the Room App opens (it plays live video on the plan's screens in a 3D room): show.json with every " +
+      'LED wall, projection screen and monitor (its place, size and pixels) and room.glb, the 3D room. No dialog; path is the ' +
+      'full path of the folder to write. Call it with preview: true first: it lists the screens and writes nothing. pixelsFrom ' +
+      '"guess" means the plan does not know the pixels, so ask the user or read their spec sheet and give them in screens. ' +
+      'Desk monitors start left out. The show and its screens keep their ids when they are renamed or moved, so exporting again ' +
+      'updates the same show. A copy of the plan (save_plan with a path) is a new show there.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        path: { type: 'string', description: 'Folder to write, e.g. /Users/name/Desktop/My Show Room App' },
+        preview: { type: 'boolean', description: 'true: list the screens only' },
+        screens: {
+          type: 'array',
+          description: 'Changes to screens; the rest go as they are',
+          items: {
+            type: 'object',
+            properties: {
+              screen: { type: 'string', description: 'Its id or name from the preview' },
+              objectId: { type: 'number', description: 'Or the id of the item on the plan' },
+              pixels: { type: 'array', items: { type: 'number' }, description: '[wide, high]; kept with the plan' },
+              include: { type: 'boolean' },
+            },
+          },
+        },
+        room3d: { type: 'boolean', description: 'false: leave out room.glb' },
+        stageEnd: { type: 'string', enum: ['top', 'bottom', 'left', 'right'], description: 'Side of the plan the stage is at, if the preview has it wrong' },
+      },
     },
   },
   {
