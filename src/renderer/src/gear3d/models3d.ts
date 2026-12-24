@@ -53,6 +53,9 @@ export function buildModel(k: Kit, input: ModelInput): boolean {
     case 'sub-compact':
       subCompact(k, w, d, model!.h * IN);
       return true;
+    case 'monitor-compact':
+      monitorCompact(k, w, d, model!.h * IN);
+      return true;
     case 'batten-cells':
       battenCells(k, w, d, model!);
       return true;
@@ -138,6 +141,19 @@ function subCompact(k: Kit, w: number, d: number, h: number): void {
     k.box(0.03, 0.012, d * 0.7, { at: [w * 0.3, h, 0], mat: 'metal:#3a3a3a', r: 0.003 }); // coupling bar
   });
   k.cyl(0.025, 0.012, { at: [0, h, 0], mat: 'metal:#3a3a3a' }); // 35 mm pole cup
+}
+
+/** Small active monitor (B205D class), on its rubber feet. */
+function monitorCompact(k: Kit, w: number, d: number, h: number): void {
+  k.box(w, h, d, { mat: 'satin:#1c1d1f', r: 0.02 });
+  const woofer = Math.min(w * 0.28, h * 0.4);
+  k.group({ at: [-w * 0.14, h / 2, d / 2], rot: [90, 0, 0] }, (k) => {
+    k.cyl(woofer, 0.004, { mat: 'metal:#3a3c3f' });
+    k.cyl(woofer * 0.9, 0.006, { mat: 'matte:#101113' });
+    k.cyl(woofer * 0.35, 0.009, { mat: 'satin:#26282b' });
+  });
+  k.box(w * 0.22, h * 0.35, 0.005, { at: [w * 0.33, h * 0.5, d / 2], mat: 'matte:#0d0e0f', r: 0.002 }); // horn
+  for (const y of [0.15, 0.25, 0.35]) k.group({ at: [w * 0.33, h * y, d / 2], rot: [90, 0, 0] }, (k) => k.cyl(0.006, 0.01, { mat: 'metal:silver' }));
 }
 
 /** LED batten (Color Force class) tilted up on end trunnions with floor feet; square cells along the face. */

@@ -74,7 +74,12 @@ export interface SymbolChoice {
  * guess.
  */
 function symbolsOf(inventory: Inventory): InventoryItem[] {
-  return inventory.items.filter((i) => i.symbolPath && i.width && i.height && i.mappedBy !== 'auto');
+  return inventory.items.filter((i) => i.symbolPath && i.width && i.height && i.mappedBy !== 'auto' && drawnFromAbove(i));
+}
+
+/** A front, side or rear view ("Riser 4x8 (FV)") is never the drawing for a floor plan. */
+export function drawnFromAbove(item: Pick<InventoryItem, 'name'> & { view?: string | null }): boolean {
+  return !/\((?:F|S|R)V\)/i.test(item.name) && (!item.view || item.view === 'plan' || item.view === 'top');
 }
 
 /**

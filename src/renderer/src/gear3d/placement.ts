@@ -384,7 +384,7 @@ function circleCentres(item: RawItem): P[] {
   return out;
 }
 
-const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium']);
+const FACES_AUDIENCE = new Set<GearKind>(['riser', 'stairs', 'screen', 'flat-panel', 'led-wall', 'speaker', 'subwoofer', 'podium', 'surround', 'laptop', 'desk-monitor']);
 // Lights light the stage, so they aim at it like cameras and projectors do.
 /** Stage monitors: foldback and floor wedges aim at the stage, not the house. */
 const FOLDBACK = /\bfold\s*-?\s*back\b|\bwedges?\b|\bstage\s*monitor\b/i;
@@ -482,6 +482,20 @@ export function readRoom(scene: Scene): Room3D {
     if (best) rowDir.set(c.id, Math.atan2(best.rect.cy - c.rect.cy, best.rect.cx - c.rect.cx));
   }
 
+  /** Desk gear faces whoever sits at it: the nearest chair within arm's reach of the desk. */
+  const nearestChair = (r: Rect): P | null => {
+    let best: P | null = null;
+    let bestD = 42 * IN;
+    for (const c of chairs) {
+      const away = Math.hypot(c.rect.cx - r.cx, c.rect.cy - r.cy);
+      if (away < bestD) {
+        bestD = away;
+        best = [c.rect.cx, c.rect.cy];
+      }
+    }
+    return best;
+  };
+
   const items: Item3D[] = shaped.map((s) => {
     const { rect } = s;
     let target: P | null = null;
@@ -505,6 +519,8 @@ export function readRoom(scene: Scene): Room3D {
     } else if (s.kind === 'speaker' && FOLDBACK.test(s.name)) {
       // Foldback and wedges are for the people on stage: they point back at it.
       target = stage ?? roomMid;
+    } else if ((s.kind === 'laptop' || s.kind === 'desk-monitor') && nearestChair(rect)) {
+      target = nearestChair(rect);
     } else if (FACES_AUDIENCE.has(s.kind)) {
       target = audience ?? roomMid;
     } else if (FACES_STAGE.has(s.kind)) {

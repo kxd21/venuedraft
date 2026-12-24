@@ -11,6 +11,7 @@ import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import type { LedWallRequest } from '../format/led.js';
+import type { InstanceOverride } from '../format/definition.js';
 import {
   deleteVersion,
   listVersions,
@@ -209,11 +210,17 @@ import { arrayGrid } from '../format/array-grid.js';
 import { deriveRoom } from '../format/room.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
+import type { OverlapCandidate } from '../format/overlap.js';
+import { ownKind, sameGear } from '../gear/same-gear.js';
+import { namedFootprintFt } from '../format/small-gear.js';
+import { agentCallSteps, noteAgentCall } from './agent-calls.js';
+import { likelyGear, type BlockSize, type SheetGear } from '../gear/likely-blocks.js';
 import {
   decideOverlap,
   supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
+  overlapsAtHeight,
   translateBox,
   worldAabb,
   clearanceIssues,
@@ -261,7 +268,7 @@ import {
   type GearTotals,
   type RemovedGearItem,
 } from '../gear/model.js';
-import { reconcile, type ReconcileReport } from '../gear/reconcile.js';
+import { pullRows, reconcile, type ReconcileReport } from '../gear/reconcile.js';
 import {
   emptyInventory,
   mergeItems,
@@ -365,6 +372,7 @@ import {
   moveRoomCorner,
   offsetRoomWall,
   openPlanModel,
+  sidecarWarning,
   placeScreenProjectorPair,
   placeProjection,
   type ProjectionRequest,
@@ -422,6 +430,8 @@ import {
   cableRises,
   setAim,
   overrideKeysById,
+  overridesById,
+  carryOverrides,
   rekeyOverrides,
   planPatchList,
   planPatchReport,
@@ -1261,12 +1271,18 @@ function chairsOfTables(s: Session, ids: number[]): number[] {
 }
 
 type EditRunResult = {
+  /** Copies made, each with the item it came from (or that item's saved height, layer and aim). */
+  copies?: Array<{ from: number | InstanceOverride; to: number }>;
   ok: boolean;
   reason?: string;
   text?: string;
   created?: number[];
   placed?: number;
   method?: 'matched' | 'library' | 'symbol' | 'traced' | 'synthesized' | 'box';
+  /** The library item whose drawing was used, when it is not the name asked for. */
+  drawnAs?: string;
+  /** That drawing is only the same kind of thing, not the same product. */
+  standIn?: boolean;
   overlaps?: Array<{ id: number; name: string; area: number; fraction: number }>;
   suggested?: { x: number; y: number };
   numbered?: number;
@@ -1302,9 +1318,12 @@ function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
  * A light dropped on a flown truss hangs from it, and a console dropped on a
  * table stands on it. Says so, or returns null when nothing holds the item.
  */
-function restNewItem(doc: RVDocument, id: number, name: string, box: { minX: number; minY: number; maxX: number; maxY: number }): string | null {
-  const s = session;
-  if (!s) return null;
+function restOf(
+  doc: RVDocument,
+  id: number,
+  name: string,
+  box: { minX: number; minY: number; maxX: number; maxY: number },
+): { key: string; height: number; tall: number; how: 'on' | 'from' } | null {
   const items = placedItems(doc);
   const item = items.find((candidate) => candidate.nodeId === id);
   if (!item) return null;
@@ -1316,10 +1335,19 @@ function restNewItem(doc: RVDocument, id: number, name: string, box: { minX: num
   const support = supportFor(name, box, others);
   if (!support) return null;
   const tall = Math.max(0, item.top - item.elevation);
-  const height = support.how === 'from' ? Math.max(0, support.height - tall) : support.height;
-  if (!setInstanceElevation(s, item.key, height, unitSystem()).ok) return null;
+  return { key: item.key, height: support.how === 'from' ? Math.max(0, support.height - tall) : support.height, tall, how: support.how };
+}
+
+/** Puts a new item at the height restOf found for it, and says so. */
+function restNewItem(rest: ReturnType<typeof restOf>): string | null {
+  if (!session || !rest || !setInstanceElevation(session, rest.key, rest.height, unitSystem()).ok) return null;
   planSidecarPending = true;
-  return support.how === 'from' ? 'hangs from the truss' : 'on the table';
+  return rest.how === 'from' ? 'hangs from the truss' : 'on the table';
+}
+
+/** `others`, less what an item between these heights passes over or under. */
+function atSameHeight(doc: RVDocument, others: OverlapCandidate[], bottom: number, top: number): OverlapCandidate[] {
+  return overlapsAtHeight(others, new Map(placedItems(doc).map((item) => [item.nodeId, item])), bottom, top);
 }
 
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
@@ -1349,7 +1377,9 @@ function settlePlacedOverlap(
     const subject = worldAabb(node);
     if (!subject) continue;
     const subjectName = shapeCatalogueName(node);
-    const decision = decideOverlap(subject, others, placeAt, { ...options, subjectName });
+    const resting = restOf(doc, id, subjectName, subject);
+    const inTheWay = resting?.how === 'from' ? atSameHeight(doc, others, resting.height, resting.height + resting.tall) : others;
+    const decision = decideOverlap(subject, inTheWay, placeAt, { ...options, subjectName });
     if (!decision.ok) {
       return {
         ok: false,
@@ -1358,7 +1388,7 @@ function settlePlacedOverlap(
         suggested: decision.suggested,
       };
     }
-    const rest = decision.nudge ? null : restNewItem(doc, id, subjectName, subject);
+    const rest = decision.nudge ? null : restNewItem(resting);
     if (rest) return { ...result, text: result.text ?? rest };
     if (decision.nudge) {
       for (const cid of created) {
@@ -1393,6 +1423,8 @@ function resolveMoveDelta(
   const subject = translateBox(primary, dx, dy);
   let others = onSameFloor(overlapCandidatesFromDocument(doc, { excludeIds: movers }), [nodeId]);
   others = excludeStackOnPairs([nodeId], others, objectLinkKinds);
+  const held = placedItems(doc).find((item) => item.nodeId === nodeId);
+  if (held && held.elevation > 0) others = atSameHeight(doc, others, held.elevation, held.top);
   const centre = {
     x: (primary.minX + primary.maxX) / 2 + dx,
     y: (primary.minY + primary.maxY) / 2 + dy,
@@ -1560,6 +1592,8 @@ interface PlanObjectClipboard {
   nodes: RVNode[];
   sourcePath: string;
   sourceName: string;
+  /** Heights, layers and aims of the copied items, by item id in `source`. */
+  saved: Map<number, InstanceOverride>;
   /** Centre of the copied items in the source plan, for dropping at a point. */
   centre: { x: number; y: number } | null;
   /** Consecutive pastes into one plan staircase instead of landing on top of each other. */
@@ -1592,6 +1626,7 @@ function copyPlanObjects(ids: number[]) {
     nodes,
     sourcePath: s.path,
     sourceName: s.loaded.name,
+    saved: overridesById(source),
     centre: selectionCentre(s, ids),
     pasteCount: 0,
   };
@@ -1890,6 +1925,8 @@ let gear: {
   notice?: string;
   /** Complete-file digest used to reject overwriting an external revision. */
   savedDigest?: string;
+  /** What a pull sheet PDF was read as: until it is changed, importing it again loses nothing. */
+  imported?: string;
 } | null = null;
 let gearSaving = false;
 let lastRemovedGear:
@@ -2818,6 +2855,8 @@ const agentToolDispatch = createAgentDispatcher({
     return scheduleToCsv(schedule, placementElevations(session));
   },
   gearState: () => gearState(),
+  callSteps: (calls) => agentCallSteps(agentSession(), calls),
+  sidecarWarning: () => (session ? sidecarWarning(session) : null),
   photo: async (path, region, maxPx) => {
     const facts = readPhotoFile(await readFile(path));
     return { ...drawPhoto(facts.image, facts.orientation, region, maxPx), lensMm: facts.lensMm };
@@ -2940,6 +2979,8 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
         `It takes: ${stray.takes.join(', ') || 'no arguments'}.`,
     };
   }
+  const unsaved = unsavedInTheWay(tool, args ?? {});
+  if (unsaved) return { ok: false, reason: unsaved };
   if (tool === 'run_steps') {
     const steps = Array.isArray(args.steps) ? (args.steps as Array<{ tool?: unknown; args?: unknown }>) : [];
     if (!steps.length) return { ok: false, reason: 'steps must list at least one {tool, args}' };
@@ -3023,7 +3064,7 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
       },
     };
   }
-  if (tool === 'read_pdf_plan') return pdfAgentRequest(tool, args);
+  if (tool === 'read_pdf_plan') return withLikelyGear(await pdfAgentRequest(tool, args), Number(args.listIndex) || 0);
   if (tool === 'build_from_pdf') {
     const built = await pdfAgentRequest(tool, args);
     if (!built.ok || !Array.isArray(args.blocks) || !args.blocks.length) return built;
@@ -3111,6 +3152,7 @@ const watchedAgentDispatch: AgentDispatch = async (tool, args, client) => {
   const plan = agentSession();
   // A plan the call only opened may carry the user's own edits; one it made cannot.
   const made = plan !== before && (tool === 'new_plan' || tool === 'build_from_pdf');
+  if (plan && plan === before) noteAgentCall(plan, mark, tool);
   if (plan && (plan === before || made) && plan.historyMark() !== (made ? null : mark)) {
     const run = agentRuns.get(plan);
     // Joined to the last run only when it is recent, was not followed by a new
@@ -3127,6 +3169,38 @@ const watchedAgentDispatch: AgentDispatch = async (tool, args, client) => {
   sendAgentActivity();
   return reply;
 };
+
+/**
+ * Adds what each repeated block probably is (read_pdf_plan), from the open pull
+ * sheet: the library items its rows name, matched by drawn size and count.
+ */
+function withLikelyGear(reply: BridgeCallReply, listIndex: number): BridgeCallReply {
+  const result = reply.result as { repeatedBlocks?: Array<BlockSize & { looksLike?: string }> } | undefined;
+  if (!reply.ok || !result?.repeatedBlocks?.length) return reply;
+  const list = gear?.lists[listIndex];
+  if (!list) {
+    return { ...reply, result: { ...result, likelyGearHint: 'Open the pull sheet first (gear_list import) and read again: each block then lists the gear it probably is.' } };
+  }
+  const sheet: SheetGear[] = [];
+  for (const { name, quantity } of pullRows(list).listed.values()) {
+    const item = sameGear(inventory.items, name);
+    if (item?.width && item.height) {
+      sheet.push({ library: item.name, listed: quantity, widthFt: item.width / UNITS_PER_FOOT, depthFt: item.height / UNITS_PER_FOOT });
+    }
+  }
+  const round = (feet: number) => Math.round(feet * 100) / 100;
+  return {
+    ...reply,
+    result: {
+      ...result,
+      repeatedBlocks: result.repeatedBlocks.map((block) => {
+        const likely = block.looksLike === 'chair' ? [] : likelyGear(block, sheet);
+        return likely.length ? { ...block, likely: likely.map((l) => ({ ...l, widthFt: round(l.widthFt), depthFt: round(l.depthFt) })) } : block;
+      }),
+      likelyGearHint: 'likely: pull sheet gear of about that size and count, a guess. Check it against the picture and labels before placing.',
+    },
+  };
+}
 
 /**
  * Puts a library item on every copy of a repeated block on a CAD drawing
@@ -3342,6 +3416,15 @@ function applyEdit(
     const beforeFloors = options?.sidecarOnly ? null : placedIdsForFloors(s);
     result = run(s);
     if (result.ok && keyed) rekeyOverrides(s, keyed);
+    if (result.ok && result.copies?.length) {
+      const saved = overridesById(s.loaded.document);
+      const carried = new Map<number, InstanceOverride>();
+      for (const { from, to } of result.copies) {
+        const override = typeof from === 'number' ? saved.get(from) : from;
+        if (override) carried.set(to, override);
+      }
+      if (carryOverrides(s, carried, unitSystem())) planSidecarPending = true;
+    }
     if (result.ok && beforeFloors) tagNewItemsWithFloor(s, beforeFloors);
     if (!result.ok) {
       // Nothing changed; drop both halves of the transaction. The rollback
@@ -3885,9 +3968,29 @@ async function askRendererDiscard(work: string): Promise<'cancel' | 'save' | 'di
   });
 }
 
+const gearDigest = (lists: GearList[]) => sha256(Buffer.from(JSON.stringify(lists)));
+
+/** The gear list holds work that is nowhere else: not saved, and not simply a pull sheet as it was read. */
+const gearHasEdits = () => !!gear?.dirty && gear.imported !== gearDigest(gear.lists);
+
+/**
+ * Why an assistant's call would stop at the "Save changes?" question, or null.
+ * Nobody may be at the screen to answer it, so the call would hang: it is told
+ * to save first instead. Nothing is ever thrown away for it.
+ */
+function unsavedInTheWay(tool: string, args: Record<string, unknown>): string | null {
+  if (tool === 'gear_list' && ['new', 'open', 'import'].includes(String(args.action))) {
+    return gearHasEdits() ? 'the open gear list has unsaved changes: gear_list {action: "save"} first, or ask the user. compare {path} checks a pull sheet without opening it' : null;
+  }
+  if (tool !== 'open_plan' && tool !== 'new_plan' && !(tool === 'build_from_pdf' && args.intoOpenPlan !== true)) return null;
+  const plan = agentSession();
+  if (!plan || !(plan.dirty || (plan === session && planSidecarPending))) return null;
+  return `"${plan.loaded.name}" has unsaved changes: save_plan first (path saves a copy), or open_plan_beside to leave it open. Ask the user if the changes may not be theirs to keep`;
+}
+
 async function confirmDiscard(kind: 'plan' | 'gear' | 'all'): Promise<boolean> {
   const dirtyPlan = !!(session && (session.dirty || planSidecarPending));
-  const dirtyGear = !!gear?.dirty;
+  const dirtyGear = kind === 'gear' ? gearHasEdits() : !!gear?.dirty;
   const needsPlan = kind !== 'gear' && dirtyPlan;
   const needsGear = kind !== 'plan' && dirtyGear;
   if (!needsPlan && !needsGear) return true;
@@ -6513,14 +6616,22 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const dy = drop ? drop.dy : offset;
     const reply = applyEdit((s) => {
       const created: number[] = [];
+      const copies: NonNullable<EditRunResult['copies']> = [];
       for (const node of clipboard.nodes) {
         const imported = importDetachedObject(s.loaded.document, clipboard.source, node, dx, dy);
         if (!imported.ok) return imported;
-        if (imported.created) created.push(...imported.created);
+        // The item itself, not the outline inside it: these ids become the selection.
+        if (imported.created?.length) created.push(imported.created[0]!);
+        const saved = clipboard.saved.get(node.id);
+        if (!saved || imported.created?.[0] == null) continue;
+        // Stage sets belong to the plan they were made in.
+        const { sets: _sets, ...anywhere } = saved;
+        copies.push({ from: s.path === clipboard.sourcePath ? saved : anywhere, to: imported.created[0] });
       }
       return {
         ok: true,
         created,
+        copies,
         text: `${clipboard.nodes.length} item${clipboard.nodes.length === 1 ? '' : 's'} from ${clipboard.sourceName}`,
       };
     });
@@ -6751,7 +6862,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return duplicateNode(s.loaded.document, s.index, node, dx, dy);
+      const result = duplicateNode(s.loaded.document, s.index, node, dx, dy);
+      return { ...result, copies: result.created?.length ? [{ from: nodeId, to: result.created[0]! }] : undefined };
     }),
   );
 
@@ -7568,7 +7680,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
     await enforceFileSize(source, MAX_IMPORT_BYTES);
     const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
-    gear = { lists, dirty: true };
+    gear = { lists, dirty: true, imported: gearDigest(lists) };
     lastRemovedGear = null;
     activeGearRecoveryId = null;
     scheduleGearRecovery();
@@ -7583,7 +7695,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     source = requireGrantedPath(source, ['.pdf']);
     await enforceFileSize(source, MAX_IMPORT_BYTES);
     const lists = await importGearPdf(new Uint8Array(await readFile(source)), source);
-    gear = { lists, dirty: true };
+    gear = { lists, dirty: true, imported: gearDigest(lists) };
     lastRemovedGear = null;
     activeGearRecoveryId = null;
     scheduleGearRecovery();
@@ -7858,8 +7970,18 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
 
     const placeAt = { x: atX, y: atY };
+    // Set when the drawing is borrowed: the item keeps the name it was asked
+    // for, which carries its height ("Velour Drape 16'H") and the pull sheet row.
+    let keepAs: string | null = null;
     const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => settlePlacedOverlap(s.loaded.document, paintNew(s, run(s), desc), placeAt, options));
+      applyEdit((s) => {
+        const placed = run(s);
+        if (keepAs && placed.ok && placed.created?.length) {
+          const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
+          if (node) renameNode(s.loaded.document, node, keepAs);
+        }
+        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, desc), placeAt, options);
+      });
 
     const extraTurn = placementTurnRadians(options);
     const alignIfDoor = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
@@ -7939,6 +8061,31 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       return { ok: false, reason: resolveFailureMessage(resolved) ?? 'ambiguous inventory name' };
     }
 
+    // The same product under another name: "Black Velour Drape 16'H x 14.5'W"
+    // is the library's "Velour Drape 16'H x 14'6\"W".
+    const same = isFlownPipe(desc) ? null : sameGear(inventory.items, desc);
+    if (same) {
+      keepAs = desc;
+      const placed = await placeMatched(same);
+      return placed.ok ? { ...placed, drawnAs: same.name } : placed;
+    }
+
+    const kin = ownKind(inventory.items, desc);
+    if (kin) {
+      keepAs = desc;
+      const placed = await placeMatched(kin);
+      return placed.ok ? { ...placed, drawnAs: kin.name, standIn: true } : placed;
+    }
+
+    // A deck or surround named with its size is that size, not the nearest
+    // stock riser or the monitor a DSM surround hides.
+    const named = namedFootprintFt(desc);
+    if (named) {
+      const known = { width: named.widthFt * UNITS_PER_FOOT, height: named.depthFt * UNITS_PER_FOOT };
+      const sized = alignIfDoor(guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known)));
+      return sized.ok ? { ...sized, method: 'named size' } : sized;
+    }
+
     // A miniature camera with no inventory row still draws as itself.
     if (isMiniCamera(desc)) {
       const icon = miniCameraIcon(desc);
@@ -7959,28 +8106,20 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           symbolCache.set(choice.symbolPath, source);
         }
         const lookFor = choice.symbolName;
-        // The drawing is borrowed; the item keeps the name it was asked for,
-        // which carries its height ("Velour Drape 16'H") and the pull sheet row.
-        const named = <T extends EditRunResult>(s: Session, placed: T): T => {
-          const node = placed.ok && placed.created?.length ? indexDocument(s.loaded.document).byId.get(placed.created[0]!) : undefined;
-          if (node) renameNode(s.loaded.document, node, desc);
-          return placed;
-        };
+        keepAs = desc;
+        const borrowed = { drawnAs: lookFor, standIn: true };
         if (isLibrary(source)) {
-          const built = guarded((s) =>
-            named(s, placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY)),
-          );
-          if (built.ok) return alignIfDoor({ ...built, method: built.method ?? 'library' });
+          const built = guarded((s) => placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY));
+          if (built.ok) return { ...alignIfDoor({ ...built, method: built.method ?? 'library' }), ...borrowed };
           if (built.overlaps) return built;
         }
-        const imported = guarded((s) =>
-          named(s, importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY)),
-        );
-        if (imported.ok) return alignIfDoor({ ...imported, method: imported.method ?? 'symbol' });
+        const imported = guarded((s) => importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY));
+        if (imported.ok) return { ...alignIfDoor({ ...imported, method: imported.method ?? 'symbol' }), ...borrowed };
         if (imported.overlaps) return imported;
       } catch {
         // Fall through to synthesis.
       }
+      keepAs = null;
     }
 
     return alignIfDoor(
@@ -10224,7 +10363,12 @@ function seedSeatingTemplate(
             if (near) moveNode(s.loaded.document, copy, mirrorAt.x - near.x, mirrorAt.y - near.y);
           }
         }
-        return { ok: true, created: created.length ? created : undefined, text: moveText };
+        return {
+          ok: true,
+          created: created.length ? created : undefined,
+          copies: [...newByOld].map(([from, to]) => ({ from, to })),
+          text: moveText,
+        };
       }, { skipRoundTripVerify });
     },
   );
@@ -10257,7 +10401,7 @@ function seedSeatingTemplate(
         if (!next) return { ok: false, reason: 'the copy could not be located' };
         node = next;
       }
-      return { ok: true, created };
+      return { ok: true, created, copies: created.slice(1).map((to) => ({ from: nodeId, to })) };
     }),
   );
 
@@ -10281,7 +10425,7 @@ function seedSeatingTemplate(
           gapY: gapY != null && Number(gapY) > 0 ? Number(gapY) : undefined,
         });
         if (result.ok) s.index = indexDocument(s.loaded.document);
-        return result;
+        return { ...result, copies: result.created?.slice(1).map((to) => ({ from: nodeId, to })) };
       }),
   );
 

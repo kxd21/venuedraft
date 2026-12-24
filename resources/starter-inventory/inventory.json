@@ -28075,6 +28075,121 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_c9orux",
+      "name": "5-Way DMX Splitter",
+      "department": "Lighting",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 190,
+      "height": 70,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 5-Way DMX Splitter. Source: 1RU; depth typical",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -86.5,
+              -35,
+              86.5,
+              -35,
+              86.5,
+              30.7,
+              -86.5,
+              30.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -95,
+              29.7,
+              95,
+              29.7,
+              95,
+              32.6,
+              -95,
+              32.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -46.9,
+              -24.9,
+              -44.4,
+              -24.9,
+              -44.4,
+              2.2,
+              -46.9,
+              2.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -24.1,
+              -24.9,
+              -21.6,
+              -24.9,
+              -21.6,
+              2.2,
+              -24.1,
+              2.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -1.2,
+              -24.9,
+              1.3,
+              -24.9,
+              1.3,
+              2.2,
+              -1.2,
+              2.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              21.6,
+              -24.9,
+              24.1,
+              -24.9,
+              24.1,
+              2.2,
+              21.6,
+              2.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              44.4,
+              -24.9,
+              46.9,
+              -24.9,
+              46.9,
+              2.2,
+              44.4,
+              2.2
+            ],
+            "closed": true
+          }
+        ],
+        "width": 190,
+        "height": 70
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_yjf7pj",
       "name": "55\" Display on Floor Stand",
       "department": "Video",
@@ -29867,6 +29982,108 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_1tev3id",
+      "name": "AJA Ki Pro Go",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 86.4,
+      "height": 105.9,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "AJA Ki Pro GO. Source: AJA Ki Pro GO spec sheet Weight: 5.1 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -43.2,
+              -52.9,
+              43.2,
+              -52.9,
+              43.2,
+              48.9,
+              -43.2,
+              48.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -21.5,
+              -34.2,
+              -18.5,
+              -34.2,
+              -18.5,
+              10.4,
+              -21.5,
+              10.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -11.5,
+              -34.2,
+              -8.5,
+              -34.2,
+              -8.5,
+              10.4,
+              -11.5,
+              10.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -1.5,
+              -34.2,
+              1.5,
+              -34.2,
+              1.5,
+              10.4,
+              -1.5,
+              10.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              8.5,
+              -34.2,
+              11.5,
+              -34.2,
+              11.5,
+              10.4,
+              8.5,
+              10.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              18.5,
+              -34.2,
+              21.5,
+              -34.2,
+              21.5,
+              10.4,
+              18.5,
+              10.4
+            ],
+            "closed": true
+          }
+        ],
+        "width": 86.4,
+        "height": 105.9
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_6ae1911245fd",
       "name": "Amp Rack (FV)",
       "department": "Front Views",
@@ -29921,6 +30138,199 @@
         ],
         "width": 240,
         "height": 300
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_vw5wwa",
+      "name": "Analog Way Aquilon RS2",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 189,
+      "height": 276,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Analog Way Aquilon RS2. Source: Analog Way Aquilon RS2 data sheet Weight: 62.2 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -93.5,
+              126.5,
+              -88.5,
+              126.5,
+              -88.5,
+              138,
+              -93.5,
+              138
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              88.5,
+              126.5,
+              93.5,
+              126.5,
+              93.5,
+              138,
+              88.5,
+              138
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -86,
+              -138,
+              86,
+              -138,
+              86,
+              123.7,
+              -86,
+              123.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -94.5,
+              122.7,
+              94.5,
+              122.7,
+              94.5,
+              125.6,
+              -94.5,
+              125.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -51.6,
+              -98.5,
+              -49.1,
+              -98.5,
+              -49.1,
+              7,
+              -51.6,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -39,
+              -98.5,
+              -36.5,
+              -98.5,
+              -36.5,
+              7,
+              -39,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -26.4,
+              -98.5,
+              -23.9,
+              -98.5,
+              -23.9,
+              7,
+              -26.4,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -13.8,
+              -98.5,
+              -11.3,
+              -98.5,
+              -11.3,
+              7,
+              -13.8,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -1.2,
+              -98.5,
+              1.3,
+              -98.5,
+              1.3,
+              7,
+              -1.2,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              11.3,
+              -98.5,
+              13.8,
+              -98.5,
+              13.8,
+              7,
+              11.3,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              23.9,
+              -98.5,
+              26.4,
+              -98.5,
+              26.4,
+              7,
+              23.9,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              36.6,
+              -98.5,
+              39.1,
+              -98.5,
+              39.1,
+              7,
+              36.6,
+              7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              49.1,
+              -98.5,
+              51.6,
+              -98.5,
+              51.6,
+              7,
+              49.1,
+              7
+            ],
+            "closed": true
+          }
+        ],
+        "width": 189,
+        "height": 276
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -34021,6 +34431,56 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_12cg8tb",
+      "name": "Battery Backup UPS 1500 VA",
+      "department": "Power",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 39,
+      "height": 145,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Battery Backup UPS 1500 VA. Source: APC Back-UPS Pro BR1500MS2 data sheet Weight: 27.6 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -19.3,
+              -72.2,
+              19.3,
+              -72.2,
+              19.3,
+              71.5,
+              -19.3,
+              71.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -16.3,
+              49.1,
+              16.3,
+              49.1,
+              16.3,
+              50.2,
+              -16.3,
+              50.2
+            ],
+            "closed": true
+          }
+        ],
+        "width": 39,
+        "height": 145
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_7a4f2d2659ae",
       "name": "Batting Cage",
       "department": "Games",
@@ -34087,6 +34547,120 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library Catering.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_14xsp7d",
+      "name": "Behringer B205D",
+      "department": "Audio",
+      "category": "speaker",
+      "view": "plan",
+      "width": 114.2,
+      "height": 72.8,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Behringer B205D. Type: Powered 5.25in monitor speaker, mounts on a mic stand Weight: 7 lb Dimensions: https://www.thomann.co.uk/behringer_b_205d.htm",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -57.1,
+              -36.4,
+              57.1,
+              -36.4,
+              35.4,
+              36.4,
+              -35.4,
+              36.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -49.1,
+              -31.3,
+              49.1,
+              -31.3,
+              30.4,
+              29.1,
+              -30.4,
+              29.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.6,
+              32.8,
+              33.6,
+              32.8
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -47.4,
+              -5.5,
+              -40.5,
+              -5.5,
+              -40.5,
+              5.5,
+              -47.4,
+              5.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              40.5,
+              -5.5,
+              47.4,
+              -5.5,
+              47.4,
+              5.5,
+              40.5,
+              5.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              3.6,
+              -7.3,
+              3.2,
+              -5.5,
+              1.8,
+              -4.1,
+              0,
+              -3.6,
+              -1.8,
+              -4.1,
+              -3.2,
+              -5.5,
+              -3.6,
+              -7.3,
+              -3.2,
+              -9.1,
+              -1.8,
+              -10.4,
+              0,
+              -10.9,
+              1.8,
+              -10.4,
+              3.2,
+              -9.1
+            ],
+            "closed": true
+          }
+        ],
+        "width": 114.2,
+        "height": 72.8
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -40185,6 +40759,61 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_pgoqz2",
+      "name": "Chain Hoist 1 Ton",
+      "department": "Rigging",
+      "category": "truss",
+      "view": "plan",
+      "width": 110,
+      "height": 90,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic 1 ton chain hoist. Type: Electric chain hoist, 2,000 lb, hooked to truss with its chain to a ceiling point Source: Estimated size and weight for a 1 ton entertainment hoist Weight: 110 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -55,
+              -45,
+              55,
+              -45,
+              55,
+              45,
+              -55,
+              45
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -55,
+              -45,
+              55,
+              45
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              -55,
+              45,
+              55,
+              -45
+            ],
+            "closed": false
+          }
+        ],
+        "width": 110,
+        "height": 90
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_9cf4b20afe93",
       "name": "Chair 20.5W X 23.23D",
       "department": "Chairs",
@@ -41316,6 +41945,236 @@
       },
       "mappedBy": "user",
       "mapReason": "bundled hospitality furniture silhouette",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_17w7hc9",
+      "name": "Clear-Com FreeSpeak II Base Station",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 190,
+      "height": 140,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Clear-Com FreeSpeak II. Source: 1RU; depth typical",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -86.5,
+              -70,
+              86.5,
+              -70,
+              86.5,
+              62.3,
+              -86.5,
+              62.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -95,
+              61.4,
+              95,
+              61.4,
+              95,
+              64.2,
+              -95,
+              64.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -46.9,
+              -49.9,
+              -44.4,
+              -49.9,
+              -44.4,
+              3.8,
+              -46.9,
+              3.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -24.1,
+              -49.9,
+              -21.6,
+              -49.9,
+              -21.6,
+              3.8,
+              -24.1,
+              3.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -1.2,
+              -49.9,
+              1.3,
+              -49.9,
+              1.3,
+              3.8,
+              -1.2,
+              3.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              21.6,
+              -49.9,
+              24.1,
+              -49.9,
+              24.1,
+              3.8,
+              21.6,
+              3.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              44.4,
+              -49.9,
+              46.9,
+              -49.9,
+              46.9,
+              3.8,
+              44.4,
+              3.8
+            ],
+            "closed": true
+          }
+        ],
+        "width": 190,
+        "height": 140
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_vtdc96",
+      "name": "Clear-Com MS-702 Base Station",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 190,
+      "height": 65,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Clear-Com MS-702. Source: Clear-Com MS-702 data sheet Weight: 6.06 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -86.5,
+              -32.5,
+              86.5,
+              -32.5,
+              86.5,
+              25.2,
+              -86.5,
+              25.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -95,
+              24.3,
+              95,
+              24.3,
+              95,
+              27,
+              -95,
+              27
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -46.9,
+              -23.6,
+              -44.4,
+              -23.6,
+              -44.4,
+              0.2,
+              -46.9,
+              0.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -24.1,
+              -23.6,
+              -21.6,
+              -23.6,
+              -21.6,
+              0.2,
+              -24.1,
+              0.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -1.2,
+              -23.6,
+              1.3,
+              -23.6,
+              1.3,
+              0.2,
+              -1.2,
+              0.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              21.6,
+              -23.6,
+              24.1,
+              -23.6,
+              24.1,
+              0.2,
+              21.6,
+              0.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              44.4,
+              -23.6,
+              46.9,
+              -23.6,
+              46.9,
+              0.2,
+              44.4,
+              0.2
+            ],
+            "closed": true
+          }
+        ],
+        "width": 190,
+        "height": 65
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -45398,8 +46257,8 @@
       "name": "Door - Double (Out)",
       "department": "Doors",
       "category": "door",
-      "width": 721,
-      "height": 398.9,
+      "width": 723,
+      "height": 399,
       "sizeSource": "symbol",
       "timesSeen": 0,
       "legacyTimesSeen": 0,
@@ -45407,77 +46266,14 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Double (Out)",
-      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
       "symbolAsset": {
-        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
-        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
+        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
+        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
       },
       "mappedBy": "user",
-      "mapReason": "harvested from card-party-symbols-5e44eafd4da0a4c2.rv4 (plan outline)",
-      "addedAt": "2026-07-29T16:31:28.030Z",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -0.5,
-              164.6,
-              -1.5,
-              -43.4,
-              -157.5,
-              -197.4,
-              -360.5,
-              -195.4
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              -360.5,
-              164.6,
-              -360.5,
-              -197.4
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              360.2,
-              -199.2,
-              152.2,
-              -198.2,
-              -1.8,
-              -42.2,
-              0.2,
-              160.8
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              360.5,
-              162.6,
-              360.5,
-              -199.4
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              -348.8,
-              199.4,
-              351.2,
-              199.4,
-              351.2,
-              139.4,
-              -348.8,
-              139.4
-            ],
-            "closed": true
-          }
-        ],
-        "width": 721,
-        "height": 398.9
-      }
+      "mapReason": "Room Viewer library StockShapes.stk",
+      "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
       "id": "li_rv_b2bbc4070bc6",
@@ -45493,40 +46289,21 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Single (In) Left Swing",
-      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
       "symbolAsset": {
-        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
-        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
+        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
+        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
       },
       "mappedBy": "user",
-      "mapReason": "harvested from card-party-symbols-5e44eafd4da0a4c2.rv4 (plan outline)",
-      "addedAt": "2026-07-29T16:31:28.030Z",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -180,
-              -190,
-              180,
-              -190,
-              180,
-              190,
-              -180,
-              190
-            ],
-            "closed": true
-          }
-        ],
-        "width": 360,
-        "height": 380
-      }
+      "mapReason": "Room Viewer library StockShapes.stk",
+      "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
       "id": "li_rv_d20e9e97e76a",
       "name": "Door - Single (In) Right Swing",
       "department": "Doors",
       "category": "door",
-      "width": 360,
+      "width": 361,
       "height": 391,
       "sizeSource": "symbol",
       "timesSeen": 0,
@@ -45535,55 +46312,14 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Single (In) Right Swing",
-      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
       "symbolAsset": {
-        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
-        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
+        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
+        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
       },
       "mappedBy": "user",
-      "mapReason": "harvested from card-party-symbols-5e44eafd4da0a4c2.rv4 (plan outline)",
-      "addedAt": "2026-07-29T16:31:28.030Z",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              180,
-              -166.5,
-              180,
-              195.5
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              -180,
-              -166.5,
-              -179,
-              41.5,
-              -23,
-              195.5,
-              180,
-              193.5
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              -171,
-              -135.5,
-              171,
-              -135.5,
-              171,
-              -195.5,
-              -171,
-              -195.5
-            ],
-            "closed": true
-          }
-        ],
-        "width": 360,
-        "height": 391
-      }
+      "mapReason": "Room Viewer library StockShapes.stk",
+      "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
       "id": "li_rv_0953bfb43ce2",
@@ -45613,8 +46349,8 @@
       "name": "Door - Single (Out) Right Swing",
       "department": "Doors",
       "category": "door",
-      "width": 360,
-      "height": 386.9,
+      "width": 362,
+      "height": 387,
       "sizeSource": "symbol",
       "timesSeen": 0,
       "legacyTimesSeen": 0,
@@ -45622,55 +46358,14 @@
       "peakQuantity": 0,
       "notes": "Room Viewer StockShapes.stk (RVRoomFeature).",
       "symbolName": "Door - Single (Out) Right Swing",
-      "symbolPath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
+      "symbolPath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk",
       "symbolAsset": {
-        "relativePath": "inventory-assets/5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a.rv4",
-        "hash": "5e44eafd4da0a4c21cc9f8edb7a3c7196ddaff55871c6d6cfee74bf5283c6a0a"
+        "hash": "ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f",
+        "relativePath": "inventory-assets/ceb78c1456a8bf49e051ce49e56e35b381683b96278c5c5241eebd4accaf0b5f.stk"
       },
       "mappedBy": "user",
-      "mapReason": "harvested from card-party-symbols-5e44eafd4da0a4c2.rv4 (plan outline)",
-      "addedAt": "2026-07-29T16:31:28.030Z",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              180,
-              -168.6,
-              180,
-              193.4
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              -180,
-              -168.6,
-              -179,
-              39.4,
-              -23,
-              193.4,
-              180,
-              191.4
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              171.5,
-              -193.4,
-              -170.5,
-              -193.4,
-              -170.5,
-              -133.4,
-              171.5,
-              -133.4
-            ],
-            "closed": true
-          }
-        ],
-        "width": 360,
-        "height": 386.9
-      }
+      "mapReason": "Room Viewer library StockShapes.stk",
+      "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
       "id": "li_gear_12u42ck",
@@ -45760,6 +46455,160 @@
         ],
         "width": 180,
         "height": 180
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_d4db2n",
+      "name": "DSAN Limitimer",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 105,
+      "height": 70,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "DSAN Limitimer. Source: Typical desk timer; no published size found",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -52.5,
+              -35,
+              52.5,
+              -35,
+              52.5,
+              35,
+              -52.5,
+              35
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -39.5,
+              -12.5,
+              -27.5,
+              -12.5,
+              -27.5,
+              -3.5,
+              -39.5,
+              -3.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -39.5,
+              -27.5,
+              -27.5,
+              -27.5,
+              -27.5,
+              -18.5,
+              -39.5,
+              -18.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -22.5,
+              -12.5,
+              -10.5,
+              -12.5,
+              -10.5,
+              -3.5,
+              -22.5,
+              -3.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -22.5,
+              -27.5,
+              -10.5,
+              -27.5,
+              -10.5,
+              -18.5,
+              -22.5,
+              -18.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -5.5,
+              -12.5,
+              6.5,
+              -12.5,
+              6.5,
+              -3.5,
+              -5.5,
+              -3.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -5.5,
+              -27.5,
+              6.5,
+              -27.5,
+              6.5,
+              -18.5,
+              -5.5,
+              -18.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              11.5,
+              -12.5,
+              23.5,
+              -12.5,
+              23.5,
+              -3.5,
+              11.5,
+              -3.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              11.5,
+              -27.5,
+              23.5,
+              -27.5,
+              23.5,
+              -18.5,
+              11.5,
+              -18.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -48,
+              6.5,
+              16,
+              6.5,
+              16,
+              25.5,
+              -48,
+              25.5
+            ],
+            "closed": true
+          }
+        ],
+        "width": 105,
+        "height": 70
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -46652,6 +47501,343 @@
         ],
         "width": 150,
         "height": 87.5
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_1tykvks",
+      "name": "Electric Forklift 3,500 lb",
+      "department": "Rigging",
+      "category": "lift",
+      "view": "plan",
+      "width": 415,
+      "height": 1200,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Electric Forklift 3,500 lb. Source: Typical 3-wheel electric truck with 42 in forks (Toyota 8FBE class) Weight: 7100 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -108.2,
+              176.5,
+              -68.8,
+              176.5,
+              -68.8,
+              600,
+              -108.2,
+              600
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              68.8,
+              176.5,
+              108.2,
+              176.5,
+              108.2,
+              600,
+              68.8,
+              600
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -204.5,
+              -55.5,
+              -141.6,
+              -55.5,
+              -141.6,
+              126.1,
+              -204.5,
+              126.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              141.6,
+              -55.5,
+              204.5,
+              -55.5,
+              204.5,
+              126.1,
+              141.6,
+              126.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -177,
+              156.3,
+              177,
+              156.3,
+              177,
+              172.4,
+              -177,
+              172.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -186.8,
+              -418.5,
+              186.8,
+              -418.5,
+              186.8,
+              25.2,
+              -186.8,
+              25.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -93.4,
+              -363,
+              93.4,
+              -363,
+              93.4,
+              -171.4,
+              -93.4,
+              -171.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -191.8,
+              -600,
+              191.8,
+              -600,
+              191.8,
+              -378.2,
+              -191.8,
+              -378.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              34.5,
+              -69.6,
+              32.3,
+              -53,
+              25.9,
+              -37.6,
+              15.8,
+              -24.3,
+              2.5,
+              -14.2,
+              -12.9,
+              -7.8,
+              -29.5,
+              -5.6,
+              -46.1,
+              -7.8,
+              -61.5,
+              -14.2,
+              -74.8,
+              -24.3,
+              -84.9,
+              -37.6,
+              -91.3,
+              -53,
+              -93.5,
+              -69.6,
+              -91.3,
+              -86.1,
+              -84.9,
+              -101.6,
+              -74.8,
+              -114.8,
+              -61.5,
+              -125,
+              -46.1,
+              -131.4,
+              -29.5,
+              -133.6,
+              -12.9,
+              -131.4,
+              2.5,
+              -125,
+              15.8,
+              -114.8,
+              25.9,
+              -101.6,
+              32.3,
+              -86.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -93.4,
+              -385.7,
+              93.4,
+              -385.7,
+              93.4,
+              -340.3,
+              -93.4,
+              -340.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -414.5,
+              162.3,
+              -414.5,
+              162.3,
+              -398.3,
+              -162.3,
+              -398.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -358,
+              162.3,
+              -358,
+              162.3,
+              -341.8,
+              -162.3,
+              -341.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -301.5,
+              162.3,
+              -301.5,
+              162.3,
+              -285.4,
+              -162.3,
+              -285.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -245,
+              162.3,
+              -245,
+              162.3,
+              -228.9,
+              -162.3,
+              -228.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -188.6,
+              162.3,
+              -188.6,
+              162.3,
+              -172.4,
+              -162.3,
+              -172.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -132.1,
+              162.3,
+              -132.1,
+              162.3,
+              -116,
+              -162.3,
+              -116
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -162.3,
+              -75.6,
+              162.3,
+              -75.6,
+              162.3,
+              -59.5,
+              -162.3,
+              -59.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -174.1,
+              -418.5,
+              -150.5,
+              -418.5,
+              -150.5,
+              -55.5,
+              -174.1,
+              -55.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              150.5,
+              -418.5,
+              174.1,
+              -418.5,
+              174.1,
+              -55.5,
+              150.5,
+              -55.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -145.5,
+              100.8,
+              -120,
+              100.8,
+              -120,
+              151.3,
+              -145.5,
+              151.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              120,
+              100.8,
+              145.5,
+              100.8,
+              145.5,
+              151.3,
+              120,
+              151.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 415,
+        "height": 1200
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",
@@ -59171,6 +60357,266 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_iy6lb1",
+      "name": "LED Tile Case",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 460,
+      "height": 240,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic LED tile road case. Type: ATA road case on casters for a set of 500 mm LED tiles Source: Estimated: 46 x 24 x 36 in, 8 tiles standing on edge Weight: 250 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              220.4,
+              -120,
+              224.1,
+              -119.3,
+              227.2,
+              -117.2,
+              229.3,
+              -114.1,
+              230,
+              -110.4,
+              230,
+              110.4,
+              229.3,
+              114.1,
+              227.2,
+              117.2,
+              224.1,
+              119.3,
+              220.4,
+              120,
+              -220.4,
+              120,
+              -224.1,
+              119.3,
+              -227.2,
+              117.2,
+              -229.3,
+              114.1,
+              -230,
+              110.4,
+              -230,
+              -110.4,
+              -229.3,
+              -114.1,
+              -227.2,
+              -117.2,
+              -224.1,
+              -119.3,
+              -220.4,
+              -120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -220.4,
+              -110.4,
+              220.4,
+              -110.4,
+              220.4,
+              110.4,
+              -220.4,
+              110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -82.8,
+              110.4,
+              -55.2,
+              110.4,
+              -55.2,
+              120,
+              -82.8,
+              120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -82.8,
+              -120,
+              -55.2,
+              -120,
+              -55.2,
+              -110.4,
+              -82.8,
+              -110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              55.2,
+              110.4,
+              82.8,
+              110.4,
+              82.8,
+              120,
+              55.2,
+              120
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              55.2,
+              -120,
+              82.8,
+              -120,
+              82.8,
+              -110.4,
+              55.2,
+              -110.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -230,
+              -18,
+              -220.4,
+              -18,
+              -220.4,
+              18,
+              -230,
+              18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              220.4,
+              -18,
+              230,
+              -18,
+              230,
+              18,
+              220.4,
+              18
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -203.1,
+              -100.8,
+              -204.6,
+              -96.3,
+              -208.4,
+              -93.5,
+              -213.2,
+              -93.5,
+              -217,
+              -96.3,
+              -218.5,
+              -100.8,
+              -217,
+              -105.3,
+              -213.2,
+              -108.1,
+              -208.4,
+              -108.1,
+              -204.6,
+              -105.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              218.5,
+              -100.8,
+              217,
+              -96.3,
+              213.2,
+              -93.5,
+              208.4,
+              -93.5,
+              204.6,
+              -96.3,
+              203.1,
+              -100.8,
+              204.6,
+              -105.3,
+              208.4,
+              -108.1,
+              213.2,
+              -108.1,
+              217,
+              -105.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -203.1,
+              100.8,
+              -204.6,
+              105.3,
+              -208.4,
+              108.1,
+              -213.2,
+              108.1,
+              -217,
+              105.3,
+              -218.5,
+              100.8,
+              -217,
+              96.3,
+              -213.2,
+              93.5,
+              -208.4,
+              93.5,
+              -204.6,
+              96.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              218.5,
+              100.8,
+              217,
+              105.3,
+              213.2,
+              108.1,
+              208.4,
+              108.1,
+              204.6,
+              105.3,
+              203.1,
+              100.8,
+              204.6,
+              96.3,
+              208.4,
+              93.5,
+              213.2,
+              93.5,
+              217,
+              96.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 460,
+        "height": 240
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_26924f3010d9",
       "name": "Leko (RV)",
       "department": "Rear Views",
@@ -63413,6 +64859,121 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_1v3zrhb",
+      "name": "Media Server Tower",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 90,
+      "height": 185,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Media Server Tower. Type: Resolume or vMix show computer Source: Typical tower computer Weight: 40 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -45,
+              -92.5,
+              44.5,
+              -92.5,
+              44.5,
+              91.2,
+              -45,
+              91.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.1,
+              -45.3,
+              32.6,
+              -45.3,
+              32.6,
+              -40.4,
+              -33.1,
+              -40.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.1,
+              -28.5,
+              32.6,
+              -28.5,
+              32.6,
+              -23.5,
+              -33.1,
+              -23.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.1,
+              -11.6,
+              32.6,
+              -11.6,
+              32.6,
+              -6.6,
+              -33.1,
+              -6.6
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.1,
+              5.3,
+              32.6,
+              5.3,
+              32.6,
+              10.3,
+              -33.1,
+              10.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.1,
+              22.2,
+              32.6,
+              22.2,
+              32.6,
+              27.2,
+              -33.1,
+              27.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -33.1,
+              39.1,
+              32.6,
+              39.1,
+              32.6,
+              44,
+              -33.1,
+              44
+            ],
+            "closed": true
+          }
+        ],
+        "width": 90,
+        "height": 185
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_a4e8ee3c464a",
       "name": "Metro Bar",
       "department": "Bars",
@@ -64405,6 +65966,108 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library Game.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_xgqdu8",
+      "name": "Multiview Monitor Package",
+      "department": "Video",
+      "category": "flat-panel",
+      "view": "plan",
+      "width": 486,
+      "height": 280,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic Multiview Monitor Package. Type: Four 27\" monitors, two over two, on a rolling stand Source: Typical: four 24.1 x 14.2 in panels on a rolling stand Weight: 130 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -150,
+              -140,
+              -130,
+              -140,
+              -130,
+              140,
+              -150,
+              140
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              130,
+              -140,
+              150,
+              -140,
+              150,
+              140,
+              130,
+              140
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -50,
+              -30,
+              -30,
+              -30,
+              -30,
+              -10,
+              -50,
+              -10
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              30,
+              -30,
+              50,
+              -30,
+              50,
+              -10,
+              30,
+              -10
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -243,
+              7,
+              -2,
+              7,
+              -2,
+              25,
+              -243,
+              25
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              2,
+              7,
+              243,
+              7,
+              243,
+              25,
+              2,
+              25
+            ],
+            "closed": true
+          }
+        ],
+        "width": 486,
+        "height": 280
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -70102,6 +71765,407 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_jvvvaq",
+      "name": "Roland V-160HD Switcher",
+      "department": "Video",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 172,
+      "height": 100,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Roland V-160HD. Source: Published size, 17.2 x 10 x 4.1 in Weight: 8.6 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -86,
+              -50,
+              86,
+              -50,
+              86,
+              47.3,
+              -86,
+              47.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              57.5,
+              -44.2,
+              62.5,
+              -44.2,
+              62.5,
+              -5.2,
+              57.5,
+              -5.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -70.7,
+              -43.4,
+              -61.2,
+              -43.4,
+              -61.2,
+              -35.2,
+              -70.7,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -58.7,
+              -43.4,
+              -49.3,
+              -43.4,
+              -49.3,
+              -35.2,
+              -58.7,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -46.7,
+              -43.4,
+              -37.2,
+              -43.4,
+              -37.2,
+              -35.2,
+              -46.7,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -34.7,
+              -43.4,
+              -25.2,
+              -43.4,
+              -25.2,
+              -35.2,
+              -34.7,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -22.7,
+              -43.4,
+              -13.2,
+              -43.4,
+              -13.2,
+              -35.2,
+              -22.7,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -10.8,
+              -43.4,
+              -1.3,
+              -43.4,
+              -1.3,
+              -35.2,
+              -10.8,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              1.3,
+              -43.4,
+              10.8,
+              -43.4,
+              10.8,
+              -35.2,
+              1.3,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              13.3,
+              -43.4,
+              22.8,
+              -43.4,
+              22.8,
+              -35.2,
+              13.3,
+              -35.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -70.7,
+              -32.7,
+              -61.2,
+              -32.7,
+              -61.2,
+              -24.5,
+              -70.7,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -58.7,
+              -32.7,
+              -49.3,
+              -32.7,
+              -49.3,
+              -24.5,
+              -58.7,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -46.7,
+              -32.7,
+              -37.2,
+              -32.7,
+              -37.2,
+              -24.5,
+              -46.7,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -34.7,
+              -32.7,
+              -25.2,
+              -32.7,
+              -25.2,
+              -24.5,
+              -34.7,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -22.7,
+              -32.7,
+              -13.2,
+              -32.7,
+              -13.2,
+              -24.5,
+              -22.7,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -10.8,
+              -32.7,
+              -1.3,
+              -32.7,
+              -1.3,
+              -24.5,
+              -10.8,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              1.3,
+              -32.7,
+              10.8,
+              -32.7,
+              10.8,
+              -24.5,
+              1.3,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              13.3,
+              -32.7,
+              22.8,
+              -32.7,
+              22.8,
+              -24.5,
+              13.3,
+              -24.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -70.7,
+              -4.7,
+              -61.2,
+              -4.7,
+              -61.2,
+              2.1,
+              -70.7,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -58.7,
+              -4.7,
+              -49.3,
+              -4.7,
+              -49.3,
+              2.1,
+              -58.7,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -46.7,
+              -4.7,
+              -37.2,
+              -4.7,
+              -37.2,
+              2.1,
+              -46.7,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -34.7,
+              -4.7,
+              -25.2,
+              -4.7,
+              -25.2,
+              2.1,
+              -34.7,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -22.7,
+              -4.7,
+              -13.2,
+              -4.7,
+              -13.2,
+              2.1,
+              -22.7,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -10.8,
+              -4.7,
+              -1.3,
+              -4.7,
+              -1.3,
+              2.1,
+              -10.8,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              1.3,
+              -4.7,
+              10.8,
+              -4.7,
+              10.8,
+              2.1,
+              1.3,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              13.3,
+              -4.7,
+              22.8,
+              -4.7,
+              22.8,
+              2.1,
+              13.3,
+              2.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -84,
+              21,
+              84,
+              21,
+              84,
+              46.4,
+              -84,
+              46.4
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              43,
+              23.5,
+              77,
+              23.5,
+              77,
+              42,
+              43,
+              42
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              50,
+              -19.8,
+              70,
+              -19.8,
+              70,
+              -14,
+              50,
+              -14
+            ],
+            "closed": true
+          }
+        ],
+        "width": 172,
+        "height": 100
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_gear_705aa6",
       "name": "Roll-Up Door 10' x 10'",
       "department": "Venue",
@@ -73871,6 +75935,113 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_10ctbfu",
+      "name": "Shure Axient AD4D Wireless Rack",
+      "department": "Audio",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 230,
+      "height": 240,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Shure AD4D x10. Type: Ten dual receivers (20 channels) and antenna distribution in a 12RU rolling case Source: AD4D is 1RU, 19 x 13.1 in, 10.1 lb; case size typical Weight: 170 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -115,
+              -32.2,
+              -112.1,
+              -32.2,
+              -112.1,
+              25.9,
+              -115,
+              25.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              112.1,
+              -32.2,
+              115,
+              -32.2,
+              115,
+              25.9,
+              112.1,
+              25.9
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -113,
+              -119.5,
+              113,
+              -119.5,
+              113,
+              113.2,
+              -113,
+              113.2
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -111.1,
+              -91,
+              111.1,
+              -91,
+              111.1,
+              -89.8,
+              -111.1,
+              -89.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -111.1,
+              83.5,
+              111.1,
+              83.5,
+              111.1,
+              84.7,
+              -111.1,
+              84.7
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -78.6,
+              -100.1,
+              -98.3,
+              -100.1
+            ],
+            "closed": false
+          },
+          {
+            "points": [
+              78.6,
+              -100.1,
+              98.3,
+              -100.1
+            ],
+            "closed": false
+          }
+        ],
+        "width": 230,
+        "height": 240
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_3c5bea81fe19",
       "name": "Sky-Cyc 1 Cell (SV)",
       "department": "Side Views",
@@ -74216,6 +76387,134 @@
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
+      "id": "li_gear_hv0nxk",
+      "name": "SOCA 6-CKT to Edison Break-out Box",
+      "department": "Power",
+      "category": "not-drawn",
+      "view": "plan",
+      "width": 175,
+      "height": 39,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Generic SOCA 6-CKT to Edison Break-out Box. Source: Motion Labs stringer box, 17 x 3.875 x 4.625 in, plus its inlet Weight: 4.9 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              75.1,
+              -12,
+              87.5,
+              -12,
+              87.5,
+              10.8,
+              75.1,
+              10.8
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -87.5,
+              -19.5,
+              77.2,
+              -19.5,
+              77.2,
+              18.3,
+              -87.5,
+              18.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -78.5,
+              -13.5,
+              -63.1,
+              -13.5,
+              -63.1,
+              12.3,
+              -78.5,
+              12.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -52.2,
+              -13.5,
+              -36.8,
+              -13.5,
+              -36.8,
+              12.3,
+              -52.2,
+              12.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -26,
+              -13.5,
+              -10.6,
+              -13.5,
+              -10.6,
+              12.3,
+              -26,
+              12.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              0.3,
+              -13.5,
+              15.7,
+              -13.5,
+              15.7,
+              12.3,
+              0.3,
+              12.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              26.5,
+              -13.5,
+              41.9,
+              -13.5,
+              41.9,
+              12.3,
+              26.5,
+              12.3
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              52.8,
+              -13.5,
+              68.2,
+              -13.5,
+              68.2,
+              12.3,
+              52.8,
+              12.3
+            ],
+            "closed": true
+          }
+        ],
+        "width": 175,
+        "height": 39
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
       "id": "li_rv_c390260842be",
       "name": "Socko Pex Ends",
       "department": "Lighting",
@@ -74259,6 +76558,82 @@
       },
       "mappedBy": "user",
       "mapReason": "Room Viewer library AV.add",
+      "addedAt": "2026-07-29T16:31:28.030Z"
+    },
+    {
+      "id": "li_gear_dlcqoy",
+      "name": "Sony 17\" Production Monitor",
+      "department": "Video",
+      "category": "flat-panel",
+      "view": "plan",
+      "width": 172.5,
+      "height": 65,
+      "sizeSource": "symbol",
+      "timesSeen": 0,
+      "legacyTimesSeen": 0,
+      "provenanceIds": [],
+      "peakQuantity": 0,
+      "notes": "Sony PVM-A170. Source: Sony PVM-A170 operating manual Weight: 9.3 lb",
+      "tracedIcon": {
+        "paths": [
+          {
+            "points": [
+              -62,
+              -32.5,
+              -50,
+              -32.5,
+              -50,
+              32.5,
+              -62,
+              32.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              50,
+              -32.5,
+              62,
+              -32.5,
+              62,
+              32.5,
+              50,
+              32.5
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -55,
+              -19.3,
+              55,
+              -19.3,
+              55,
+              -5.1,
+              -55,
+              -5.1
+            ],
+            "closed": true
+          },
+          {
+            "points": [
+              -86.2,
+              -6.1,
+              86.3,
+              -6.1,
+              86.3,
+              14.2,
+              -86.2,
+              14.2
+            ],
+            "closed": true
+          }
+        ],
+        "width": 172.5,
+        "height": 65
+      },
+      "mappedBy": "user",
+      "mapReason": "Groundplan modern gear",
       "addedAt": "2026-07-29T16:31:28.030Z"
     },
     {
@@ -82006,2116 +84381,6 @@
         ],
         "width": 189,
         "height": 144.9
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_xgqdu8",
-      "name": "Multiview Monitor Package",
-      "department": "Video",
-      "category": "flat-panel",
-      "view": "plan",
-      "width": 486,
-      "height": 280,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Generic Multiview Monitor Package. Type: Four 27\" monitors, two over two, on a rolling stand Source: Typical: four 24.1 x 14.2 in panels on a rolling stand Weight: 130 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -150,
-              -140,
-              -130,
-              -140,
-              -130,
-              140,
-              -150,
-              140
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              130,
-              -140,
-              150,
-              -140,
-              150,
-              140,
-              130,
-              140
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -50,
-              -30,
-              -30,
-              -30,
-              -30,
-              -10,
-              -50,
-              -10
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              30,
-              -30,
-              50,
-              -30,
-              50,
-              -10,
-              30,
-              -10
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -243,
-              7,
-              -2,
-              7,
-              -2,
-              25,
-              -243,
-              25
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              2,
-              7,
-              243,
-              7,
-              243,
-              25,
-              2,
-              25
-            ],
-            "closed": true
-          }
-        ],
-        "width": 486,
-        "height": 280
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_10ctbfu",
-      "name": "Shure Axient AD4D Wireless Rack",
-      "department": "Audio",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 230,
-      "height": 240,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Shure AD4D x10. Type: Ten dual receivers (20 channels) and antenna distribution in a 12RU rolling case Source: AD4D is 1RU, 19 x 13.1 in, 10.1 lb; case size typical Weight: 170 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -115,
-              -32.2,
-              -112.1,
-              -32.2,
-              -112.1,
-              25.9,
-              -115,
-              25.9
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              112.1,
-              -32.2,
-              115,
-              -32.2,
-              115,
-              25.9,
-              112.1,
-              25.9
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -113,
-              -119.5,
-              113,
-              -119.5,
-              113,
-              113.2,
-              -113,
-              113.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -111.1,
-              -91,
-              111.1,
-              -91,
-              111.1,
-              -89.8,
-              -111.1,
-              -89.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -111.1,
-              83.5,
-              111.1,
-              83.5,
-              111.1,
-              84.7,
-              -111.1,
-              84.7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -78.6,
-              -100.1,
-              -98.3,
-              -100.1
-            ],
-            "closed": false
-          },
-          {
-            "points": [
-              78.6,
-              -100.1,
-              98.3,
-              -100.1
-            ],
-            "closed": false
-          }
-        ],
-        "width": 230,
-        "height": 240
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_17w7hc9",
-      "name": "Clear-Com FreeSpeak II Base Station",
-      "department": "Audio",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 190,
-      "height": 140,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Clear-Com FreeSpeak II. Source: 1RU; depth typical",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -86.5,
-              -70,
-              86.5,
-              -70,
-              86.5,
-              62.3,
-              -86.5,
-              62.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -95,
-              61.4,
-              95,
-              61.4,
-              95,
-              64.2,
-              -95,
-              64.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -46.9,
-              -49.9,
-              -44.4,
-              -49.9,
-              -44.4,
-              3.8,
-              -46.9,
-              3.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -24.1,
-              -49.9,
-              -21.6,
-              -49.9,
-              -21.6,
-              3.8,
-              -24.1,
-              3.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -1.2,
-              -49.9,
-              1.3,
-              -49.9,
-              1.3,
-              3.8,
-              -1.2,
-              3.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              21.6,
-              -49.9,
-              24.1,
-              -49.9,
-              24.1,
-              3.8,
-              21.6,
-              3.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              44.4,
-              -49.9,
-              46.9,
-              -49.9,
-              46.9,
-              3.8,
-              44.4,
-              3.8
-            ],
-            "closed": true
-          }
-        ],
-        "width": 190,
-        "height": 140
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_vtdc96",
-      "name": "Clear-Com MS-702 Base Station",
-      "department": "Audio",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 190,
-      "height": 65,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Clear-Com MS-702. Source: Clear-Com MS-702 data sheet Weight: 6.06 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -86.5,
-              -32.5,
-              86.5,
-              -32.5,
-              86.5,
-              25.2,
-              -86.5,
-              25.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -95,
-              24.3,
-              95,
-              24.3,
-              95,
-              27,
-              -95,
-              27
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -46.9,
-              -23.6,
-              -44.4,
-              -23.6,
-              -44.4,
-              0.2,
-              -46.9,
-              0.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -24.1,
-              -23.6,
-              -21.6,
-              -23.6,
-              -21.6,
-              0.2,
-              -24.1,
-              0.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -1.2,
-              -23.6,
-              1.3,
-              -23.6,
-              1.3,
-              0.2,
-              -1.2,
-              0.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              21.6,
-              -23.6,
-              24.1,
-              -23.6,
-              24.1,
-              0.2,
-              21.6,
-              0.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              44.4,
-              -23.6,
-              46.9,
-              -23.6,
-              46.9,
-              0.2,
-              44.4,
-              0.2
-            ],
-            "closed": true
-          }
-        ],
-        "width": 190,
-        "height": 65
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_jvvvaq",
-      "name": "Roland V-160HD Switcher",
-      "department": "Video",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 172,
-      "height": 100,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Roland V-160HD. Source: Published size, 17.2 x 10 x 4.1 in Weight: 8.6 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -86,
-              -50,
-              86,
-              -50,
-              86,
-              47.3,
-              -86,
-              47.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              57.5,
-              -44.2,
-              62.5,
-              -44.2,
-              62.5,
-              -5.2,
-              57.5,
-              -5.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -70.7,
-              -43.4,
-              -61.2,
-              -43.4,
-              -61.2,
-              -35.2,
-              -70.7,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -58.7,
-              -43.4,
-              -49.3,
-              -43.4,
-              -49.3,
-              -35.2,
-              -58.7,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -46.7,
-              -43.4,
-              -37.2,
-              -43.4,
-              -37.2,
-              -35.2,
-              -46.7,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -34.7,
-              -43.4,
-              -25.2,
-              -43.4,
-              -25.2,
-              -35.2,
-              -34.7,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -22.7,
-              -43.4,
-              -13.2,
-              -43.4,
-              -13.2,
-              -35.2,
-              -22.7,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -10.8,
-              -43.4,
-              -1.3,
-              -43.4,
-              -1.3,
-              -35.2,
-              -10.8,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              1.3,
-              -43.4,
-              10.8,
-              -43.4,
-              10.8,
-              -35.2,
-              1.3,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              13.3,
-              -43.4,
-              22.8,
-              -43.4,
-              22.8,
-              -35.2,
-              13.3,
-              -35.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -70.7,
-              -32.7,
-              -61.2,
-              -32.7,
-              -61.2,
-              -24.5,
-              -70.7,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -58.7,
-              -32.7,
-              -49.3,
-              -32.7,
-              -49.3,
-              -24.5,
-              -58.7,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -46.7,
-              -32.7,
-              -37.2,
-              -32.7,
-              -37.2,
-              -24.5,
-              -46.7,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -34.7,
-              -32.7,
-              -25.2,
-              -32.7,
-              -25.2,
-              -24.5,
-              -34.7,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -22.7,
-              -32.7,
-              -13.2,
-              -32.7,
-              -13.2,
-              -24.5,
-              -22.7,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -10.8,
-              -32.7,
-              -1.3,
-              -32.7,
-              -1.3,
-              -24.5,
-              -10.8,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              1.3,
-              -32.7,
-              10.8,
-              -32.7,
-              10.8,
-              -24.5,
-              1.3,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              13.3,
-              -32.7,
-              22.8,
-              -32.7,
-              22.8,
-              -24.5,
-              13.3,
-              -24.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -70.7,
-              -4.7,
-              -61.2,
-              -4.7,
-              -61.2,
-              2.1,
-              -70.7,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -58.7,
-              -4.7,
-              -49.3,
-              -4.7,
-              -49.3,
-              2.1,
-              -58.7,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -46.7,
-              -4.7,
-              -37.2,
-              -4.7,
-              -37.2,
-              2.1,
-              -46.7,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -34.7,
-              -4.7,
-              -25.2,
-              -4.7,
-              -25.2,
-              2.1,
-              -34.7,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -22.7,
-              -4.7,
-              -13.2,
-              -4.7,
-              -13.2,
-              2.1,
-              -22.7,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -10.8,
-              -4.7,
-              -1.3,
-              -4.7,
-              -1.3,
-              2.1,
-              -10.8,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              1.3,
-              -4.7,
-              10.8,
-              -4.7,
-              10.8,
-              2.1,
-              1.3,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              13.3,
-              -4.7,
-              22.8,
-              -4.7,
-              22.8,
-              2.1,
-              13.3,
-              2.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -84,
-              21,
-              84,
-              21,
-              84,
-              46.4,
-              -84,
-              46.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              43,
-              23.5,
-              77,
-              23.5,
-              77,
-              42,
-              43,
-              42
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              50,
-              -19.8,
-              70,
-              -19.8,
-              70,
-              -14,
-              50,
-              -14
-            ],
-            "closed": true
-          }
-        ],
-        "width": 172,
-        "height": 100
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_1tev3id",
-      "name": "AJA Ki Pro Go",
-      "department": "Video",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 86.4,
-      "height": 105.9,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "AJA Ki Pro GO. Source: AJA Ki Pro GO spec sheet Weight: 5.1 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -43.2,
-              -52.9,
-              43.2,
-              -52.9,
-              43.2,
-              48.9,
-              -43.2,
-              48.9
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -21.5,
-              -34.2,
-              -18.5,
-              -34.2,
-              -18.5,
-              10.4,
-              -21.5,
-              10.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -11.5,
-              -34.2,
-              -8.5,
-              -34.2,
-              -8.5,
-              10.4,
-              -11.5,
-              10.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -1.5,
-              -34.2,
-              1.5,
-              -34.2,
-              1.5,
-              10.4,
-              -1.5,
-              10.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              8.5,
-              -34.2,
-              11.5,
-              -34.2,
-              11.5,
-              10.4,
-              8.5,
-              10.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              18.5,
-              -34.2,
-              21.5,
-              -34.2,
-              21.5,
-              10.4,
-              18.5,
-              10.4
-            ],
-            "closed": true
-          }
-        ],
-        "width": 86.4,
-        "height": 105.9
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_vw5wwa",
-      "name": "Analog Way Aquilon RS2",
-      "department": "Video",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 189,
-      "height": 276,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Analog Way Aquilon RS2. Source: Analog Way Aquilon RS2 data sheet Weight: 62.2 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -93.5,
-              126.5,
-              -88.5,
-              126.5,
-              -88.5,
-              138,
-              -93.5,
-              138
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              88.5,
-              126.5,
-              93.5,
-              126.5,
-              93.5,
-              138,
-              88.5,
-              138
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -86,
-              -138,
-              86,
-              -138,
-              86,
-              123.7,
-              -86,
-              123.7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -94.5,
-              122.7,
-              94.5,
-              122.7,
-              94.5,
-              125.6,
-              -94.5,
-              125.6
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -51.6,
-              -98.5,
-              -49.1,
-              -98.5,
-              -49.1,
-              7,
-              -51.6,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -39,
-              -98.5,
-              -36.5,
-              -98.5,
-              -36.5,
-              7,
-              -39,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -26.4,
-              -98.5,
-              -23.9,
-              -98.5,
-              -23.9,
-              7,
-              -26.4,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -13.8,
-              -98.5,
-              -11.3,
-              -98.5,
-              -11.3,
-              7,
-              -13.8,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -1.2,
-              -98.5,
-              1.3,
-              -98.5,
-              1.3,
-              7,
-              -1.2,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              11.3,
-              -98.5,
-              13.8,
-              -98.5,
-              13.8,
-              7,
-              11.3,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              23.9,
-              -98.5,
-              26.4,
-              -98.5,
-              26.4,
-              7,
-              23.9,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              36.6,
-              -98.5,
-              39.1,
-              -98.5,
-              39.1,
-              7,
-              36.6,
-              7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              49.1,
-              -98.5,
-              51.6,
-              -98.5,
-              51.6,
-              7,
-              49.1,
-              7
-            ],
-            "closed": true
-          }
-        ],
-        "width": 189,
-        "height": 276
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_hv0nxk",
-      "name": "SOCA 6-CKT to Edison Break-out Box",
-      "department": "Power",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 175,
-      "height": 39,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Generic SOCA 6-CKT to Edison Break-out Box. Source: Motion Labs stringer box, 17 x 3.875 x 4.625 in, plus its inlet Weight: 4.9 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              75.1,
-              -12,
-              87.5,
-              -12,
-              87.5,
-              10.8,
-              75.1,
-              10.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -87.5,
-              -19.5,
-              77.2,
-              -19.5,
-              77.2,
-              18.3,
-              -87.5,
-              18.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -78.5,
-              -13.5,
-              -63.1,
-              -13.5,
-              -63.1,
-              12.3,
-              -78.5,
-              12.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -52.2,
-              -13.5,
-              -36.8,
-              -13.5,
-              -36.8,
-              12.3,
-              -52.2,
-              12.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -26,
-              -13.5,
-              -10.6,
-              -13.5,
-              -10.6,
-              12.3,
-              -26,
-              12.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              0.3,
-              -13.5,
-              15.7,
-              -13.5,
-              15.7,
-              12.3,
-              0.3,
-              12.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              26.5,
-              -13.5,
-              41.9,
-              -13.5,
-              41.9,
-              12.3,
-              26.5,
-              12.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              52.8,
-              -13.5,
-              68.2,
-              -13.5,
-              68.2,
-              12.3,
-              52.8,
-              12.3
-            ],
-            "closed": true
-          }
-        ],
-        "width": 175,
-        "height": 39
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_12cg8tb",
-      "name": "Battery Backup UPS 1500 VA",
-      "department": "Power",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 39,
-      "height": 145,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Generic Battery Backup UPS 1500 VA. Source: APC Back-UPS Pro BR1500MS2 data sheet Weight: 27.6 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -19.3,
-              -72.2,
-              19.3,
-              -72.2,
-              19.3,
-              71.5,
-              -19.3,
-              71.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -16.3,
-              49.1,
-              16.3,
-              49.1,
-              16.3,
-              50.2,
-              -16.3,
-              50.2
-            ],
-            "closed": true
-          }
-        ],
-        "width": 39,
-        "height": 145
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_c9orux",
-      "name": "5-Way DMX Splitter",
-      "department": "Lighting",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 190,
-      "height": 70,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Generic 5-Way DMX Splitter. Source: 1RU; depth typical",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -86.5,
-              -35,
-              86.5,
-              -35,
-              86.5,
-              30.7,
-              -86.5,
-              30.7
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -95,
-              29.7,
-              95,
-              29.7,
-              95,
-              32.6,
-              -95,
-              32.6
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -46.9,
-              -24.9,
-              -44.4,
-              -24.9,
-              -44.4,
-              2.2,
-              -46.9,
-              2.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -24.1,
-              -24.9,
-              -21.6,
-              -24.9,
-              -21.6,
-              2.2,
-              -24.1,
-              2.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -1.2,
-              -24.9,
-              1.3,
-              -24.9,
-              1.3,
-              2.2,
-              -1.2,
-              2.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              21.6,
-              -24.9,
-              24.1,
-              -24.9,
-              24.1,
-              2.2,
-              21.6,
-              2.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              44.4,
-              -24.9,
-              46.9,
-              -24.9,
-              46.9,
-              2.2,
-              44.4,
-              2.2
-            ],
-            "closed": true
-          }
-        ],
-        "width": 190,
-        "height": 70
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_dlcqoy",
-      "name": "Sony 17\" Production Monitor",
-      "department": "Video",
-      "category": "flat-panel",
-      "view": "plan",
-      "width": 172.5,
-      "height": 65,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Sony PVM-A170. Source: Sony PVM-A170 operating manual Weight: 9.3 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -62,
-              -32.5,
-              -50,
-              -32.5,
-              -50,
-              32.5,
-              -62,
-              32.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              50,
-              -32.5,
-              62,
-              -32.5,
-              62,
-              32.5,
-              50,
-              32.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -55,
-              -19.3,
-              55,
-              -19.3,
-              55,
-              -5.1,
-              -55,
-              -5.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -86.2,
-              -6.1,
-              86.3,
-              -6.1,
-              86.3,
-              14.2,
-              -86.2,
-              14.2
-            ],
-            "closed": true
-          }
-        ],
-        "width": 172.5,
-        "height": 65
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_1v3zrhb",
-      "name": "Media Server Tower",
-      "department": "Video",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 90,
-      "height": 185,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Generic Media Server Tower. Type: Resolume or vMix show computer Source: Typical tower computer Weight: 40 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -45,
-              -92.5,
-              44.5,
-              -92.5,
-              44.5,
-              91.2,
-              -45,
-              91.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -33.1,
-              -45.3,
-              32.6,
-              -45.3,
-              32.6,
-              -40.4,
-              -33.1,
-              -40.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -33.1,
-              -28.5,
-              32.6,
-              -28.5,
-              32.6,
-              -23.5,
-              -33.1,
-              -23.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -33.1,
-              -11.6,
-              32.6,
-              -11.6,
-              32.6,
-              -6.6,
-              -33.1,
-              -6.6
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -33.1,
-              5.3,
-              32.6,
-              5.3,
-              32.6,
-              10.3,
-              -33.1,
-              10.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -33.1,
-              22.2,
-              32.6,
-              22.2,
-              32.6,
-              27.2,
-              -33.1,
-              27.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -33.1,
-              39.1,
-              32.6,
-              39.1,
-              32.6,
-              44,
-              -33.1,
-              44
-            ],
-            "closed": true
-          }
-        ],
-        "width": 90,
-        "height": 185
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_d4db2n",
-      "name": "DSAN Limitimer",
-      "department": "Video",
-      "category": "not-drawn",
-      "view": "plan",
-      "width": 105,
-      "height": 70,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "DSAN Limitimer. Source: Typical desk timer; no published size found",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -52.5,
-              -35,
-              52.5,
-              -35,
-              52.5,
-              35,
-              -52.5,
-              35
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -39.5,
-              -12.5,
-              -27.5,
-              -12.5,
-              -27.5,
-              -3.5,
-              -39.5,
-              -3.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -39.5,
-              -27.5,
-              -27.5,
-              -27.5,
-              -27.5,
-              -18.5,
-              -39.5,
-              -18.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -22.5,
-              -12.5,
-              -10.5,
-              -12.5,
-              -10.5,
-              -3.5,
-              -22.5,
-              -3.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -22.5,
-              -27.5,
-              -10.5,
-              -27.5,
-              -10.5,
-              -18.5,
-              -22.5,
-              -18.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -5.5,
-              -12.5,
-              6.5,
-              -12.5,
-              6.5,
-              -3.5,
-              -5.5,
-              -3.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -5.5,
-              -27.5,
-              6.5,
-              -27.5,
-              6.5,
-              -18.5,
-              -5.5,
-              -18.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              11.5,
-              -12.5,
-              23.5,
-              -12.5,
-              23.5,
-              -3.5,
-              11.5,
-              -3.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              11.5,
-              -27.5,
-              23.5,
-              -27.5,
-              23.5,
-              -18.5,
-              11.5,
-              -18.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -48,
-              6.5,
-              16,
-              6.5,
-              16,
-              25.5,
-              -48,
-              25.5
-            ],
-            "closed": true
-          }
-        ],
-        "width": 105,
-        "height": 70
-      },
-      "mappedBy": "user",
-      "mapReason": "Groundplan modern gear",
-      "addedAt": "2026-07-29T16:31:28.030Z"
-    },
-    {
-      "id": "li_gear_1tykvks",
-      "name": "Electric Forklift 3,500 lb",
-      "department": "Rigging",
-      "category": "lift",
-      "view": "plan",
-      "width": 415,
-      "height": 1200,
-      "sizeSource": "symbol",
-      "timesSeen": 0,
-      "legacyTimesSeen": 0,
-      "provenanceIds": [],
-      "peakQuantity": 0,
-      "notes": "Generic Electric Forklift 3,500 lb. Source: Typical 3-wheel electric truck with 42 in forks (Toyota 8FBE class) Weight: 7100 lb",
-      "tracedIcon": {
-        "paths": [
-          {
-            "points": [
-              -108.2,
-              176.5,
-              -68.8,
-              176.5,
-              -68.8,
-              600,
-              -108.2,
-              600
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              68.8,
-              176.5,
-              108.2,
-              176.5,
-              108.2,
-              600,
-              68.8,
-              600
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -204.5,
-              -55.5,
-              -141.6,
-              -55.5,
-              -141.6,
-              126.1,
-              -204.5,
-              126.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              141.6,
-              -55.5,
-              204.5,
-              -55.5,
-              204.5,
-              126.1,
-              141.6,
-              126.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -177,
-              156.3,
-              177,
-              156.3,
-              177,
-              172.4,
-              -177,
-              172.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -186.8,
-              -418.5,
-              186.8,
-              -418.5,
-              186.8,
-              25.2,
-              -186.8,
-              25.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -93.4,
-              -363,
-              93.4,
-              -363,
-              93.4,
-              -171.4,
-              -93.4,
-              -171.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -191.8,
-              -600,
-              191.8,
-              -600,
-              191.8,
-              -378.2,
-              -191.8,
-              -378.2
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              34.5,
-              -69.6,
-              32.3,
-              -53,
-              25.9,
-              -37.6,
-              15.8,
-              -24.3,
-              2.5,
-              -14.2,
-              -12.9,
-              -7.8,
-              -29.5,
-              -5.6,
-              -46.1,
-              -7.8,
-              -61.5,
-              -14.2,
-              -74.8,
-              -24.3,
-              -84.9,
-              -37.6,
-              -91.3,
-              -53,
-              -93.5,
-              -69.6,
-              -91.3,
-              -86.1,
-              -84.9,
-              -101.6,
-              -74.8,
-              -114.8,
-              -61.5,
-              -125,
-              -46.1,
-              -131.4,
-              -29.5,
-              -133.6,
-              -12.9,
-              -131.4,
-              2.5,
-              -125,
-              15.8,
-              -114.8,
-              25.9,
-              -101.6,
-              32.3,
-              -86.1
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -93.4,
-              -385.7,
-              93.4,
-              -385.7,
-              93.4,
-              -340.3,
-              -93.4,
-              -340.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -414.5,
-              162.3,
-              -414.5,
-              162.3,
-              -398.3,
-              -162.3,
-              -398.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -358,
-              162.3,
-              -358,
-              162.3,
-              -341.8,
-              -162.3,
-              -341.8
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -301.5,
-              162.3,
-              -301.5,
-              162.3,
-              -285.4,
-              -162.3,
-              -285.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -245,
-              162.3,
-              -245,
-              162.3,
-              -228.9,
-              -162.3,
-              -228.9
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -188.6,
-              162.3,
-              -188.6,
-              162.3,
-              -172.4,
-              -162.3,
-              -172.4
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -132.1,
-              162.3,
-              -132.1,
-              162.3,
-              -116,
-              -162.3,
-              -116
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -162.3,
-              -75.6,
-              162.3,
-              -75.6,
-              162.3,
-              -59.5,
-              -162.3,
-              -59.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -174.1,
-              -418.5,
-              -150.5,
-              -418.5,
-              -150.5,
-              -55.5,
-              -174.1,
-              -55.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              150.5,
-              -418.5,
-              174.1,
-              -418.5,
-              174.1,
-              -55.5,
-              150.5,
-              -55.5
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              -145.5,
-              100.8,
-              -120,
-              100.8,
-              -120,
-              151.3,
-              -145.5,
-              151.3
-            ],
-            "closed": true
-          },
-          {
-            "points": [
-              120,
-              100.8,
-              145.5,
-              100.8,
-              145.5,
-              151.3,
-              120,
-              151.3
-            ],
-            "closed": true
-          }
-        ],
-        "width": 415,
-        "height": 1200
       },
       "mappedBy": "user",
       "mapReason": "Groundplan modern gear",

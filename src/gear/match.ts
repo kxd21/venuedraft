@@ -33,12 +33,6 @@ export function searchTokens(text: string): string[] {
 /** Pull sheet rows that say nothing on their own ("Package", "Case"). */
 export const GENERIC_ROW_WORDS = new Set(['package', 'case', 'bag', 'kit', 'box', 'each', 'contain', 'item', 'misc']);
 
-/** Words that make two otherwise alike items different gear. */
-export const KIND_WORDS = new Set([
-  'wash', 'spot', 'beam', 'profile', 'case', 'cart', 'cable', 'adapter', 'amplifier', 'sub', 'subwoofer', 'barrel',
-  'clamp', 'bracket', 'cover',
-]);
-
 /** How many query words a name holds; a bare number matches that size in inches or feet. */
 export function matchScore(query: string[], name: string[]): number {
   let score = 0;
@@ -86,7 +80,7 @@ const BRAND_WORDS = new Set([
   // Filler that both sides drop at will.
   'passive', 'active', 'powered', 'unit', 'fixture', 'light', 'loudspeaker', 'speaker', 'performance', 'standard',
   'white', 'black', 'w', 'tie', 'on', 'pocket', 'hang', 'array', 'flown', 'fly', 'delay', 'main', 'left', 'right',
-  'dell', 'viewsonic', 'computer', 'datavideo', 'set', 'pair', 'paired',
+  'dell', 'viewsonic', 'computer', 'datavideo', 'set', 'pair', 'paired', 'front', 'fill',
   'sl', 'sr', 'dsl', 'dsr', 'usl', 'usr', 'center', 'centre', 'c18', 'piece', 'pc', 'x', 'h', 'each',
 ]);
 
@@ -98,7 +92,7 @@ const ACCESSORY_WORDS = new Set([
   'case', 'cart', 'cable', 'adapter', 'amplifier', 'amp', 'barrel', 'clamp', 'bracket', 'cover', 'stand', 'pole',
   'plate', 'bag', 'sock', 'bar', 'coupling', 'supply', 'remote', 'mount', 'yoke', 'hood', 'lens', 'safetie', 'safety',
   'frame', 'kibu', 'kiet', 'jumper', 'loom', 'base', 'pin', 'weight', 'key', 'clip', 'skirt', 'leg', 'charger',
-  'battery', 'strap', 'controller', 'converter', 'module', 'trunk', 'slip',
+  'battery', 'strap', 'controller', 'converter', 'module', 'trunk', 'slip', 'len', 'drive', 'desk', 'crossbar', 'upright',
 ]);
 
 /** Light and speaker kinds: a clash only when both sides name one and they differ. */
@@ -115,14 +109,30 @@ function oneSpelling(text: string): string {
   const said = text
     // A rental shop's own code in front: "(C18) Set of ...".
     .replace(/^\s*\([A-Z]{1,2}\d{1,3}\)\s*/, '')
-    .replace(/\bon\s+(?:an?\s+)?(?:(?:floor|pipe|chief|speaker|\d+(?:\.\d+)?["”″])\s*)*(?:stand|base|tripod)\b/gi, ' ')
+    .replace(/\bon\s+(?:an?\s+)?(?:(?:floor|pipe|chief|speaker|sub|\d+(?:\.\d+)?["”″])\s*)*(?:stand|base|tripod|pole)\b/gi, ' ')
     .replace(/\bsola\s*-?\s*(?:spot\s*)?frame\b/gi, 'solaframe')
     .replace(/\bdata\s*video\b/gi, 'datavideo')
     .replace(/\ball[-\s]in[-\s]one\b/gi, ' ')
+    // A ladder's own frame, not a gel frame.
+    .replace(/\ba\s*-?\s*frame\s+(?=ladders?\b)/gi, ' ')
     .replace(/\b(?:down\s*stage|confidence)\s+monitors?\b/gi, 'dsm')
     .replace(/\b(?:tvs?|televisions?|displays?)\b/gi, 'monitor');
   // "Stage Deck" and "Deck" are the same platform.
   return /\bdecks?\b/i.test(said) ? said.replace(/\bstage\s+(?=decks?\b)/gi, ' ') : said;
+}
+
+/**
+ * Sizes written two ways: 14'6" is 14.5', and the W in "16'H x 14.5W" is feet
+ * like the H before it.
+ */
+function oneSizes(text: string): string {
+  return text
+    .replace(/[′’‘]/g, "'")
+    .replace(/[″”“]/g, '"')
+    .replace(/(\d+)\s*'\s*-?\s*(\d{1,2})\s*"/g, (whole, feet: string, inches: string) =>
+      Number(inches) < 12 ? `${Math.round((Number(feet) + Number(inches) / 12) * 100) / 100}'` : whole,
+    )
+    .replace(/('\s*[HWL]?\s*[x×]\s*\d+(?:\.\d+)?)\s*(?=[HWL]\b)/gi, "$1'");
 }
 
 /** Things one pull sheet row counts for: a "Set of Paired Steps" is two step units. */
@@ -136,7 +146,7 @@ export function unitsPerRow(name: string): number {
  * size letters dropped ("30'H" is `30'`) and plan multipliers removed.
  */
 export function gearTokens(text: string): string[] {
-  const cleaned = oneSpelling(text)
+  const cleaned = oneSizes(oneSpelling(text))
     .replace(/\b(valence)\b/gi, 'valance')
     .replace(/(\d)\s*['’]\s*-\s*(\d)/g, '$1-$2')
     .replace(MULTIPLIER, ' ');
@@ -188,7 +198,7 @@ const COMMON_UPPER = new Set([
   'led', 'tv', 'dsm', 'hd', 'usb', 'sdi', 'hdmi', 'dmx', 'xlr', 'ata', 'pc', 'ac', 'dc', 'ptz', 'ups', 'foh', 'dsl',
   'dsr', 'usl', 'usr', 'sl', 'sr', 'ii', 'iii', 'iv', 'vi', 'rgb', 'rgbw', 'av', 'lcd', 'oled', 'dlp', 'wh', 'bk',
   'blk', 'wht', 'mm', 'ft', 'in', 'pa', 'di', 'ip', 'mac', 'lemg', 'aja', 'bmd', 'ssd', 'pdf', 'vp', 'gs', 'vs',
-  'qty', 'pin', 'out', 'max', 'mic', 'mics',
+  'qty', 'pin', 'out', 'lc', 'max', 'mic', 'mics',
 ]);
 
 export interface NameMatch {
@@ -202,7 +212,35 @@ export interface NameMatch {
 
 const weight = (t: string, models: Set<string>) => (models.has(t) ? 3 : /\d/.test(t) ? 1 : 1.5);
 
-const sizeOf = (tokens: string[]) => tokens.filter((t) => /^\d+(\.\d+)?['"]$/.test(t));
+/** Sizes, and what a distro is rated for: a 400A one is not a 200A one. */
+const sizeOf = (tokens: string[]) => tokens.filter((t) => /^\d+(\.\d+)?['"]$|^\d+a$/.test(t));
+
+interface ReadName {
+  all: string[];
+  models: Set<string>;
+  /** The words that say what it is: no brands, no filler. */
+  telling: string[];
+}
+
+/** Names already read: a pull sheet is checked against thousands of library names. */
+const readNames = new Map<string, ReadName>();
+
+function readName(name: string): ReadName {
+  const known = readNames.get(name);
+  if (known) return known;
+  const all = gearTokens(name);
+  const models = new Set(modelTokens(name, all));
+  const read = { all, models, telling: all.filter((t) => (!BRAND_WORDS.has(t) && !GENERIC_ROW_WORDS.has(t)) || models.has(t)) };
+  if (readNames.size > 20_000) readNames.clear();
+  readNames.set(name, read);
+  return read;
+}
+
+/** Whether two names share a telling word or number; without one they cannot be the same gear. */
+export function shareAWord(a: string, b: string): boolean {
+  const { telling } = readName(b);
+  return readName(a).telling.some((t) => telling.includes(t));
+}
 
 /**
  * How well a pull sheet row names a drawn item.
@@ -212,12 +250,8 @@ const sizeOf = (tokens: string[]) => tokens.filter((t) => /^\d+(\.\d+)?['"]$/.te
  * different model (SB15m vs SB18) and an accessory of the thing (a case).
  */
 export function compareNames(listName: string, planName: string): NameMatch {
-  const aAll = gearTokens(listName);
-  const bAll = gearTokens(planName);
-  const aModels = new Set(modelTokens(listName, aAll));
-  const bModels = new Set(modelTokens(planName, bAll));
-  const a = aAll.filter((t) => !BRAND_WORDS.has(t) && !GENERIC_ROW_WORDS.has(t) || aModels.has(t));
-  const b = bAll.filter((t) => !BRAND_WORDS.has(t) && !GENERIC_ROW_WORDS.has(t) || bModels.has(t));
+  const { all: aAll, models: aModels, telling: a } = readName(listName);
+  const { all: bAll, models: bModels, telling: b } = readName(planName);
   if (!a.length || !b.length) return { score: 0, models: [] };
 
   const has = (list: string[], t: string) => matchScore([t], list) > 0;

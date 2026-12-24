@@ -9027,7 +9027,7 @@ export function App() {
             if (reply.newPlan) adopt(reply.doc as Doc, 'canvas');
             else setDoc(reply.doc as Doc);
           }
-          await api.pdfAgentReply(request.id, { ok: reply.ok, reason: reply.reason, result: reply.result });
+          await api.pdfAgentReply(request.id, { ok: reply.ok, reason: reply.reason, result: reply.result, imagePng: reply.imagePng });
         } catch (error) {
           await api.pdfAgentReply(request.id, {
             ok: false,
@@ -9490,10 +9490,15 @@ export function App() {
         throw new Error(`the window does not know "${op}"`);
     }
   };
+  const agentDocWaiting = useRef<{ doc: Doc; opened: boolean } | null>(null);
+  const showAgentDocRef = useRef<() => void>(() => undefined);
   useEffect(() => {
     return api.onAgentUiRequest(({ id, op, args }) => {
       void (async () => {
         try {
+          // On screen before the assistant's next question: a picture asked for
+          // right after an edit showed the plan as it was before it.
+          showAgentDocRef.current();
           const result = await agentUiRef.current(op, args ?? {});
           api.agentUiReply(id, { ok: true, result });
         } catch (error) {
@@ -9505,21 +9510,37 @@ export function App() {
 
   // The user's own AI assistant (Settings → AI assistants) drew something. The
   // main process already applied it through the normal edit path; show it.
+  // A busy assistant edits faster than a big plan redraws, so edits that came
+  // in while the window was drawing are skipped for the newest.
   useEffect(() => {
-    return api.onAgentDoc(({ doc: next, opened }) => {
-      if (!next) return;
-      // On screen before the assistant's next call: a picture asked for right
-      // after an edit showed the plan as it was before it.
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const show = () => {
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const waiting = agentDocWaiting.current;
+      agentDocWaiting.current = null;
+      if (!waiting) return;
       flushSync(() => {
-        if (opened) {
-          adopt(next as Doc);
+        if (waiting.opened) {
+          adopt(waiting.doc);
           return;
         }
-        setDoc(next as Doc);
+        // An edit of the user's own may have been drawn while this one waited.
+        setDoc((now) => (now && now.path === waiting.doc.path && now.revision > waiting.doc.revision ? now : waiting.doc));
         setSelectedIds([]);
         setSelection(null);
       });
+    };
+    showAgentDocRef.current = show;
+    const stop = api.onAgentDoc(({ doc: next, opened }) => {
+      if (!next) return;
+      agentDocWaiting.current = { doc: next as Doc, opened: opened || !!agentDocWaiting.current?.opened };
+      timer ??= setTimeout(show, 0);
     });
+    return () => {
+      stop();
+      show();
+    };
   }, [adopt]);
 
   useEffect(() => {

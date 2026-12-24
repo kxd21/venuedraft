@@ -686,14 +686,29 @@ export function buildScene(
       .filter((t) => t.ends.every(([ex, ey]) => trussEnds.some((o) => o.id !== t.id && sameFloor(o.id, t.id) && o.ends.some(([ox, oy]) => Math.hypot(ox - ex, oy - ey) <= joinTol))))
       .map((t) => t.id),
   );
+  // Hoists placed on the plan are the truss's real picks: the run they hold
+  // draws none of its own.
+  const hoists = visible.filter((it) => it.kind === 'chain-hoist');
+  const picked = new Set<number>();
+  const queue = trusses.filter((t) => hoists.some((h) => sameFloor(h.id, t.id) && rectsTouch(t, h, 0))).map((t) => t.id);
+  while (queue.length) {
+    const id = queue.pop()!;
+    if (picked.has(id)) continue;
+    picked.add(id);
+    const mine = trussEnds.find((t) => t.id === id)!;
+    for (const o of trussEnds) {
+      if (picked.has(o.id) || !sameFloor(o.id, id)) continue;
+      if (mine.ends.some(([ex, ey]) => o.ends.some(([ox, oy]) => Math.hypot(ox - ex, oy - ey) <= joinTol))) queue.push(o.id);
+    }
+  }
   const onTable = (it: Item3D): boolean => restsOnTable(it.kind, (setHeights?.get(it.id) ?? 0) - baseOf(it.id) / M);
-  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) || onTable(it) ? 'm' : '');
+  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) || picked.has(it.id) || onTable(it) ? 'm' : '');
   const deckUnder = (it: Item3D): number => {
     const hangs = hung.get(it.id);
     if (hangs != null) return hangs;
     const lifted = onLift.get(it.id);
     if (lifted != null) return lifted;
-    if (it.kind === 'riser' || it.kind === 'stairs' || it.kind === 'truss' || it.kind === 'truss-base') return 0;
+    if (it.kind === 'riser' || it.kind === 'stairs' || it.kind === 'truss' || it.kind === 'truss-base' || it.kind === 'chain-hoist') return 0;
     let top = 0;
     for (const r of risers) {
       if (r.id !== it.id && sameFloor(r.id, it.id) && insideRect(r, it.x, it.y)) top = Math.max(top, heightFromName(r.name) ?? 24 * IN);
@@ -708,7 +723,7 @@ export function buildScene(
   const groups = new Map<string, Item3D[]>();
   for (const it of visible) {
     const own = trimOf(it);
-    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '');
+    const key = modelKey(it, mountOf(it)) + (flown.has(it.id) ? `@${Math.round(flown.get(it.id)! * 100)}` : '') + (own !== trim ? `~${Math.round(own * 1000)}` : '') + (ledTowers.has(it.id) ? '#tower' : '') + (it.kind === 'chain-hoist' ? `^${Math.round(baseOf(it.id) * 100)}` : '');
     const list = groups.get(key) ?? [];
     list.push(it);
     groups.set(key, list);
@@ -724,7 +739,7 @@ export function buildScene(
     // A ballroom of chairs is millions of triangles; on built-in graphics
     // (Fast) the many copies get the lite build of the same shape.
     const lite = quality === 'fast' && list.length >= LITE_REPEAT;
-    const model = buildModel(first, trimOf(first), ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
+    const model = buildModel(first, trimOf(first), first.kind === 'chain-hoist' ? ceiling - baseOf(first.id) : ceiling, mountOf(first), flown.get(first.id), lite, ledTowers.has(first.id));
     if (!model) continue;
     for (const piece of model.pieces) {
       disposables.push(piece.geometry);

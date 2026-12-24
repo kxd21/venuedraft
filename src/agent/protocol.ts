@@ -161,8 +161,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'new_plan',
     description:
       'Start a new plan with a room already drawn, saved under Documents/VenueDraft. ' +
-      'If the open plan has unsaved changes the user is asked first. No room size yet? Give people: the room is sized ' +
-      'for that headcount, and the reply names the template that seats them (add it with layout_kits apply).',
+      'Refused while the open plan has unsaved changes: save_plan first, or open_plan_beside. No room size yet? Give ' +
+      'people: the room is sized for that headcount, and the reply names the template that seats them (add it with ' +
+      'layout_kits apply).',
     inputSchema: {
       type: 'object',
       properties: {
@@ -313,6 +314,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'elevationFt for its height above the floor, or onTopOf to stand it on another object, and rotationDeg. ' +
       'The reply lists any 3D clashes and any support now carrying more than it is rated for. ' +
       'Doors and windows snap to the nearest wall and turn to face it. Unknown names are drawn as a labelled box at the size given. ' +
+      'drawnAs and note in the reply say when another item\'s drawing was borrowed or a plain box was used. ' +
+      'A light put on a flown truss hangs from it by itself. ' +
       'An item that would overlap something is refused with what it hit; move it, or set allowOverlap for things that sit on ' +
       'others (a podium on a stage, a laptop on a table). ' +
       'Each item is one Undo step in the app.',
@@ -680,8 +683,16 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'undo',
-    description: 'Undo the last change in VenueDraft, exactly like pressing Undo. Pass steps to undo several.',
-    inputSchema: { type: 'object', properties: { steps: num('Default 1, at most 50') } },
+    description:
+      'Undo the last change in VenueDraft, exactly like pressing Undo. One of your calls can be many steps (place_items is one ' +
+      'per item), so to take back your own work give calls: 1 undoes everything your last changing call did.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        steps: num('Undo presses. Default 1, at most 50'),
+        calls: num('Instead of steps: how many of your own last changing calls to take back, whole'),
+      },
+    },
   },
   {
     name: 'redo',
@@ -693,9 +704,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Read a venue floor plan PDF without changing anything: page count, whether the page is drawn lines or only a picture, ' +
       'and, for drawn plans, the room size, scale (from its dimension labels, a scale note, or guessed from repeated chair ' +
-      'symbols), airwalls, round tables with seat counts, stages and screens, in feet. It also lists repeatedBlocks: symbols ' +
+      'symbols), airwalls, round tables with seat counts, stages, risers (an L of decks comes back as its rectangles) and screens, in feet. It also lists repeatedBlocks: symbols ' +
       'a CAD drawing (Vectorworks, AutoCAD) repeats, such as chairs, speakers and lights, with how many copies and their size; ' +
-      'place_pdf_blocks puts library items on them. A picture page needs roomPoints (where the room is) and roomWidthFt ' +
+      'place_pdf_blocks puts library items on them. Blocks with up to 40 copies list every spot, labels lists the words on the ' +
+      'drawing with their spots, and with a pull sheet open (gear_list import) each block lists the gear it is likely to be. ' +
+      'The reply carries a picture of the room with a foot grid and each block\'s id on its copies. A picture page needs roomPoints (where the room is) and roomWidthFt ' +
       '(one real length) to be read.',
     inputSchema: {
       type: 'object',
@@ -715,6 +728,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         },
         roomWidthFt: num('The room’s real width, left to right on the page; sets the scale when the page has no dimension labels'),
         scale: str('The drawing scale when you know it, e.g. 1/4" = 1\' or 1:48 (title blocks say it); wins over the page'),
+        picture: { type: 'boolean', description: 'false leaves the marked-up picture out (default true)' },
+        listIndex: num('Which pull sheet list to match blocks against (default 0)'),
       },
       required: ['path'],
     },
@@ -745,7 +760,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           description: 'Also place library items on repeated blocks, as place_pdf_blocks does: [{id: "B1", name: "Banquet Chair..."}]',
           items: {
             type: 'object',
-            properties: { id: { type: 'string' }, name: { type: 'string' }, rotationOffsetDeg: { type: 'number' } },
+            properties: { id: { type: 'string' }, name: { type: 'string' }, rotationOffsetDeg: { type: 'number' }, elevationFt: { type: 'number' } },
             required: ['id', 'name'],
           },
         },
@@ -767,7 +782,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'speaker or light. Chair blocks are turned to face away from their backs; other blocks keep the drawing\'s turn ' +
       'plus rotationOffsetDeg. Positions are in the room read off the same page, so build the room from that page first ' +
       '(build_from_pdf), or give offsetXFt/offsetYFt to line it up with a room you drew. They may touch; nothing is refused ' +
-      'for overlapping. Each item is one Undo step.',
+      'for overlapping. Give flown blocks elevationFt, or they stand on the floor. undo {calls: 1} takes the whole call back.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -784,6 +799,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
               id: str('Block id from read_pdf_plan, e.g. "B1"'),
               name: str('Library name from search_library'),
               rotationOffsetDeg: num('Extra clockwise turn for every copy, e.g. 180 if they came out backwards'),
+              elevationFt: num('Height of every copy\'s underside above the floor, for lights on a truss or flown speakers'),
             },
             required: ['id', 'name'],
           },
@@ -1371,13 +1387,15 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Add the next section to a run of pipe and drape or truss, locked onto the free joint at the end of the section ' +
       'you name, like right-click → Add next drape section. turnDeg swings the new section about that joint ' +
-      '(e.g. 90 for a corner). Repeat on the returned id to build a long run.',
+      '(e.g. 90 for a corner). Repeat on the returned id to build a long run. The first section added to a lone piece goes ' +
+      'to the side with more room unless toward says which way; the reply gives where the run ends and warns when it leaves the room.',
     inputSchema: {
       type: 'object',
       properties: {
         id: num('A drape or truss section id (get_object shows its joints)'),
         count: num('How many sections to add in a straight line (default 1, at most 40)'),
         turnDeg: num('Swing the first new section about the joint, clockwise degrees'),
+        toward: { type: 'string', enum: ['left', 'right', 'up', 'down'], description: 'Which way on screen the run goes (optional)' },
       },
       required: ['id'],
     },
@@ -1502,6 +1520,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'ONE continuous piece (positive wraps the ends toward the audience; the name gets "Curved 40°"). wings adds SL and SR ' +
       'wings that stand IN FRONT of this wall\'s edges, overlapping them (overlapFt, default 1) with a walk-on gap behind ' +
       '(walkGapFt, default 3) so people can walk onto the stage; never butt LED walls side by side. ' +
+      'To follow a drawing, give the two ends (x1Ft, y1Ft, x2Ft, y2Ft) and rows instead of xFt, yFt, columns and ' +
+      'rotationDeg: columns come from the length, and the picture side is on your left going from end 1 to end 2. ' +
+      'A side wall in two pieces (straight, then curved) shares its end point; name both for their side ("SL LED Wall", "SL LED Wing"). ' +
       'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
       'p3.9-500, p3.9-500x1000, p4.8-500x1000, p6-500x1000, p1.9-16x9 or p2.5-16x9 (or just the pitch, e.g. "2.6mm"). ' +
       'A wall asked for by its picture ("a 1920 by 1080 LED wall"): give pixels "1920x1080" instead of columns and rows, ' +
@@ -1511,6 +1532,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       properties: {
         xFt: num('Center of the wall (the middle of the line between its two ends)'),
         yFt: num('Center of the wall'),
+        x1Ft: num('End 1 of the wall, instead of xFt/yFt'),
+        y1Ft: num('End 1 of the wall'),
+        x2Ft: num('End 2 of the wall'),
+        y2Ft: num('End 2 of the wall'),
         panel: str('Panel type (default p2.5-16x9 with pixels)'),
         columns: num('Panels across'),
         rows: num('Panels down'),
@@ -1533,7 +1558,6 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
-      required: ['xFt', 'yFt'],
     },
   },
   {
@@ -1640,7 +1664,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'carries against its maker\'s rating: Genie SLA-5/10 1,000 lb, SLA-15/20 800 lb, SLA-25 and ST-25 650 lb (an ' +
       'unnamed Genie lift counts as 650), Sumner by model, scissor lift 500 lb, stage deck 150 lb per square foot, tripod ' +
       'stand 150 lb, truss runs by span from the F34 / F33 / 20.5 in load tables (a lift under a truss carries its share ' +
-      'of everything hung on the run), drape carries fabric only. Weights come from the library, or a typical weight ' +
+      'of everything hung on the run; chain hoists placed on the run split it into bays, each checked on its own span), drape carries fabric only. Weights come from the library, or a typical weight ' +
       'marked estimated. Give ids to check ' +
       'just those. Run it after placing gear in the air or on other gear, and tell the user about anything over.',
     inputSchema: {
@@ -1755,8 +1779,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan (problems first, each with ' +
       'its reason: extra on plan, count differs, missing on plan; hangs × boxes count, so "Kiva II array x8" is 8 ' +
       'boxes); "compare" {path} checks a pull sheet PDF against the open plan in one call without opening it in the ' +
-      'Gear tab; "match" sorts every row into ' +
-      'gear the library has (with the name to place), close guesses, and gear it is missing; "save" saves it; ' +
+      'Gear tab; "match" is the short list of what to draw: ' +
+      'gear the library has (with the name to place), close guesses, and gear it is missing, with cable, cases and hardware only counted; "save" saves it; ' +
       '"export-csv" {path} writes a CSV without a dialog.',
     inputSchema: {
       type: 'object',

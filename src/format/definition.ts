@@ -19,6 +19,7 @@
  */
 
 import { catalogSpec } from './catalog-specs.js';
+import { drapeHungAt, smallGear, smallGearHeight } from './small-gear.js';
 import { isFlownPipe, pipeUndersideFt } from '../inventory/flown-pipe.js';
 import { measureNode } from './edit.js';
 import { walk, UNITS_PER_FOOT, UNITS_PER_INCH, type RVDocument, type RVNode } from './rv.js';
@@ -348,6 +349,23 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     return spec;
   }
 
+  // Stanchions, laptops, road cases, surrounds, cable ramps: read before the
+  // rules below, which would call a DSM surround a monitor or a case its gear.
+  const small = smallGear(name);
+  if (small) {
+    spec.category = small === 'surround' ? 'scenic' : 'equipment';
+    spec.height = smallGearHeight(small, name) * IN;
+    delete spec.sightTarget;
+    if (small === 'cable-ramp' || small === 'stanchion-rope') spec.obstruction = 'none';
+    if (small === 'chain-hoist') {
+      // On top of truss at the usual 16 ft trim until it is given a height.
+      spec.category = 'rigging';
+      spec.elevation = 17 * FT;
+      spec.obstruction = 'none';
+    }
+    return spec;
+  }
+
   for (const rule of INFERENCE) {
     if (!rule.test.test(name)) continue;
     spec.category = rule.category;
@@ -372,7 +390,9 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
   // The 9 ft and 12 ft defaults only fill in. Drape stops at 30 ft, as 3D draws it.
   if (spec.category === 'screen' || spec.category === 'drape') {
     const tall = /(\d+(?:\.\d+)?)\s*(?:'|’|ft)\s*H\b/i.exec(name);
-    if (tall && Number(tall[1]) > 0) spec.height = Math.min(Number(tall[1]), spec.category === 'drape' ? 30 : Infinity) * FT;
+    const hung = spec.category === 'drape' ? drapeHungAt(name) : null;
+    if (hung) spec.height = hung * FT;
+    else if (tall && Number(tall[1]) > 0) spec.height = Math.min(Number(tall[1]), spec.category === 'drape' ? 30 : Infinity) * FT;
   }
 
   const seats = inferSeats(name);
@@ -403,7 +423,8 @@ export class SpecLibrary {
     // VenueDraft's own modern gear knows its real height and weight.
     const spec = inferSpec(name);
     const real = catalogSpec(name);
-    if (real?.height) spec.height = real.height;
+    // Small gear already read its height, open for a laptop whose row is closed.
+    if (real?.height && !smallGear(name)) spec.height = real.height;
     if (real?.weightLb) spec.weightLb = real.weightLb;
     if (real?.height && real.weightLb) spec.inferred = false;
     return spec;

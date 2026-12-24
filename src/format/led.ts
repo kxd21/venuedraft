@@ -458,6 +458,25 @@ export function arcSag(length: number, curveRad: number): number {
   return radius * (1 - Math.cos(Math.abs(curveRad) / 2));
 }
 
+/**
+ * A wall's own name without the size and curve the app writes after it, so a
+ * wall named "Center LED Wall 26.2' W x 14.8' H" is not given its size twice.
+ */
+export function ledBaseName(name: string): string {
+  return name
+    .replace(/[′’‘]/g, "'")
+    .replace(/\s*\d+(?:\.\d+)?\s*'\s*W?\s*[x×]\s*\d+(?:\.\d+)?\s*'\s*H?(?=\s|$)/gi, '')
+    .replace(LED_CURVE, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+/** Length along an arc whose ends are `chord` apart and which bends `curveRad` end to end. */
+export function arcLengthFor(chord: number, curveRad: number): number {
+  const half = Math.abs(curveRad) / 2;
+  return half < 1e-6 ? chord : (chord * half) / Math.sin(half);
+}
+
 /** Wings built either side of a centre wall. */
 export interface LedWingRequest {
   /** Panels across each wing. */

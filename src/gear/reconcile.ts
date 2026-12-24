@@ -34,6 +34,12 @@
  *   - LED tiles are counted from the walls drawn: a 27.9' x 14.8' wall is 17 x 9
  *     tiles of 500 mm. A few spare on the pull sheet still agrees; a wall drawn
  *     as one piece per column that is short of its named width does not.
+ *   - Truss dressed with a skirt ("White Wrap 1' Skirt") needs valance of that
+ *     drop along its length, when the pull sheet has some.
+ *   - A row sold per foot ("DSM Surround - per ft.") is compared in feet.
+ *   - A package and its pieces are one thing: when one of them is drawn the
+ *     others are not also missing, and when none is, the package is one line.
+ *   - A speaker drawn on a sub pole accounts for its pole.
  *   - "Set of Paired Steps" is two step units.
  *   - Cable, consumables, cases, socks, barrels and drape hardware (uprights,
  *     crossbars, bases, pins) are left out when nothing drawn names them: a
@@ -49,6 +55,7 @@ import { classify } from '../inventory/classify.js';
 import { LED_WALL } from '../format/led.js';
 import { gearGroup, type GearGroup } from '../inventory/groups.js';
 import { compareNames, modelTokens, pipeLength, unitsPerItem, unitsPerRow, VALANCE, valanceDrop, valancePanelWidth } from './match.js';
+import { smallGear, surroundLengthFt } from '../format/small-gear.js';
 import { walkItems, type GearItem, type GearList } from './model.js';
 
 export type ReconcileStatus = 'match' | 'missing-on-plan' | 'missing-on-list' | 'count';
@@ -175,6 +182,14 @@ function neverDrawn(name: string): boolean {
   return reason !== 'nothing recognisable to draw' || !GEARISH.test(name);
 }
 
+/**
+ * True for a list row to leave off a list of what to draw: never drawn, unless
+ * it names a model the classifier does not know, which may be real gear.
+ */
+export function notWorthDrawing(name: string): boolean {
+  return neverDrawn(name) && (NOT_DRAWN.test(name) || NEVER_DRAWN.test(name) || !modelTokens(name).length);
+}
+
 /** True for a drawn item that ships, so one missing from the pull sheet matters. */
 function shipsFromShop(name: string, role?: string): boolean {
   if (role === 'table' || role === 'chair') return false;
@@ -201,6 +216,19 @@ function differs(listed: number, drawn: number): string {
 }
 
 const feet = (n: number) => `${Math.round(n * 100) / 100}'`;
+
+/** Sold by length: "White DSM Hardset Surround - per ft.". */
+const PER_FOOT = /\bper\s*-?\s*(ft|foot|linear)\b/i;
+const STAGE_SURROUND = /\bstage\b.*\bsurround\b/i;
+const SPEAKER_POLE = /\b(speaker|sub)\s*poles?\b|\bpoles?\s+for\b.*\bspeakers?\b/i;
+/** The risers the app puts under an LED wall, from its name for them. */
+const LED_BASE = /\(led base\)/i;
+
+/** The skirt hanging under dressed truss, in feet ("12\" Box Truss 5 ft White Wrap 1' Skirt"). */
+function trussSkirtFt(name: string): number | undefined {
+  const m = /\btruss\b.*?(\d+(?:\.\d+)?)\s*(?:'|’|ft)\s*(?:white\s+|black\s+)?skirt\b/i.exec(name);
+  return m ? Number(m[1]) : undefined;
+}
 
 /** Pull sheet rows for the tiles an LED wall is built from. */
 const LED_TILE = /\bled\b.*\b(tiles?|cabinets?)\b/i;
@@ -311,11 +339,13 @@ export function isReconcileReportCurrent(
   );
 }
 
-interface ListEntry {
+export interface ListEntry {
   name: string;
   quantity: number;
   department?: string;
   names: string[];
+  /** The package row this is a piece of. */
+  parent?: string;
 }
 
 interface DrawnEntry {
@@ -326,38 +356,37 @@ interface DrawnEntry {
   widthsFt?: number[];
 }
 
-export function reconcile(
-  list: GearList,
-  scene: Scene,
-  context: ReconcileContext = {},
-): ReconcileReport {
-  // --- the pull sheet, as pieces -------------------------------------------
+/**
+ * A pull sheet's rows by name, quantities added up: package rows whose pieces
+ * are the thing itself, spares departments and notes left out.
+ */
+export function pullRows(list: GearList): { listed: Map<string, ListEntry>; packages: number; ignored: number } {
   const listed = new Map<string, ListEntry>();
   let packages = 0;
   let ignored = 0;
 
-  const add = (item: GearItem, department: string) => {
+  const add = (item: GearItem, department: string, parent?: string) => {
     if (item.quantity <= 0) return;
     const key = normalise(item.description);
     const quantity = item.quantity * unitsPerRow(item.description);
     const existing = listed.get(key);
     if (existing) existing.quantity += quantity;
-    else listed.set(key, { name: item.description, quantity, department, names: [item.description] });
+    else listed.set(key, { name: item.description, quantity, department, names: [item.description], ...(parent ? { parent } : {}) });
   };
 
   // A package row ("KIVA II Package" × 4) whose pieces include the thing
   // itself (16 Kiva II) is a box of pieces: compare the pieces, never both.
   // A package with no such piece ("Chief TV Stand" with its upright and base)
   // is the thing, and stays.
-  const visit = (items: GearItem[], department: string) => {
+  const visit = (items: GearItem[], department: string, parent?: string) => {
     for (const item of items) {
       if (item.note) continue;
       const pieces = item.children.filter((c) => !c.note && c.quantity > 0);
       const subject = item.description.replace(/\b(package|pkg|kit|pack)\b/gi, ' ');
       const container = pieces.length > 0 && pieces.some((c) => compareNames(c.description, subject).score > 0);
       if (container) packages++;
-      else add(item, department);
-      visit(item.children, department);
+      else add(item, department, parent);
+      visit(item.children, department, container ? parent : normalise(item.description));
     }
   };
   for (const department of list.departments) {
@@ -367,10 +396,22 @@ export function reconcile(
     }
     visit(department.items, department.name);
   }
+  return { listed, packages, ignored };
+}
+
+export function reconcile(
+  list: GearList,
+  scene: Scene,
+  context: ReconcileContext = {},
+): ReconcileReport {
+  const { listed, packages, ignored: spares } = pullRows(list);
+  let ignored = spares;
+  let pieces = 0;
 
   // --- the plan, as units ----------------------------------------------------
   const drawn: DrawnEntry[] = [];
   const dressed: DrawnEntry[] = [];
+  const builtOnSite: DrawnEntry[] = [];
   for (const item of scene.inventory) {
     const entry: DrawnEntry = {
       name: item.name,
@@ -381,6 +422,9 @@ export function reconcile(
     };
     (VALANCE.test(item.name) ? dressed : drawn).push(entry);
   }
+
+  // Set dressing the app itself puts under LED walls, built on site.
+  for (let i = drawn.length - 1; i >= 0; i--) if (LED_BASE.test(drawn[i]!.name)) builtOnSite.push(...drawn.splice(i, 1));
 
   const rows: ReconcileRow[] = [];
 
@@ -401,12 +445,18 @@ export function reconcile(
     group.pipes.push(pipe);
     drops.set(drop, group);
   }
+  for (const truss of drawn) {
+    const drop = trussSkirtFt(truss.name);
+    const group = drop == null ? undefined : drops.get(dropOf(drop));
+    const lengthFt = (truss.widthsFt ?? []).reduce((sum, w) => sum + w, 0);
+    if (group?.list.length && lengthFt > 0) group.pipes.push({ ...truss, count: 1, widthsFt: [lengthFt] });
+  }
   for (const [drop, group] of [...drops.entries()].sort((a, b) => b[0] - a[0])) {
     const panel = group.list.map((e) => valancePanelWidth(e.name)).find((w) => w && w > 0) ?? 10;
     const listedQty = group.list.reduce((sum, e) => sum + e.quantity, 0);
     const parts: Array<{ name: string; count: number; units: number }> = [];
     for (const pipe of group.pipes) {
-      const length = pipeLength(pipe.name);
+      const length = trussSkirtFt(pipe.name) == null ? pipeLength(pipe.name) : undefined;
       if (length) {
         const units = Math.ceil(length / panel - 1e-6);
         parts.push({ name: `${pipe.name} (${units} each)`, count: pipe.count, units });
@@ -480,6 +530,26 @@ export function reconcile(
     });
   }
 
+  // --- sold by the foot: a surround's length, not its number of pieces --------
+  for (const [key, entry] of [...listed.entries()]) {
+    if (!PER_FOOT.test(entry.name) || smallGear(entry.name) !== 'surround') continue;
+    const panels = drawn.filter((d) => smallGear(d.name) === 'surround' && surroundLengthFt(d.name));
+    if (!panels.length) continue;
+    listed.delete(key);
+    for (const panel of panels) drawn.splice(drawn.indexOf(panel), 1);
+    const drawnFt = panels.reduce((sum, d) => sum + d.count * surroundLengthFt(d.name)!, 0);
+    rows.push({
+      name: entry.name,
+      status: entry.quantity === drawnFt ? 'match' : 'count',
+      listed: entry.quantity,
+      drawn: drawnFt,
+      department: entry.department,
+      listNames: entry.names,
+      planNames: panels.map((d) => d.name),
+      reason: `pull sheet ${entry.quantity} ft of ${entry.name}; plan draws ${panels.map((d) => `${d.count} × ${d.name}`).join(' + ')} = ${drawnFt} ft${differs(entry.quantity, drawnFt)}`,
+    });
+  }
+
   // --- everything else: each drawn item goes to the row that names it best --
   const entries = [...listed.values()];
   const claims = new Map<ListEntry, DrawnEntry[]>();
@@ -495,12 +565,34 @@ export function reconcile(
     claims.set(best.entry, claimed);
   }
 
+  // A stage named with its surround, and a speaker on a sub pole, each account
+  // for a second row.
+  for (const entry of entries) {
+    if (claims.has(entry)) continue;
+    const also = STAGE_SURROUND.test(entry.name)
+      ? drawn.filter((d) => /\bstage\b/i.test(d.name) && /\bsurround\b/i.test(d.name))
+      : SPEAKER_POLE.test(entry.name)
+        ? drawn.filter((d) => /\bon\s+(a\s+|the\s+)?(sub\s+)?pole\b/i.test(d.name))
+        : [];
+    if (also.length) claims.set(entry, also);
+  }
+
+  // Which package each row belongs to, and which packages have a piece drawn.
+  const family = (entry: ListEntry): string => entry.parent ?? normalise(entry.name);
+  const drawnFamilies = new Set([...claims.keys()].map(family));
+  const missingFamilies = new Set(entries.filter((e) => !claims.has(e) && !e.parent && !neverDrawn(e.name)).map((e) => normalise(e.name)));
+
   for (const entry of entries) {
     const mine = claims.get(entry) ?? [];
     if (!mine.length) {
       // Cable and consumables are never drawn; saying so every time is noise.
       if (neverDrawn(entry.name)) {
         ignored++;
+        continue;
+      }
+      // Its package, or a piece of it, already answers for this row.
+      if (drawnFamilies.has(family(entry)) || (entry.parent && missingFamilies.has(entry.parent))) {
+        pieces++;
         continue;
       }
       rows.push({
@@ -529,8 +621,8 @@ export function reconcile(
 
   // --- drawn with no row: the truck leaves without it -----------------------
   const claimedDrawn = new Set([...claims.values()].flat());
-  let ignoredOnPlan = 0;
-  const ignoredOnPlanNames: string[] = [];
+  let ignoredOnPlan = builtOnSite.reduce((sum, d) => sum + d.count, 0);
+  const ignoredOnPlanNames: string[] = builtOnSite.map((d) => d.name).slice(0, 3);
   for (const d of drawn) {
     if (claimedDrawn.has(d)) continue;
     if (!shipsFromShop(d.name, d.role)) {
@@ -570,7 +662,7 @@ export function reconcile(
     ignored,
     ignoredOnPlan,
     ignoredOnPlanNames,
-    packages,
+    packages: packages + pieces,
   };
 }
 
