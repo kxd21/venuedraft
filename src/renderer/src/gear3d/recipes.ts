@@ -29,6 +29,7 @@ const BUILDING_COLUMN = /^\s*(column|post|pillar|pilaster)\b|\b(building|structu
 const PLANT = /\bplants?\b|\btree\b(?!.*light)|\bficus\b|\bpalm\b|\bfloral\b|\bgreenery\b|\bfern\b|\btopiary\b/i;
 
 const RACK = /\brack\b|\bamp\s*rack|\bshock\s*(mount|rack)|\bgator\b|\bskb\b/i;
+const SWITCHER = /\batem\b|\b(video|vision|presentation)\s+switcher\b/i;
 const STAGE_BOX = /\bstage\s*box|\bsnake\b|\bdante\s*box|\bi\/?o\s*box|\brio\d/i;
 /** A Room Viewer elevation symbol: side, front or rear view. */
 export const VIEW_SYMBOL = /\((sv|fv|rv)\)\s*$/i;
@@ -71,7 +72,7 @@ export interface RecipeInput {
   trim?: number;
   /** Room ceiling, metres: building columns run up to it. */
   ceiling?: number;
-  /** Carried on a lift: drawn without its own stand or tripod. */
+  /** Carried on a lift, or a console on a table: drawn without its own stand, tripod or desk. */
   mounted?: boolean;
   /** Hung under a truss or pipe: drawn below its origin from a clamp, aimed down at the front. */
   hung?: boolean;
@@ -108,7 +109,7 @@ export function gearKind(name: string): GearKind {
   if (LINE_ARRAY.test(name) || COLUMN_SPEAKER.test(name)) return 'speaker';
   if (STAGE_BOX.test(name)) return 'stage-box';
   if (MIC_STAND.test(name)) return 'mic-stand';
-  if (RACK.test(name)) return 'rack';
+  if (RACK.test(name) || SWITCHER.test(name)) return 'rack';
   // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
   const model = modelKind(name);
   if (model) return model;
@@ -206,7 +207,7 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
       return true;
     case 'mixer':
     case 'lighting-console':
-      console_(k, w, d, kind === 'lighting-console');
+      console_(k, w, d, kind === 'lighting-console', input.mounted);
       return true;
     case 'camera':
       camera(k, w, d);
@@ -756,9 +757,11 @@ function lineArray(k: Kit, w: number, d: number, name: string, trim: number): vo
  */
 function rackCase(k: Kit, w: number, d: number, name: string): void {
   const ru = /(\d{1,2})\s*-?\s*(?:ru|u)\b/i.exec(name);
-  const h = heightFromName(name) ?? (ru ? Number(ru[1]) * 1.75 * IN + 9 * IN : 30 * IN);
-  const caster = 3.5 * IN;
-  for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
+  // A half-depth rack with no size in its name is a tabletop one: no wheels.
+  const tabletop = !ru && d < 18 * IN;
+  const h = heightFromName(name) ?? (ru ? Number(ru[1]) * 1.75 * IN + 9 * IN : tabletop ? (RACK.test(name) ? 10 : 3.5) * IN : 30 * IN);
+  const caster = tabletop ? 0.01 : 3.5 * IN;
+  if (!tabletop) for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]] as const) {
     k.cyl(0.03, caster, { at: [sx * (w / 2 - 0.07), 0, sz * (d / 2 - 0.07)], mat: 'rubber:#222' });
   }
   k.box(w, h - caster, d, { at: [0, caster, 0], mat: 'satin:#18191b', r: 0.05 });
@@ -838,11 +841,13 @@ function projector(k: Kit, w: number, d: number): void {
   });
 }
 
-function console_(k: Kit, w: number, d: number, lighting: boolean): void {
-  // Desk with the console on it, raked towards the operator at the back (-z).
-  const top = 30 * IN;
-  k.box(w, 0.03, d, { at: [0, top - 0.03, 0], mat: 'matte:black' });
-  k.legs(w, d, top - 0.03, { mat: 'metal:black', r: 0.015 });
+function console_(k: Kit, w: number, d: number, lighting: boolean, onTable = false): void {
+  // Raked towards the operator at the back (-z), on its own desk unless a table holds it.
+  const top = onTable ? 0 : 30 * IN;
+  if (!onTable) {
+    k.box(w, 0.03, d, { at: [0, top - 0.03, 0], mat: 'matte:black' });
+    k.legs(w, d, top - 0.03, { mat: 'metal:black', r: 0.015 });
+  }
   const cw = w * 0.85;
   const cd = d * 0.7;
   k.group({ at: [0, top, 0], rot: [-8, 0, 0] }, (k) => {

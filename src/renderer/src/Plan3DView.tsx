@@ -21,6 +21,7 @@
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { releaseContext, softwareRenderer } from './gear3d/software-gl.js';
 import { graphicsQuality, graphicsSnapshot, shadowMapSize, subscribeGraphics, viewPixelRatios, type GraphicsQuality } from './graphics-quality.js';
@@ -32,7 +33,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, restsOnTable } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
 import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
@@ -41,10 +42,12 @@ import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, lift
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
+import { IconFit, IconMinus, IconPlus, IconRotateViewLeft } from './icons.js';
 import { WALK_START, WalkView, type WalkState } from './walk-view.js';
 import { MAX_SAVED_VIEWS, newViewId, nextViewName, type SavedView } from '../../format/saved-views.js';
 import { seatControl } from './seat-control.js';
 import { attachPlanEdit, toggleKey, type Hanger, type PlanEdit } from './plan3d-edit.js';
+import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { snapPlanPoint } from './snap.js';
 import { Select } from './ui/Select.js';
 import type { Line2 } from 'three/examples/jsm/lines/Line2.js';
@@ -58,7 +61,14 @@ import { M, planX, planY, worldZ, yawAlong, yawFacing } from './gear3d/frame.js'
 
 type WallMode = 'auto' | 'up' | 'low';
 
+/** Height of the 3D view's own bars, with their gap. */
+const OWN_BAR = 50;
+
 interface Props {
+  /** Where the zoom buttons go: the bar along the bottom, as in the plan. */
+  zoomSlot?: HTMLElement | null;
+  /** What the bars and panels over the view cover. */
+  insets?: ViewInsets;
   scene: Scene;
   /** Ceiling height in plan units; 0 when the plan does not say. */
   ceiling: number;
@@ -216,7 +226,7 @@ function reverseRun(run: DrapeRun): DrapeRun {
   };
 }
 
-/** How an item is held: on its own stand, on a lift ('m'), hung under truss ('h') or under a lighting tree's crossbar ('t'). */
+/** How an item is held: on its own stand, on a lift or table ('m'), hung under truss ('h') or under a lighting tree's crossbar ('t'). */
 type Mount = '' | 'm' | 'h' | 't';
 
 function modelKey(it: Item3D, mount: Mount): string {
@@ -658,7 +668,8 @@ export function buildScene(
       .filter((t) => t.ends.every(([ex, ey]) => trussEnds.some((o) => o.id !== t.id && sameFloor(o.id, t.id) && o.ends.some(([ox, oy]) => Math.hypot(ox - ex, oy - ey) <= joinTol))))
       .map((t) => t.id),
   );
-  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) ? 'm' : '');
+  const onTable = (it: Item3D): boolean => restsOnTable(it.kind, (setHeights?.get(it.id) ?? 0) - baseOf(it.id) / M);
+  const mountOf = (it: Item3D): Mount => (onTree.has(it.id) ? 't' : hung.has(it.id) ? 'h' : onLift.has(it.id) || dressed.has(it.id) || flown.has(it.id) || armed.has(it.id) || midRun.has(it.id) || onTable(it) ? 'm' : '');
   const deckUnder = (it: Item3D): number => {
     const hangs = hung.get(it.id);
     if (hangs != null) return hangs;
@@ -925,9 +936,11 @@ export function buildScene(
   const bounds = new THREE.Box3(new THREE.Vector3(minX, groundY, minZ), new THREE.Vector3(maxX, Math.max(Math.min(ceiling, 6), topY > 0 ? Math.min(topY, 30) : 0), maxZ));
 
   const viewFrom = new THREE.Vector2(0.28, 1);
-  if (room.stage && room.audience) {
-    // World (x, z) from the stage to the audience.
-    const v = new THREE.Vector2(room.audience[0] - room.stage[0], -(room.audience[1] - room.stage[1]));
+  if (room.stage) {
+    // World (x, z) from the stage to the audience, or to the open floor
+    // before any chairs are in.
+    const [ax, az] = room.audience ? [room.audience[0], -room.audience[1]] : [(minX + maxX) / 2, (minZ + maxZ) / 2];
+    const v = new THREE.Vector2(ax - room.stage[0], az + room.stage[1]);
     if (v.length() > 1) viewFrom.copy(v.normalize()).rotateAround(new THREE.Vector2(), 0.3);
   }
   viewFrom.normalize();
@@ -1341,6 +1354,15 @@ export function Plan3DView(props: Props) {
   const [walkState, setWalkState] = useState<WalkState>(WALK_START);
   // Saved views live with the plan (its sidecar), so undo and reopen keep them.
   const [views, setViews] = useState<SavedView[]>([]);
+  const firstBuild = useRef(true);
+  const insetsRef = useRef<ViewInsets>(props.insets ?? NO_INSETS);
+  const resizeRef = useRef<() => void>(() => undefined);
+  const { top: inTop, right: inRight, bottom: inBottom, left: inLeft } = props.insets ?? NO_INSETS;
+  useEffect(() => {
+    // The 3D view's own bars cover a strip inside the shell's, top and bottom.
+    insetsRef.current = { top: inTop && inTop + OWN_BAR, right: inRight, bottom: inBottom && inBottom + OWN_BAR, left: inLeft };
+    resizeRef.current();
+  }, [inTop, inRight, inBottom, inLeft]);
   const viewsRef = useRef(views);
   viewsRef.current = views;
   // Seat view calls back into the latest props without re-creating the view.
@@ -1510,6 +1532,13 @@ export function Plan3DView(props: Props) {
     controls.addEventListener('start', () => moving(true));
     controls.addEventListener('end', () => moving(false));
 
+    /** How much further back the camera stands so the room fits the clear part. */
+    const coveredBy = () => {
+      const w = Math.max(1, wrap.clientWidth);
+      const h = Math.max(1, wrap.clientHeight);
+      const area = clearArea(w, h, insetsRef.current);
+      return Math.max(h / area.height, Math.min(w, h * 1.6) / area.width, 1);
+    };
     const fit = () => {
       const st = stateRef.current;
       if (!st?.built) return;
@@ -1520,7 +1549,7 @@ export function Plan3DView(props: Props) {
       // Back to the overview lens and orbit limits after a photo-match camera.
       camera.fov = 40;
       controls.maxPolarAngle = MAX_POLAR;
-      const dist = (r / Math.tan((camera.fov * Math.PI) / 360)) * (camera.aspect < 1 ? 1.1 / camera.aspect : 0.82);
+      const dist = (r / Math.tan((camera.fov * Math.PI) / 360)) * (camera.aspect < 1 ? 1.1 / camera.aspect : 0.82) * coveredBy();
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
       const dir = new THREE.Vector3(from.x, 0.72, from.y).normalize();
@@ -1579,7 +1608,8 @@ export function Plan3DView(props: Props) {
         else {
           // The items now sit mid-view, sized to about 1/1.6 of its height.
           const h = canvas.clientHeight;
-          setPulse((p) => ({ n: (p?.n ?? 0) + 1, x: canvas.clientWidth / 2, y: h / 2, d: Math.max(48, h / 1.6 + 24) }));
+          const clear = clearArea(canvas.clientWidth, h, insetsRef.current);
+          setPulse((p) => ({ n: (p?.n ?? 0) + 1, x: clear.x + clear.width / 2, y: clear.y + clear.height / 2, d: Math.max(48, h / 1.6 + 24) }));
         }
       };
       glide = requestAnimationFrame(step);
@@ -1683,14 +1713,23 @@ export function Plan3DView(props: Props) {
     const onPreview = () => setPreviewTick((t) => t + 1);
     wrap.addEventListener('plan3d-preview', onPreview);
 
+    let picturing = false;
     const resize = () => {
       const w = Math.max(1, wrap.clientWidth);
       const h = Math.max(1, wrap.clientHeight);
       renderer.setSize(w, h, false);
       camera.aspect = w / h;
+      // Slide the picture so what the camera looks at sits in the middle of the
+      // clear part, not behind a panel.
+      const area = clearArea(w, h, picturing ? NO_INSETS : insetsRef.current);
+      const dx = Math.round(w / 2 - (area.x + area.width / 2));
+      const dy = Math.round(h / 2 - (area.y + area.height / 2));
+      if (dx || dy) camera.setViewOffset(w, h, dx, dy, w, h);
+      else camera.clearViewOffset();
       camera.updateProjectionMatrix();
       request();
     };
+    resizeRef.current = resize;
     const ro = new ResizeObserver(resize);
     ro.observe(wrap);
 
@@ -1701,6 +1740,10 @@ export function Plan3DView(props: Props) {
         camera,
         controls,
         request,
+        picture: (on) => {
+          picturing = on;
+          resize();
+        },
         scene: () => stateRef.current?.built?.scene ?? null,
         pick: () => stateRef.current?.built?.pick ?? [],
         surfaces: () => stateRef.current?.built?.walls.map((w) => w.mesh) ?? [],
@@ -1790,6 +1833,8 @@ export function Plan3DView(props: Props) {
       renderer.dispose();
       releaseContext(renderer, canvas);
       stateRef.current = null;
+      // A new camera starts at the origin: frame the room again.
+      firstBuild.current = true;
     };
   }, []);
 
@@ -1824,7 +1869,6 @@ export function Plan3DView(props: Props) {
   }, []);
 
   // Build the scene whenever the plan changes.
-  const firstBuild = useRef(true);
   const focusSeen = useRef(props.focusRequest?.n ?? 0);
   const pendingFocus = useRef<number[] | null>(null);
   useEffect(() => {
@@ -1845,7 +1889,7 @@ export function Plan3DView(props: Props) {
     const built = buildScene(room, ceiling, paper, hiddenIds, stacked, graphicsQuality(graphicsSetting3d), liftsFrom(live.current.props.elevations));
     built.scene.environment = st.env;
     built.scene.environmentIntensity = 0.35;
-    built.scene.background = new THREE.Color(paper ? '#f4f4f2' : '#0b0b0c');
+    built.scene.background = new THREE.Color(paper ? '#ffffff' : '#000000');
     addLights(built.scene, built.bounds, graphicsQuality(graphicsSetting3d));
     addBeams(built, aims);
     addCables(built, planScene, live.current.props.cableRises, hiddenIds);
@@ -2134,6 +2178,27 @@ export function Plan3DView(props: Props) {
 
   const down = useRef<{ x: number; y: number } | null>(null);
 
+  const zoomSlot = props.zoomSlot;
+  const moveCluster = (
+    <div className={zoomSlot ? 'zoom-cluster' : 'plan-3d-hud plan-3d-nav'} role="toolbar" aria-label="Move the 3D view">
+      <button type="button" className="icon-btn" title="Zoom out (-)" aria-label="Zoom out" onClick={() => stateRef.current?.nudge(0, 1.25)}>
+        <IconMinus />
+      </button>
+      <button type="button" className="icon-btn" title="Zoom in (+)" aria-label="Zoom in" onClick={() => stateRef.current?.nudge(0, 0.8)}>
+        <IconPlus />
+      </button>
+      <button type="button" className="icon-btn" title="Fit the room (double-click, or 0)" aria-label="Fit the room" onClick={() => stateRef.current?.fit()}>
+        <IconFit />
+      </button>
+      <button type="button" className="icon-btn" title="Turn left (Shift+Left)" aria-label="Turn left" onClick={() => stateRef.current?.nudge(Math.PI / 8, 0)}>
+        <IconRotateViewLeft />
+      </button>
+      <button type="button" className="icon-btn is-mirrored" title="Turn right (Shift+Right)" aria-label="Turn right" onClick={() => stateRef.current?.nudge(-Math.PI / 8, 0)}>
+        <IconRotateViewLeft />
+      </button>
+    </div>
+  );
+
   return (
     <div
       className={`plan-3d${seatState.mode === 'seated' || walkState.active ? ' is-seated' : seatState.mode === 'pick' ? ' is-picking' : ''}${seatState.measuring ? ' is-measuring' : ''}${seatState.texting ? ' is-texting' : ''}${editing && seatState.mode === 'seated' ? ' is-seat-editing' : ''}${seatState.presenting ? ' is-presenting' : ''}`}
@@ -2401,9 +2466,20 @@ export function Plan3DView(props: Props) {
             {label}
           </button>
         ))}
-        <button type="button" className="plan-3d-fit" onClick={() => stateRef.current?.fit()} title="Fit the room (double-click, or 0)">
-          Fit
-        </button>
+        <span className="plan-3d-sep" aria-hidden="true" />
+        <span>Look from</span>
+        {(
+          [
+            ['front', 'Front', 'From the audience'],
+            ['top', 'Top', 'Straight down'],
+            ['left', 'Left', 'From the left side'],
+            ['right', 'Right', 'From the right side'],
+          ] as const
+        ).map(([preset, label, title]) => (
+          <button key={preset} type="button" title={title} onClick={() => stateRef.current?.view(preset)}>
+            {label}
+          </button>
+        ))}
         {stacked ? (
           <>
             <span className="plan-3d-sep" aria-hidden="true" />
@@ -2476,33 +2552,7 @@ export function Plan3DView(props: Props) {
           </button>
         </div>
       ) : null}
-      <div className="plan-3d-hud plan-3d-nav" role="toolbar" aria-label="Move the 3D view">
-        <button type="button" title="Turn left (Shift+Left)" aria-label="Turn left" onClick={() => stateRef.current?.nudge(Math.PI / 8, 0)}>
-          ⟲
-        </button>
-        <button type="button" title="Turn right (Shift+Right)" aria-label="Turn right" onClick={() => stateRef.current?.nudge(-Math.PI / 8, 0)}>
-          ⟳
-        </button>
-        <button type="button" title="Zoom out (-)" aria-label="Zoom out" onClick={() => stateRef.current?.nudge(0, 1.25)}>
-          −
-        </button>
-        <button type="button" title="Zoom in (+)" aria-label="Zoom in" onClick={() => stateRef.current?.nudge(0, 0.8)}>
-          +
-        </button>
-        <span className="plan-3d-sep" aria-hidden="true" />
-        {(
-          [
-            ['front', 'Front', 'From the audience'],
-            ['top', 'Top', 'Straight down'],
-            ['left', 'Left', 'From the left side'],
-            ['right', 'Right', 'From the right side'],
-          ] as const
-        ).map(([preset, label, title]) => (
-          <button key={preset} type="button" title={title} onClick={() => stateRef.current?.view(preset)}>
-            {label}
-          </button>
-        ))}
-      </div>
+      {zoomSlot ? createPortal(moveCluster, zoomSlot) : moveCluster}
       {failed ? null : (
         <SeatViewHud
           state={seatState}

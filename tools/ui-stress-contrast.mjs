@@ -273,19 +273,26 @@ const auditContrast = async (theme, surface) => {
 console.log('\n=== UI contrast stress (light + dark) ===\n');
 console.log('title', await ev('document.title'));
 
+const openMoreTools = `(() => { document.querySelector('.editor-rail-more[aria-expanded="false"]')?.click(); return true; })()`;
+
 const surfaces = [
   { id: 'plan-chrome', open: null },
   // The rail is icon-only, so its buttons are found by accessible name.
-  { id: 'layouts', open: { aria: 'Show Setup', root: '.editor-workspace-actions' } },
-  // The inspector toggle moved from the rail to the title bar's right edge.
+  { id: 'all-tools', open: { eval: openMoreTools } },
+  // Show Setup sits behind "More tools", which closes between surfaces.
+  { id: 'layouts', open: [{ eval: openMoreTools }, { aria: 'Show Setup', root: '.editor-workspace-actions' }] },
   // Opened only if it is closed: the button toggles, and its name says which.
   {
     id: 'properties',
     open: { eval: `(() => { document.querySelector('button[aria-label="Show inspector"]')?.click(); return true; })()` },
   },
-  { id: 'files', open: { aria: 'Files', root: '.editor-workspace-actions' } },
+  ...['room', 'seating', 'gear', 'cables', 'check', 'paperwork', 'plans'].map((id) => ({
+    id: `step-${id}`,
+    open: { eval: `(() => { document.querySelector('.rs-steps [data-step="${id}"]')?.click(); return true; })()` },
+  })),
   // Direct tools no longer open a wrapper panel; audit the rail's armed state.
   { id: 'tools', open: { aria: 'Line' } },
+  { id: 'ask-ai', open: { aria: 'Ask AI', root: '.rs-ask' } },
   // The welcome screen is the first thing every launch shows and was the one
   // surface never audited — no button reaches it once a plan is restored, and
   // `plan-chrome` opens nothing, so coverage depended on the app's state rather

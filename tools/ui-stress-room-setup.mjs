@@ -127,6 +127,9 @@ const readReview = () =>
 
 const openSetupDock = async () => {
   if (await ev(`!!document.querySelector('.create-dialog-sheet')`)) return true;
+  // Show Setup sits behind "More tools" on the rail.
+  await ev(`document.querySelector('.editor-rail-more[aria-expanded="false"]')?.click()`);
+  await sleep(150);
   await ev(`(() => {
     const b = [...document.querySelectorAll('button')].find((el) =>
       /^Show Setup$/i.test((el.textContent || '').trim()),

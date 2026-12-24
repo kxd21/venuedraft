@@ -1,0 +1,464 @@
+/* Ask AI: the panel, the live pill, and the request bars on Home and in Plan
+   check. The prefix is the one design.css uses, so these win the same way. */
+
+@keyframes ask-ai-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.ai-pill-live, .titlebar-ai, .ask-ai-log) * {
+    animation: none !important;
+  }
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai {
+  position: fixed;
+  top: 92px;
+  right: 12px;
+  bottom: 40px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: min(340px, calc(100vw - 24px));
+  overflow: hidden;
+  color: var(--ds-fg);
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius-lg);
+  box-shadow: var(--ds-shadow);
+  font-size: var(--ds-font);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai :is(h2, h3, p, ul, ol) {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai h2 {
+  font-size: var(--ds-font-title);
+  font-weight: 600;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai h3 {
+  color: var(--ds-muted-fg);
+  font-size: var(--ds-font-sm);
+  font-weight: 500;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 8px 0 14px;
+  border-bottom: 1px solid var(--ds-border);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-state {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ds-muted-fg);
+  font-size: var(--ds-font-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-state.is-working {
+  color: var(--ds-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  margin-left: auto;
+  padding: 0;
+  color: var(--ds-muted-fg);
+  background: transparent;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  box-shadow: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-close:hover {
+  color: var(--ds-fg);
+  background: var(--ds-muted);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 20px;
+  min-height: 0;
+  padding: 14px;
+  overflow-y: auto;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect p {
+  color: var(--ds-muted-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect ul {
+  margin: 8px 0;
+  border: 1px solid var(--ds-border);
+  border-radius: var(--ds-radius);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect li + li {
+  border-top: 1px solid var(--ds-border);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect li > span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect strong {
+  font-weight: 500;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-connect small {
+  color: var(--ds-muted-fg);
+  font-size: var(--ds-font-sm);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai button:is(.btn-primary, .btn-outline) {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--ds-h-sm);
+  min-height: 0;
+  padding: 0 12px;
+  font-size: var(--ds-font-sm);
+  white-space: nowrap;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-link {
+  align-self: flex-start;
+  height: auto;
+  min-height: 0;
+  padding: 2px 0;
+  color: var(--ds-muted-fg);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  font-size: var(--ds-font-sm);
+  text-decoration: underline;
+  text-decoration-color: var(--ds-border);
+  text-underline-offset: 3px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-link:hover {
+  color: var(--ds-fg);
+  background: transparent;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai p.ask-ai-kept {
+  padding: 10px 12px;
+  color: var(--ds-fg);
+  background: var(--ds-muted);
+  border-radius: var(--ds-radius);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-restart {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  background: var(--ds-muted);
+  border-radius: var(--ds-radius);
+  font-size: var(--ds-font-sm);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-form {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ds-input);
+  border-radius: var(--ds-radius);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-form:focus-within {
+  border-color: var(--ds-selection);
+  box-shadow: 0 0 0 1px var(--ds-selection);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-form textarea {
+  min-height: 84px;
+  padding: 10px 12px;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  font: inherit;
+  line-height: 1.45;
+  resize: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-form-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 8px 12px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-form-foot small {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--ds-muted-fg);
+  font-size: var(--ds-font-sm);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai p.ask-ai-notice {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: -10px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai p.ask-ai-notice.is-error {
+  margin: 0;
+  color: var(--ds-destructive);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log ol {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 8px;
+  color: var(--ds-muted-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li:is(.is-change, .is-running) {
+  color: var(--ds-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li.is-undone {
+  color: var(--ds-muted-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li em {
+  color: var(--ds-muted-fg);
+  font-style: normal;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li small {
+  display: block;
+  color: var(--ds-destructive);
+  font-size: var(--ds-font-sm);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log-mark {
+  display: grid;
+  place-items: center;
+  height: 1.4em;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log-mark:empty::before {
+  width: 6px;
+  height: 6px;
+  content: '';
+  background: var(--ds-ring-line);
+  border-radius: 50%;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li.is-change .ask-ai-log-mark:empty::before {
+  background: var(--ds-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li.is-running .ask-ai-log-mark:empty::before {
+  animation: ask-ai-pulse 1.1s ease-in-out infinite;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-log li.is-failed .ask-ai-log-mark {
+  color: var(--ds-destructive);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-ideas ul {
+  display: flex;
+  flex-direction: column;
+  margin: 4px -8px 0;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-ideas li button {
+  width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding: 5px 8px;
+  color: var(--ds-fg);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: var(--ds-radius-sm);
+  box-shadow: none;
+  font-size: var(--ds-font);
+  white-space: normal;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-ideas li button:hover {
+  background: var(--ds-muted);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai-foot {
+  flex: none;
+  padding: 8px 14px 10px;
+  border-top: 1px solid var(--ds-border);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live {
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  z-index: 58;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(520px, calc(100vw - 48px));
+  height: 36px;
+  padding: 0 6px 0 12px;
+  color: var(--ds-fg);
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-border);
+  border-radius: 18px;
+  box-shadow: var(--ds-shadow);
+  font-size: var(--ds-font);
+  transform: translateX(-50%);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live button {
+  height: 26px;
+  min-height: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 13px;
+  box-shadow: none;
+  font-size: var(--ds-font);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live-text {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  padding: 0 6px 0 0;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live-text strong {
+  font-weight: 600;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live-text span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live button.ai-pill-live-undo {
+  flex: none;
+  padding: 0 10px;
+  background: var(--ds-muted);
+  font-weight: 500;
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live button.ai-pill-live-undo:hover {
+  background: var(--ds-muted-strong);
+}
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  padding: 0;
+}
+:is(.app, :root)[data-theme]:not(#vd) :is(.ai-pill-live, .titlebar-ai).is-working .sparkle {
+  animation: ask-ai-pulse 1.1s ease-in-out infinite;
+}
+:is(.app, :root)[data-theme]:not(#vd) .editor-tool-rail .editor-rail-more {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 32px;
+  height: 26px;
+  min-height: 0;
+  margin-top: 4px;
+  padding: 0;
+  color: var(--ds-muted-fg);
+  background: transparent;
+  border: 0;
+  border-radius: var(--ds-radius);
+  box-shadow: none;
+  font-size: var(--ds-font-sm);
+}
+:is(.app, :root)[data-theme]:not(#vd) .editor-tool-rail.is-labelled .editor-rail-more {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 0 10px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .editor-tool-rail .editor-rail-more:hover {
+  color: var(--ds-fg);
+  background: var(--ds-muted);
+}
+:is(.app, :root)[data-theme]:not(#vd) .editor-tool-rail .editor-rail-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .welcome-ask {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 52px;
+  margin: 0 0 28px;
+  padding: 0 8px 0 16px;
+  background: var(--ds-bg);
+  border: 1px solid var(--ds-input);
+  border-radius: var(--ds-radius-lg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .welcome-ask:focus-within {
+  border-color: var(--ds-selection);
+  box-shadow: 0 0 0 1px var(--ds-selection);
+}
+:is(.app, :root)[data-theme]:not(#vd) .welcome-ask input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  color: var(--ds-fg);
+  background: transparent;
+  border: 0;
+  outline: none !important;
+  box-shadow: none !important;
+  font-family: inherit;
+  font-size: 15px;
+}
+:is(.app, :root)[data-theme]:not(#vd) .welcome-ask .btn-primary {
+  flex: none;
+}
+:is(.app, :root)[data-theme]:not(#vd) .plan-check-pop .plan-check-ask {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  padding: 0 12px;
+  color: var(--ds-fg);
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--ds-border);
+  border-radius: 0;
+  box-shadow: none;
+  font-weight: 500;
+}
+:is(.app, :root)[data-theme]:not(#vd) .plan-check-ask:hover {
+  background: var(--ds-muted);
+}
+:is(.app, :root)[data-theme]:not(#vd) .welcome-start-card small {
+  white-space: normal;
+}
+:is(.app, :root)[data-theme]:not(#vd) .selected-item-section .selected-item-hint {
+  margin: 0;
+  padding: 0;
+  color: var(--ds-muted-fg);
+}
+:is(.app, :root)[data-theme]:not(#vd) .tool-options-step {
+  flex: none;
+  width: 76px;
+  height: 30px;
+  margin-left: 6px;
+  padding: 0 24px 0 10px;
+  color: var(--ds-fg);
+  background-color: var(--ds-bg);
+  border: 1px solid var(--ds-input);
+  border-radius: 15px;
+  font-size: var(--ds-font);
+}
+:is(.app, :root)[data-theme]:not(#vd) .editor-tool-rail .editor-rail-label {
+  line-height: 1.5;
+}

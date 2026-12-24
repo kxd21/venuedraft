@@ -49,6 +49,7 @@ const {
   esc,
   shot,
   clickButton,
+  showAllTools,
   setInput,
   setSelect,
   chairs,
@@ -205,6 +206,7 @@ const enterDraw = async (why) => {
 };
 await enterDraw();
 await sleep(200);
+await showAllTools();
 for (const [label, toolId] of [
   ['Select', 'select'],
   ['Direct select', 'direct-select'],
@@ -541,7 +543,7 @@ await click({ aria: 'Redo plan edit' }, 'history:Redo');
 await sleep(150);
 await click({ text: 'Inspect' }, 'inspector:toggle');
 await sleep(120);
-for (const tab of ['Properties', 'Room', 'Layers']) {
+for (const tab of ['Room', 'Properties']) {
   const hit = await ev(`(() => {
     const b = document.querySelector('[data-pane-tab=' + ${JSON.stringify(tab.toLowerCase())} + ']');
     if (!b) return false;

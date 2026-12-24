@@ -5,6 +5,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { filterCommands, formatShortcut, type CommandDef, type CommandContext } from './commands.js';
+import { Sparkle } from './ai/Sparkle.js';
+import './ui/command-palette.css';
 
 export interface RunnableCommand extends CommandDef {
   run: () => void;
@@ -22,12 +24,19 @@ interface Props {
    * "No matching actions".
    */
   onSearchGear?: (query: string) => void;
+  /** Sends what was typed to the user's own AI. First in the list when it reads like a sentence. */
+  onAsk?: (query: string) => void;
+  /** Who gets it: "Claude", or "your AI" before one is connected. */
+  askName?: string;
 }
+
+const ASK_ROW_ID = 'ai.ask-query';
+const isAskRow = (row: { id: string }): boolean => row.id === ASK_ROW_ID;
 
 // Keep only command ids for this window. Never retain file or gear queries.
 let recentIds: string[] = [];
 
-export function CommandPalette({ open, catalog, context, onClose, platform, onSearchGear }: Props) {
+export function CommandPalette({ open, catalog, context, onClose, platform, onSearchGear, onAsk, askName = 'your AI' }: Props) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -46,15 +55,26 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
       const recent = recentIds.flatMap((id) => found.filter((cmd) => cmd.id === id));
       return [...recent, ...found.filter((cmd) => !recentIds.includes(cmd.id))];
     }
-    if (!onSearchGear) return found;
+    const askRow = onAsk
+      ? ({
+          id: ASK_ROW_ID,
+          title: `Ask ${askName}: “${typed}”`,
+          section: 'AI',
+          run: () => onAsk(typed),
+        } as unknown as RunnableCommand)
+      : null;
+    // A sentence is a request, not the name of a command.
+    const sentence = typed.split(/\s+/).length >= 3;
+    const withAsk = (rows: RunnableCommand[]) => (!askRow ? rows : sentence && !found.length ? [askRow, ...rows] : [...rows, askRow]);
+    if (!onSearchGear) return withAsk(found);
     const gearRow = {
       id: 'gear.search',
       title: `Find “${typed}” in the gear library`,
       section: 'Show',
       run: () => onSearchGear(typed),
     } as unknown as RunnableCommand;
-    return [...found, gearRow];
-  }, [catalog, context, query, onSearchGear, open]);
+    return withAsk([...found, gearRow]);
+  }, [catalog, context, query, onSearchGear, onAsk, askName, open]);
 
   useEffect(() => {
     if (!open) return;
@@ -129,7 +149,7 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
             className="command-palette-input"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={onSearchGear ? "Search commands or gear…" : "Search commands…"}
+            placeholder={onSearchGear ? 'Commands, gear, or a request' : 'Commands, or a request'}
             role="combobox"
             aria-autocomplete="list"
             aria-expanded="true"
@@ -160,7 +180,10 @@ export function CommandPalette({ open, catalog, context, onClose, platform, onSe
                 onClick={() => runCommand(cmd)}
               >
                 <span className="command-palette-item-copy">
-                  <strong>{cmd.title}</strong>
+                  <strong>
+                    {isAskRow(cmd) && <Sparkle size={14} />}
+                    {cmd.title}
+                  </strong>
                   {cmd.subtitle ? <small>{cmd.subtitle}</small> : null}
                 </span>
                 <span className="command-palette-item-meta">

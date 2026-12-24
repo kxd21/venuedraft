@@ -41,6 +41,26 @@ export const SCREEN_ASPECTS: Array<{ id: string; label: string; ratio: Aspect }>
 
 export const ratioOf = (aspect: Aspect): number => aspect.w / aspect.h;
 
+/**
+ * The picture a screen's own name states: `Fastfold 16:9 6'7" x 11'8"`,
+ * "Fastfold 7.5' x 10'". The longer side is the width. Null when it states none.
+ */
+export function screenSizeFromName(name: string): { width: number; height: number; aspectId: string } | null {
+  const side = String.raw`(\d+(?:\.\d+)?)\s*['’](?:\s*(\d+(?:\.\d+)?)\s*["”])?`;
+  const m = new RegExp(`${side}\\s*[wh]?\\s*[x×]\\s*${side}`, 'i').exec(name);
+  if (!m) return null;
+  const units = (feet?: string, inches?: string) => (Number(feet) * 12 + Number(inches ?? 0)) * 10;
+  const a = units(m[1], m[2]);
+  const b = units(m[3], m[4]);
+  const width = Math.max(a, b);
+  const height = Math.min(a, b);
+  if (!(height > 0)) return null;
+  const nearest = SCREEN_ASPECTS.reduce((best, each) =>
+    Math.abs(ratioOf(each.ratio) - width / height) < Math.abs(ratioOf(best.ratio) - width / height) ? each : best,
+  );
+  return { width, height, aspectId: nearest.id };
+}
+
 export interface ImageSize {
   width: number;
   height: number;

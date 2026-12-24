@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createPortal } from 'react-dom';
 
 import type { Scene, ScenePrimitive } from '../../format/scene.js';
 import { classify } from '../../inventory/classify.js';
-import { resolveStyle, type DrawingStyle } from '../../format/style.js';
+import { DECK_FILL_HIGH, resolveStyle, type DrawingStyle } from '../../format/style.js';
 import { formatLength, UNITS_PER_METRE, type UnitSystem } from '../../format/units.js';
 import {
   applySnap,
@@ -28,6 +29,7 @@ import {
   type Point as JointPoint,
 } from './item-joints.js';
 import { IconPlus, IconMinus, IconFit, IconHand, IconRotateViewLeft, IconRotateViewRight } from './icons.js';
+import { clearArea, NO_INSETS, rulerFrame, type ViewInsets } from './shell/insets.js';
 import type { PlanPoint, PointerSpec } from './tool/machine.js';
 import type { EditablePointPath } from './PointEditor.js';
 import type { PlanBackground } from '../../format/companion.js';
@@ -134,6 +136,10 @@ interface Props {
   /** The active floor's part of the room (a balcony, a mezzanine): a dashed outline with its name. */
   floorArea?: { x: number; y: number; width: number; height: number; label: string } | null;
   fitToken: number;
+  /** What the bars and panels over the plan cover; fits and jumps use the clear part. */
+  insets?: ViewInsets;
+  /** Where the zoom and turn buttons go; over the plan without one. */
+  zoomSlot?: HTMLElement | null;
   /** Zoom by `factor` each time `n` changes (deck Zoom In / Zoom Out buttons). */
   zoomRequest?: { factor: number; n: number };
   /** Centre the view on a point, zoomed so `span` (plan units) fills about a third of it, each time `n` changes. */
@@ -399,6 +405,21 @@ function labelFontPx(size: number | undefined, scale: number): number {
   return Math.min(4000, Math.max(LABEL_MIN_PX, (size ?? 9) * 10 * scale));
 }
 
+/** How much bigger a text draws than its true size, when the minimum applies. */
+function labelGrowth(p: ScenePrimitive, scale: number): number {
+  if (p.type !== 'text' || !p.text || p.nodeId !== p.selectId) return 1;
+  return labelFontPx(p.textStyle?.size, scale) / ((p.textStyle?.size ?? 9) * 10 * scale);
+}
+
+function growBounds(b: Bounds, grow: number): Bounds {
+  if (grow <= 1) return { minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY };
+  const cx = (b.minX + b.maxX) / 2;
+  const cy = (b.minY + b.maxY) / 2;
+  const w = ((b.maxX - b.minX) / 2) * grow;
+  const h = ((b.maxY - b.minY) / 2) * grow;
+  return { minX: cx - w, minY: cy - h, maxX: cx + w, maxY: cy + h };
+}
+
 function colorRefToCss(color: number, paper: boolean): string {
   const r = color & 0xff;
   const g = (color >> 8) & 0xff;
@@ -421,6 +442,15 @@ function colorRefToCss(color: number, paper: boolean): string {
     }
   }
   return `rgb(${r},${g},${b})`;
+}
+
+/**
+ * Decks print as light grey. On the dark sheet that grey glared like a lamp
+ * and hid the white lines on it, so there they are a lifted slate instead,
+ * the upper tier still the lighter of the two.
+ */
+function darkDeckFill(fill: string): string {
+  return fill === DECK_FILL_HIGH ? '#48484c' : '#38383b';
 }
 
 /** Picks a grid step so lines land roughly `target` pixels apart. */
@@ -457,6 +487,8 @@ export function PlanCanvas({
   sightlineMarkers = [],
   floorArea = null,
   fitToken,
+  insets = NO_INSETS,
+  zoomSlot,
   zoomRequest,
   focusRequest,
   selection,
@@ -822,13 +854,27 @@ export function PlanCanvas({
   );
 
   /** What can be clicked: drawn objects minus the ones locked one by one. */
-  const pickable = useMemo(
-    () =>
-      lockedObjectIds?.size
-        ? prepared.filter((item) => !lockedObjectIds.has(item.primitive.selectId))
-        : prepared,
-    [prepared, lockedObjectIds],
-  );
+  // Small text draws at a readable minimum, so its box grows with it. Stepped
+  // so a zoom does not rebuild this on every frame.
+  const labelScale = 2 ** (Math.round(Math.log2(view.scale) * 4) / 4);
+  const pickable = useMemo(() => {
+    const open = lockedObjectIds?.size
+      ? prepared.filter((item) => !lockedObjectIds.has(item.primitive.selectId))
+      : prepared;
+    if (!open.some((item) => labelGrowth(item.primitive, labelScale) > 1)) return open;
+    return open.map((item) => {
+      const grow = labelGrowth(item.primitive, labelScale);
+      return grow > 1 ? { ...item, ...growBounds(item, grow) } : item;
+    });
+  }, [prepared, lockedObjectIds, labelScale]);
+  const textGrowth = useMemo(() => {
+    const out = new Map<number, number>();
+    for (const item of prepared) {
+      const grow = labelGrowth(item.primitive, labelScale);
+      if (grow > 1) out.set(item.primitive.selectId, grow);
+    }
+    return out;
+  }, [prepared, labelScale]);
 
   const selectionSet = useMemo(() => new Set(selection), [selection]);
   const followSet = useMemo(() => new Set(followIds ?? []), [followIds]);
@@ -1085,7 +1131,10 @@ export function PlanCanvas({
       const dy = (next.height - last.height) / 2;
       const settled = last.width >= 10 && last.height >= 10 && next.width >= 10 && next.height >= 10;
       sheetSizeRef.current = next;
-      if (settled && (dx || dy)) {
+      if (settled && (dx || dy) && fittedRef.current && viewRef.current === fittedRef.current) {
+        // Still the whole room as it was fitted: keep it fitted to the new size.
+        refitRef.current();
+      } else if (settled && (dx || dy)) {
         const moved = rotateVector({ x: dx, y: dy }, -targetRotationRef.current);
         const shift = (v: View): View => ({ ...v, offsetX: v.offsetX + moved.x, offsetY: v.offsetY + moved.y });
         // From React's latest state, not viewRef: a fit earlier in this same
@@ -1103,6 +1152,42 @@ export function PlanCanvas({
     setSize(sheetSizeRef.current);
     return () => observer.disconnect();
   }, []);
+
+  // A panel opening or closing over the plan: keep the middle of the clear
+  // part in the middle, the same rule the resize observer above follows.
+  const insetsRef = useRef(insets);
+  const fittedRef = useRef<View | null>(null);
+  const refitRef = useRef<() => void>(() => undefined);
+  useLayoutEffect(() => {
+    const last = insetsRef.current;
+    insetsRef.current = insets;
+    const el = wrapRef.current;
+    if (!el) return;
+    const middle = (i: ViewInsets) => {
+      const a = clearArea(el.clientWidth, el.clientHeight, i);
+      return { x: a.x + a.width / 2, y: a.y + a.height / 2 };
+    };
+    const from = middle(last);
+    const to = middle(insets);
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const changed = last.top !== insets.top || last.right !== insets.right || last.bottom !== insets.bottom || last.left !== insets.left;
+    if (!changed) return;
+    // Still showing the whole room as it was fitted: fit it again, so a panel
+    // never pushes the walls under the bars. Once panned or zoomed, only shift.
+    if (fittedRef.current && viewRef.current === fittedRef.current) {
+      refitRef.current();
+      return;
+    }
+    const moved = rotateVector({ x: dx, y: dy }, -targetRotationRef.current);
+    const shift = (v: View): View => ({ ...v, offsetX: v.offsetX + moved.x, offsetY: v.offsetY + moved.y });
+    if (queuedViewRef.current) queuedViewRef.current = shift(queuedViewRef.current);
+    setView((current) => {
+      const shifted = shift(current);
+      viewRef.current = shifted;
+      return shifted;
+    });
+  }, [insets.top, insets.right, insets.bottom, insets.left]);
 
   /** Fits the whole room on the sheet. Returns false when there is nothing to fit to yet. */
   const fit = useCallback((): boolean => {
@@ -1152,8 +1237,13 @@ export function PlanCanvas({
     // turned, so their gutter is not reserved.
     const turned = targetRotationRef.current;
     const gutter = turned ? 0 : RULER;
-    const padX = Math.max(width - gutter - 72, 1);
-    const padY = Math.max(height - gutter - 72, 1);
+    const area = clearArea(width, height, insetsRef.current);
+    const frame = rulerFrame(width, height, insetsRef.current);
+    const gutterX = gutter ? frame.x + gutter - area.x : 0;
+    const gutterY = gutter ? frame.y + gutter - area.y : 0;
+    const slack = area.width === width && area.height === height ? 72 : 32;
+    const padX = Math.max(area.width - gutterX - slack, 1);
+    const padY = Math.max(area.height - gutterY - slack, 1);
     const rawW = Math.max(target.maxX - target.minX, 1);
     const rawH = Math.max(target.maxY - target.minY, 1);
     const r = (turned * Math.PI) / 180;
@@ -1162,12 +1252,13 @@ export function PlanCanvas({
     const scale = Math.min(4, Math.max(0.0015, Math.min(padX / w, padY / h)));
     const cx = (target.minX + target.maxX) / 2;
     const cy = (target.minY + target.maxY) / 2;
-    const next = {
-      scale,
-      offsetX: (width + gutter) / 2 - cx * scale,
-      offsetY: (height + gutter) / 2 + cy * scale,
-    };
+    // The view turns about the middle of the sheet, so a turned view needs the
+    // middle of the clear part said in the unturned frame.
+    const middle = { x: area.x + (area.width + gutterX) / 2, y: area.y + (area.height + gutterY) / 2 };
+    const at = turned ? screenToFrame(middle, { x: width / 2, y: height / 2 }, turned) : middle;
+    const next = { scale, offsetX: at.x - cx * scale, offsetY: at.y + cy * scale };
     viewRef.current = next;
+    fittedRef.current = next;
     setView(next);
     return true;
   }, [scene, size.width, size.height]);
@@ -1225,6 +1316,7 @@ export function PlanCanvas({
    */
   const fitRef = useRef(fit);
   fitRef.current = fit;
+  refitRef.current = fit;
   const fittedFor = useRef<number | null>(null);
 
   useEffect(() => {
@@ -1241,8 +1333,9 @@ export function PlanCanvas({
 
   const zoomBy = (factor: number) => {
     // The middle of the screen, which is also the point a turned view turns about.
-    const cx = rotation ? pivot.x : (size.width + RULER) / 2;
-    const cy = rotation ? pivot.y : (size.height + RULER) / 2;
+    const clear = clearArea(size.width, size.height, insetsRef.current);
+    const cx = rotation ? pivot.x : clear.x + clear.width / 2;
+    const cy = rotation ? pivot.y : clear.y + clear.height / 2;
     scheduleView((v) => {
       const scale = Math.min(4, Math.max(0.0015, v.scale * factor));
       const k = scale / v.scale;
@@ -1262,19 +1355,18 @@ export function PlanCanvas({
     const width = el ? el.clientWidth : size.width;
     const height = el ? el.clientHeight : size.height;
     if (width < 10 || height < 10) return;
-    const gutter = targetRotationRef.current ? 0 : RULER;
+    const area = clearArea(width, height, insetsRef.current);
     const span = Math.max(focusRequest.span, 120);
-    const scale = Math.min(4, Math.max(0.0015, Math.min(width - gutter, height - gutter) / (span * 3)));
-    const next = {
-      scale,
-      offsetX: (width + gutter) / 2 - focusRequest.x * scale,
-      offsetY: (height + gutter) / 2 + focusRequest.y * scale,
-    };
+    const scale = Math.min(4, Math.max(0.0015, Math.min(area.width, area.height) / (span * 3)));
+    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    const turned = targetRotationRef.current;
+    const { x: fx, y: fy } = turned ? screenToFrame(middle, { x: width / 2, y: height / 2 }, turned) : middle;
+    const next = { scale, offsetX: fx - focusRequest.x * scale, offsetY: fy + focusRequest.y * scale };
     const from = viewRef.current;
     const ring = {
       n: focusRequest.n,
-      x: (width + gutter) / 2,
-      y: (height + gutter) / 2,
+      x: middle.x,
+      y: middle.y,
       d: Math.max(36, (focusRequest.ringSpan ?? focusRequest.span) * scale + 24),
     };
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -1286,8 +1378,6 @@ export function PlanCanvas({
     }
     // Ease scale in log space and keep the target point moving in a straight
     // line on screen, so the item slides in rather than swinging.
-    const fx = (width + gutter) / 2;
-    const fy = (height + gutter) / 2;
     const startX = (fx - from.offsetX) / from.scale;
     const startY = (from.offsetY - fy) / from.scale;
     const start = performance.now();
@@ -1353,12 +1443,13 @@ export function PlanCanvas({
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    const sheet = paper ? '#fbfbfb' : '#030303';
-    ctx.fillStyle = sheet;
-    ctx.fillRect(0, 0, size.width, size.height);
+    const sheet = paper ? '#ffffff' : '#000000';
+    const rulers = rulerFrame(size.width, size.height, insets);
+    // The sheet itself is CSS behind the canvas (room.css).
+    ctx.clearRect(0, 0, size.width, size.height);
 
     if (!scene) {
-      drawRulers(ctx, size, view, paper, units);
+      drawRulers(ctx, rulers, view, paper, units);
       return;
     }
 
@@ -1602,7 +1693,7 @@ export function PlanCanvas({
             // for text and `fill()` was never called for geometry, so a stage read
             // as an empty outline.
             if (item.style.fill && !isSelected && !isHovered) {
-              ctx.fillStyle = item.style.fill;
+              ctx.fillStyle = paper ? item.style.fill : darkDeckFill(item.style.fill);
               ctx.fill();
               ctx.fillStyle = ctx.strokeStyle;
             } else if (p.paperInk && p.type === 'polygon' && !isSelected && !isHovered) {
@@ -1636,8 +1727,7 @@ export function PlanCanvas({
     const prior = baseKeyRef.current;
     if (bctx && (!prior || prior.length !== baseKey.length || prior.some((v, i) => v !== baseKey[i]))) {
       bctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      bctx.fillStyle = sheet;
-      bctx.fillRect(0, 0, size.width, size.height);
+      bctx.clearRect(0, 0, size.width, size.height);
       bctx.save();
       const restoreBaseText = turnFrame(bctx);
       paintGround(bctx);
@@ -1715,7 +1805,7 @@ export function PlanCanvas({
       if (selection.length === 1 || selection.length <= 12) {
         drawSelectionFrame(
           ctx,
-          b,
+          growBounds(b, textGrowth.get(id) ?? 1),
           view,
           nudge,
           selection.length > 1 ? 'item' : 'solo',
@@ -1905,7 +1995,7 @@ export function PlanCanvas({
         guides,
         rotation
           ? { x0: box.x, y0: box.y, x1: box.x + box.width, y1: box.y + box.height }
-          : { x0: RULER, y0: RULER, x1: size.width, y1: size.height },
+          : { x0: rulers.x + RULER, y0: rulers.y + RULER, x1: rulers.right, y1: rulers.bottom },
         view,
       );
     }
@@ -1977,7 +2067,7 @@ export function PlanCanvas({
             : marker.verdict === 'blocked'
               ? 'rgba(207, 34, 46, 0.65)'
               : marker.verdict === 'too-far' || marker.verdict === 'too-close'
-                ? 'rgba(210, 153, 34, 0.6)'
+                ? 'rgba(245, 200, 0, 0.75)'
                 : 'rgba(95, 95, 95, 0.5)';
         ctx.beginPath();
         ctx.fillStyle = fill;
@@ -1992,8 +2082,9 @@ export function PlanCanvas({
     // Rulers measure along the screen edges, which no longer run along the
     // plan's axes once the view is turned, so they step aside until it is
     // turned back. The compass in the zoom cluster says which way is north.
-    if (!rotation) drawRulers(ctx, size, view, paper, units);
+    if (!rotation) drawRulers(ctx, rulers, view, paper, units);
   }, [
+    insets,
     rotation,
     pivot,
     levelLabels,
@@ -3117,9 +3208,97 @@ export function PlanCanvas({
   // A drag in progress keeps its cursor even when the pointer runs off the grip.
   const activeHandle = transformPreview?.handle ?? hoverHandle;
 
+  const zoomCluster = (
+    <div className="zoom-cluster" role="toolbar" aria-label="View controls">
+      <button
+        className={`icon-btn${pointerMode.mode === 'pan' ? ' is-on' : ''}`}
+        onClick={() => onToggleHand?.()}
+        title="Hand tool: drag to pan (H)"
+        aria-label="Hand tool: drag to pan (H)"
+        aria-pressed={pointerMode.mode === 'pan'}
+      >
+        <IconHand />
+      </button>
+      <span className="zoom-divider" aria-hidden />
+      <button className="icon-btn" onClick={() => zoomBy(1 / 1.3)} title="Zoom out" aria-label="Zoom out">
+        <IconMinus />
+      </button>
+      <span
+        className="zoom-level num"
+        aria-label={`Scale on screen ${formatViewScale(view.scale, units ?? 'imperial')}, zoom ${formatZoomPercent(view.scale)}%`}
+        title={`Zoom ${formatZoomPercent(view.scale)}%`}
+      >
+        {formatViewScale(view.scale, units ?? 'imperial')}
+      </span>
+      <button className="icon-btn" onClick={() => zoomBy(1.3)} title="Zoom in" aria-label="Zoom in">
+        <IconPlus />
+      </button>
+      <button className="icon-btn" onClick={fit} title="Zoom to fit (Cmd/Ctrl+0)" aria-label="Zoom to fit">
+        <IconFit />
+      </button>
+      {onViewRotationChange && (
+        <span className="view-turn" role="group" aria-label="Turn the view">
+          <span className="zoom-divider" aria-hidden />
+          <button
+            className="icon-btn"
+            onClick={() => onViewRotationChange(normalizeDegrees(targetRotationRef.current - 90))}
+            title="Turn view left 90° (Option/Alt+[)"
+            aria-label="Turn view left"
+            aria-keyshortcuts="Alt+BracketLeft"
+          >
+            <IconRotateViewLeft />
+          </button>
+          {/*
+            One control, one fixed width: the needle points at plan north and
+            the angle sits beside it at every angle, 0° included, so turning
+            never makes the cluster grow or shift under the pointer.
+          */}
+          <button
+            className={`view-compass${rotation ? ' is-turned' : ''}`}
+            onPointerDown={onCompassPointerDown}
+            onPointerMove={onCompassPointerMove}
+            onPointerUp={onCompassPointerUp}
+            onPointerCancel={onCompassPointerUp}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                onViewRotationChange(0);
+              }
+            }}
+            title={
+              rotation
+                ? `View turned ${formatViewAngle(rotation)}. Click for north up; drag to turn (Shift steps 15°)`
+                : 'North is up. Drag to turn the view (Shift steps 15°)'
+            }
+            aria-label={rotation ? `Reset view to north up, now turned ${formatViewAngle(rotation)}` : 'View compass, north up'}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ transform: `rotate(${rotation}deg)` }}>
+              <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
+              <path className="view-compass-north" d="M8 2.6 10 8H6Z" />
+              <path d="M8 13.4 10 8H6Z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+            </svg>
+            <span className="view-turn-angle num" aria-hidden>
+              {formatViewAngle(rotation).replace('°', '')}
+              <span className="readout-unit">°</span>
+            </span>
+          </button>
+          <button
+            className="icon-btn"
+            onClick={() => onViewRotationChange(normalizeDegrees(targetRotationRef.current + 90))}
+            title="Turn view right 90° (Option/Alt+])"
+            aria-label="Turn view right"
+            aria-keyshortcuts="Alt+BracketRight"
+          >
+            <IconRotateViewRight />
+          </button>
+        </span>
+      )}
+    </div>
+  );
+
   return (
     <div
-      className="canvas-wrap"
+      className={`canvas-wrap ${paper ? 'is-paper' : 'is-dark-sheet'}`}
       ref={wrapRef}
       // A grip under the pointer (or held in a drag) owns the cursor: the arrow
       // has to agree with what a drag from here would actually do.
@@ -3221,6 +3400,9 @@ export function PlanCanvas({
           value={textEditor.value}
           style={inlineTextStyle}
           onPointerDown={(event) => event.stopPropagation()}
+          onFocus={(event) => {
+            if (event.target.value === 'Text') event.target.select();
+          }}
           onChange={(event) => onTextEditorChange?.(event.target.value)}
           onBlur={() => onTextEditorBlur?.()}
           onKeyDown={(event) => {
@@ -3228,7 +3410,7 @@ export function PlanCanvas({
               event.preventDefault();
               event.stopPropagation();
               onTextEditorCancel?.();
-            } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
+            } else if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
               onTextEditorCommit?.();
             }
@@ -3322,91 +3504,7 @@ export function PlanCanvas({
           </ul>
         </div>
       )}
-      <div className="zoom-cluster" role="toolbar" aria-label="View controls">
-        <button
-          className={`icon-btn${pointerMode.mode === 'pan' ? ' is-on' : ''}`}
-          onClick={() => onToggleHand?.()}
-          title="Hand tool: drag to pan (H)"
-          aria-label="Hand tool: drag to pan (H)"
-          aria-pressed={pointerMode.mode === 'pan'}
-        >
-          <IconHand />
-        </button>
-        <span className="zoom-divider" aria-hidden />
-        <button className="icon-btn" onClick={() => zoomBy(1 / 1.3)} title="Zoom out" aria-label="Zoom out">
-          <IconMinus />
-        </button>
-        <span
-          className="zoom-level num"
-          aria-label={`Scale on screen ${formatViewScale(view.scale, units ?? 'imperial')}, zoom ${formatZoomPercent(view.scale)}%`}
-          title={`Zoom ${formatZoomPercent(view.scale)}%`}
-        >
-          {formatViewScale(view.scale, units ?? 'imperial')}
-        </span>
-        <button className="icon-btn" onClick={() => zoomBy(1.3)} title="Zoom in" aria-label="Zoom in">
-          <IconPlus />
-        </button>
-        <button className="icon-btn" onClick={fit} title="Zoom to fit (Cmd/Ctrl+0)" aria-label="Zoom to fit">
-          <IconFit />
-        </button>
-        {onViewRotationChange && (
-          <span className="view-turn" role="group" aria-label="Turn the view">
-            <span className="zoom-divider" aria-hidden />
-            <button
-              className="icon-btn"
-              onClick={() => onViewRotationChange(normalizeDegrees(targetRotationRef.current - 90))}
-              title="Turn view left 90° (Option/Alt+[)"
-              aria-label="Turn view left"
-              aria-keyshortcuts="Alt+BracketLeft"
-            >
-              <IconRotateViewLeft />
-            </button>
-            {/*
-              One control, one fixed width: the needle points at plan north and
-              the angle sits beside it at every angle, 0° included, so turning
-              never makes the cluster grow or shift under the pointer.
-            */}
-            <button
-              className={`view-compass${rotation ? ' is-turned' : ''}`}
-              onPointerDown={onCompassPointerDown}
-              onPointerMove={onCompassPointerMove}
-              onPointerUp={onCompassPointerUp}
-              onPointerCancel={onCompassPointerUp}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' || e.key === ' ') {
-                  e.preventDefault();
-                  onViewRotationChange(0);
-                }
-              }}
-              title={
-                rotation
-                  ? `View turned ${formatViewAngle(rotation)}. Click for north up; drag to turn (Shift steps 15°)`
-                  : 'North is up. Drag to turn the view (Shift steps 15°)'
-              }
-              aria-label={rotation ? `Reset view to north up, now turned ${formatViewAngle(rotation)}` : 'View compass, north up'}
-            >
-              <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden style={{ transform: `rotate(${rotation}deg)` }}>
-                <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.2" opacity="0.45" />
-                <path className="view-compass-north" d="M8 2.6 10 8H6Z" />
-                <path d="M8 13.4 10 8H6Z" fill="none" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
-              </svg>
-              <span className="view-turn-angle num" aria-hidden>
-                {formatViewAngle(rotation).replace('°', '')}
-                <span className="readout-unit">°</span>
-              </span>
-            </button>
-            <button
-              className="icon-btn"
-              onClick={() => onViewRotationChange(normalizeDegrees(targetRotationRef.current + 90))}
-              title="Turn view right 90° (Option/Alt+])"
-              aria-label="Turn view right"
-              aria-keyshortcuts="Alt+BracketRight"
-            >
-              <IconRotateViewRight />
-            </button>
-          </span>
-        )}
-      </div>
+      {zoomSlot ? createPortal(zoomCluster, zoomSlot) : zoomCluster}
     </div>
   );
 }
@@ -4614,27 +4712,34 @@ function roundRect(
  */
 function drawRulers(
   ctx: CanvasRenderingContext2D,
-  size: { width: number; height: number },
+  frame: { x: number; y: number; right: number; bottom: number },
   view: View,
   paper: boolean,
   system: UnitSystem,
 ): void {
-  const bg = paper ? '#f1f1ef' : '#0a0a0a';
-  const line = paper ? 'rgba(25,25,25,0.16)' : 'rgba(255,255,255,0.2)';
-  const text = paper ? 'rgba(25,25,25,0.78)' : 'rgba(235,235,235,0.9)';
+  const bg = paper ? '#ffffff' : '#000000';
+  const line = paper ? 'rgba(25,25,25,0.16)' : 'rgba(255,255,255,0.18)';
+  const text = paper ? 'rgba(25,25,25,0.72)' : 'rgba(235,235,235,0.78)';
+  const { x: x0, y: y0, right, bottom } = frame;
+  // Where the ruled part starts: the inside corner of the two strips.
+  const inX = x0 + RULER;
+  const inY = y0 + RULER;
 
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(x0, y0, right - x0, bottom - y0);
+  ctx.clip();
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, size.width, RULER);
-  ctx.fillRect(0, 0, RULER, size.height);
+  ctx.fillRect(x0, y0, right - x0, RULER);
+  ctx.fillRect(x0, inY, RULER, bottom - inY);
 
   ctx.strokeStyle = line;
   ctx.lineWidth = 1;
   ctx.beginPath();
-  ctx.moveTo(0, RULER + 0.5);
-  ctx.lineTo(size.width, RULER + 0.5);
-  ctx.moveTo(RULER + 0.5, 0);
-  ctx.lineTo(RULER + 0.5, size.height);
+  ctx.moveTo(x0, inY + 0.5);
+  ctx.lineTo(right, inY + 0.5);
+  ctx.moveTo(inX + 0.5, y0);
+  ctx.lineTo(inX + 0.5, bottom);
   ctx.stroke();
 
   const step = gridStepUnits(view.scale, 54, system);
@@ -4646,31 +4751,30 @@ function drawRulers(
 
   ctx.fillStyle = text;
   ctx.font = '9.5px "SF Mono", "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace';
-  ctx.strokeStyle = line;
 
   // Horizontal ruler.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const firstX = Math.ceil((RULER - view.offsetX) / gap) * gap + view.offsetX;
-  for (let x = firstX; x < size.width; x += gap) {
+  const firstX = Math.ceil((inX - view.offsetX) / gap) * gap + view.offsetX;
+  for (let x = firstX; x < right; x += gap) {
     const logical = Math.round((x - view.offsetX) / view.scale / step) * step;
     ctx.beginPath();
-    ctx.moveTo(Math.round(x) + 0.5, RULER - 5);
-    ctx.lineTo(Math.round(x) + 0.5, RULER);
+    ctx.moveTo(Math.round(x) + 0.5, inY - 5);
+    ctx.lineTo(Math.round(x) + 0.5, inY);
     ctx.stroke();
-    ctx.fillText(rulerLabel(logical, system), Math.round(x) + 3, 11);
+    ctx.fillText(rulerLabel(logical, system), Math.round(x) + 3, y0 + 11);
   }
 
   // Vertical ruler, labels rotated to read along the edge.
-  const firstY = Math.ceil((RULER - view.offsetY) / gap) * gap + view.offsetY;
-  for (let y = firstY; y < size.height; y += gap) {
+  const firstY = Math.ceil((inY - view.offsetY) / gap) * gap + view.offsetY;
+  for (let y = firstY; y < bottom; y += gap) {
     const logical = Math.round(planY(view, y) / step) * step;
     ctx.beginPath();
-    ctx.moveTo(RULER - 5, Math.round(y) + 0.5);
-    ctx.lineTo(RULER, Math.round(y) + 0.5);
+    ctx.moveTo(inX - 5, Math.round(y) + 0.5);
+    ctx.lineTo(inX, Math.round(y) + 0.5);
     ctx.stroke();
     ctx.save();
-    ctx.translate(11, Math.round(y) + 3);
+    ctx.translate(x0 + 11, Math.round(y) + 3);
     ctx.rotate(-Math.PI / 2);
     ctx.fillText(rulerLabel(logical, system), 0, 0);
     ctx.restore();
@@ -4678,12 +4782,11 @@ function drawRulers(
 
   // Mask the corner where the two rulers meet.
   ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, RULER, RULER);
-  ctx.strokeStyle = line;
+  ctx.fillRect(x0, y0, RULER, RULER);
   ctx.beginPath();
-  ctx.moveTo(0, RULER + 0.5);
-  ctx.lineTo(RULER + 0.5, RULER + 0.5);
-  ctx.lineTo(RULER + 0.5, 0);
+  ctx.moveTo(x0, inY + 0.5);
+  ctx.lineTo(inX + 0.5, inY + 0.5);
+  ctx.lineTo(inX + 0.5, y0);
   ctx.stroke();
   ctx.restore();
 }

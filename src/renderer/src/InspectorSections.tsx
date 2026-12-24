@@ -15,7 +15,6 @@ export type MultiSelectField = 'size' | 'rotation' | 'label' | 'elevation';
 
 const TABLE_CATEGORIES = new Set<Category>(['table-round', 'table-rect', 'desk']);
 const STAGE_CATEGORIES = new Set<Category>(['riser', 'stairs', 'lift', 'ladder']);
-const WALL_CATEGORIES = new Set<Category>(['truss', 'truss-base', 'drape', 'drape-upright']);
 
 /** Fields each selection kind can edit in a multi-select. */
 const FIELDS_BY_KIND: Record<Exclude<SelectionKind, 'mixed'>, ReadonlySet<MultiSelectField>> = {
@@ -35,14 +34,13 @@ function kindOfName(name: string): Exclude<SelectionKind, 'mixed'> {
   if (/\b(label|annotation|dimension|note)\b/i.test(text) || /^text\b/i.test(text)) {
     return 'label';
   }
-  if (/\b(wall|airwall|column|door|opening)\b/i.test(text)) return 'wall';
+  if (!/\bled\b/i.test(text) && /\b(wall|airwall|column|door|opening)\b/i.test(text)) return 'wall';
   if (/\b(stage|deck|platform)\b/i.test(text)) return 'stage';
 
   const { category } = classify(text);
   if (TABLE_CATEGORIES.has(category)) return 'table';
   if (category === 'chair') return 'chair';
   if (STAGE_CATEGORIES.has(category)) return 'stage';
-  if (WALL_CATEGORIES.has(category)) return 'wall';
   return 'generic';
 }
 

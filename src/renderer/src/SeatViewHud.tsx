@@ -1,7 +1,7 @@
 /**
  * The 3D view's seat view and measuring controls (seat-view.ts does the work).
  *
- * Outside seat view: a bar at the top right with Measure, Show distances (with a
+ * Outside seat view: a bar at the top right with Measure, Distances (with a
  * menu of which distances), Present and "Sit in a seat" (the main action,
  * solid). Seated: a bar at the bottom with previous / next seat, which seat
  * this is, the same tools, Face stage and Done. Rate seats colours every
@@ -93,13 +93,14 @@ export function SeatViewHud({ state, act, views, editing }: Props) {
       <ShareButton state={state} act={act} views={views} />
       <button
         type="button"
-        className="seat-outline"
+        className={state.presenting ? 'seat-outline' : 'seat-icon-btn'}
+        aria-label={state.presenting ? 'Exit full screen' : 'Full screen'}
         aria-pressed={state.presenting}
         title={state.presenting ? 'Leave full screen (Esc)' : 'Fill the screen with the 3D view, with larger labels'}
         onClick={act.present}
       >
         <PresentIcon />
-        {state.presenting ? 'Exit full screen' : 'Full screen'}
+        {state.presenting ? 'Exit full screen' : null}
       </button>
       <button type="button" className="seat-icon-btn" title="Keys (?)" aria-label="Show the keys" aria-keyshortcuts="?" onClick={() => act.help(!state.help)}>
         ?
@@ -431,7 +432,7 @@ function DistancesButton({ state, act }: Props) {
         onClick={() => act.distances(!state.distances)}
       >
         <DistanceIcon />
-        Show distances
+        Distances
       </button>
       <button
         type="button"

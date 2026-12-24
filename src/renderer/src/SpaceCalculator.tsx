@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
+import { screenSizeFromName } from '../../format/projection.js';
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import { IconCalculator } from './icons.js';
 import { SnappySlider } from './SnappySlider.js';
@@ -16,6 +17,10 @@ interface Props {
   onPlaceProjector?: (placement: ProjectionPlacement) => void;
   /** Tells the user where a placed projector will go. */
   placeProjectorHint?: string;
+  /** Counts up each time the Lens tab is asked for by name. */
+  lensAsk?: number;
+  /** The screen selected on the plan; its size fills the Lens tab. */
+  screenName?: string | null;
   /** Moves the calculator into a window of its own beside the plan. */
   onPopOut?: () => void;
   /** Shown as the whole page of its own window: no close button, fills the window. */
@@ -102,9 +107,16 @@ export function evaluateMath(input: string): number | null {
   return value != null && index === source.length && Number.isFinite(value) ? value : null;
 }
 
-export default function SpaceCalculator({ open, units, roomWidth, roomHeight, onClose, onPopOut, standalone, onPlaceProjector, placeProjectorHint }: Props) {
+export default function SpaceCalculator({ open, units, roomWidth, roomHeight, onClose, onPopOut, standalone, onPlaceProjector, placeProjectorHint, lensAsk, screenName }: Props) {
   const [mode, setMode] = useState<Mode>('quick');
   const [screenSeed, setScreenSeed] = useState<ScreenSeed | null>(null);
+  useEffect(() => {
+    if (lensAsk) setMode('lens');
+  }, [lensAsk]);
+  useEffect(() => {
+    const size = open && screenName ? screenSizeFromName(screenName) : null;
+    if (size) setScreenSeed((current) => ({ ...size, key: (current?.key ?? 0) + 1 }));
+  }, [open, screenName]);
   const [expression, setExpression] = useState('60 * 40');
   const [width, setWidth] = useState(() => roomWidth ? formatLength(roomWidth, units) : units === 'metric' ? '20m' : "60'");
   const [depth, setDepth] = useState(() => roomHeight ? formatLength(roomHeight, units) : units === 'metric' ? '12m' : "40'");

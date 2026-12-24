@@ -1,0 +1,1897 @@
+/*
+ * The Room look (Dec 2026). Loaded last.
+ *
+ * The plan runs edge to edge; everything else floats over it as flat joined
+ * tiles of clear glass: soft corners, hairlines, thin big numbers. Solid
+ * white (black in light) is kept for the step you are on and the one main
+ * button; anything else that is on gets a soft wash. Blue still means
+ * selected on the plan and snap, nothing else.
+ *
+ * Tokens first. Re-declaring the --ds-* and --sh-* tokens is what carries the
+ * look into every dialog and panel that already used them.
+ */
+
+:root,
+:root[data-theme='dark'],
+.app[data-theme='dark'] {
+  /* Black room, dark gray panels, white for what is on. */
+  --rm-bg: #000;
+  --rm-glass: rgba(34, 34, 37, 0.94);
+  --rm-glass-solid: #1e1e20;
+  --rm-raised: #2b2b2e;
+  --rm-line: rgba(255, 255, 255, 0.13);
+  --rm-edge: rgba(255, 255, 255, 0.1);
+  --rm-tile: rgba(255, 255, 255, 0.06);
+  --rm-hover: rgba(255, 255, 255, 0.12);
+  --rm-soft: rgba(255, 255, 255, 0.17);
+  --rm-ink: #fafafa;
+  --rm-ink-2: rgba(250, 250, 250, 0.87);
+  --rm-ink-3: rgba(250, 250, 250, 0.72);
+  --rm-on: #fff;
+  --rm-on-ink: #111214;
+  /* Green is good, yellow is a warning, red is bad. */
+  --rm-ok: #4cd47a;
+  --rm-warn: #ffd60a;
+  --rm-bad: #ff7b72;
+  --rm-shadow: 0 24px 70px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme='light'],
+.app[data-theme='light'] {
+  /* White room, white panels, black for what is on. */
+  --rm-bg: #fff;
+  --rm-glass: rgba(255, 255, 255, 0.94);
+  --rm-glass-solid: #fff;
+  --rm-raised: #f3f3f5;
+  --rm-line: rgba(20, 22, 28, 0.13);
+  --rm-edge: rgba(255, 255, 255, 0.8);
+  --rm-tile: rgba(20, 22, 28, 0.05);
+  --rm-hover: rgba(20, 22, 28, 0.08);
+  --rm-soft: rgba(20, 22, 28, 0.11);
+  --rm-ink: #111214;
+  --rm-ink-2: #393b41;
+  --rm-ink-3: #55575e;
+  --rm-on: #111214;
+  --rm-on-ink: #fff;
+  /* Green is good, yellow is a warning, red is bad. Yellow words are a dark
+     gold so they can be read; chips and dots use the bright one. */
+  --rm-ok: #0b6b32;
+  --rm-warn: #6b5200;
+  --rm-bad: #b3201a;
+  --rm-shadow: 0 14px 40px rgba(20, 22, 28, 0.14);
+}
+
+:root[data-theme],
+.app[data-theme] {
+  /* Corners: things you press, and the panels that hold them. */
+  --rm-r: 9px;
+  --rm-r-lg: 14px;
+  --rm-r-sm: 6px;
+  --rm-ok-fill: #1f9d55;
+  --rm-warn-fill: #ffd21f;
+  --rm-warn-fill-ink: #1d1700;
+  --rm-bad-fill: #c4271f;
+  --rm-bad-fill-ink: #fff;
+  --rm-edge-gap: 12px;
+  --rm-gap: 10px;
+  --rm-tiles: 52px;
+  --rm-row: 44px;
+  --rm-status: 24px;
+  /* Where the block and the left panel start and stop. */
+  --rm-top: 12px;
+  --rm-ruler: 22px;
+  --rm-under-tiles: calc(var(--rm-top) + var(--rm-tiles) + var(--rm-gap));
+  --rm-under-options: calc(var(--rm-under-tiles) + var(--rm-row) + var(--rm-gap));
+  --rm-over-bottom: calc(var(--rm-status) + var(--rm-row) + var(--rm-gap));
+
+  --ds-radius-sm: var(--rm-r-sm);
+  --ds-radius: var(--rm-r);
+  --ds-radius-lg: var(--rm-r-lg);
+  --ds-fg: var(--rm-ink);
+  --ds-muted-fg: var(--rm-ink-3);
+  --ds-bg: var(--rm-glass-solid);
+  --ds-muted: var(--rm-tile);
+  --ds-muted-strong: var(--rm-hover);
+  --ds-border: var(--rm-line);
+  --ds-input: var(--rm-line);
+  --ds-primary: var(--rm-on);
+  --ds-primary-fg: var(--rm-on-ink);
+  --ds-shadow: var(--rm-shadow);
+
+  --sh-panel: var(--rm-glass);
+  --sh-panel-solid: var(--rm-glass-solid);
+  --sh-line: var(--rm-line);
+  --sh-line-soft: var(--rm-line);
+  --sh-rule: var(--rm-line);
+  --sh-ink: var(--rm-ink);
+  --sh-ink-2: var(--rm-ink-2);
+  --sh-ink-3: var(--rm-ink-3);
+  --sh-ink-4: var(--rm-ink-3);
+  --sh-fill: var(--rm-tile);
+  --sh-fill-2: var(--rm-tile);
+  --sh-fill-3: var(--rm-hover);
+  --sh-on: var(--rm-soft);
+  --sh-on-ink: var(--rm-ink);
+  --sh-on-glow: none;
+  --sh-shadow: var(--rm-shadow);
+  --sh-canvas: transparent;
+
+  --sh-ok: var(--rm-ok);
+  --sh-warn: var(--rm-warn);
+  --gp-ok: var(--rm-ok);
+  --gp-warn: var(--rm-warn);
+  --ok: var(--rm-ok);
+  --ok-bg: color-mix(in srgb, var(--rm-ok-fill) 14%, transparent);
+  --warn: var(--rm-warn);
+  --warn-bg: color-mix(in srgb, var(--rm-warn-fill) 22%, transparent);
+  --danger: var(--rm-bad);
+  --danger-bg: color-mix(in srgb, var(--rm-bad-fill) 14%, transparent);
+
+  /* The first stylesheets' names for the same things. */
+  --bg: transparent;
+  --surface: var(--rm-glass-solid);
+  --surface-1: var(--rm-glass-solid);
+  --surface-2: var(--rm-tile);
+  --surface-3: var(--rm-hover);
+  --panel: var(--rm-glass-solid);
+  --line: var(--rm-line);
+  --line-strong: var(--rm-line);
+  --ink: var(--rm-ink);
+  --ink-1: var(--rm-ink);
+  --ink-2: var(--rm-ink-2);
+  --ink-3: var(--rm-ink-3);
+  --text: var(--rm-ink);
+  --text-1: var(--rm-ink);
+  --text-2: var(--rm-ink-2);
+  --muted: var(--rm-ink-3);
+  --hover: var(--rm-hover);
+  --hover-strong: var(--rm-soft);
+  --gp-glass: var(--rm-glass);
+  --gp-glass-solid: var(--rm-glass-solid);
+  --gp-glass-line: var(--rm-line);
+  --gp-glass-ink: var(--rm-ink);
+  --gp-glass-ink-2: var(--rm-ink-2);
+  --gp-glow: var(--rm-shadow);
+  --gp-pill-track: var(--rm-tile);
+  --gp-pill-on: var(--rm-soft);
+  --gp-pill-on-ink: var(--rm-ink);
+}
+
+:root[data-theme='dark'],
+.app[data-theme='dark'] {
+  --ds-primary-hover: #dcdce0;
+}
+
+:root[data-theme='light'],
+.app[data-theme='light'] {
+  --ds-primary-hover: #35373d;
+}
+
+/* ------------------------------------------------------------------- frame */
+
+:is(.app, :root)[data-theme]:not(#vd).app {
+  position: relative;
+  background: var(--rm-bg);
+  color: var(--rm-ink);
+  overflow: hidden;
+}
+
+/* The glass every bar and panel is made of. */
+:is(.app, :root)[data-theme]:not(#vd)
+  :is(.rs-bar, .body.is-plan-dock > :is(.rail, .inspector, .plan-tool-dock, .create-setup-pane)) {
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar {
+  display: flex;
+  flex: none;
+  align-items: stretch;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar button {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 0;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: var(--rm-r);
+  background: transparent;
+  box-shadow: none;
+  color: var(--rm-ink-2);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s, opacity 0.2s;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar button:hover:not(:disabled) {
+  background: var(--rm-hover);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar button:is(.is-on, .is-active, .active, [aria-expanded='true']) {
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar button:disabled {
+  color: var(--rm-ink-3);
+  opacity: 0.5;
+  cursor: default;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.rs-bar, .rs-pop, .rs-panel) button:focus-visible {
+  z-index: 1;
+  outline: 2px solid var(--ds-selection);
+  outline-offset: -2px;
+}
+
+/* --------------------------------------------------------------------- top */
+
+/* The Mac window lights sit over the plan; this strip still drags the window. */
+.rs-strip {
+  position: absolute;
+  z-index: 19;
+  inset: 0 0 auto;
+  height: calc(var(--rm-top) + var(--rm-tiles));
+  -webkit-app-region: drag;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-top {
+  position: absolute;
+  z-index: 20;
+  top: var(--rm-top);
+  right: var(--rm-edge-gap);
+  left: var(--rm-edge-gap);
+  display: flex;
+  flex-direction: column;
+  gap: var(--rm-gap);
+  pointer-events: none;
+}
+
+.rs-top-row,
+.rs-options-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--rm-gap);
+  min-width: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps button {
+  flex-direction: column;
+  gap: 4px;
+  width: 70px;
+  height: var(--rm-tiles);
+  padding: 0;
+  font-size: 12px;
+}
+
+.rs-step-icon {
+  display: flex;
+  height: 18px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps button.is-on,
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps button.is-on:hover {
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+.rs-badge {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  min-width: 17px;
+  padding: 1px 4px;
+  border-radius: var(--rm-r-sm);
+  background: var(--rm-warn-fill);
+  color: var(--rm-warn-fill-ink);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 14px;
+  text-align: center;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-title {
+  height: var(--rm-tiles);
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-title > button.rs-name {
+  min-width: 90px;
+  max-width: 330px;
+  flex: 0 1 auto;
+  padding: 0 16px;
+}
+
+.rs-name strong {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  color: var(--rm-ink);
+}
+
+.rs-name svg {
+  flex: none;
+}
+
+.rs-name-count {
+  padding: 1px 5px;
+  border-radius: var(--rm-r-sm);
+  background: var(--rm-soft);
+  font-size: 12px;
+}
+
+.rs-brand,
+:is(.app, :root)[data-theme]:not(#vd) .rs-title .rs-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 14px;
+  color: var(--rm-ink-2);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+/* Saved is a fact, not a dead button: it keeps its full color. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-title button.rs-state:disabled {
+  color: var(--rm-ink-2);
+  opacity: 1;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-title button.rs-state.is-edited {
+  color: var(--rm-ink);
+}
+
+.rs-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--rm-ok-fill);
+}
+
+.rs-state.is-edited .rs-dot {
+  background: var(--rm-warn-fill);
+}
+
+.rs-badge.is-bad {
+  background: var(--rm-bad-fill);
+  color: var(--rm-bad-fill-ink);
+}
+
+/* What the check found: red is a clash or an overload, yellow is worth a look. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-check-tag {
+  align-self: start;
+  justify-self: start;
+  padding: 1px 5px;
+  border-radius: var(--rm-r-sm);
+  background: var(--rm-warn-fill);
+  color: var(--rm-warn-fill-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-check-tag.is-bad {
+  background: var(--rm-bad-fill);
+  color: var(--rm-bad-fill-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-title button.rs-icon {
+  width: 42px;
+  flex: none;
+  padding: 0;
+}
+
+.rs-modes {
+  display: flex;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-title .gp-guide-launcher.has-dot::after {
+  position: absolute;
+  top: 12px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--ds-selection);
+  content: '';
+}
+
+/* ----------------------------------------------------------------- options */
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-options {
+  height: var(--rm-row);
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* Selection, text and wall tools take the same row while something is picked. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-context > :is(.ribbon-quickbar, .tool-options) {
+  position: static;
+  display: flex;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  min-height: var(--rm-row);
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+  color: var(--rm-ink);
+  overflow-x: auto;
+  scrollbar-width: none;
+  pointer-events: auto;
+}
+
+/* ------------------------------------------------------------------ bottom */
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bottom {
+  position: absolute;
+  z-index: 20;
+  right: var(--rm-edge-gap);
+  bottom: var(--rm-status);
+  left: var(--rm-edge-gap);
+  display: flex;
+  height: var(--rm-row);
+  gap: var(--rm-gap);
+  pointer-events: none;
+}
+
+.rs-view-slot,
+.rs-view-modes {
+  display: flex;
+}
+
+.rs-view-slot:empty {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster {
+  position: static;
+  display: flex;
+  height: auto;
+  align-items: stretch;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster :is(.icon-btn, .view-compass) {
+  width: 34px;
+  height: auto;
+  min-width: 0;
+  padding: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster .zoom-level {
+  display: flex;
+  min-width: 58px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  color: var(--rm-ink-2);
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.rs-view .zoom-cluster .zoom-divider,
+.rs-view .view-turn-angle {
+  display: none;
+}
+
+.rs-view .view-turn {
+  display: flex;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-tools {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  width: auto;
+  max-height: none;
+  align-items: stretch;
+  align-self: stretch;
+  gap: 0;
+  padding: 0;
+  overflow: visible;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools .editor-tool-actions {
+  display: flex;
+  flex-direction: row;
+  width: auto;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools > :is(.editor-tool-actions, .editor-rail-more) :is(button, .editor-tool-action),
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools > .editor-rail-more {
+  width: auto;
+  min-width: 42px;
+  height: 100%;
+  padding: 0 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools .editor-rail-icon {
+  display: flex;
+  width: auto;
+  height: auto;
+  color: inherit;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools > .editor-tool-actions .editor-rail-label,
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools > .editor-rail-more .editor-rail-label {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools.is-labelled > .editor-tool-actions .editor-rail-label {
+  display: inline;
+}
+
+/* The rest of the tools, by name. */
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop {
+  position: absolute;
+  bottom: calc(100% + var(--rm-gap));
+  left: 0;
+  display: grid;
+  width: 420px;
+  max-height: min(560px, calc(100vh - 240px));
+  grid-template-columns: 1fr 1fr;
+  align-items: start;
+  background: var(--rm-glass-solid);
+  overflow: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop :is(.editor-tool-rest, .editor-workspace-actions) {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  gap: 0;
+  margin: 0;
+  padding: 0 0 6px;
+  border: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop button {
+  width: 100%;
+  height: 38px;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 0 14px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop .editor-rail-label {
+  display: inline;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop .editor-workspace-split {
+  display: flex;
+  background: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop .editor-workspace-secondary {
+  position: static;
+  width: 36px;
+  flex: none;
+  justify-content: center;
+  padding: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop .editor-rail-toggle {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+  border-top: 1px solid var(--rm-line);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-ask {
+  flex: none;
+  margin-left: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-field {
+  gap: 8px;
+  color: var(--rm-ink);
+}
+
+.rs-ask-field > svg {
+  flex: none;
+}
+
+.rs-ask-field > span {
+  max-width: 170px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-row kbd {
+  flex: none;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--rm-ink-3);
+  font: inherit;
+  font-size: 13px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-ask .rs-ask-go {
+  padding: 0 18px;
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+/* ------------------------------------------------------------ plan, panels */
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+  background: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .stage {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > :is(.rail, .plan-tool-dock, .create-setup-pane) {
+  position: absolute;
+  z-index: 15;
+  top: var(--rm-under-options);
+  bottom: var(--rm-over-bottom);
+  left: var(--rm-edge-gap);
+  width: 300px;
+  max-width: calc(100vw - 2 * var(--rm-edge-gap));
+  height: auto;
+  max-height: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .inspector {
+  position: absolute;
+  z-index: 15;
+  top: var(--rm-under-tiles);
+  right: var(--rm-edge-gap);
+  bottom: auto;
+  width: var(--inspector-w, 340px);
+  height: auto;
+  max-height: calc(100% - var(--rm-under-tiles) - var(--rm-over-bottom));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock.is-right-open > .dock-resize {
+  position: absolute;
+  z-index: 16;
+  top: var(--rm-under-tiles);
+  right: calc(var(--rm-edge-gap) + var(--inspector-w, 340px) - 4px);
+  bottom: var(--rm-over-bottom);
+  left: auto;
+  display: block;
+  width: 8px;
+  height: auto;
+  border: 0;
+  background: none;
+  cursor: col-resize;
+}
+
+/* The options row stops where the block begins. */
+/* Stops short of whatever is on the right: the block, or a wider calculator. */
+.app .rs-options-row {
+  max-width: calc(100% - max(0px, var(--in-r, 0px) - var(--rm-edge-gap)) - var(--rm-gap));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.canvas-wrap, .elevation-canvas) {
+  background: none;
+}
+
+/* A sheet picked against the theme (dark screens, white paper) is solid. */
+:is(.app, :root)[data-theme='dark']:not(#vd) :is(.canvas-wrap, .elevation-canvas).is-paper {
+  background: #fff;
+}
+
+:is(.app, :root)[data-theme='light']:not(#vd) :is(.canvas-wrap, .elevation-canvas).is-dark-sheet {
+  background: #000;
+}
+
+/* --------------------------------------------------------------- the block */
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs {
+  display: flex;
+  height: 40px;
+  flex: none;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-bottom: 1px solid var(--rm-line);
+  border-radius: 0;
+  background: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs > button {
+  height: 100%;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--rm-ink-3);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs > button::after {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs > button.active {
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+}
+
+.rs-panel {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  color: var(--rm-ink);
+}
+
+.rs-panel-scroll {
+  min-height: 0;
+  flex: 1 1 auto;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rm-line) transparent;
+}
+
+.rs-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  padding: 14px 14px 16px;
+  white-space: nowrap;
+}
+
+.rs-figure strong {
+  font-size: 56px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+  line-height: 1;
+}
+
+.rs-figure.is-long strong {
+  font-size: 26px;
+  letter-spacing: 0;
+}
+
+.rs-figure span {
+  color: var(--rm-ink-2);
+  font-size: 14px;
+}
+
+.rs-group h3 {
+  margin: 0;
+  padding: 14px 14px 8px;
+  border-top: 1px solid var(--rm-line);
+  color: var(--rm-ink-3);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.rs-group:first-child h3 {
+  border-top: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-row {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-top: 1px solid var(--rm-line);
+  border-radius: 0;
+  background: none;
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 400;
+  text-align: left;
+  transition: background-color 0.2s;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) button.rs-row:hover:not(:disabled) {
+  background: var(--rm-hover);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) button.rs-row:disabled {
+  opacity: 0.5;
+}
+
+.rs-row-value {
+  overflow: hidden;
+  color: var(--rm-ink-3);
+  font-size: 13px;
+  text-align: right;
+  text-overflow: ellipsis;
+}
+
+.rs-note {
+  margin: 0;
+  padding: 14px;
+  border-top: 1px solid var(--rm-line);
+  color: var(--rm-ink-2);
+  font-size: 14px;
+}
+
+.rs-actions {
+  display: flex;
+  flex: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action {
+  height: 64px;
+  flex: 1 1 0;
+  margin: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 0;
+  background: var(--rm-tile);
+  box-shadow: none;
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 20px;
+  font-weight: 300;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action:hover:not(:disabled) {
+  background: var(--rm-hover);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action.is-main,
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action.is-main:hover:not(:disabled) {
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action:disabled {
+  opacity: 0.5;
+}
+
+/* ------------------------------------------------------- gear, home, status */
+
+/* Pages with lists sit below the bars instead of under them. */
+:is(.app, :root)[data-theme]:not(#vd) .body:not(.is-plan-dock) {
+  padding-top: calc(var(--rm-under-tiles) + 4px);
+  background: none;
+}
+
+.app:has(.rs-options-row) .body:not(.is-plan-dock):not(.is-refine-open) {
+  padding-top: calc(var(--rm-under-options) + 4px) !important;
+  padding-bottom: calc(var(--rm-row) + var(--rm-gap));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .statusbar {
+  position: absolute;
+  z-index: 18;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--rm-status);
+  min-height: 0;
+  padding: 0 var(--rm-edge-gap);
+  border: 0;
+  background: none;
+  color: var(--rm-ink-3);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .statusbar :is(button, [title]) {
+  pointer-events: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd).is-chrome-present > :is(.rs-top, .statusbar),
+:is(.app, :root)[data-theme]:not(#vd).is-chrome-present .rs-bottom,
+:is(.app, :root)[data-theme]:not(#vd):is(.is-chrome-present, .is-chrome-hidden) .body > :is(.rail, .inspector, .create-setup-pane, .plan-tool-dock, .dock-resize),
+:is(.app, :root)[data-theme]:not(#vd):is(.is-chrome-present, .is-chrome-hidden) .rs-cables,
+:is(.app, :root)[data-theme]:not(#vd).is-chrome-hidden .rs-options-row {
+  display: none;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme],
+  .app[data-theme] {
+    --rm-glass: var(--rm-glass-solid);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(.app, :root)[data-theme]:not(#vd) :is(.rs-bar button, .rs-row, .rs-action) {
+    transition: none;
+  }
+}
+
+/* The step's block is as tall as what it holds; panels fill the height. */
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .inspector:not(:has([data-step-tab].active)) {
+  bottom: var(--rm-over-bottom);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector:has([data-step-tab].active) :is(.dock-body, .dock-columns, .dock-column, .dock-group, .dock-group-body) {
+  display: flex;
+  min-height: 0;
+  flex: 0 1 auto;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector [hidden] {
+  display: none !important;
+}
+
+/* North up is the normal case: the turn buttons come back once the view is
+   turned, and the compass and the View menu turn it any time. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-view :is(.zoom-divider, .view-turn-angle),
+:is(.app, :root)[data-theme]:not(#vd) .rs-view .view-turn:has(.view-compass:not(.is-turned)) .icon-btn {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action {
+  justify-content: center;
+  text-align: center;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector {
+  scrollbar-gutter: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster .zoom-level {
+  height: auto;
+}
+
+/* The patch list is a wide table, so it lies over the bottom bar instead of
+   squeezing into the block. */
+.rs-cables {
+  position: absolute;
+  z-index: 14;
+  right: var(--rm-edge-gap);
+  bottom: var(--rm-over-bottom);
+  left: var(--rm-edge-gap);
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+}
+
+.body.is-right-open > .rs-cables {
+  right: calc(var(--rm-edge-gap) + var(--inspector-w, 340px) + var(--rm-gap));
+}
+
+.body.is-left-open > .rs-cables {
+  left: calc(var(--rm-edge-gap) + 300px + var(--rm-gap));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-cables .cable-dock {
+  max-height: 42vh;
+  border: 0;
+  background: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-context.toolbar {
+  display: contents;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-context :is(.object-tools, .room-layout-toolbar, .text-context-toolbar) {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-pop {
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-pop .editor-rail-label {
+  max-width: none;
+  overflow: visible;
+}
+
+/* Menus: the same glass, a soft row under the pointer. */
+:root[data-theme]:not(#vd) .plan-context-menu {
+  --cm-surface: var(--rm-glass-solid);
+  --cm-line: var(--rm-line);
+  --cm-rule: var(--rm-line);
+  --cm-ink: var(--rm-ink);
+  --cm-ink-2: var(--rm-ink-3);
+  --cm-hover: var(--rm-soft);
+  --cm-hover-ink: var(--rm-ink);
+  padding: 0;
+  border-radius: var(--rm-r-lg);
+  box-shadow: var(--rm-shadow);
+}
+
+:root[data-theme]:not(#vd) .plan-context-menu button {
+  min-height: 32px;
+  padding: 5px 12px 5px 8px;
+  border-radius: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .ai-pill-live {
+  bottom: calc(var(--in-b, 78px) + 6px);
+  left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
+  height: 40px;
+  border-radius: var(--rm-r-lg);
+}
+
+/* In 3D it clears the bar over the bottom one. */
+:is(.app, :root)[data-theme]:not(#vd):has(.plan-3d) .ai-pill-live {
+  bottom: calc(var(--in-b, 78px) + 56px);
+}
+
+/* -------------------------------------------------------------- soft corners */
+
+/* Everything you press or type in has the same corner. Round is left for
+   what is round: switches, radios, color dots. */
+:is(.app, :root)[data-theme]:not(#vd)
+  :is(button:not([role='switch']), input:not([type='radio'], [type='range'], [type='checkbox']), select, textarea, .seg, .chip, .pill, .btn, .plan-context-menu, .toast, .sheet, dialog, [role='dialog'], [role='tablist'], [role='group'], [role='radiogroup'], [role='listbox']) {
+  border-radius: var(--rm-r);
+}
+
+/* --------------------------------------------------- inventory and gear list */
+
+:is(.app, :root)[data-theme]:not(#vd) .body:not(.is-plan-dock, .is-refine-open) > .stage {
+  margin: 0 var(--rm-edge-gap);
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.inventory-workspace-head, .inventory-readiness, .inventory-column-head) {
+  background: transparent;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inventory-column-head {
+  background: var(--rm-glass-solid);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inventory-readiness button:not(.active) {
+  background: var(--rm-tile);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.inventory-more-menu, .inventory-health-chip, .inv-thumb, .inv-symbol, .inv-name, .add-item-preview) {
+  border-radius: var(--rm-r);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inv-thumb {
+  background: var(--rm-tile);
+}
+
+/* Panels that used to carry their own copy of the colors take these. */
+:is(.app, :root)[data-theme]:not(#vd)
+  :is(.create-setup-pane, .create-dialog-sheet, .print-dialog, .sheet, .toolbar, .rail, .inspector, .plan-tool-dock, .seating-window, .welcome-home, .room-refine-workspace, .space-calculator, .folder-workspace, .settings-sheet-expanded, .background-dialog, .discard-prompt, .stage) {
+  --bg: transparent;
+  --surface: var(--rm-glass-solid);
+  --surface-1: var(--rm-glass-solid);
+  --surface-2: var(--rm-tile);
+  --surface-3: var(--rm-hover);
+  --panel: var(--rm-glass-solid);
+  --line: var(--rm-line);
+  --line-strong: var(--rm-line);
+  --ink: var(--rm-ink);
+  --ink-1: var(--rm-ink);
+  --ink-2: var(--rm-ink-2);
+  --ink-3: var(--rm-ink-3);
+  --text: var(--rm-ink);
+  --text-1: var(--rm-ink);
+  --text-2: var(--rm-ink-2);
+  --muted: var(--rm-ink-3);
+  --hover: var(--rm-hover);
+  --hover-strong: var(--rm-soft);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.seating-window, .space-calculator, .print-dialog, .sheet) {
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+  color: var(--rm-ink);
+}
+
+/* The seating planner and the calculators take the block's place on the right. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window-backdrop {
+  z-index: 30;
+  padding: var(--rm-under-tiles) var(--rm-edge-gap) var(--rm-over-bottom);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body > .space-calculator {
+  position: absolute;
+  z-index: 17;
+  top: var(--rm-under-tiles);
+  right: var(--rm-edge-gap);
+  bottom: var(--rm-over-bottom);
+  left: auto;
+  width: min(420px, calc(100vw - 2 * var(--rm-edge-gap)));
+  height: auto;
+  max-height: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.seating-window-mark, .inspector-access, .seating-panel-hero, .seating-panel-hero-icon, .space-calculator-mark, .print-dialog-icon, .print-preview-sheet-badge, .print-preview-stage, .print-preview-meta > span, .print-fit-callout, .print-layer-summary, .seating-placement-mode, .prop-grid > div, .seg) {
+  border-radius: var(--rm-r);
+}
+
+/* Scroll bars stay out of the way. */
+:is(.app, :root)[data-theme]:not(#vd) *,
+:root[data-theme]:not(#vd) body > * {
+  scrollbar-width: thin;
+  scrollbar-color: var(--rm-soft) transparent;
+}
+
+/* Ask AI is a small card over the Ask button, as tall as what it holds. */
+:is(.app, :root)[data-theme]:not(#vd) .ask-ai {
+  z-index: 40;
+  top: auto;
+  right: var(--rm-edge-gap);
+  bottom: var(--rm-over-bottom);
+  width: 320px;
+  height: auto;
+  max-height: min(420px, calc(100% - var(--rm-under-tiles) - var(--rm-over-bottom)));
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+}
+
+/* ---------------------------------------------------- floating over the plan */
+
+/* --in-* is how much the bars and panels cover on each side (App.tsx), so a
+   message or a small bar always lands in the part of the plan you can see. */
+:is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud, .selection-repeat-hud, .table-quick-hud, .toast) {
+  left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
+  max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 40px);
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud) {
+  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
+  inset: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px) calc(var(--in-r, 0px) + 10px) auto calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
+  z-index: 8;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .stage.has-recovery .dimension-warning-banner {
+  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 56px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .stage:is(.has-recovery, .has-dimension-warning) .canvas-wrap {
+  top: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .toast {
+  bottom: calc(var(--in-b, 0px) + 10px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .selection-repeat-hud {
+  bottom: calc(var(--in-b, 0px) + 8px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .table-quick-hud {
+  bottom: calc(var(--in-b, 0px) + 66px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.selection-repeat-hud, .table-quick-hud) .toast {
+  bottom: calc(var(--in-b, 0px) + 78px);
+}
+
+.app[data-theme]:not(#vd) .stage:has(.table-quick-hud):has(.selection-repeat-hud) .toast {
+  bottom: calc(var(--in-b, 0px) + 134px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .canvas-mode-chips {
+  bottom: calc(var(--in-b, 0px) + 8px);
+  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .floors-stack {
+  bottom: calc(var(--in-b, 0px) + 8px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .floors-panel {
+  bottom: calc(var(--in-b, 0px) + 8px);
+  left: calc(max(var(--in-l, 0px), 2px) + 82px);
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d) :is(.floors-stack, .floors-panel) {
+  bottom: calc(var(--in-b, 0px) + 62px);
+}
+
+/* 3D: its own bars sit just above the bottom bar. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud:not(.plan-3d-edit) {
+  bottom: max(var(--in-b, 0px), 12px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud.plan-3d-nav {
+  right: calc(max(var(--in-r, 0px), 2px) + 10px);
+  left: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d-note {
+  inset: auto calc(var(--in-r, 0px) + 34px) calc(var(--in-b, 0px) + 60px) calc(max(var(--in-l, 0px), 2px) + 10px);
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top {
+  top: max(var(--in-t, 0px), 12px);
+  right: calc(var(--in-r, 0px) + 14px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d:not(.is-seated) .seat-banner {
+  right: var(--in-r, 0px);
+  bottom: calc(var(--in-b, 0px) + 60px);
+  left: var(--in-l, 0px);
+}
+
+/* ------------------------------------------------------------- room layout */
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-refine-open {
+  position: absolute;
+  inset: 0;
+  display: block;
+  padding: 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-refine-open > .stage {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-refine-open > .room-refine-workspace {
+  position: absolute;
+  z-index: 15;
+  top: var(--rm-under-options);
+  right: var(--rm-edge-gap);
+  bottom: var(--rm-over-bottom);
+  width: 360px;
+  height: auto;
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.notice, .room-outline-guide, .room-edit-card, .setting-check, .new-plan-guest-row, .new-plan-brief, .new-plan-unit-badge, .calc-hint, .whats-new-banner, .gp-guide) {
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar {
+  gap: 1px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top {
+  right: auto;
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
+  flex-wrap: wrap;
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar button:not(.is-on, .seat-primary) {
+  border-color: transparent;
+  background: transparent;
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar button {
+  height: 36px;
+  border-radius: 0;
+  font-weight: 400;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar button:not(.is-on, .seat-primary):hover {
+  background: var(--rm-tile);
+}
+
+/* Room and camera controls share the glass of every other bar. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud {
+  gap: 1px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button {
+  height: 36px;
+  border-radius: 0;
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud span {
+  color: var(--rm-ink-2);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button:is(.is-on, .is-active, .on, .active, [aria-pressed='true'], [aria-checked='true']),
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button:hover:not(:disabled) {
+  background: var(--rm-tile);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button.plan-3d-primary {
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button.plan-3d-delete {
+  color: var(--ds-destructive, #b42318);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-height input {
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-tile);
+  color: var(--rm-ink);
+}
+
+/* The edit bar sits over the room and camera bars, clear of the seat bar. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-note {
+  bottom: calc(var(--in-b, 0px) + 98px);
+}
+
+/* -------------------------------------------------------------------- home */
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-home {
+  --home-bg: transparent;
+  --home-panel: var(--rm-glass);
+  --home-panel-2: var(--rm-tile);
+  --home-line: var(--rm-line);
+  --home-ink: var(--rm-ink);
+  --home-ink-2: var(--rm-ink-2);
+  --home-ink-3: var(--rm-ink-3);
+  background: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-nav {
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  -webkit-backdrop-filter: blur(30px) saturate(1.15);
+  backdrop-filter: blur(30px) saturate(1.15);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-content {
+  background: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-heading h1 {
+  font-size: 32px;
+  font-weight: 300;
+  letter-spacing: -0.02em;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.welcome-global-search, .welcome-ask, .welcome-recent-card, .welcome-start-card, .welcome-folder-empty, .welcome-content [class*='folder-card'], .welcome-content [class*='create-folder']) {
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass);
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .welcome-start-card.is-primary {
+  background: var(--rm-on);
+  box-shadow: none;
+  color: var(--rm-on-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .app:has(.welcome-home) .statusbar,
+.app[data-theme]:not(#vd):has(.welcome-home) .statusbar {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud > span:first-child {
+  padding-left: 12px;
+}
+
+
+/* ----------------------------------------------------------- small windows */
+
+/* The state dot says it without the word, and Ask keeps its button. */
+@media (max-width: 1240px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-title button.rs-state:not(.is-edited) {
+    width: 32px;
+    flex: none;
+    padding: 0 12px;
+    overflow: hidden;
+    color: transparent;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-title .rs-modes button {
+    padding: 0 12px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-bar button:not(.rs-ask button) {
+    padding-inline: 10px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 1080px) {
+  :is(.app, :root)[data-theme]:not(#vd) {
+    --rm-gap: 6px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-steps button {
+    width: 63px;
+    font-size: 12px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-title button.rs-icon {
+    width: 34px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-title > button.rs-name {
+    min-width: 84px;
+    padding: 0 10px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-bar button:not(.rs-ask button) {
+    padding-inline: 7px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster .zoom-level {
+    min-width: 48px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster :is(.icon-btn, .view-compass) {
+    width: 28px;
+  }
+}
+
+@media (max-width: 940px) {
+  /* Icons carry the steps; their names stay as tooltips and for screen readers. */
+  :is(.app, :root)[data-theme]:not(#vd) .rs-steps button {
+    width: 48px;
+    font-size: 0;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-steps button .rs-badge {
+    right: 2px;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster :is(.zoom-level, .view-turn) {
+    display: none;
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-tools > button {
+    width: 32px;
+  }
+}
+
+@media (max-width: 820px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-title > button.rs-icon[aria-label*='do plan edit'],
+  :is(.app, :root)[data-theme]:not(#vd) .rs-view .rs-view-slot {
+    display: none;
+  }
+}
+
+/* ------------------------------------------------------------ guide, menus */
+
+:is(.app, :root)[data-theme]:not(#vd) .gp-guide {
+  --g-bg: var(--rm-glass-solid);
+  --g-bg-2: var(--rm-raised);
+  --g-line: var(--rm-line);
+  --g-ink: var(--rm-ink);
+  --g-ink-2: var(--rm-ink-2);
+  --g-ink-3: var(--rm-ink-3);
+  top: var(--rm-under-tiles);
+  right: var(--rm-edge-gap);
+  bottom: var(--rm-over-bottom);
+  width: 384px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .gp-guide :is(section, li, button, .gp-guide-step) {
+  border-radius: var(--rm-r);
+}
+
+:root[data-theme]:not(#vd) .plan-context-menu.plan-context-menu {
+  background: var(--rm-glass-solid);
+}
+
+/* A message and what your AI is doing stack, never overlap. */
+.app[data-theme]:not(#vd):has(.toast) .ai-pill-live {
+  bottom: calc(var(--in-b, 78px) + 58px);
+}
+
+/* The last plain whites. Printed paper stays white: that is the paper. */
+:is(.app, :root)[data-theme='light']:not(#vd) :is(.calc-field input, .seg > button.active, .prop-grid > div, .print-preview-meta > span, .print-preview-sheet-badge, .print-fit-icon) {
+  background-color: var(--rm-glass-solid);
+}
+
+/* ------------------------------------------------------------ soft corners */
+
+/* What you press sits inside its bar with a little air around it, so the round
+   ends of a lit button follow the round ends of the bar. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-bar {
+  gap: 2px;
+  padding: 4px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-tools {
+  gap: 1px;
+  padding: 4px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps button {
+  height: auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-steps {
+  height: var(--rm-tiles);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-modes {
+  gap: 2px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-view :is(.rs-view-slot, .rs-view-modes, .zoom-cluster),
+:is(.app, :root)[data-theme]:not(#vd) .rs-tools .editor-tool-actions {
+  gap: 1px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-pop:is(.editor-rail-pop) {
+  padding: 6px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > :is(.rail, .inspector, .plan-tool-dock, .create-setup-pane) {
+  overflow: hidden;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs {
+  height: 44px;
+  gap: 2px;
+  padding: 5px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs > button {
+  padding: 0 12px;
+  border-radius: var(--rm-r);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions {
+  gap: 8px;
+  padding: 10px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-actions .rs-action {
+  height: 46px;
+  border-radius: 10px;
+  font-size: 16px;
+  font-weight: 400;
+}
+
+:root[data-theme]:not(#vd) .plan-context-menu {
+  padding: 5px;
+}
+
+:root[data-theme]:not(#vd) .plan-context-menu button {
+  border-radius: var(--rm-r-sm);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar,
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud {
+  gap: 2px;
+  height: auto;
+  padding: 3px;
+  border-radius: 12px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar button,
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud button {
+  height: 32px;
+  border-radius: var(--rm-r);
+}
+
+/* Rows run edge to edge, so their hairlines stay straight. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-row.rs-row {
+  border-radius: 0;
+}
+
+@media (max-width: 1180px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
+    height: auto;
+    min-height: var(--rm-row);
+  }
+
+  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options button {
+    height: 36px;
+    padding: 0 10px;
+    font-size: 13px;
+  }
+}
+
+/* The options can take two lines here, so the left panel starts lower. */
+@media (max-width: 940px) {
+  :is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock.is-right-open > :is(.rail, .plan-tool-dock, .create-setup-pane) {
+    top: calc(var(--rm-under-options) + 38px);
+  }
+}
+
+/* ------------------------------------------------------------------- edges */
+
+/* The floor list stands clear of the ruler; 3D has no ruler to clear. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:not(:has(.plan-3d)) .floors-stack {
+  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 18px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:not(:has(.plan-3d)) .floors-panel {
+  left: calc(var(--in-l, 0px) + var(--rm-ruler) + 90px);
+}
+
+/* On a Mac the steps start beside the window's close and resize buttons,
+   which end 78 pt in at every page zoom. */
+.app[data-platform='darwin'] .rs-top-row {
+  padding-left: calc(92px / var(--page-zoom, 1) - var(--rm-edge-gap));
+}
+
+.app[data-platform='darwin'].is-chrome-present .rs-strip {
+  height: 28px;
+}
+
+.app[data-platform='darwin'][data-fullscreen] .rs-top-row {
+  padding-left: 0;
+}
+
+@media (max-width: 940px) {
+  :is(.app, :root)[data-theme]:not(#vd)[data-platform='darwin'] .rs-steps button {
+    width: 42px;
+  }
+}
+
+/* What's new waits at the bottom of the clear part, over where messages show. */
+:is(.app, :root)[data-theme]:not(#vd) .whats-new-banner {
+  top: auto;
+  bottom: calc(var(--in-b, 78px) + 60px);
+  left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
+  width: min(620px, calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 40px));
+  border: 0;
+  border-radius: var(--rm-r-lg);
+  background: var(--rm-glass-solid);
+  box-shadow: inset 0 0 0 1px var(--rm-line), var(--rm-shadow);
+  color: var(--rm-ink);
+}
+
+/* Calculators follow the block: a black main button, gray notes, roomy fields. */
+:is(.app, :root)[data-theme]:not(#vd) .calc-place button.calc-primary,
+:is(.app, :root)[data-theme]:not(#vd) .calc-place button.calc-primary:hover:not(:disabled) {
+  height: 36px;
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .calc-caution {
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-raised);
+  color: var(--rm-ink-2);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .calc-field input {
+  padding: 0 10px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .space-calculator-mark {
+  background: var(--rm-raised);
+  color: var(--rm-ink);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .calc-segmented button.is-active,
+:is(.app, :root)[data-theme]:not(#vd) .calc-segmented button.is-active:hover:not(:disabled) {
+  background: var(--rm-on);
+  color: var(--rm-on-ink);
+}
+
+/* Boxes that ring themselves don't ring the input inside them as well. */
+:is(.app, :root)[data-theme]:not(#vd) .search:focus-within input:focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .inspector :is(input, textarea):focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .space-calculator :is(input, select):focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .sheet :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea):focus-visible {
+  outline: none !important;
+}
+
+/* The hint sits under the message, not wrapped into it. */
+:is(.app, :root)[data-theme]:not(#vd) .tool-state-hint {
+  display: block;
+}
+
+/* Find opens as a small list over its button, and the plan stays in view.
+   Where there is no bar along the bottom (Home), it opens in the middle. */
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette-backdrop {
+  display: block;
+  padding: 0;
+  background: transparent;
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette {
+  position: fixed;
+  right: 12px;
+  bottom: 78px;
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 24px));
+  max-height: min(330px, calc(100vh - 160px));
+  margin: 0;
+  border-radius: var(--rm-r-lg, 14px);
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette-list {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) :is(.command-palette-footer, .command-palette-item-meta em) {
+  display: none;
+}
+
+:root[data-theme]:not(#vd):has(.rs-ask) .command-palette-item-copy small {
+  display: none;
+}
+
+/* 3D: words on the top bar, like the options row, and one bar over the bottom. */
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top :is(.seat-toggle, .seat-outline, .seat-primary):not(.is-right) > svg:first-child {
+  display: none;
+}
+
+.zoom-cluster .is-mirrored > svg {
+  transform: scaleX(-1);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top button:not(.seat-icon-btn, .is-right) {
+  padding: 0 7px;
+}
+
+/* Edit waits at the right end of the bar; its tools open in a row above. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit {
+  top: auto;
+  right: calc(max(var(--in-r, 0px), 2px) + 10px);
+  bottom: max(var(--in-b, 0px), 12px);
+  left: auto;
+  transform: none;
+  border-radius: var(--rm-r-lg);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit.is-on {
+  right: auto;
+  bottom: calc(max(var(--in-b, 0px), 12px) + 50px);
+  left: calc(max(var(--in-l, 0px), 2px) + 10px);
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
+  flex-wrap: wrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d-hud:not(.plan-3d-edit, .plan-3d-nav) {
+  max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 84px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar.is-top button.seat-primary {
+  margin-left: auto;
+  padding: 0 12px;
+}
+
+/* Chairs and tables: black for what is picked, like every other choice. */
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-intent-card, .seating-chip) {
+  border: 0;
+  border-radius: var(--rm-r);
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+  box-shadow: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-intent-card, .seating-chip).is-active,
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seg button.active {
+  background: var(--rm-ink);
+  color: var(--rm-glass-solid);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-intent-card, .seating-chip).is-active :is(strong, span) {
+  color: inherit;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window :is(.seating-window-header, .seating-place-footer) {
+  background: var(--rm-glass-solid);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-window-mark {
+  display: none;
+}
+
+/* Red on the yellow recovery notice is hard to read; ink is not. */
+:is(.app, :root)[data-theme]:not(#vd) .recovery-panel .recovery-actions .btn-danger {
+  color: var(--rm-ink);
+}

@@ -1,4 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+
+import { IconMore } from './icons.js';
 
 export interface EditorRailAction {
   id: string;
@@ -14,6 +16,8 @@ export interface EditorRailAction {
    * only. Grouping is what keeps twenty buttons scannable.
    */
   group?: string;
+  /** Used less often: behind "More tools" until someone asks for the full rail. */
+  more?: boolean;
   /** Optional split-button secondary (e.g. Room → Room layout). */
   secondary?: {
     label: string;
@@ -28,49 +32,50 @@ interface Props {
 }
 
 /**
- * The plan editor's permanent activity + tool rail.
+ * The canvas tools, in the bar along the bottom.
  *
- * Workspace buttons open real domain surfaces (assets, room, stage, seating,
- * layouts, properties). The compact grid below maps one-for-one to the pointer
- * state machine: picking a button changes what the next canvas gesture does.
+ * Everyday tools sit in the bar; "More tools" opens the rest, by name, with
+ * the panels each job uses under them. A tool in use always shows in the bar,
+ * so a shortcut never lights up nothing.
  */
-const LABELS_KEY = 'groundplan.railLabels';
-const LAUNCHES_KEY = 'groundplan.railLaunches';
-/** Launches that show tool names before the rail folds to icons by itself. */
-const LABELLED_LAUNCHES = 3;
+const LABELS_KEY = 'venuedraft.toolNames';
 
 export default function EditorToolRail({ workspaces, tools }: Props) {
-  // Names beside the icons while the app is new to someone: the first few
-  // launches. After that the rail folds to icons to give the plan the room,
-  // unless they picked a side with the toggle at the foot of the rail.
+  const [open, setOpen] = useState(false);
+  const shell = useRef<HTMLElement | null>(null);
   const [labelled, setLabelled] = useState(() => {
     try {
-      const choice = localStorage.getItem(LABELS_KEY);
-      if (choice === '0' || choice === '1') return choice === '1';
-      return Number(localStorage.getItem(LAUNCHES_KEY) ?? '0') < LABELLED_LAUNCHES;
+      return localStorage.getItem(LABELS_KEY) === '1';
     } catch {
-      return true;
+      return false;
     }
   });
-  useEffect(() => {
-    try {
-      const seen = Number(localStorage.getItem(LAUNCHES_KEY) ?? '0');
-      if (seen < LABELLED_LAUNCHES) localStorage.setItem(LAUNCHES_KEY, String(seen + 1));
-    } catch {
-      /* storage unavailable: names stay on */
-    }
-  }, []);
   const toggleLabels = () => {
-    setLabelled((current) => {
-      const next = !current;
-      try {
-        localStorage.setItem(LABELS_KEY, next ? '1' : '0');
-      } catch {
-        /* storage unavailable: keep the in-memory choice */
-      }
-      return next;
-    });
+    const next = !labelled;
+    setLabelled(next);
+    try {
+      localStorage.setItem(LABELS_KEY, next ? '1' : '0');
+    } catch {
+      /* storage unavailable: keep the in-memory choice */
+    }
   };
+  useEffect(() => {
+    if (!open) return;
+    const away = (event: PointerEvent) => {
+      if (!shell.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const key = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      setOpen(false);
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', key, true);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', key, true);
+    };
+  }, [open]);
   const action = (item: EditorRailAction, compact = false) => {
     const tip = `${item.label}${item.shortcut ? ` (${item.shortcut})` : ''}`;
     const button = (
@@ -78,7 +83,10 @@ export default function EditorToolRail({ workspaces, tools }: Props) {
         key={item.secondary ? undefined : item.id}
         type="button"
         className={`${compact ? 'editor-tool-action' : 'editor-workspace-action'}${item.active ? ' is-active' : ''}`}
-        onClick={item.onClick}
+        onClick={() => {
+          setOpen(false);
+          item.onClick();
+        }}
         disabled={item.disabled}
         aria-label={item.label}
         aria-keyshortcuts={item.shortcut}
@@ -109,7 +117,10 @@ export default function EditorToolRail({ workspaces, tools }: Props) {
         <button
           type="button"
           className="editor-workspace-secondary"
-          onClick={item.secondary.onClick}
+          onClick={() => {
+            setOpen(false);
+            item.secondary?.onClick();
+          }}
           disabled={item.secondary.disabled ?? item.disabled}
           aria-label={item.secondary.label}
           title={item.secondary.label}
@@ -143,26 +154,42 @@ export default function EditorToolRail({ workspaces, tools }: Props) {
     return out;
   };
 
+  const inBar = tools.filter((item) => !item.more || item.active);
+  const rest = tools.filter((item) => item.more && !item.active);
   return (
-    <aside className={`editor-tool-rail${labelled ? ' is-labelled' : ''}`} aria-label="Plan editor">
+    <aside ref={shell} className={`editor-tool-rail rs-tools rs-bar${labelled ? ' is-labelled' : ''}`} aria-label="Plan tools">
       <div className="editor-tool-actions" role="toolbar" aria-label="Canvas tools">
-        {grouped(tools, true)}
+        {inBar.map((item) => action(item, true))}
       </div>
-      <div className="editor-rail-divider" />
-      <nav className="editor-workspace-actions" aria-label="Plan workspaces">
-        {grouped(workspaces, false)}
-      </nav>
       <button
         type="button"
-        className="editor-rail-toggle"
-        onClick={toggleLabels}
-        aria-pressed={labelled}
-        aria-label={labelled ? 'Hide tool names' : 'Show tool names'}
-        title={labelled ? 'Icons only' : 'Show tool names'}
+        className={`editor-rail-more${open ? ' is-on' : ''}`}
+        onClick={() => setOpen((on) => !on)}
+        aria-expanded={open}
+        aria-label={open ? 'Fewer tools' : 'More tools'}
+        data-tooltip={open ? undefined : 'More tools'}
       >
-        <span aria-hidden>{labelled ? '«' : '»'}</span>
-        <span className="editor-rail-label" aria-hidden>Icons only</span>
+        <span className="editor-rail-icon" aria-hidden>
+          <IconMore size={16} />
+        </span>
+        <span className="editor-rail-label" aria-hidden>
+          More
+        </span>
       </button>
+      {open && (
+        <div className="editor-rail-pop rs-pop" role="group" aria-label="More tools">
+          <div className="editor-tool-rest" role="toolbar" aria-label="More canvas tools">
+            {grouped(rest, true)}
+          </div>
+          <nav className="editor-workspace-actions" aria-label="Plan workspaces">
+            {grouped(workspaces, false)}
+          </nav>
+          <button type="button" className="editor-rail-toggle" role="switch" onClick={toggleLabels} aria-checked={labelled}>
+            <span>Show tool names</span>
+            <span className="rs-row-value">{labelled ? 'On' : 'Off'}</span>
+          </button>
+        </div>
+      )}
     </aside>
   );
 }

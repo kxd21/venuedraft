@@ -21,7 +21,6 @@ import type { NewRoomShape, NewRoomSpec } from '../../format/new-room.js';
 import { classify } from '../../inventory/classify.js';
 import type { Doc } from './App.js';
 import {
-  IconChair,
   IconDrawEllipse,
   IconDrawPolygon,
   IconEdit,
@@ -601,7 +600,9 @@ export default function RoomPanel({
   const rearClearance = useLength(4 * 120, units);
   const frontWallClearance = useLength(0, units);
   const aisleClearance = useLength(0, units);
-  const centreAisle = useLength(0, units);
+  const centreAisle = useLength(5 * 120, units);
+  /** Most seats to place; empty fills the room. */
+  const [howMany, setHowMany] = useState('');
   const [preview, setPreview] = useState<SeatingPreview | null>(null);
   const [av, setAv] = useState<Awaited<ReturnType<typeof api.avSummary>>>(null);
 
@@ -834,6 +835,7 @@ export default function RoomPanel({
       stagger,
       splay,
       seatsPerTable: seatsPerTable > 0 ? seatsPerTable : undefined,
+      maxSeats: Number(howMany) > 0 ? Math.round(Number(howMany)) : undefined,
       optimum,
       crescent,
       banquetEndChairs,
@@ -845,6 +847,7 @@ export default function RoomPanel({
       append: seatingPlacementMode === 'add',
     }),
     [
+      howMany,
       style,
       crescent,
       needsTable,
@@ -1818,41 +1821,6 @@ export default function RoomPanel({
 
       {roomPanelTab === 'seating' && (
         <>
-      <div className="seating-panel-hero">
-        <span className="seating-panel-hero-icon" aria-hidden>
-          <IconChair size={20} />
-        </span>
-        <span className="seating-panel-hero-copy">
-          <small>
-            {seatingWorkMode === 'stamp'
-              ? 'Click to place'
-              : seatingWorkMode === 'piece'
-                ? 'Single furniture'
-                : 'Full-room layout'}
-          </small>
-          <strong>Seating planner</strong>
-          <span>
-            {seatingWorkMode === 'stamp'
-              ? 'Arm a bank, then click the plan. Change settings and click again for another section.'
-              : seatingWorkMode === 'piece'
-                ? 'Layouts stay here. One chair or table opens Place.'
-                : 'Pick furniture, choose a style, preview capacity, then place.'}
-          </span>
-        </span>
-        {preview && seatingWorkMode === 'fill' && (
-          <span className="seating-panel-hero-count" title="Live capacity at current settings">
-            <strong>{preview.seats.toLocaleString()}</strong>
-            <small>seats</small>
-          </span>
-        )}
-        {seatingWorkMode === 'stamp' && seatingStampArmed && (
-          <span className="seating-panel-hero-count is-armed" title="Stamp tool is armed">
-            <strong>Ready</strong>
-            <small>click plan</small>
-          </span>
-        )}
-      </div>
-
       <div className="section seating-intent-section" style={{ paddingTop: 0 }}>
         <div className="seating-intent-cards" role="radiogroup" aria-label="Seating intent">
           {(
@@ -1860,12 +1828,12 @@ export default function RoomPanel({
               {
                 id: 'fill' as const,
                 title: 'Fill the room',
-                blurb: 'Auto-layout + live capacity',
+                blurb: 'Rows sized to the room',
               },
               {
                 id: 'stamp' as const,
                 title: 'Place a bank',
-                blurb: 'Stamp one section per click',
+                blurb: 'One section per click',
               },
               {
                 id: 'piece' as const,
@@ -2209,80 +2177,6 @@ export default function RoomPanel({
 
       {seatingWorkMode === 'fill' && (
       <>
-      {(model?.seatingBanks?.length ?? 0) > 0 ||
-      layoutVariants.length > 0 ||
-      onSaveSeatingVariant ? (
-        <div className="section">
-          <div className="section-title">
-            <span>Layout variants</span>
-            {layoutVariants.length > 0 && (
-              <span className="section-count">{layoutVariants.length}</span>
-            )}
-          </div>
-          {(model?.seatingBanks?.length ?? 0) > 0 && (
-            <>
-              <p className="hint">Show only this dims the rest so you can edit one section.</p>
-              <ul className="stack-pick-list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                {model!.seatingBanks.map((bank) => (
-                  <li key={bank.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
-                    <strong style={{ flex: 1 }}>{bank.label}</strong>
-                    <span className="hint">{bank.ids.length}</span>
-                    <button
-                      type="button"
-                      className="text-action"
-                      onClick={() => {
-                        onSelect(bank.ids);
-                        onSoloSeatingBank?.(bank.ids);
-                      }}
-                    >
-                      Show only this
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-          {layoutVariants.length > 0 && (
-            <>
-              <p className="hint">
-                Switch to a saved seating layout. A version snapshot is taken before replacing chairs.
-              </p>
-              <div className="field">
-                <label htmlFor="layout-variant-select">Saved variant</label>
-                <Select
-                  id="layout-variant-select"
-                  value={selectedLayoutVariant}
-                  disabled={!editable || layoutVariantsBusy}
-                  onChange={(e) => setSelectedLayoutVariant(e.target.value)}
-                >
-                  {layoutVariants.map((kit) => (
-                    <option key={kit.id} value={kit.id}>
-                      {kit.name} · {kit.chairs.toLocaleString()} chairs
-                    </option>
-                  ))}
-                </Select>
-              </div>
-              <div className="actions-row">
-                <button
-                  type="button"
-                  className="btn-outline"
-                  disabled={!editable || !selectedLayoutVariant || layoutVariantsBusy}
-                  onClick={() => selectedLayoutVariant && onApplyLayoutVariant?.(selectedLayoutVariant)}
-                >
-                  {layoutVariantsBusy ? 'Applying…' : 'Apply variant'}
-                </button>
-              </div>
-            </>
-          )}
-          {onSaveSeatingVariant && (
-            <div className="actions-row" style={{ marginTop: 8 }}>
-              <button type="button" className="btn-outline" disabled={!editable} onClick={onSaveSeatingVariant}>
-                Save as layout variant
-              </button>
-            </div>
-          )}
-        </div>
-      ) : null}
       {/* ---------------------------------------------------------------- */}
       <div className="section">
         <div className="section-title">
@@ -2319,12 +2213,24 @@ export default function RoomPanel({
 
         {erdTab === 'seating' && (
           <>
+            <div className="field">
+              <label htmlFor="seating-how-many">How many seats</label>
+              <input
+                id="seating-how-many"
+                className="num"
+                inputMode="numeric"
+                placeholder="As many as fit"
+                value={howMany}
+                disabled={!editable}
+                onChange={(e) => setHowMany(e.target.value.replace(/\D/g, '').slice(0, 5))}
+              />
+            </div>
             <div className="seating-style-label">Style</div>
             <div className="seating-chip-row seating-style-chips" role="radiogroup" aria-label="Seating style">
               {(
                 [
-                  ['schoolroom', 'Schoolroom'],
-                  ['theatre', 'Theatre'],
+                  ['schoolroom', 'Classroom'],
+                  ['theatre', 'Theater'],
                   ['banquet', 'Banquet'],
                   ['hollow-square', 'Hollow Square'],
                   ['u-shape', 'U-Shape'],
@@ -2358,10 +2264,6 @@ export default function RoomPanel({
                 </Select>
               </div>
             )}
-
-            <p className="hint">
-              Furniture is chosen above. Open <button type="button" className="text-action" onClick={() => setErdTab('spacing')}>Spacing</button> for aisles and clearances.
-            </p>
 
             <div className="field-row">
               <div className="field">
@@ -2415,18 +2317,22 @@ export default function RoomPanel({
                 <dt>Total seats</dt>
                 <dd>{preview?.seats ?? '—'}</dd>
               </div>
+              {needsTable && (
               <div>
                 <dt>Tables</dt>
                 <dd>{preview?.tables ?? '—'}</dd>
               </div>
+              )}
               <div>
                 <dt>Rows</dt>
                 <dd>{preview?.rows ?? '—'}</dd>
               </div>
+              {needsTable && (
               <div title="How many tables this room can hold at the current clearances and furniture size">
                 <dt>Tables that fit</dt>
                 <dd>{preview?.capacity?.maxTables ?? '—'}</dd>
               </div>
+              )}
               <div title="How many seats this room can hold at the current clearances and furniture size">
                 <dt>Seats that fit</dt>
                 <dd>{preview?.capacity?.maxSeats?.toLocaleString() ?? '—'}</dd>
@@ -2636,17 +2542,91 @@ export default function RoomPanel({
           </>
         )}
 
-        {preview?.notes.map((note) => (
+        {preview?.notes.filter((note) => !/fell outside the usable floor/.test(note)).map((note) => (
           <p className="hint" key={note}>
             {note}
           </p>
         ))}
-        {preview?.capacity?.summary && (
+        {needsTable && !howMany && preview?.capacity?.summary && (
           <p className="hint seating-capacity-estimate" role="status">
             {preview.capacity.summary}
           </p>
         )}
 
+      {(model?.seatingBanks?.length ?? 0) > 0 ||
+      layoutVariants.length > 0 ||
+      onSaveSeatingVariant ? (
+        <div className="section">
+          <div className="section-title">
+            <span>Layout variants</span>
+            {layoutVariants.length > 0 && (
+              <span className="section-count">{layoutVariants.length}</span>
+            )}
+          </div>
+          {(model?.seatingBanks?.length ?? 0) > 0 && (
+            <>
+              <p className="hint">Show only this dims the rest so you can edit one section.</p>
+              <ul className="stack-pick-list" style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                {model!.seatingBanks.map((bank) => (
+                  <li key={bank.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
+                    <strong style={{ flex: 1 }}>{bank.label}</strong>
+                    <span className="hint">{bank.ids.length}</span>
+                    <button
+                      type="button"
+                      className="text-action"
+                      onClick={() => {
+                        onSelect(bank.ids);
+                        onSoloSeatingBank?.(bank.ids);
+                      }}
+                    >
+                      Show only this
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {layoutVariants.length > 0 && (
+            <>
+              <p className="hint">
+                Switch to a saved seating layout. A version snapshot is taken before replacing chairs.
+              </p>
+              <div className="field">
+                <label htmlFor="layout-variant-select">Saved variant</label>
+                <Select
+                  id="layout-variant-select"
+                  value={selectedLayoutVariant}
+                  disabled={!editable || layoutVariantsBusy}
+                  onChange={(e) => setSelectedLayoutVariant(e.target.value)}
+                >
+                  {layoutVariants.map((kit) => (
+                    <option key={kit.id} value={kit.id}>
+                      {kit.name} · {kit.chairs.toLocaleString()} chairs
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              <div className="actions-row">
+                <button
+                  type="button"
+                  className="btn-outline"
+                  disabled={!editable || !selectedLayoutVariant || layoutVariantsBusy}
+                  onClick={() => selectedLayoutVariant && onApplyLayoutVariant?.(selectedLayoutVariant)}
+                >
+                  {layoutVariantsBusy ? 'Applying…' : 'Apply variant'}
+                </button>
+              </div>
+            </>
+          )}
+          {onSaveSeatingVariant && (
+            <div className="actions-row" style={{ marginTop: 8 }}>
+              <button type="button" className="btn-outline" disabled={!editable} onClick={onSaveSeatingVariant}>
+                Save as layout variant
+              </button>
+            </div>
+          )}
+        </div>
+      ) : null}
         <div className="seating-place-footer">
           <div className="seating-placement-mode">
             <span>When placing</span>

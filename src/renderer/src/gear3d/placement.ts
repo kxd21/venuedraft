@@ -979,6 +979,14 @@ function buildDrapeRuns(drapeItems: RawItem[], items: Item3D[], audience: P): Dr
       if (Math.abs(denom) < 0.2) continue;
       const dist = -off(it.x, it.y) / denom;
       if (dist <= 2 * FT || dist > 120 * FT) continue;
+      // A screen standing in the beam is the one it lights, not the drape behind.
+      const lit = items.some((s) => {
+        if (s.kind !== 'screen') return false;
+        const reach = (s.x - it.x) * dx + (s.y - it.y) * dy;
+        const aside = Math.abs(-(s.x - it.x) * dy + (s.y - it.y) * dx);
+        return reach > 2 * FT && reach < dist && aside < s.w / 2;
+      });
+      if (lit) continue;
       const hx = it.x + dx * dist;
       const hy = it.y + dy * dist;
       const t = along(hx, hy);

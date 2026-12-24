@@ -43,9 +43,9 @@
 }
 
 .app[data-theme='light'] {
-  --sh-bg: #ececec;
+  --sh-bg: var(--rm-raised);
   --sh-panel: rgba(255, 255, 255, 0.94);
-  --sh-panel-solid: #ffffff;
+  --sh-panel-solid: var(--rm-glass-solid);
   --sh-line: rgba(0, 0, 0, 0.12);
   --sh-line-soft: rgba(0, 0, 0, 0.07);
   --sh-rule: #e3e3e3;
@@ -212,7 +212,7 @@
 }
 
 .doc-state.is-edited .doc-state-dot {
-  background: #ff9f0a;
+  background: var(--rm-warn-fill);
 }
 
 .app[data-theme] .toolbar .ribbon-titlebar .brand {
@@ -1074,7 +1074,7 @@
 
 .app[data-theme='light'] .rail .add-item-row .palette-place > :first-child {
   border-color: var(--sh-line);
-  background: #fff;
+  background: var(--rm-glass-solid);
 }
 
 .app[data-theme] .rail .add-item-row.is-armed .palette-place > :first-child {
@@ -1178,7 +1178,7 @@
 
 .app[data-theme='light'] .inspector :is(input, select):not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']) {
   border-color: var(--sh-line);
-  background: #fff;
+  background: var(--rm-glass-solid);
 }
 
 /* ── Canvas chrome ─────────────────────────────────────────────────────── */
@@ -1719,7 +1719,7 @@
 /* Canvas HUDs follow the interface theme (light inputs on the light board). */
 .app[data-theme='light'] :is(.selection-repeat-hud, .table-quick-hud) :is(input, .icon-btn, .seg) {
   border-color: var(--sh-line);
-  background: #fff;
+  background: var(--rm-glass-solid);
   color: var(--sh-ink);
 }
 
@@ -2664,7 +2664,7 @@
 
 :root[data-theme='light'] .command-palette {
   border-color: rgba(0, 0, 0, 0.12);
-  background: #fff;
+  background: var(--rm-glass-solid);
   box-shadow: 0 30px 80px rgba(0, 0, 0, 0.18);
   color: #1d1d1d;
 }

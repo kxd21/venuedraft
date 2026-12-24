@@ -46,7 +46,7 @@
   position: relative;
   min-height: 0;
   overflow: hidden;
-  background: var(--surface-2, #f1f4f7);
+  background: var(--surface-2, var(--rm-raised));
   border-right: 1px solid var(--line);
 }
 
@@ -102,7 +102,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--accent-fill, #0b6ecb);
+  color: var(--accent-fill, #0a62b5);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
@@ -124,15 +124,15 @@
   padding: 4px 12px;
   border: 1px solid var(--line-strong);
   border-radius: 999px;
-  background: var(--surface, #fff);
+  background: var(--surface, var(--rm-glass-solid));
   color: var(--text);
   font-size: 12px;
 }
 
 .pdf-import-pages button.is-active,
 .pdf-import-pages button.is-active:hover:not(:disabled) {
-  border-color: var(--accent-fill, #0b6ecb);
-  background: var(--accent-fill, #0b6ecb);
+  border-color: var(--accent-fill, #0a62b5);
+  background: var(--accent-fill, #0a62b5);
   color: #fff;
 }
 
@@ -181,7 +181,7 @@
   padding: 6px 8px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm, 6px);
-  background: var(--surface, #fff);
+  background: var(--surface, var(--rm-glass-solid));
   color: var(--text);
   font: inherit;
   font-size: 13px;

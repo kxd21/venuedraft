@@ -7,20 +7,19 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { PANEL_TYPES, solveWall, type LedWallRequest } from '../../format/led.js';
+import { HD_PANEL, PANEL_TYPES, panelSpec, panelsForPixels, parsePixels, solveWall, type LedWallRequest } from '../../format/led.js';
 import SheetHeader from './SheetHeader.js';
 import { Select } from './ui/Select.js';
 import './led-wall.css';
 
 const api = window.groundplan;
 
-const DEFAULT_PANEL = 'p2.6-500';
 const MM_PER_FOOT = 304.8;
 
 interface Props {
   open: boolean;
-  /** Center of the wall, in plan units. */
-  origin: { x: number; y: number };
+  /** Center of the wall, in plan units, and its turn when the room is the other way up. */
+  origin: { x: number; y: number; rotationDeg?: number };
   disabled?: boolean;
   onClose: () => void;
   onBuilt: (doc?: unknown, created?: number[]) => void;
@@ -65,9 +64,10 @@ export default function BuildLedWallDialog({
   onStatus,
 }: Props) {
   const [name, setName] = useState('Center LED Wall');
-  const [panel, setPanel] = useState(DEFAULT_PANEL);
-  const [columnsText, setColumnsText] = useState('24');
-  const [rowsText, setRowsText] = useState('14');
+  const [panel, setPanel] = useState(HD_PANEL);
+  const [columnsText, setColumnsText] = useState('8');
+  const [rowsText, setRowsText] = useState('8');
+  const [picture, setPicture] = useState('1920x1080');
   const [curveText, setCurveText] = useState('0');
   const [wingsOn, setWingsOn] = useState(false);
   const [wingColumnsText, setWingColumnsText] = useState('12');
@@ -97,6 +97,22 @@ export default function BuildLedWallDialog({
 
   if (!open) return null;
 
+  /** Panel counts that show the picked picture, on whichever panel is picked. */
+  const fit = (size: string, panelId: string) => {
+    const px = parsePixels(size);
+    const counts = px && panelsForPixels(panelId, px.wide, px.high);
+    if (!counts) return;
+    setColumnsText(String(counts.columns));
+    setRowsText(String(counts.rows));
+  };
+
+  /** Whether whole panels make this picture with no pixels left over. */
+  const tiles = (size: string, panelId: string): boolean => {
+    const px = parsePixels(size);
+    const spec = panelSpec(panelId);
+    return !px || (!!spec && px.wide % spec.pixelsWide === 0 && px.high % spec.pixelsHigh === 0);
+  };
+
   const totals = solved
     ? {
         panels: solved.panels + 2 * (wingSolved?.panels ?? 0),
@@ -121,6 +137,7 @@ export default function BuildLedWallDialog({
       rows,
       name: name.trim() || undefined,
       curveDeg: curveDeg || undefined,
+      rotationDeg: origin.rotationDeg,
     };
     if (wingsOn) {
       const wingCurve = num(wingCurveText);
@@ -197,13 +214,37 @@ export default function BuildLedWallDialog({
                 id="lw-panel"
                 value={panel}
                 disabled={off}
-                onChange={(e) => setPanel(e.target.value)}
+                onChange={(e) => {
+                  setPanel(e.target.value);
+                  fit(picture, e.target.value);
+                }}
               >
                 {PANEL_TYPES.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.label}
                   </option>
                 ))}
+              </Select>
+            </div>
+            <div className="field">
+              <label htmlFor="lw-picture">Picture</label>
+              <Select
+                id="lw-picture"
+                value={picture}
+                disabled={off}
+                onChange={(e) => {
+                  const size = e.target.value;
+                  setPicture(size);
+                  // Picking a picture means that picture exactly, so a panel
+                  // that would overshoot it gives way to one that tiles it.
+                  const next = tiles(size, panel) ? panel : HD_PANEL;
+                  setPanel(next);
+                  fit(size, next);
+                }}
+              >
+                <option value="">Any size</option>
+                <option value="1920x1080">1920 × 1080</option>
+                <option value="3840x2160">3840 × 2160</option>
               </Select>
             </div>
             <div className="field-row">
@@ -217,7 +258,10 @@ export default function BuildLedWallDialog({
                   inputMode="numeric"
                   value={columnsText}
                   disabled={off}
-                  onChange={(e) => setColumnsText(e.target.value)}
+                  onChange={(e) => {
+                    setColumnsText(e.target.value);
+                    setPicture('');
+                  }}
                 />
               </div>
               <div className="field">
@@ -230,7 +274,10 @@ export default function BuildLedWallDialog({
                   inputMode="numeric"
                   value={rowsText}
                   disabled={off}
-                  onChange={(e) => setRowsText(e.target.value)}
+                  onChange={(e) => {
+                    setRowsText(e.target.value);
+                    setPicture('');
+                  }}
                 />
               </div>
             </div>

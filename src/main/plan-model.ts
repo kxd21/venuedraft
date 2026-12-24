@@ -18,6 +18,7 @@
  *     they are held here and persisted beside it.
  */
 
+import { classify } from '../inventory/classify.js';
 import { allocate, summariseAllocation, type Allocation } from '../format/allocation.js';
 import { createDimension } from '../format/annotate.js';
 import { defaultColor } from './default-colors.js';
@@ -103,7 +104,9 @@ import {
 } from '../format/room-edit.js';
 import { applyRoom } from '../format/room-render.js';
 import {
+  audienceLimits,
   createSeatingPlan,
+  type HouseMark,
   solveOptimum,
   solveSeating,
   STYLE_DEFAULTS,
@@ -1639,7 +1642,8 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
     // Overhead truss and flown fixtures do not consume seating floor.
     .filter((item) => item.spec.obstacle || item.elevation < 7 * UNITS_PER_FOOT)
     .map((item) => {
-      const margin = item.spec.clearance ?? 0;
+      // Nobody sits against a projector on the floor.
+      const margin = item.spec.clearance ?? (classify(item.name).category === 'projector' ? 2 * UNITS_PER_FOOT : 0);
       return {
         x: item.x - item.width / 2 - margin,
         y: item.y - item.depth / 2 - margin,
@@ -1648,6 +1652,24 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
         label: item.name,
       };
     });
+}
+
+/** What on the plan marks the stage end and front of house, so chairs stay between them. */
+function houseMarks(session: Session): HouseMark[] {
+  const marks: HouseMark[] = [];
+  for (const item of placedItems(session.loaded.document)) {
+    const kind = classify(item.name).category;
+    const at = { x: item.x, y: item.y, width: item.width, depth: item.depth };
+    if (kind === 'riser' || kind === 'screen' || /\bLED wall\b/i.test(item.name) || (kind === 'flat-panel' && /\b(dsm|downstage|confidence)\b/i.test(item.name))) {
+      marks.push({ kind: 'show', ...at });
+    } else if (kind === 'lighting-console' || kind === 'mixer') {
+      marks.push({ kind: 'foh', ...at });
+    }
+  }
+  for (const level of state.stage?.levels ?? []) {
+    marks.push({ kind: 'show', x: level.x + level.width / 2, y: level.y + level.depth / 2, width: level.width, depth: level.depth });
+  }
+  return marks;
 }
 
 function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
@@ -1663,6 +1685,7 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
     request.tableWidth && request.tableWidth > 0 ? request.tableWidth : tableFootprint.width;
   plan.tableDepth =
     request.tableDepth && request.tableDepth > 0 ? request.tableDepth : tableFootprint.depth;
+  plan.blockTables = Boolean(request.tableName?.trim());
   if (request.seatSpacing && request.seatSpacing > 0) plan.seatSpacing = request.seatSpacing;
   if (request.rowSpacing && request.rowSpacing > 0) plan.rowSpacing = request.rowSpacing;
   if (request.front != null) plan.clearances.front = Math.max(0, request.front);
@@ -1712,6 +1735,9 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   // their real footprints out of the available seating floor.
   plan.reserved = placedObjectReservations(session, request.append === true);
   if (state.stage) plan.reserved.push(...stageReservedAreas(state.stage));
+  const room = currentRoom(session.loaded.document);
+  const bounds = room && roomBounds(room);
+  if (bounds) plan.reserved.push(...audienceLimits(houseMarks(session), bounds, plan.focus));
   return plan;
 }
 
@@ -2003,23 +2029,30 @@ export function addStage(
   // Stairs stay a sibling so the stage still measures as its deck footprint
   // (resize / inventory counts stay honest). They are linked in the editor so
   // move / delete / duplicate keep the pair together.
-  const stairPolys = stairDeckOutlines(build);
-  if (stairPolys.length) {
-    const xs = stairPolys.flatMap((poly) => poly.map((p) => p.x));
-    const ys = stairPolys.flatMap((poly) => poly.map((p) => p.y));
+  // Each flight is its own piece, drawn facing up the page and then turned, so
+  // the 3D, Front and Side views know which way it climbs.
+  for (const flight of build.stairs) {
+    const polys = stairDeckOutlines({ ...build, stairs: [flight] });
+    if (!polys.length) continue;
+    const xs = polys.flatMap((poly) => poly.map((p) => p.x));
+    const ys = polys.flatMap((poly) => poly.map((p) => p.y));
     const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
     const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
-    const local = stairPolys.map((poly) => poly.map((p) => ({ x: p.x - cx, y: p.y - cy })));
-    const stair = createShape(doc, {
-      name: `Stairs · ${name}`,
-      x: cx,
-      y: cy,
-      outline: local,
-    });
-    if (stair.ok && stair.node) {
-      const placed = host ? appendChild(doc, host, stair.node) : addRoot(doc, stair.node);
-      if (placed.ok) created.push(stair.node.id);
-    }
+    const turn = { front: 0, left: Math.PI / 2, back: Math.PI, right: -Math.PI / 2 }[flight.edge];
+    const cos = Math.round(Math.cos(turn));
+    const sin = Math.round(Math.sin(turn));
+    const local = polys.map((poly) =>
+      poly.map((p) => ({
+        x: (p.x - cx) * cos + (p.y - cy) * sin,
+        y: (p.y - cy) * cos - (p.x - cx) * sin,
+      })),
+    );
+    const stair = createShape(doc, { name: `Stairs · ${name}`, x: cx, y: cy, outline: local });
+    if (!stair.ok || !stair.node) continue;
+    const placed = host ? appendChild(doc, host, stair.node) : addRoot(doc, stair.node);
+    if (!placed.ok) continue;
+    if (turn) rotateNode(doc, stair.node, turn);
+    created.push(stair.node.id);
   }
 
   state.stage = build;
@@ -2094,7 +2127,7 @@ export function setInstanceElevation(
     ok: true,
     note:
       elevation != null && elevation >= 0
-        ? `Height set to ${(elevation / UNITS_PER_FOOT).toFixed(2)} ft above floor`
+        ? `Height set to ${formatLength(elevation, units)} off the floor`
         : 'Height cleared',
   };
 }
@@ -2381,9 +2414,9 @@ const SCREEN_LIKE = /screen|fast\s*fold|e-?z\s*fold|projection|led\s*wall|monito
  * throw dimension between them, as one undo step.
  *
  * The screen is the selected item when it looks like a screen; otherwise a
- * screen of the calculated width goes at the head of the room. Facing follows
- * the av module's convention: an unrotated item faces down the page (+y), so
- * the projector sits that way, turned to match the screen. `placeProjector`
+ * screen of the calculated width goes at the head of the room. The projector's
+ * lens faces the screen: like all library gear, an unrotated one looks up the
+ * page, so one below its screen stays as drawn. `placeProjector`
  * lets the caller use the gear library's real symbol when it has one.
  */
 export function placeProjection(
@@ -2445,8 +2478,8 @@ export function placeProjection(
     x: lens.x + facing.x * (request.body.depth / 2),
     y: lens.y + facing.y * (request.body.depth / 2),
   };
-  // Turn the projector so its depth runs along the throw.
-  const radians = facing.x !== 0 ? Math.PI / 2 : facing.y < 0 ? Math.PI : 0;
+  // Turn the lens to look back at the screen.
+  const radians = facing.x > 0 ? Math.PI / 2 : facing.x < 0 ? -Math.PI / 2 : facing.y > 0 ? Math.PI : 0;
 
   const index = indexDocument(doc);
   const projector = placeProjector

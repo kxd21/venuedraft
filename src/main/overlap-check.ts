@@ -203,6 +203,38 @@ function objectCategory(name: string): Category {
   return classify(name).category;
 }
 
+const HANGS = new Set<Category>(['moving-light', 'par-light', 'ellipsoidal', 'light-batten']);
+const TABLES = new Set<Category>(['table-rect', 'table-round', 'desk']);
+const TABLETOP_WORDS = /\b(switcher|laptop|macbook|mixer|console|playback|scaler|router|intercom|clicker|encoder)\b/i;
+/** Wider than this and it stands on its own legs. */
+const TABLETOP_MAX = 5 * 120;
+
+/** What an item put here would stand on or hang from: a table for a console, a flown truss for a light. */
+export function supportFor(
+  subjectName: string,
+  subject: Box,
+  others: Array<OverlapCandidate & { elevation: number; top: number }>,
+): { id: number; name: string; how: 'on' | 'from'; height: number } | null {
+  const kind = objectCategory(subjectName);
+  const x = (subject.minX + subject.maxX) / 2;
+  const y = (subject.minY + subject.maxY) / 2;
+  const under = (box: Box, reach: number) =>
+    x >= box.minX - reach && x <= box.maxX + reach && y >= box.minY - reach && y <= box.maxY + reach;
+  if (HANGS.has(kind)) {
+    const truss = others.find((o) => o.elevation > 0 && objectCategory(o.name) === 'truss' && under(o, 60));
+    return truss ? { id: truss.id, name: truss.name, how: 'from', height: truss.elevation } : null;
+  }
+  if (!sitsOnTables(subjectName) || Math.max(subject.maxX - subject.minX, subject.maxY - subject.minY) > TABLETOP_MAX) return null;
+  const table = others.find((o) => TABLES.has(objectCategory(o.name)) && under(o, 0));
+  return table ? { id: table.id, name: table.name, how: 'on', height: table.top } : null;
+}
+
+function sitsOnTables(name: string): boolean {
+  const kind = objectCategory(name);
+  if (kind === 'lighting-console' || kind === 'mixer' || kind === 'flat-panel' || kind === 'projector') return true;
+  return kind === 'not-drawn' && TABLETOP_WORDS.test(name) && !/\b(table|desk|cart)\b/i.test(name);
+}
+
 /**
  * Category-aware overlap exceptions — deliberate stacks the user expects.
  * Everything else at or above the overlap threshold is blocked.
@@ -214,6 +246,8 @@ export function isAllowedOverlap(subjectName: string, otherName: string, fractio
   if (a === 'projector' && (b === 'riser' || b === 'table-round' || b === 'table-rect' || b === 'desk')) {
     return true;
   }
+  if (TABLES.has(b) && sitsOnTables(subjectName)) return true;
+  if (HANGS.has(a) && b === 'truss') return true;
   if (a === 'person' && b === 'chair') return true;
   if (a === 'speaker' && (b === 'riser' || b === 'truss')) return true;
   if ((a === 'flat-panel' || a === 'screen') && (b === 'riser' || b === 'truss' || b === 'table-rect')) {

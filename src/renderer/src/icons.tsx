@@ -115,6 +115,16 @@ export function IconMoon({ size = 16, className }: IconProps) {
   );
 }
 
+export function IconProjector({ size = 16, className }: IconProps) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" className={className} aria-hidden="true">
+      <rect x="1.7" y="4.7" width="12.6" height="6.6" rx="1.6" />
+      <circle cx="10.6" cy="8" r="1.9" />
+      <path d="M4 7h2.4M4.3 11.3v1.6M11.7 11.3v1.6" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function IconDuplicate({ size = 16, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>
@@ -780,6 +790,34 @@ export function IconChevronDown({ size = 16, className }: IconProps) {
   return (
     <svg {...base(size)} className={className}>
       <path d="M4.5 6.25 8 9.75l3.5-3.5" />
+    </svg>
+  );
+}
+
+/** Home: where the plans are. */
+export function IconHome({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M2.25 7.25 8 2.25l5.75 5v6.5h-4v-4h-3.5v4h-4z" />
+    </svg>
+  );
+}
+
+/** Gear: a packed road case. */
+export function IconGearCase({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="m8 1.75 5.5 3v6.5L8 14.25l-5.5-3v-6.5z" />
+      <path d="m2.5 4.75 5.5 3 5.5-3M8 7.75v6.5" />
+    </svg>
+  );
+}
+
+/** Everything else: four tiles. */
+export function IconTiles({ size = 16, className }: IconProps) {
+  return (
+    <svg {...base(size)} className={className}>
+      <path d="M2.25 2.25h4.5v4.5h-4.5zM9.25 2.25h4.5v4.5h-4.5zM2.25 9.25h4.5v4.5h-4.5zM9.25 9.25h4.5v4.5h-4.5z" />
     </svg>
   );
 }

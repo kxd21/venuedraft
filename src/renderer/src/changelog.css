@@ -92,7 +92,7 @@
 
 .app[data-theme='light'] .changelog-backdrop {
   --cl-scrim: rgba(0, 0, 0, 0.3);
-  --cl-card: #ffffff;
+  --cl-card: var(--rm-glass-solid);
   --cl-line: rgba(0, 0, 0, 0.1);
   --cl-rule: rgba(0, 0, 0, 0.07);
   --cl-ink: #111111;

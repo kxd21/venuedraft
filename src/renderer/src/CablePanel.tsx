@@ -33,6 +33,8 @@ const api = window.groundplan;
 type Tab = 'patch' | 'pull' | 'devices';
 
 interface Props {
+  /** How much of the plan the list covers. */
+  onHeight?: (height: number) => void;
   report: PatchReport | null;
   editable: boolean;
   activeId: string | null;
@@ -250,8 +252,15 @@ export function CablePanel(props: Props) {
   const notOnPlan = (report?.rows ?? []).filter((r) => r.source === 'unknown').length;
   const pullTotal = (report?.pull ?? []).reduce((n, l) => n + l.count, 0);
 
+  const { onHeight } = props;
+  const dockRef = useRef<HTMLElement | null>(null);
+  // The window can cap the height below what was dragged, so report what shows.
+  useEffect(() => {
+    if (dockRef.current) onHeight?.(dockRef.current.offsetHeight);
+  }, [height, onHeight]);
+
   return (
-    <section className="cable-dock" aria-label="Cable mode" style={{ height }}>
+    <section ref={dockRef} className="cable-dock" aria-label="Cable mode" style={{ height }}>
       <div
         className="cable-dock-grip"
         role="separator"

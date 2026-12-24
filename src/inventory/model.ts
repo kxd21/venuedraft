@@ -19,6 +19,7 @@ import {
   type Category,
   type CategoryLayer,
   type ItemView,
+  kindForWords,
 } from './classify.js';
 
 export type SizeSource = 'parsed' | 'user' | 'unknown' | 'symbol';
@@ -169,8 +170,8 @@ export function emptyInventory(): Inventory {
 export function normaliseName(name: string): string {
   return name
     .toLowerCase()
-    .replace(/[”“]/g, '"')
-    .replace(/[’‘]/g, "'")
+    .replace(/[”“″]/g, '"')
+    .replace(/[’‘′]/g, "'")
     .replace(/\s+/g, ' ')
     .trim();
 }
@@ -733,7 +734,7 @@ export function searchInventory(
   category: Category | null = null,
 ): InventoryItem[] {
   const q = normaliseName(query);
-  return inventory.items
+  const found = inventory.items
     .filter((item) => {
       if (department && (item.department ?? 'Unfiled') !== department) return false;
       if (category && (item.category ?? 'not-drawn') !== category) return false;
@@ -759,6 +760,11 @@ export function searchInventory(
         a.name.localeCompare(b.name)
       );
     });
+  if (found.length || !q || category) return found;
+  // Crew words no item is named after ("uplight", "DSM", "mover"): show the
+  // kind of gear they mean instead of an empty list.
+  const kind = kindForWords(query);
+  return kind ? searchInventory(inventory, '', department, kind) : found;
 }
 
 /** Parses a CSV export back into items, for bulk loading from a spreadsheet. */

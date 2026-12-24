@@ -16,8 +16,9 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, type Profile } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, type Profile } from './elevation-profiles.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
+import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { elevationAxis } from './plan-view.js';
 import { floorHeight, type Floor, type FloorItem, type FloorsInfo } from '../../format/floors.js';
 
@@ -62,6 +63,8 @@ export interface ElevationRoom {
 }
 
 interface Props {
+  /** What the bars and panels over the view cover. */
+  insets?: ViewInsets;
   items: ElevationItem[];
   planView: 'front' | 'side';
   selectedIds: number[];
@@ -230,9 +233,9 @@ export function placeItems(
     const elev = given || (onLift ?? onDeck);
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
-    // A chair shows face-on or edge-on depending on its saved turn.
-    const seat = category === 'chair' && item.facing != null ? chairElevation(item.facing, planView) : null;
-    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null });
+    // Chairs and steps show face-on or edge-on depending on their saved turn.
+    const seat = (category === 'chair' || category === 'stairs') && item.facing != null ? chairElevation(item.facing, planView) : null;
+    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given) });
     const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
     // speakers draw themselves at trim, so they move down by that much rather
@@ -313,7 +316,10 @@ function sectionFor(placed: Placed[], room: ElevationRoom | null | undefined, pl
   return { start, end, ceiling, ceilingKnown: known, low };
 }
 
-function fitView(section: Section, cssW: number, cssH: number): ViewBox {
+type Area = ReturnType<typeof clearArea>;
+
+function fitView(section: Section, area: Area): ViewBox {
+  const { width: cssW, height: cssH } = area;
   // Room for level marks at the sides and the dimension and title below.
   const side = 150;
   const below = 90;
@@ -324,8 +330,8 @@ function fitView(section: Section, cssW: number, cssH: number): ViewBox {
   const scale = Math.min((cssW - (PAD + side) * 2) / (x1 - x0), (cssH - PAD * 2 - below) / (y1 - y0));
   return {
     scale,
-    offsetX: cssW / 2 - ((x0 + x1) / 2) * scale,
-    offsetY: (cssH - below) / 2 + ((y0 + y1) / 2) * scale,
+    offsetX: area.x + cssW / 2 - ((x0 + x1) / 2) * scale,
+    offsetY: area.y + (cssH - below) / 2 + ((y0 + y1) / 2) * scale,
   };
 }
 
@@ -336,8 +342,7 @@ function fitView(section: Section, cssW: number, cssH: number): ViewBox {
 function frameItems(
   placed: Placed[],
   ids: ReadonlySet<number>,
-  cssW: number,
-  cssH: number,
+  area: Area,
   fitScale: number,
 ): (ViewBox & { ring: number }) | null {
   let x0 = Infinity;
@@ -354,11 +359,11 @@ function frameItems(
   }
   if (!Number.isFinite(x0)) return null;
   const span = Math.max(x1 - x0, y1 - y0, 8 * FT);
-  const scale = Math.max(fitScale, Math.min(cssW, cssH) / (span * 3));
+  const scale = Math.max(fitScale, Math.min(area.width, area.height) / (span * 3));
   return {
     scale,
-    offsetX: cssW / 2 - ((x0 + x1) / 2) * scale,
-    offsetY: cssH / 2 + ((y0 + y1) / 2) * scale,
+    offsetX: area.x + area.width / 2 - ((x0 + x1) / 2) * scale,
+    offsetY: area.y + area.height / 2 + ((y0 + y1) / 2) * scale,
     ring: Math.hypot(x1 - x0, y1 - y0) * scale,
   };
 }
@@ -460,12 +465,14 @@ function toScreen(x: number, y: number, view: ViewBox): { x: number; y: number }
   return { x: x * view.scale + view.offsetX, y: -y * view.scale + view.offsetY };
 }
 
-export function ElevationCanvas({ items, planView, selectedIds, units, onSelect, room, paper = false, warningIds, floors, focusRequest }: Props) {
+export function ElevationCanvas({ items, planView, selectedIds, units, onSelect, room, paper = false, warningIds, floors, focusRequest, insets = NO_INSETS }: Props) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<ViewBox>({ scale: 0.05, offsetX: 0, offsetY: 0 });
   const placedRef = useRef<Placed[]>([]);
   const fittedRef = useRef(false);
+  const insetsRef = useRef(insets);
+  insetsRef.current = insets;
   const focusSeen = useRef(focusRequest?.n ?? 0);
   /** Items the last jump framed; refits keep them in view until the view or room changes. */
   const focusIdsRef = useRef<ReadonlySet<number> | null>(null);
@@ -529,12 +536,13 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
       jumped = true;
     }
     if (!fittedRef.current) {
-      const fit = fitView(section, cssW, cssH);
+      const area = clearArea(cssW, cssH, insetsRef.current);
+      const fit = fitView(section, area);
       // A jump stays framed through a refit (the panel beside it resizing).
-      const framed = focusIdsRef.current ? frameItems(placed, focusIdsRef.current, cssW, cssH, fit.scale) : null;
+      const framed = focusIdsRef.current ? frameItems(placed, focusIdsRef.current, area, fit.scale) : null;
       viewRef.current = framed ? { scale: framed.scale, offsetX: framed.offsetX, offsetY: framed.offsetY } : fit;
       fittedRef.current = true;
-      if (jumped && framed) setPulse({ n: focus!.n, x: cssW / 2, y: cssH / 2, d: Math.max(36, framed.ring + 24) });
+      if (jumped && framed) setPulse({ n: focus!.n, x: area.x + area.width / 2, y: area.y + area.height / 2, d: Math.max(36, framed.ring + 24) });
     }
     const view = viewRef.current;
     const ctx = canvas.getContext('2d');
@@ -542,7 +550,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     // Same sheet colours as the plan, so switching views does not flash.
-    const sheet = paper ? '#fbfbfb' : '#030303';
+    const sheet = paper ? '#ffffff' : '#000000';
     const ink = paper ? '#1b1b1b' : '#ececec';
     const ink2 = paper ? '#555555' : '#a8a8a8';
     const ink3 = paper ? '#8a8a8a' : '#6e6e6e';
@@ -550,8 +558,8 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     // light mode), which hid the selection. Blue means selected.
     const accent = readCssVar(wrap, '--gp-accent', paper ? '#0062cc' : '#0a84ff');
 
-    ctx.fillStyle = sheet;
-    ctx.fillRect(0, 0, cssW, cssH);
+    // The sheet itself is CSS behind the canvas (room.css).
+    ctx.clearRect(0, 0, cssW, cssH);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
 
@@ -892,6 +900,10 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     focusIdsRef.current = null;
     paintRef.current();
   }, [planView, roomKey]);
+  useEffect(() => {
+    fittedRef.current = false;
+    paintRef.current();
+  }, [insets.top, insets.right, insets.bottom, insets.left]);
 
   useEffect(() => {
     paint();
@@ -1004,7 +1016,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
   return (
     <div
       ref={wrapRef}
-      className="elevation-canvas"
+      className={`elevation-canvas ${paper ? 'is-paper' : 'is-dark-sheet'}`}
       data-plan-view={planView}
       aria-label={`${planView} elevation`}
       style={{ position: 'relative', width: '100%', height: '100%', minHeight: 160, overflow: 'hidden' }}

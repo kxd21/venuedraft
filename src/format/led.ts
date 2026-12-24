@@ -48,7 +48,8 @@ export interface PanelSpec {
 /**
  * Panels the rental market actually stocks.
  *
- * Sizes are the common 500mm and 500x1000mm cabinet formats. Pixel counts
+ * Sizes are the common 500mm and 500x1000mm cabinet formats, and the 16:9
+ * cabinets that tile to an exact 1920×1080 (LG LSBE018 and LSBE025 sheets). Pixel counts
  * follow from the pitch, and are stated rather than derived so an odd product
  * can be added without the maths having to allow for it.
  */
@@ -132,7 +133,48 @@ export const PANEL_TYPES: PanelSpec[] = [
     weightLb: 28,
     powerW: 200,
   },
+  {
+    id: 'p1.9-16x9',
+    label: '1.9mm · 600×337 (16:9)',
+    widthMm: 600,
+    heightMm: 337.5,
+    pitchMm: 1.875,
+    pixelsWide: 320,
+    pixelsHigh: 180,
+    weightLb: 14.3,
+    powerW: 41,
+  },
+  {
+    id: 'p2.5-16x9',
+    label: '2.5mm · 600×337 (16:9)',
+    widthMm: 600,
+    heightMm: 337.5,
+    pitchMm: 2.5,
+    pixelsWide: 240,
+    pixelsHigh: 135,
+    weightLb: 14.3,
+    powerW: 36,
+  },
 ];
+
+/** The panel that makes an exact 1920×1080 wall, 8 across and 8 down. */
+export const HD_PANEL = 'p2.5-16x9';
+
+/** "1920x1080", "1920 by 1080", "1080p" or "4K" as pixels across and down. */
+export function parsePixels(text: string): { wide: number; high: number } | null {
+  const t = text.trim().toLowerCase();
+  if (/^(1080p?|full ?hd|hd)$/.test(t)) return { wide: 1920, high: 1080 };
+  if (/^(4k|uhd|2160p?)$/.test(t)) return { wide: 3840, high: 2160 };
+  const m = /^(\d{2,5})\s*(?:px)?\s*(?:x|×|by)\s*(\d{2,5})\s*(?:px|pixels?)?$/.exec(t);
+  return m ? { wide: Number(m[1]), high: Number(m[2]) } : null;
+}
+
+/** The fewest whole panels that show a picture this size pixel for pixel. */
+export function panelsForPixels(panelId: string, wide: number, high: number): { columns: number; rows: number } | null {
+  const panel = panelSpec(panelId);
+  if (!panel || !(wide > 0) || !(high > 0)) return null;
+  return { columns: Math.ceil(wide / panel.pixelsWide), rows: Math.ceil(high / panel.pixelsHigh) };
+}
 
 export function panelSpec(id: string): PanelSpec | undefined {
   const want = id.trim().toLowerCase();

@@ -18,7 +18,7 @@ import {
   renameVersion,
   saveVersion,
 } from './version-store.js';
-import { app, BrowserWindow, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
+import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, screen, shell, Menu, type MenuItemConstructorOptions } from 'electron';
 import { cleanSets } from '../format/sets.js';
 import { autoUiScale, parseUiScaleMode, uiZoomFor, type UiScaleMode } from './ui-scale.js';
 import { join, dirname, basename, extname, isAbsolute } from 'node:path';
@@ -153,6 +153,7 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
+  facingClockwiseDegrees,
   clockwiseToPlanRadians,
   planRadiansToClockwise,
   nodeCentre,
@@ -202,13 +203,14 @@ import {
   findMatchingShape,
   prefersDoorSynthesis,
 } from '../format/place.js';
-import { doorFacingTurn, nearestWallSnap, roomSideOf, wallSetback, wantsWallSnap } from '../format/wall-snap.js';
+import { doorFacingTurn, nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap } from '../format/wall-snap.js';
 import { arrayGrid } from '../format/array-grid.js';
 import { deriveRoom } from '../format/room.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
 import {
   decideOverlap,
+  supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
   translateBox,
@@ -472,6 +474,8 @@ import { agentBridgeStatus, startAgentBridge, stopAgentBridge, type AgentDispatc
 import { createAgentDispatcher, spatialItems } from './agent-tools.js';
 import { isAgentTool, unknownArguments, type BridgeCallReply } from '../agent/protocol.js';
 import { runMcpStdio } from '../agent/mcp-stdio.js';
+import { activityChanges, activityLabel, clientLabel, failureReason, type AgentActivity, type AgentActivityState } from '../agent/activity.js';
+import { askLink, composeAsk } from '../agent/ask.js';
 import { bundlePathFromExec, handoffOpenArgs, makeHandoffGate } from './mcp-handoff.js';
 import { spawn as spawnProcess } from 'node:child_process';
 import { installShapeCatalog } from './shape-libraries.js';
@@ -1283,6 +1287,30 @@ function placementTurnRadians(options?: PlaceMoveOverlapOptions): number {
   return wrapped === 0 ? 0 : clockwiseToPlanRadians(wrapped);
 }
 
+/**
+ * A light dropped on a flown truss hangs from it, and a console dropped on a
+ * table stands on it. Says so, or returns null when nothing holds the item.
+ */
+function restNewItem(doc: RVDocument, id: number, name: string, box: { minX: number; minY: number; maxX: number; maxY: number }): string | null {
+  const s = session;
+  if (!s) return null;
+  const items = placedItems(doc);
+  const item = items.find((candidate) => candidate.nodeId === id);
+  if (!item) return null;
+  const others = items.flatMap((other) => {
+    const node = other.nodeId === id ? null : findDocNode(doc, other.nodeId);
+    const at = node ? worldAabb(node) : null;
+    return at ? [{ ...at, name: other.name, elevation: other.elevation, top: other.top }] : [];
+  });
+  const support = supportFor(name, box, others);
+  if (!support) return null;
+  const tall = Math.max(0, item.top - item.elevation);
+  const height = support.how === 'from' ? Math.max(0, support.height - tall) : support.height;
+  if (!setInstanceElevation(s, item.key, height, unitSystem()).ok) return null;
+  planSidecarPending = true;
+  return support.how === 'from' ? 'hangs from the truss' : 'on the table';
+}
+
 /** Paints newly placed gear in its kind's default colour (Settings → Default colours). */
 function paintNew(s: Session, result: EditRunResult, name: string): EditRunResult {
   if (result.ok) paintPlacedGear(s.loaded.document, result.created, name);
@@ -1319,6 +1347,8 @@ function settlePlacedOverlap(
         suggested: decision.suggested,
       };
     }
+    const rest = decision.nudge ? null : restNewItem(doc, id, subjectName, subject);
+    if (rest) return { ...result, text: result.text ?? rest };
     if (decision.nudge) {
       for (const cid of created) {
         const placed = findDocNode(doc, cid);
@@ -2525,13 +2555,17 @@ const ipcHandlers = new Map<string, (event: Electron.IpcMainInvokeEvent, ...args
 const uiScaleModes = new Map<number, UiScaleMode>();
 const uiScaleWatched = new Set<number>();
 
-function applyUiScale(win: BrowserWindow): { mode: UiScaleMode; zoom: number; auto: number } {
+function applyUiScale(win: BrowserWindow): { mode: UiScaleMode; zoom: number; auto: number; fullScreen: boolean } {
   const mode = uiScaleModes.get(win.webContents.id) ?? 'auto';
   const { width, height } = screen.getDisplayMatching(win.getBounds()).workAreaSize;
   const content = win.getContentBounds();
   const zoom = uiZoomFor(mode, width, height, content.width, content.height);
   if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom);
-  return { mode, zoom, auto: autoUiScale(width, height) };
+  if (process.platform === 'darwin' && planContexts.has(win.webContents.id)) win.setWindowButtonPosition(windowButtonPosition(zoom));
+  // The page can't tell its own zoom or full screen reliably, so it is told.
+  const state = { mode, zoom, auto: autoUiScale(width, height), fullScreen: win.isFullScreen() };
+  win.webContents.send('ui:scale-changed', state);
+  return state;
 }
 
 function handle(
@@ -2996,6 +3030,92 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
   return withPlanContext(ctx, () => agentToolDispatch(tool, args));
 };
 
+/* ------------------------------------------------ what the assistant is doing */
+
+const agentRecent: AgentActivity[] = [];
+let agentCallCount = 0;
+
+/**
+ * The run of edits an assistant has made since it was last asked, per plan.
+ * `from` and `to` are points in that plan's own undo history, so "Undo all"
+ * is offered only while nothing the user did sits on top of them.
+ */
+const agentRuns = new WeakMap<Session, { from: object | null; to: object | null; at: number; firstCall: number }>();
+/** A quiet spell this long starts a new run even without a new request. */
+const AGENT_RUN_GAP = 5 * 60_000;
+let agentAskedAt = 0;
+
+/** The plan an assistant's call is working on. */
+function agentSession(): Session | null {
+  const ctx = agentWindowContext();
+  return ctx && ctx !== liveContext ? ctx.session : session;
+}
+
+function agentUndoable(plan: Session | null): number {
+  const run = plan ? agentRuns.get(plan) : undefined;
+  if (!plan || !run || plan.historyMark() !== run.to) return 0;
+  return plan.stepsSince(run.from) ?? 0;
+}
+
+/** Tells every plan window, each with the count for its own plan. */
+function sendAgentActivity(): void {
+  for (const ctx of planContexts.values()) {
+    if (ctx.window.isDestroyed()) continue;
+    const plan = ctx === liveContext ? session : ctx.session;
+    const state: AgentActivityState = { recent: agentRecent.slice(-40), undoable: agentUndoable(plan) };
+    ctx.window.webContents.send('agent:activity', state);
+  }
+}
+
+/** Runs an assistant's call and keeps the window told, start and finish. */
+const watchedAgentDispatch: AgentDispatch = async (tool, args, client) => {
+  const entry: AgentActivity = {
+    id: ++agentCallCount,
+    tool,
+    label: activityLabel(tool, true),
+    changes: activityChanges(tool),
+    running: true,
+    ok: true,
+    at: Date.now(),
+    client: clientLabel(client),
+  };
+  agentRecent.push(entry);
+  if (agentRecent.length > 100) agentRecent.shift();
+  const before = agentSession();
+  const mark = before?.historyMark() ?? null;
+  sendAgentActivity();
+  let reply: BridgeCallReply;
+  try {
+    reply = await agentDispatch(tool, args);
+  } catch (error) {
+    reply = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+  }
+  entry.running = false;
+  entry.ok = reply.ok;
+  entry.at = Date.now();
+  // "Placing gear" when it failed: nothing was placed.
+  entry.label = activityLabel(tool, !reply.ok);
+  if (!reply.ok) entry.reason = failureReason(reply.reason);
+  const plan = agentSession();
+  // A plan the call only opened may carry the user's own edits; one it made cannot.
+  const made = plan !== before && (tool === 'new_plan' || tool === 'build_from_pdf');
+  if (plan && (plan === before || made) && plan.historyMark() !== (made ? null : mark)) {
+    const run = agentRuns.get(plan);
+    // Joined to the last run only when it is recent, was not followed by a new
+    // request, and nothing else has touched the plan in between.
+    const joins =
+      run && !made && run.to === mark && run.at >= agentAskedAt && entry.at - run.at < AGENT_RUN_GAP;
+    agentRuns.set(plan, {
+      from: joins ? run.from : made ? null : mark,
+      to: plan.historyMark(),
+      at: entry.at,
+      firstCall: joins ? run.firstCall : entry.id,
+    });
+  }
+  sendAgentActivity();
+  return reply;
+};
+
 /**
  * Puts a library item on every copy of a repeated block on a CAD drawing
  * (place_pdf_blocks): the window works out where the copies are, then they go
@@ -3098,7 +3218,7 @@ async function syncAgentBridge(): Promise<void> {
     setDefaultColors(settings.colors);
   if (settings.assistants.allowLocalAgents) {
     try {
-      await startAgentBridge(app.getPath('userData'), app.getVersion(), agentDispatch);
+      await startAgentBridge(app.getPath('userData'), app.getVersion(), watchedAgentDispatch);
     } catch (error) {
       console.error('[groundplan] could not start the AI assistant bridge:', error);
     }
@@ -4849,6 +4969,7 @@ function runCommandInWindow(
   return new Promise((resolve) => {
     const timeout = setTimeout(() => {
       ipcMain.removeListener('command:run-result', onResult);
+      ipcMain.removeListener('command:listening', onListening);
       resolve({ ok: false, reason: 'Command timed out waiting for the UI' });
     }, 10_000);
     const onResult = (
@@ -4861,8 +4982,16 @@ function runCommandInWindow(
       ipcMain.removeListener('command:run-result', onResult);
       resolve({ ok: Boolean(payload.ok), id: payload.id, reason: payload.reason });
     };
+    const send = () => win.webContents.send('command:run', { id, requestId });
+    // A window that is still starting would never hear it: hold it until it listens.
+    const onListening = (event: Electron.IpcMainEvent) => {
+      if (event.sender !== win.webContents) return;
+      ipcMain.removeListener('command:listening', onListening);
+      send();
+    };
     ipcMain.on('command:run-result', onResult);
-    win.webContents.send('command:run', { id, requestId });
+    if (commandListeners.has(win.webContents.id)) send();
+    else ipcMain.on('command:listening', onListening);
   });
 }
 
@@ -5172,11 +5301,6 @@ function createWindow(): void {
     rendererReady = false;
     commandListeners.delete(contentsId);
   });
-  win.webContents.on('did-finish-load', () => {
-    rendererReady = true;
-    flushPendingOpenPath();
-  });
-
   hardenAndLoad(win);
 }
 
@@ -5197,6 +5321,16 @@ function disposeLivePlan(): void {
   liveContext = null;
 }
 
+/**
+ * Where the Mac window buttons go: level with the middle of the step tiles,
+ * which start beside them (12 px down, 52 px tall, room.css). The page zooms
+ * with Interface size and the buttons (14 pt tall) do not, so the middle moves
+ * with it.
+ */
+function windowButtonPosition(zoom: number): { x: number; y: number } {
+  return { x: 18, y: Math.round(38 * zoom) - 7 };
+}
+
 function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowConstructorOptions {
   return {
     width: bounds?.width ?? 1440,
@@ -5207,6 +5341,7 @@ function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowC
     backgroundColor: '#141414',
     title: 'VenueDraft',
     titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
+    ...(process.platform === 'darwin' ? { trafficLightPosition: windowButtonPosition(1) } : {}),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -5303,13 +5438,6 @@ function openPlanWindowBeside(
     if (liveContext === ctx) disposeLivePlan();
     ctx.session = null;
     settleBesideClose(contentsId, true);
-  });
-  win.webContents.on('did-finish-load', () => {
-    const start = ctx.initial;
-    if (!start || win.isDestroyed()) return;
-    if (start.kind === 'open') win.webContents.send('menu:open-path', start.path);
-    else if (start.kind === 'new') win.webContents.send('menu:new');
-    ctx.initial = undefined;
   });
   hardenAndLoad(win);
   return { ok: true, windowId: contentsId };
@@ -5702,6 +5830,11 @@ function buildMenu(): void {
         {
           label: 'Take the Tour…',
           click: () => focusedPlanWindow()?.webContents.send('menu:guide'),
+        },
+        {
+          label: 'Ask AI…',
+          accelerator: 'CmdOrCtrl+J',
+          click: () => focusedPlanWindow()?.webContents.send('menu:ai-ask'),
         },
         {
           label: 'Quick Actions…',
@@ -7767,15 +7900,22 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           symbolCache.set(choice.symbolPath, source);
         }
         const lookFor = choice.symbolName;
+        // The drawing is borrowed; the item keeps the name it was asked for,
+        // which carries its height ("Velour Drape 16'H") and the pull sheet row.
+        const named = <T extends EditRunResult>(s: Session, placed: T): T => {
+          const node = placed.ok && placed.created?.length ? indexDocument(s.loaded.document).byId.get(placed.created[0]!) : undefined;
+          if (node) renameNode(s.loaded.document, node, desc);
+          return placed;
+        };
         if (isLibrary(source)) {
           const built = guarded((s) =>
-            placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY),
+            named(s, placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY)),
           );
           if (built.ok) return alignIfDoor({ ...built, method: built.method ?? 'library' });
           if (built.overlaps) return built;
         }
         const imported = guarded((s) =>
-          importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY),
+          named(s, importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY)),
         );
         if (imported.ok) return alignIfDoor({ ...imported, method: imported.method ?? 'symbol' });
         if (imported.overlaps) return imported;
@@ -9001,8 +9141,9 @@ function seedSeatingTemplate(
         extra = { buildList: result.buildList, warnings: result.warnings };
         return result;
       });
-      if (reply.ok && reply.created && reply.created.length >= 2) {
-        linkObjects(reply.created[0]!, reply.created[1]!, 'stage-stairs');
+      if (reply.ok && reply.created) {
+        const [deck, ...flights] = reply.created;
+        for (const flight of flights) linkObjects(deck!, flight, 'stage-stairs');
       }
       return { ...reply, ...extra };
     },
@@ -10051,63 +10192,60 @@ function seedSeatingTemplate(
         const mode = options?.mode === 'group' ? 'group' : 'each';
         const faceWall = options?.faceWall !== false && ids.length === 1;
 
-        type Target = { id: number; fromX: number; fromY: number };
-        const targets: Target[] = [];
+        // Stage and stairs, or a stack, keep together: each linked set is one unit.
+        const units: number[][] = [];
+        const taken = new Set<number>();
         for (const id of ids) {
-          const node = s.index.byId.get(id);
-          if (!node) continue;
-          const centre = nodeCentre(node);
-          if (!centre) continue;
-          targets.push({ id, fromX: centre.x, fromY: centre.y });
+          if (taken.has(id) || !s.index.byId.has(id)) continue;
+          const unit = expandLinkedIds([id]).filter((each) => !taken.has(each) && s.index.byId.has(each));
+          for (const each of unit) taken.add(each);
+          units.push(unit);
         }
-        if (!targets.length) return { ok: false, reason: 'could not locate the selection' };
+        if (!units.length) return { ok: false, reason: 'could not locate the selection' };
 
-        if (mode === 'group') {
-          const cx = targets.reduce((sum, t) => sum + t.fromX, 0) / targets.length;
-          const cy = targets.reduce((sum, t) => sum + t.fromY, 0) / targets.length;
-          const setback = wallSetback(room.walls, cx, cy, dist, room);
-          if (!setback) return { ok: false, reason: 'no wall found near the selection' };
-          const dx = setback.x - cx;
-          const dy = setback.y - cy;
-          for (const t of targets) {
-            const node = s.index.byId.get(t.id);
-            if (!node) continue;
-            const moved = moveNode(s.loaded.document, node, dx, dy);
-            if (!moved.ok) return moved;
+        const drawn = new Map<number, { x: number; y: number }[]>();
+        for (const primitive of s.scene.primitives) {
+          if (primitive.type === 'text' || !taken.has(primitive.selectId)) continue;
+          const points = drawn.get(primitive.selectId) ?? [];
+          for (let i = 0; i + 1 < primitive.pts.length; i += 2) {
+            const x = primitive.pts[i]!;
+            const y = primitive.pts[i + 1]!;
+            if (Number.isFinite(x) && Number.isFinite(y)) points.push({ x, y });
           }
-          if (faceWall && targets.length === 1) {
-            const node = s.index.byId.get(targets[0]!.id);
-            const facing = node ? shapeFacing(node) : null;
-            if (node && facing != null) {
-              let delta = setback.angle - facing;
-              while (delta > Math.PI) delta -= Math.PI * 2;
-              while (delta < -Math.PI) delta += Math.PI * 2;
-              if (Math.abs(delta) > 1e-6) {
-                const turned = rotateNode(s.loaded.document, node, delta);
-                if (!turned.ok) return turned;
-              }
-            }
-          }
-          return { ok: true };
+          drawn.set(primitive.selectId, points);
         }
+        const pointsOf = (id: number): { x: number; y: number }[] => {
+          const points = drawn.get(id);
+          if (points?.length) return points;
+          const centre = nodeCentre(s.index.byId.get(id)!);
+          return centre ? [centre] : [];
+        };
 
         let movedCount = 0;
-        for (const t of targets) {
-          const setback = wallSetback(room.walls, t.fromX, t.fromY, dist, room);
-          if (!setback) continue;
-          const node = s.index.byId.get(t.id);
-          if (!node) continue;
-          const moved = moveNode(s.loaded.document, node, setback.x - t.fromX, setback.y - t.fromY);
-          if (!moved.ok) return moved;
+        for (const unit of mode === 'group' ? [units.flat()] : units) {
+          let points = unit.flatMap(pointsOf);
+          const node = s.index.byId.get(unit[0]!)!;
+          const centre = nodeCentre(node);
           const facing = shapeFacing(node);
-          if (faceWall && targets.length === 1 && facing != null) {
-            let delta = setback.angle - facing;
-            while (delta > Math.PI) delta -= Math.PI * 2;
-            while (delta < -Math.PI) delta += Math.PI * 2;
+          if (faceWall && unit.length === 1 && facing != null && centre) {
+            const wall = wallGapShift(room.walls, points, dist, room);
+            const delta = wall ? Math.atan2(Math.sin(wall.angle - facing), Math.cos(wall.angle - facing)) : 0;
             if (Math.abs(delta) > 1e-6) {
               const turned = rotateNode(s.loaded.document, node, delta);
               if (!turned.ok) return turned;
+              const cos = Math.cos(delta);
+              const sin = Math.sin(delta);
+              points = points.map(({ x, y }) => ({
+                x: centre.x + (x - centre.x) * cos - (y - centre.y) * sin,
+                y: centre.y + (x - centre.x) * sin + (y - centre.y) * cos,
+              }));
             }
+          }
+          const shift = wallGapShift(room.walls, points, dist, room);
+          if (!shift) continue;
+          for (const id of unit) {
+            const moved = moveNode(s.loaded.document, s.index.byId.get(id)!, shift.dx, shift.dy);
+            if (!moved.ok) return moved;
           }
           movedCount += 1;
         }
@@ -10217,13 +10355,21 @@ function seedSeatingTemplate(
     // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
     // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
     const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
-    /** Degrees clockwise, normalised to [-180, 180) so nothing shows "512". */
-    const normalise = (degrees: number): number =>
-      Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
+    const normalise = (degrees: number): number => {
+      const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+      return wrapped === -180 ? 180 : wrapped;
+    };
     // Both angles are plan radians (counterclockwise on screen); Properties
     // shows and takes degrees clockwise on screen.
+    // A rectangle reads the same half a turn round, so the item's own facing
+    // settles which end is its front.
+    const front = own ? facingClockwiseDegrees(node) : null;
+    const ownAngle = own ? normalise(planRadiansToClockwise(own.angleRadians)) : 0;
     const facing = own
-      ? normalise(planRadiansToClockwise(own.angleRadians))
+      ? front != null && Math.abs(Math.abs(normalise(front - ownAngle)) - 180) < 1
+        ? normalise(ownAngle + 180)
+        : ownAngle
       : shapeFacing(node) != null
         ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;
@@ -10646,7 +10792,7 @@ function seedSeatingTemplate(
   // follows the window's display, so dragging it to a bigger screen re-fits.
   handle('ui:scale', (event, mode: unknown) => {
     const win = BrowserWindow.fromWebContents(event.sender);
-    if (!win) return { mode: 'auto', zoom: 1, auto: 1 };
+    if (!win) return { mode: 'auto', zoom: 1, auto: 1, fullScreen: false };
     uiScaleModes.set(win.webContents.id, parseUiScaleMode(mode));
     if (!uiScaleWatched.has(win.webContents.id)) {
       uiScaleWatched.add(win.webContents.id);
@@ -10660,8 +10806,13 @@ function seedSeatingTemplate(
         if (resizeTimer) clearTimeout(resizeTimer);
         resizeTimer = setTimeout(reapply, 180);
       });
-      win.on('enter-full-screen', reapply);
-      win.on('leave-full-screen', reapply);
+      // Once now, and once more when macOS has settled on the final size.
+      const reapplySettled = () => {
+        reapply();
+        setTimeout(reapply, 600);
+      };
+      win.on('enter-full-screen', reapplySettled);
+      win.on('leave-full-screen', reapplySettled);
       win.on('closed', () => {
         uiScaleModes.delete(id);
         uiScaleWatched.delete(id);
@@ -10969,6 +11120,17 @@ function seedSeatingTemplate(
   ipcMain.on('command:listening', (event) => {
     if (!planContexts.has(event.sender.id)) return;
     commandListeners.add(event.sender.id);
+    // Only now can the window hear "open this plan". Sent on did-finish-load it
+    // was sometimes lost, and the app started on Home instead of the plan.
+    if (mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents) {
+      rendererReady = true;
+      flushPendingOpenPath();
+    }
+    const ctx = planContexts.get(event.sender.id)!;
+    const start = ctx.initial;
+    ctx.initial = undefined;
+    if (start?.kind === 'open') event.sender.send('menu:open-path', start.path);
+    else if (start?.kind === 'new') event.sender.send('menu:new');
     flushPendingControlCommand();
   });
 
@@ -11122,6 +11284,46 @@ function seedSeatingTemplate(
     settings ??= await loadSettings(app.getPath('userData'));
     setDefaultColors(settings.colors);
     return agentConnectionInfo();
+  });
+
+  // The Ask AI panel: what the assistant did lately in this window's plan.
+  handle('agent:activity', (): AgentActivityState => ({ recent: agentRecent.slice(-40), undoable: agentUndoable(session) }));
+
+  // Takes back everything the assistant did since it was last asked.
+  handle('agent:undo-run', () => {
+    if (!session) return null;
+    const steps = agentUndoable(session);
+    let undone = 0;
+    while (undone < steps && session.undo()) undone++;
+    if (!undone) return null;
+    const firstCall = agentRuns.get(session)?.firstCall ?? Infinity;
+    for (const entry of agentRecent) if (entry.id >= firstCall && entry.changes && entry.ok) entry.undone = true;
+    agentRuns.delete(session);
+    afterHistoryStep(session);
+    sendAgentActivity();
+    return { undone, doc: describe(session) };
+  });
+
+  // Opens the user's own AI app with their request typed in, ready to send.
+  handle('agent:ask', async (_event, appId: unknown, request: unknown, selected: unknown) => {
+    const text = typeof request === 'string' ? request.trim() : '';
+    if (!text) return { ok: false, reason: 'Type what you want first.' };
+    const message = composeAsk(text, {
+      plan: session ? session.loaded.name.replace(/\.[^.]+$/, '').replace(/^(VD\.)+/i, '') : null,
+      selected: Math.max(0, Math.round(Number(selected)) || 0),
+    });
+    agentAskedAt = Date.now();
+    const link = typeof appId === 'string' ? askLink(appId, message) : null;
+    if (link && !e2eAutomationEnabled()) {
+      try {
+        await shell.openExternal(link);
+        return { ok: true, how: 'opened', message };
+      } catch {
+        // The app is not there to answer the link: copy instead.
+      }
+    }
+    clipboard.writeText(message);
+    return { ok: true, how: 'copied', message };
   });
 
   // One-click pairing with the AI apps on this computer (agent-pairing.ts).

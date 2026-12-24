@@ -150,6 +150,8 @@ expect('Door - Double (Out)', 'door');
 expect('Door - Single (In) Left Swing', 'door');
 expect('Source Four barn door', 'not-drawn');
 
+expect('MA Lighting grandMA3 light', 'lighting-console');
+
 // …without swallowing things that are not furniture.
 expect('Box Truss', 'truss');
 expect('Speaker', 'speaker');

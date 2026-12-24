@@ -14,6 +14,7 @@ import {
   rasterAtDistance,
   rasterWidthFor,
   screenFromRaster,
+  screenSizeFromName,
   shiftNeeded,
   shiftWindow,
   stockScreenWidth,
@@ -132,6 +133,15 @@ console.log('\nscreen rules\n');
     rule: 'rule-6',
   });
   check('tiered seating lets the image come down to eye level', near(raked.minimumBottom, 48 * IN), `${raked.minimumBottom / IN}`);
+}
+
+console.log('\nscreen names\n');
+{
+  const hd = screenSizeFromName(`Fastfold 16:9 6'7" x 11'8"`)!;
+  check('feet and inches in a name', near(hd.width, 140 * IN) && near(hd.height, 79 * IN) && hd.aspectId === '16:9', JSON.stringify(hd));
+  const old = screenSizeFromName("Fastfold 7.5' x 10' w/Dress")!;
+  check('half feet in a name', near(old.width, 10 * F) && near(old.height, 7.5 * F) && old.aspectId === '4:3', JSON.stringify(old));
+  check('no size in the name', screenSizeFromName('Tripod screen') === null);
 }
 
 console.log('\nlens catalogue\n');

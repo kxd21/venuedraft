@@ -11,6 +11,19 @@ the right installer for your computer. Already installed? Use
 
 ### New in this build
 
+- **A new look** in black and white: seven steps along the top, each with its
+  own options, and the plan fills the window.
+- **Ask** sends a request to your own AI app. See what it did, and undo it all
+  at once.
+- **LED walls by picture size,** such as 1920 × 1080.
+- **Type how many seats you want.** Rows stay between the stage and front of
+  house.
+- **3D opens from the audience side,** with tidier controls.
+- **Lights hang from the truss** and consoles sit on the table you place them
+  on.
+
+### Also in 1.4.12
+
 - **New app icon and logo:** a snow crystal in soft cream and gray-green on
   black.
 

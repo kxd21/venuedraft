@@ -46,6 +46,8 @@ export interface BridgeInfo {
 export interface BridgeCallRequest {
   tool: string;
   args?: Record<string, unknown>;
+  /** What the assistant's app calls itself, so the window can say who is drawing. */
+  client?: string;
 }
 
 export interface BridgeCallReply {
@@ -226,7 +228,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'search_library',
     description:
-      'Search the gear and shape library (chairs, tables, doors, staging, AV, lighting, decor). ' +
+      'Search the gear and shape library (chairs, tables, doors, staging, AV, lighting, decor). Crew words work too ("uplight", "mover"). ' +
       'Returns names and sizes to pass to place_items or fill_seating, the inventory id for edit_gear, and quantityOwned.',
     inputSchema: {
       type: 'object',
@@ -406,7 +408,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'cabaret and so on, kept clear of walls and the front. Choose chair (and table, for table styles) from search_library. ' +
       'Use maxSeats or a table count via seatsPerTable to hit a target, e.g. 20 rounds of 10 = maxSeats 200, seatsPerTable 10. ' +
       'The audience faces the bottom wall unless you set front (or a point with faceXFt/faceYFt); leave room for a stage ' +
-      'with frontClearanceFt. For seats in one area only, place them with place_items and array_grid instead.',
+      'with frontClearanceFt. Rows also keep clear of a stage, screens and front of house already on the plan. For seats in one area only, place them with place_items and array_grid instead.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -989,7 +991,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'show_health',
     description:
-      'Show health, the score in the status bar: what an old plan still gets wrong, read the way the 3D view reads it. ' +
+      'Show health: what an old plan still gets wrong, read the way the 3D view reads it. ' +
       'Checks drape joined into lines, chairs facing their tables, nothing drawn twice, gear with a 3D model, LED walls, and steps that meet ' +
       'the stage. guesses lists items placed on a guess (evidence): tell the user about them. ' +
       'needsALook lists each problem with the ids to select (select_objects) and where it is.',
@@ -998,7 +1000,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'plan_check',
     description:
-      'Plan check, the chip in the status bar: everything in the plan that needs a look, as one list. It joins ' +
+      'Plan check, the Check step: everything in the plan that needs a look, as one list. It joins ' +
       'check_space (clashes, overloaded supports) and show_health (lone drape, chairs facing away, items drawn twice, ' +
       'gear with no 3D model). Each row has the ids, where it is, and, when a safe fix exists, the exact tool call ' +
       'that fixes it (fix.tool with fix.args). Gear drawn on a stage and chairs tucked at tables are not problems. ' +
@@ -1340,7 +1342,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'set_wall_distance',
     description:
-      'Move objects so each sits a set distance off the nearest wall (like Setback from wall), optionally turning ' +
+      'Move objects so each has a set gap between its near edge and the nearest wall, optionally turning ' +
       'each to face away from that wall. mode "group" moves them together and keeps their arrangement.',
     inputSchema: {
       type: 'object',
@@ -1490,15 +1492,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'wings that stand IN FRONT of this wall\'s edges, overlapping them (overlapFt, default 1) with a walk-on gap behind ' +
       '(walkGapFt, default 3) so people can walk onto the stage; never butt LED walls side by side. ' +
       'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
-      'p3.9-500, p3.9-500x1000, p4.8-500x1000 or p6-500x1000 (or just the pitch, e.g. "2.6mm").',
+      'p3.9-500, p3.9-500x1000, p4.8-500x1000, p6-500x1000, p1.9-16x9 or p2.5-16x9 (or just the pitch, e.g. "2.6mm"). ' +
+      'A wall asked for by its picture ("a 1920 by 1080 LED wall"): give pixels "1920x1080" instead of columns and rows, ' +
+      'and leave panel out for an exact fit (8 × 8 of the 2.5mm 16:9 panel, 15.7 × 8.9 ft).',
     inputSchema: {
       type: 'object',
       properties: {
         xFt: num('Center of the wall (the middle of the line between its two ends)'),
         yFt: num('Center of the wall'),
-        panel: { type: 'string' },
-        columns: { type: 'number' },
-        rows: { type: 'number' },
+        panel: str('Panel type (default p2.5-16x9 with pixels)'),
+        columns: num('Panels across'),
+        rows: num('Panels down'),
+        pixels: str('Picture size instead of columns and rows, e.g. "1920x1080"'),
         name: str('Label for the wall, e.g. "Center LED Wall"'),
         rotationDeg: num('Clockwise turn (optional)'),
         curveDeg: num('Bend end to end in degrees, one continuous piece (optional)'),
@@ -1517,7 +1522,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
-      required: ['xFt', 'yFt', 'panel', 'columns', 'rows'],
+      required: ['xFt', 'yFt'],
     },
   },
   {

@@ -63,7 +63,7 @@ export interface DrawingStyle {
 const DECK = /\b(stage|riser|deck|platform|rostrum)\b/i;
 /** Tiered decks read as elevation when the higher one is darker. */
 const DECK_FILL_LOW = '#e6e6e6';
-const DECK_FILL_HIGH = '#cfcfcf';
+export const DECK_FILL_HIGH = '#cfcfcf';
 /** A height in the name, e.g. `Stage 42' x 8' x 32"` or `... at 24" Height`. */
 const HEIGHT = /(\d+(?:\.\d+)?)\s*"\s*(?:height)?\s*$|x\s*(\d+(?:\.\d+)?)\s*"/i;
 /** Decks at or above this read as the upper tier. */

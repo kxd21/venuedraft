@@ -199,7 +199,7 @@ const api = {
   recentFiles: (): Promise<RecentFile[]> => ipcRenderer.invoke('app:recent'),
   recentRemove: (path: string): Promise<boolean> => ipcRenderer.invoke('app:recent-remove', path),
   /** Interface size: 'auto' or a percentage. Answers the zoom now in use and what Auto would pick here. */
-  setUiScale: (mode: 'auto' | number): Promise<{ mode: 'auto' | number; zoom: number; auto: number }> =>
+  setUiScale: (mode: 'auto' | number): Promise<{ mode: 'auto' | number; zoom: number; auto: number; fullScreen: boolean }> =>
     ipcRenderer.invoke('ui:scale', mode),
   planFoldersList: (): Promise<PlanFolderState> => ipcRenderer.invoke('plan-folders:list'),
   planFolderCreate: (name: string, parentId: string | null): Promise<PlanFolderReply> =>
@@ -334,6 +334,12 @@ const api = {
     const handler = (_event: Electron.IpcRendererEvent, progress: UpdateProgressEvent) => fn(progress);
     ipcRenderer.on('app:update-progress', handler);
     return () => ipcRenderer.removeListener('app:update-progress', handler);
+  },
+  /** The page zoom or full screen changed: another display, a resize, full screen. */
+  onUiScaleChanged: (fn: (state: { zoom: number; auto: number; fullScreen: boolean }) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, state: { zoom: number; auto: number; fullScreen: boolean }) => fn(state);
+    ipcRenderer.on('ui:scale-changed', handler);
+    return () => ipcRenderer.removeListener('ui:scale-changed', handler);
   },
   /** A USB stick, external drive or network share was connected or ejected. */
   onVolumesChanged: (fn: () => void): (() => void) => {
@@ -1375,6 +1381,7 @@ const api = {
       'menu:shortcuts',
       'menu:whats-new',
       'menu:guide',
+      'menu:ai-ask',
       'menu:ai-draw',
       'menu:mode-browse',
       'menu:mode-place',
@@ -1398,6 +1405,17 @@ const api = {
   agentStatus: (): Promise<unknown> => ipcRenderer.invoke('agent:status'),
   agentPairing: (): Promise<unknown> => ipcRenderer.invoke('agent:pairing'),
   agentConnectApp: (id: string): Promise<unknown> => ipcRenderer.invoke('agent:connect-app', id),
+  /** Ask AI: what the assistant did lately, live. */
+  agentActivity: (): Promise<unknown> => ipcRenderer.invoke('agent:activity'),
+  onAgentActivity: (fn: (state: unknown) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, state: unknown) => fn(state);
+    ipcRenderer.on('agent:activity', listener);
+    return () => ipcRenderer.removeListener('agent:activity', listener);
+  },
+  agentUndoRun: (): Promise<unknown> => ipcRenderer.invoke('agent:undo-run'),
+  /** Opens the user's AI app with the request typed in, or copies it. */
+  agentAsk: (appId: string | null, request: string, selected: number): Promise<unknown> =>
+    ipcRenderer.invoke('agent:ask', appId, request, selected),
   agentDisconnectApp: (id: string): Promise<unknown> => ipcRenderer.invoke('agent:disconnect-app', id),
   /** A user's own AI assistant changed the plan; show what it returned. */
   /** The user's assistant asked to read or build from a PDF; the window does the work. */

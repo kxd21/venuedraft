@@ -1,17 +1,14 @@
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { useMemo, useState, type CSSProperties } from 'react';
 
+import { MAX_ASK } from '../../agent/ask.js';
 import type { PlanFolderState, RecentFile } from '../../main/index.js';
 import {
-  IconChair,
   IconCopy,
-  IconDrawPolygon,
-  IconEdit,
   IconFile,
   IconFolder,
   IconHelp,
   IconPointer,
   IconLayers,
-  IconPaste,
   IconPlus,
   IconSearch,
   IconSettings,
@@ -19,9 +16,13 @@ import {
   Mark,
   BrandTile,
 } from './icons.js';
+import { Sparkle } from './ai/Sparkle.js';
 import { FileMoreButton, fileKind, fileMenu, formatFileSize } from './ui/FileRow.js';
 
 interface Props {
+  /** The connected AI app's name, or null before one is connected. */
+  askName: string | null;
+  onAsk: (text: string) => void;
   recent: RecentFile[];
   folders: PlanFolderState | null;
   onNewPlan: () => void;
@@ -43,41 +44,6 @@ interface Props {
   onOpenHelp?: (anchor: HTMLElement) => void;
   commandPaletteShortcut?: string;
 }
-
-const FEATURES = [
-  {
-    eyebrow: 'Flexible rooms',
-    title: 'Start from the room',
-    body: 'Pick a room size and a matching layout comes with it.',
-    action: 'Choose New plan, pick Boardroom, Ballroom, or Concert, then tweak or print.',
-    icon: <IconDrawPolygon size={25} />,
-    companion: <IconEdit size={23} />,
-  },
-  {
-    eyebrow: 'New workflow',
-    title: 'Work across multiple shows',
-    body: 'Keep plans in tabs, copy exact items from one show, and paste them into another without rebuilding the layout.',
-    action: 'Open a second plan with the + beside the document tabs.',
-    icon: <IconCopy size={24} />,
-    companion: <IconPaste size={24} />,
-  },
-  {
-    eyebrow: 'Project organization',
-    title: 'Build a real folder workflow',
-    body: 'Nest client and venue folders, add review notes, track approval status, and batch-file several plans at once.',
-    action: 'Choose Folder Workspace from Home or the left panel.',
-    icon: <IconFolder size={25} />,
-    companion: <IconLayers size={23} />,
-  },
-  {
-    eyebrow: 'Detailed layouts',
-    title: 'Plan seating in a focused workspace',
-    body: 'Compare layouts, tune aisles and place sections with the plan in view.',
-    action: 'Open Seating planner from Setup, or stamp one bank under Stamp a seating bank.',
-    icon: <IconChair size={25} />,
-    companion: <IconLayers size={23} />,
-  },
-] as const;
 
 function openedLabel(timestamp: number): string {
   if (!timestamp) return 'Previously opened';
@@ -102,6 +68,8 @@ function folderTrail(folders: PlanFolderState['folders'], folder: PlanFolderStat
 }
 
 export default function WelcomeHome({
+  askName,
+  onAsk,
   recent,
   folders,
   onNewPlan,
@@ -123,19 +91,9 @@ export default function WelcomeHome({
   /* Nothing opened yet: show three clear ways in instead of tips and empty lists. */
   const firstRun = recent.length === 0;
   const hasFolders = !!folders?.folders.length;
-  const [featureIndex, setFeatureIndex] = useState(0);
-  const [paused, setPaused] = useState(false);
+  const [ask, setAsk] = useState('');
   const [query, setQuery] = useState('');
   const [showAllRecent, setShowAllRecent] = useState(false);
-
-  useEffect(() => {
-    if (paused) return;
-    const timer = window.setInterval(
-      () => setFeatureIndex((current) => (current + 1) % FEATURES.length),
-      7_000,
-    );
-    return () => window.clearInterval(timer);
-  }, [paused]);
 
   const matchingRecent = useMemo(() => {
     const text = query.trim().toLowerCase();
@@ -156,8 +114,6 @@ export default function WelcomeHome({
       )
       .slice(0, 6);
   }, [folders]);
-
-  const feature = FEATURES[featureIndex]!;
 
   return (
     <div className="welcome-home">
@@ -196,12 +152,34 @@ export default function WelcomeHome({
           {!firstRun && <div className="welcome-global-search"><IconSearch size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Find a recent show…" aria-label="Find a recent show" /></div>}
         </header>
 
-        {firstRun ? (
+        <form
+          className="welcome-ask"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!ask.trim()) return;
+            onAsk(ask.trim());
+            setAsk('');
+          }}
+        >
+          <Sparkle size={18} />
+          <input
+            value={ask}
+            maxLength={MAX_ASK}
+            onChange={(event) => setAsk(event.target.value)}
+            placeholder="Describe a show: ballroom, 300 theater, stage and two screens"
+            aria-label="Describe a show for your AI to draw"
+          />
+          <button type="submit" className="btn-primary" disabled={!ask.trim()}>
+            {askName ? `Ask ${askName}` : 'Ask your AI'}
+          </button>
+        </form>
+
+        {firstRun && (
           <section className="welcome-start" aria-label="Get started">
             <button className="welcome-start-card" onClick={onOpenPlan}>
               <span className="welcome-start-icon" aria-hidden="true"><IconFile size={22} /></span>
               <strong>Open a Room Viewer plan</strong>
-              <small>Your .rv4 files open as they are. Nothing is converted.</small>
+              <small>Your .rv4 files open as they are.</small>
             </button>
             <button className="welcome-start-card is-primary" onClick={onNewPlan}>
               <span className="welcome-start-icon" aria-hidden="true"><IconPlus size={22} /></span>
@@ -216,37 +194,6 @@ export default function WelcomeHome({
               </button>
             )}
           </section>
-        ) : (
-        <section
-          className="welcome-feature"
-          aria-label="VenueDraft feature tips"
-          aria-live="polite"
-          onPointerEnter={() => setPaused(true)}
-          onPointerLeave={() => setPaused(false)}
-        >
-          <div className="welcome-feature-copy">
-            <small>{feature.eyebrow}</small>
-            <h2>{feature.title}</h2>
-            <p>{feature.body}</p>
-            <button onClick={() => setFeatureIndex((featureIndex + 1) % FEATURES.length)}>Next tip <span aria-hidden="true">→</span></button>
-            <span className="welcome-feature-action">{feature.action}</span>
-          </div>
-          <div className="welcome-feature-visual" aria-hidden="true">
-            <div className="welcome-feature-sheet">
-              <span className="feature-room-outline" />
-              <span className="feature-row row-one" />
-              <span className="feature-row row-two" />
-              <span className="feature-row row-three" />
-              <i>{feature.icon}</i>
-              <i>{feature.companion}</i>
-            </div>
-          </div>
-          <div className="welcome-feature-dots" aria-label="Choose a tip">
-            {FEATURES.map((candidate, index) => (
-              <button key={candidate.title} className={index === featureIndex ? 'active' : ''} onClick={() => setFeatureIndex(index)} aria-label={`Show tip: ${candidate.title}`} aria-current={index === featureIndex ? 'true' : undefined} />
-            ))}
-          </div>
-        </section>
         )}
 
         {!firstRun && (

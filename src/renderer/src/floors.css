@@ -118,12 +118,12 @@
 }
 
 .floors-row input[type='radio']:checked {
-  border-color: var(--ds-selection, #0b6ecb);
-  background: radial-gradient(circle, var(--ds-selection, #0b6ecb) 0 4px, transparent 4.5px);
+  border-color: var(--ds-selection, #0a62b5);
+  background: radial-gradient(circle, var(--ds-selection, #0a62b5) 0 4px, transparent 4.5px);
 }
 
 .floors-row input[type='radio']:focus-visible {
-  outline: 2px solid var(--ds-ring, #0b6ecb);
+  outline: 2px solid var(--ds-ring, #0a62b5);
   outline-offset: 2px;
 }
 

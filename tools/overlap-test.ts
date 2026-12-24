@@ -11,6 +11,9 @@ import {
   type OverlapCandidate,
 } from '../src/format/overlap.js';
 
+import { supportFor } from '../src/main/overlap-check.js';
+import { labelHalfBox, toLatin1 } from '../src/format/latin1.js';
+
 let passed = 0;
 let failed = 0;
 const check = (label: string, ok: boolean, detail = ''): void => {
@@ -134,6 +137,24 @@ console.log('\nmoving beside\n');
   const clipping = box(-1, 100, 2, 2);
   const slid = besidePosition(clipping, [huge]);
   check('while one clipping its edge still slides out', slid?.direction === 'left', JSON.stringify(slid));
+}
+
+console.log('\nwhat a new item rests on\n');
+{
+  const truss = { ...at(1, '12" Box Truss 10 ft', 0, 0, 10, 1), elevation: 18 * F, top: 19 * F };
+  const table = { ...at(2, 'Banquet 6\' × 30"', 0, 10, 6, 2.5), elevation: 0, top: 2.5 * F };
+  const light = supportFor('Martin MAC Aura', box(4, 0, 1, 1), [truss, table]);
+  check('a light over a flown truss hangs from it', light?.how === 'from' && light.height === 18 * F, JSON.stringify(light));
+  check('a light over a truss on the floor does not', supportFor('Martin MAC Aura', box(4, 0, 1, 1), [{ ...truss, elevation: 0 }]) === null);
+  const desk = supportFor('MA Lighting grandMA3 light', box(1, 10, 3, 2), [truss, table]);
+  check('a console over a table sits on it', desk?.how === 'on' && desk.id === 2, JSON.stringify(desk));
+  check('a chair over a table does not', supportFor('Conference Chair', box(1, 10, 2, 2), [table]) === null);
+}
+
+console.log('\ntext the plan can hold\n');
+{
+  check('feet and inch marks survive a save', toLatin1('Banquet 6′ × 30″') === 'Banquet 6\' × 30"', toLatin1('Banquet 6′ × 30″'));
+  check('longer words make a wider box', labelHalfBox('BACK OF HOUSE', -90).halfWidth > labelHalfBox('Text', -90).halfWidth * 2);
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

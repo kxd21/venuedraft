@@ -8,7 +8,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { classify, type ItemView } from '../../inventory/classify.js';
+import { classify, kindForWords, type ItemView } from '../../inventory/classify.js';
 import { formatLength, type UnitSystem } from '../../format/units.js';
 import { UNITS_PER_INCH } from '../../format/constants.js';
 import {
@@ -279,7 +279,7 @@ export function AddPanel({
   const filtered = useMemo(() => {
     const needle = query.trim().toLowerCase();
     const bucket = (category || 'all') as AddCategoryId;
-    return viewItems.filter((item) => {
+    const found = viewItems.filter((item) => {
       if (bucket !== 'all' && itemBucket(item) !== bucket) return false;
       if (!needle) return true;
       return (
@@ -287,6 +287,11 @@ export function AddPanel({
         (item.category ?? '').toLowerCase().replace(/-/g, ' ').includes(needle)
       );
     });
+    if (found.length || !needle) return found;
+    // Crew words no item is named after ("uplight", "mover"): show that kind of gear.
+    const kind = kindForWords(needle);
+    if (!kind) return found;
+    return viewItems.filter((item) => item.category === kind && (bucket === 'all' || itemBucket(item) === bucket));
   }, [viewItems, query, category]);
 
   // Browsing "All" with no search shows the gear in fixed groups (Video, Audio,
