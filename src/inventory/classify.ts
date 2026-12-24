@@ -142,11 +142,11 @@ const MODELS: Array<[RegExp, Category, string]> = [
   [/\bmac\s*(101|301|500|600|700|2000|aura|encore|viper|era|ultra|quantum)\b/i, 'moving-light', 'Martin MAC moving head'],
   [/\bera\s*(150|300|400|600|800)\b/i, 'moving-light', 'Martin ERA moving head'],
   [/\b(mythos|sharpy|maverick|rogue|hydrasync|pointe|spiider|megapointe)\b/i, 'moving-light', 'moving head'],
-  [/\bmoving (head|light|wash|spot)\b/i, 'moving-light', 'moving head'],
+  [/\bmoving (heads?|lights?|wash(es)?|spots?)\b|\bmovers?\b/i, 'moving-light', 'moving head'],
 
   // Conventional and LED wash.
   [/\b(source ?four|source ?4|s4\b|leko|ellipsoidal|lustr)\b/i, 'ellipsoidal', 'Source Four / Leko ellipsoidal'],
-  [/\b(freedom flex|uplight|up-light|par ?can|parcan|par ?64|par ?38|slimpar|colorado|led par)\b/i, 'par-light', 'uplight / PAR'],
+  [/\b(freedom flex|up[- ]?light(er|ing)?s?|(stage|led|front) wash(es)?|wash (light|fixture)s?|par ?can|parcan|par ?64|par ?38|slimpar|colorado|led par)\b/i, 'par-light', 'uplight / PAR'],
   [/\b(colou?r\s*force|studio\s*force|colordash|batten|strip ?light|cyc ?light|border ?light|linear wash)\b/i, 'light-batten', 'linear batten wash'],
   [/\blight(ing)? (tree|stand|tower)\b/i, 'light-tree', 'lighting tree'],
   [/\b(grand ?ma|hog\b|ion\b|eos\b|element\b|lighting (console|control|desk))\b/i, 'lighting-console', 'lighting console'],
@@ -156,7 +156,7 @@ const MODELS: Array<[RegExp, Category, string]> = [
   [/\b(sub ?woofer|subwoofer)\b/i, 'subwoofer', 'subwoofer'],
   [/\bl-?acoustics\b.*\b(kibu|sb\d+|ks\d+)/i, 'subwoofer', 'L-Acoustics subwoofer'],
   [/\bl-?acoustics\b.*\b(kiva|kiet|kara|k2|x8|x12|x15|a10|a15|syva|soka)\b/i, 'speaker', 'L-Acoustics loudspeaker'],
-  [/\b(speaker|loudspeaker|line ?array|monitor wedge|wedge|pa\b)\b/i, 'speaker', 'speaker'],
+  [/\b(speakers?|loudspeakers?|line ?arrays?|monitor wedge|wedges?|pa\b)\b/i, 'speaker', 'speaker'],
   [/\b(mixer|mixing (console|desk)|foh console|audio console)\b/i, 'mixer', 'mixing console'],
   [/\b(yamaha\s*)?(ql|cl)\s?[135]\b(?!.*\bcase\b)/i, 'mixer', 'Yamaha QL/CL mixing console'],
 
@@ -166,8 +166,10 @@ const MODELS: Array<[RegExp, Category, string]> = [
   [/\bcamera\b/i, 'camera', 'camera'],
   [/\bursa\b(?!.*\b(case|plate|cable|supply|viewfinder|hood)\b)/i, 'camera', 'Blackmagic URSA camera'],
   [/\b(pxw-?\w+|xdcam|camcorder)\b/i, 'camera', 'camcorder'],
+  // The screens at the stage edge that the presenters read.
+  [/\b(dsm|csm)s?\b/i, 'flat-panel', 'downstage monitor'],
   [/\bchief stand\b/i, 'flat-panel', 'display on a stand'],
-  [/\b(plasma|lcd|led|oled|qled)?\s*\b(tv|television|flat ?panel|display|monitor)\b/i, 'flat-panel', 'flat panel display'],
+  [/\b(plasma|lcd|led|oled|qled)?\s*\b(tvs?|televisions?|flat ?panels?|displays?|monitors?)\b/i, 'flat-panel', 'flat panel display'],
 
   // Structure and staging.
   // A truss or pipe "tree" is a lighting tree built from truss or Schedule 40 pipe.

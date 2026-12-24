@@ -1663,6 +1663,7 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
     request.tableWidth && request.tableWidth > 0 ? request.tableWidth : tableFootprint.width;
   plan.tableDepth =
     request.tableDepth && request.tableDepth > 0 ? request.tableDepth : tableFootprint.depth;
+  plan.blockTables = Boolean(request.tableName?.trim());
   if (request.seatSpacing && request.seatSpacing > 0) plan.seatSpacing = request.seatSpacing;
   if (request.rowSpacing && request.rowSpacing > 0) plan.rowSpacing = request.rowSpacing;
   if (request.front != null) plan.clearances.front = Math.max(0, request.front);
@@ -2381,9 +2382,9 @@ const SCREEN_LIKE = /screen|fast\s*fold|e-?z\s*fold|projection|led\s*wall|monito
  * throw dimension between them, as one undo step.
  *
  * The screen is the selected item when it looks like a screen; otherwise a
- * screen of the calculated width goes at the head of the room. Facing follows
- * the av module's convention: an unrotated item faces down the page (+y), so
- * the projector sits that way, turned to match the screen. `placeProjector`
+ * screen of the calculated width goes at the head of the room. The projector's
+ * lens faces the screen: like all library gear, an unrotated one looks up the
+ * page, so one below its screen stays as drawn. `placeProjector`
  * lets the caller use the gear library's real symbol when it has one.
  */
 export function placeProjection(
@@ -2445,8 +2446,8 @@ export function placeProjection(
     x: lens.x + facing.x * (request.body.depth / 2),
     y: lens.y + facing.y * (request.body.depth / 2),
   };
-  // Turn the projector so its depth runs along the throw.
-  const radians = facing.x !== 0 ? Math.PI / 2 : facing.y < 0 ? Math.PI : 0;
+  // Turn the lens to look back at the screen.
+  const radians = facing.x > 0 ? Math.PI / 2 : facing.x < 0 ? -Math.PI / 2 : facing.y > 0 ? Math.PI : 0;
 
   const index = indexDocument(doc);
   const projector = placeProjector

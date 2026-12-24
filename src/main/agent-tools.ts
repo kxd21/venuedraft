@@ -16,7 +16,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import { UNITS_PER_FOOT, type RVNode } from '../format/rv.js';
-import type { LedWingRequest } from '../format/led.js';
+import { HD_PANEL, PANEL_TYPES, panelsForPixels, parsePixels, type LedWingRequest } from '../format/led.js';
 import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
@@ -53,6 +53,7 @@ import { AI_FEATURES } from '../agent/coverage.js';
 import { floorMembership, placedItems, planCeiling } from './plan-model.js';
 import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
+import { kindForWords } from '../inventory/model.js';
 import { kindOf, ratingFor, spaceWarnings, spatialCheck, weightOf, type SpatialItem } from '../format/load-check.js';
 import { worldAabb } from './overlap-check.js';
 import { suggestKit, type KitCandidate } from '../format/kit-fit.js';
@@ -261,7 +262,7 @@ function drawnBoxes(session: Session): Map<number, Box> {
   if (cached) return cached;
   const boxes = new Map<number, Box>();
   for (const p of session.scene.primitives) {
-    if (p.type === 'text' || p.type === 'dimension') continue;
+    if (p.type === 'text') continue;
     let box = boxes.get(p.selectId);
     for (let i = 0; i + 1 < p.pts.length; i += 2) {
       const x = p.pts[i]!;
@@ -357,7 +358,11 @@ function describeChanges(
   }
   const frame = frameOf(session);
   describing = session;
+  // Only what is on the plan: a new kind of item also stores its symbol, and
+  // that is not a second object sitting in the middle of the room.
+  const onPlan = new Set(session.scene.primitives.map((p) => p.selectId));
   const fresh = (created ?? [])
+    .filter((id) => onPlan.has(id))
     .map((id) => session.index.byId.get(id))
     .filter((node): node is RVNode => node != null);
   return {
@@ -2459,13 +2464,19 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'add_led_wall': {
           needPlan();
-          requireNumbers(args, ['xFt', 'yFt', 'columns', 'rows']);
-          if (typeof args.panel !== 'string' || !args.panel.trim()) throw new Error('panel is required');
+          requireNumbers(args, ['xFt', 'yFt']);
+          const picture = typeof args.pixels === 'string' ? parsePixels(args.pixels) : null;
+          if (args.pixels != null && !picture) throw new Error('pixels must look like "1920x1080"');
+          if (!picture) requireNumbers(args, ['columns', 'rows']);
+          const panel = typeof args.panel === 'string' && args.panel.trim() ? args.panel.trim() : picture ? HD_PANEL : '';
+          if (!panel) throw new Error('panel is required');
+          const counts = picture ? panelsForPixels(panel, picture.wide, picture.high) : { columns: Number(args.columns), rows: Number(args.rows) };
+          if (!counts) throw new Error(`no panel called ${panel}; panels are ${PANEL_TYPES.map((p) => p.id).join(', ')}`);
           const point = at(args.xFt, args.yFt);
           const reply = (await call('plan:led-wall', point.x, point.y, {
-            panel: args.panel.trim(),
-            columns: Math.max(1, Math.floor(Number(args.columns))),
-            rows: Math.max(1, Math.floor(Number(args.rows))),
+            panel,
+            columns: Math.max(1, Math.floor(counts.columns)),
+            rows: Math.max(1, Math.floor(counts.rows)),
             name: typeof args.name === 'string' ? args.name : undefined,
             rotationDeg: finite(args.rotationDeg) ? args.rotationDeg : undefined,
             curveDeg: finite(args.curveDeg) ? Math.max(-180, Math.min(180, args.curveDeg)) : undefined,
@@ -2963,9 +2974,14 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
                 .sort((a, b) => b.score - a.score || a.item.name.length - b.item.name.length)
             : all.map((item) => ({ item, score: 1 }));
           const best = ranked[0]?.score ?? 0;
-          const items = ranked
+          // "uplight", "DSM" or "line array" is in no item's name: answer with
+          // that kind of gear, not with nothing or with a buffet line.
+          const kind = best < wanted.length ? kindForWords(query) : null;
+          const ofKind = kind ? all.filter((item) => item.category === kind) : [];
+          const partial = kind ? ranked.filter((r) => r.item.category === kind) : ranked;
+          const items = [...partial, ...ofKind.filter((item) => !partial.some((r) => r.item === item)).map((item) => ({ item, score: wanted.length }))]
             // Everything that matched every word; failing that, the closest partial matches.
-            .filter((r) => r.score >= Math.min(best, wanted.length))
+            .filter((r) => kind || r.score >= Math.min(best, wanted.length))
             .slice(0, limit)
             .map(({ item }) => ({
               id: item.id,
@@ -2984,7 +3000,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               exact: best >= wanted.length,
               libraryTotal: state?.total,
               items,
-              note: items.length ? undefined : 'nothing matched; try one word, e.g. "round", "door", "riser", "truss"',
+              note: items.length ? (kind ? `nothing is named "${query}"; these are the library's ${CATEGORY_LABELS[kind].toLowerCase()}` : undefined) : 'nothing matched; try one word, e.g. "round", "door", "riser", "truss"',
             },
           };
         }

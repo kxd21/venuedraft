@@ -167,6 +167,8 @@ export interface SeatingPlan {
   /** Actual selected table footprint. Used for capacity and collision checks. */
   tableWidth?: number;
   tableDepth?: number;
+  /** Conference, U and hollow square: draw the tables the seats sit at. */
+  blockTables?: boolean;
   clearances: Clearances;
   /** Offset alternate rows by half a seat, so nobody sits behind a head. */
   stagger: boolean;
@@ -444,9 +446,18 @@ function reach(room: RoomModel, focus: Point): number {
   return corners.reduce((max, c) => Math.max(max, Math.hypot(c.x - focus.x, c.y - focus.y)), 0);
 }
 
-/** Rotation that turns a chair — drawn facing up the page — toward the focus. */
+/**
+ * Rotation that turns a chair, drawn facing up the page (+y), along a heading.
+ * A quarter turn BACK from the heading's angle: plan turns run counterclockwise
+ * and the drawing already points at 90°. Adding it instead sat every chair with
+ * its back to the stage.
+ */
+function headingTurn(dx: number, dy: number): number {
+  return Math.atan2(dy, dx) - Math.PI / 2;
+}
+
 function facing(from: Point, focus: Point): number {
-  return Math.atan2(focus.y - from.y, focus.x - from.x) + Math.PI / 2;
+  return headingTurn(focus.x - from.x, focus.y - from.y);
 }
 
 interface Accumulator {
@@ -582,6 +593,9 @@ function solveRows(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number
 
   const sections: Section[] = sectionsFor(plan);
   const half = plan.clearances.centreAisle / 2;
+  // Chairs in a turned bank sit shoulder to shoulder: compare the chairs, not
+  // the upright boxes round them, or every other one is thrown out.
+  acc.exactOutlines = true;
 
   let rows = 0;
 
@@ -598,6 +612,9 @@ function solveRows(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number
       // the centre block rather than fanning apart at the back.
       const back = { x: -(forward.x * cos - forward.y * sin), y: -(forward.x * sin + forward.y * cos) };
       const across = { x: -back.y, y: back.x };
+      // Ganged chairs share one heading, square to their row. Turning each one
+      // at the stage made them too wide for the row and left gaps.
+      const rotation = headingTurn(-back.x, -back.y);
 
       const limit = section.width ? Math.ceil(section.width / 2) : perSide;
       const offset = plan.stagger && row % 2 === 1 ? plan.seatSpacing / 2 : 0;
@@ -617,7 +634,7 @@ function solveRows(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number
         push(acc, plan, room, {
           x: at.x,
           y: at.y,
-          rotation: facing(at, plan.focus),
+          rotation,
           row,
           seat: i + limit,
           section: s,
@@ -639,6 +656,8 @@ function solveCurvedRows(plan: SeatingPlan, room: RoomModel, acc: Accumulator): 
   const heading = Math.atan2(-forward.y, -forward.x);
   const span = reach(room, plan.focus);
   const maxRows = Math.max(1, Math.ceil(span / plan.rowSpacing) + 2);
+  // As in straight rows: neighbors turn a little, so compare the chairs.
+  acc.exactOutlines = true;
   let rows = 0;
 
   for (let row = 0; row < maxRows && !acc.full; row++) {
@@ -743,7 +762,7 @@ function solveRounds(plan: SeatingPlan, room: RoomModel, acc: Accumulator): numb
             at,
             plan.chairWidth ?? 0,
             plan.chairDepth ?? 0,
-            Math.atan2(y - at.y, x - at.x) + Math.PI / 2,
+            headingTurn(x - at.x, y - at.y),
             room,
             plan.reserved,
           )
@@ -754,7 +773,7 @@ function solveRounds(plan: SeatingPlan, room: RoomModel, acc: Accumulator): numb
         chairs.push({
           x: at.x,
           y: at.y,
-          rotation: Math.atan2(y - at.y, x - at.x) + Math.PI / 2,
+          rotation: headingTurn(x - at.x, y - at.y),
           row,
           seat: i,
           section: 0,
@@ -826,6 +845,25 @@ function solvePerimeterBlock(plan: SeatingPlan, room: RoomModel, acc: Accumulato
     const dy = edge.to.y - edge.from.y;
     const length = Math.hypot(dx, dy);
     const count = Math.floor(length / plan.seatSpacing);
+
+    if (plan.blockTables && plan.style !== 'perimeter') {
+      // Tables just inside the chairs; the sides stop short of the end runs.
+      const deep = Math.min(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 30 * UNITS_PER_INCH);
+      const inside = ((plan.chairDepth ?? 18 * UNITS_PER_INCH) + deep) / 2 - 18 * UNITS_PER_INCH;
+      const trim = edge.outward.x !== 0 ? inside + deep / 2 : 0;
+      const ux = dx / length;
+      const uy = dy / length;
+      const inX = -edge.outward.x * inside;
+      const inY = -edge.outward.y * inside;
+      tableRun(
+        acc,
+        plan,
+        { x: edge.from.x + ux * trim + inX, y: edge.from.y + uy * trim + inY },
+        { x: edge.to.x - ux * trim + inX, y: edge.to.y - uy * trim + inY },
+        count,
+        false,
+      );
+    }
     if (count < 1) continue;
 
     for (let i = 0; i < count && !acc.full; i++) {
@@ -843,7 +881,7 @@ function solvePerimeterBlock(plan: SeatingPlan, room: RoomModel, acc: Accumulato
         rotation:
           plan.style === 'perimeter'
             ? facing(at, inward)
-            : Math.atan2(-edge.outward.y, -edge.outward.x) + Math.PI / 2,
+            : headingTurn(-edge.outward.x, -edge.outward.y),
         row: 0,
         seat: seat++,
         section: 0,
@@ -954,6 +992,65 @@ function sectionsFor(plan: SeatingPlan): Section[] {
 }
 
 /**
+ * Tables butted end to end along a line, centered on it: as many of the picked
+ * table as the line holds. `turn` lays the table's long side along the line.
+ */
+function tableRun(acc: Accumulator, plan: SeatingPlan, from: Point, to: Point, seats: number, atLeastOne: boolean): void {
+  const span = Math.hypot(to.x - from.x, to.y - from.y);
+  const long = Math.max(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 0);
+  const deep = Math.min(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 18 * UNITS_PER_INCH);
+  const count = Math.max(atLeastOne ? 1 : 0, Math.floor(span / long + 0.05));
+  if (!count || span <= 0) return;
+  const ux = (to.x - from.x) / span;
+  const uy = (to.y - from.y) / span;
+  const drawnUpright = (plan.tableDepth ?? 0) > (plan.tableWidth ?? 6 * FT);
+  for (let i = 0; i < count; i++) {
+    const along = span / 2 + (i - (count - 1) / 2) * long;
+    acc.tables.push({
+      index: acc.tables.length,
+      x: from.x + ux * along,
+      y: from.y + uy * along,
+      rotation: Math.atan2(uy, ux) + (drawnUpright ? Math.PI / 2 : 0),
+      seats: Math.floor(seats / count) + (i < seats % count ? 1 : 0),
+      width: drawnUpright ? deep : long,
+      length: drawnUpright ? long : deep,
+    });
+  }
+}
+
+/** Classroom tables: a run in front of each stretch of chairs between aisles. */
+function classroomTables(plan: SeatingPlan, acc: Accumulator): void {
+  const deep = Math.min(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 18 * UNITS_PER_INCH);
+  const standoff = ((plan.chairDepth ?? 18 * UNITS_PER_INCH) + deep) / 2;
+  let run: SeatPosition[] = [];
+  const close = () => {
+    const first = run[0];
+    const last = run[run.length - 1];
+    if (!first || !last) return;
+    // The way the chairs look, and along the row.
+    const ahead = { x: -Math.sin(first.rotation), y: Math.cos(first.rotation) };
+    const along = { x: ahead.y, y: -ahead.x };
+    const sign = (last.x - first.x) * along.x + (last.y - first.y) * along.y < 0 ? -1 : 1;
+    const half = (sign * plan.seatSpacing) / 2;
+    tableRun(
+      acc,
+      plan,
+      { x: first.x + ahead.x * standoff - along.x * half, y: first.y + ahead.y * standoff - along.y * half },
+      { x: last.x + ahead.x * standoff + along.x * half, y: last.y + ahead.y * standoff + along.y * half },
+      run.length,
+      true,
+    );
+    run = [];
+  };
+  for (const seat of acc.seats) {
+    const last = run[run.length - 1];
+    if (last && (last.row !== seat.row || last.section !== seat.section || Math.hypot(seat.x - last.x, seat.y - last.y) > plan.seatSpacing * 1.5)) close();
+    run.push(seat);
+  }
+  close();
+}
+
+/**
  * Works out where every seat goes.
  *
  * Pure: the same plan and room always give the same answer, which is what makes
@@ -1014,36 +1111,6 @@ export function solveSeating(plan: SeatingPlan, room: RoomModel): SeatingSolutio
       break;
   }
 
-  if (plan.style === 'schoolroom') {
-    // A long table in front of each row of chairs, spanning the seats in it.
-    const byRow = new Map<number, SeatPosition[]>();
-    for (const seat of acc.seats) {
-      const list = byRow.get(seat.row);
-      if (list) list.push(seat);
-      else byRow.set(seat.row, [seat]);
-    }
-    let index = 0;
-    for (const [row, seats] of [...byRow].sort((a, b) => a[0] - b[0])) {
-      const first = seats[0];
-      const last = seats[seats.length - 1];
-      const width = Math.hypot(last.x - first.x, last.y - first.y) + plan.seatSpacing;
-      const mid = { x: (first.x + last.x) / 2, y: (first.y + last.y) / 2 };
-      // The table sits between the chairs and the stage.
-      const toward = facing(mid, plan.focus) - Math.PI / 2;
-      const standoff = ((plan.chairDepth ?? 18 * UNITS_PER_INCH) + (plan.tableDepth ?? 18 * UNITS_PER_INCH)) / 2;
-      acc.tables.push({
-        index: index++,
-        x: mid.x + Math.cos(toward) * standoff,
-        y: mid.y + Math.sin(toward) * standoff,
-        rotation: first.rotation,
-        seats: seats.length,
-        length: width,
-        width: 18 * UNITS_PER_INCH,
-      });
-      void row;
-    }
-  }
-
   // Side and rear clearances come off whatever the block turned out to be.
   if (plan.style === 'theatre' || plan.style === 'chevron' || plan.style === 'schoolroom') {
     trimAisles(plan, acc);
@@ -1069,6 +1136,9 @@ export function solveSeating(plan: SeatingPlan, room: RoomModel): SeatingSolutio
     }
     acc.notes.push(`Stopped at ${cap} seats.`);
   }
+
+  // After the trimming, so no table is left in front of seats that were cut.
+  if (plan.style === 'schoolroom') classroomTables(plan, acc);
 
   if (acc.dropped > 0) {
     acc.notes.push(

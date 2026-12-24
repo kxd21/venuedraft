@@ -733,7 +733,7 @@ export function searchInventory(
   category: Category | null = null,
 ): InventoryItem[] {
   const q = normaliseName(query);
-  return inventory.items
+  const found = inventory.items
     .filter((item) => {
       if (department && (item.department ?? 'Unfiled') !== department) return false;
       if (category && (item.category ?? 'not-drawn') !== category) return false;
@@ -759,6 +759,17 @@ export function searchInventory(
         a.name.localeCompare(b.name)
       );
     });
+  if (found.length || !q || category) return found;
+  // Crew words no item is named after ("uplight", "DSM", "mover"): show the
+  // kind of gear they mean instead of an empty list.
+  const kind = kindForWords(query);
+  return kind ? searchInventory(inventory, '', department, kind) : found;
+}
+
+/** The kind of gear a crew word means, or null when it names none. */
+export function kindForWords(query: string): Category | null {
+  const kind = classify(query).category;
+  return kind === 'not-drawn' ? null : kind;
 }
 
 /** Parses a CSV export back into items, for bulk loading from a spreadsheet. */

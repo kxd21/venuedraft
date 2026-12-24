@@ -7872,15 +7872,22 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           symbolCache.set(choice.symbolPath, source);
         }
         const lookFor = choice.symbolName;
+        // The drawing is borrowed; the item keeps the name it was asked for,
+        // which carries its height ("Velour Drape 16'H") and the pull sheet row.
+        const named = <T extends EditRunResult>(s: Session, placed: T): T => {
+          const node = placed.ok && placed.created?.length ? indexDocument(s.loaded.document).byId.get(placed.created[0]!) : undefined;
+          if (node) renameNode(s.loaded.document, node, desc);
+          return placed;
+        };
         if (isLibrary(source)) {
           const built = guarded((s) =>
-            placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY),
+            named(s, placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY)),
           );
           if (built.ok) return alignIfDoor({ ...built, method: built.method ?? 'library' });
           if (built.overlaps) return built;
         }
         const imported = guarded((s) =>
-          importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY),
+          named(s, importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY)),
         );
         if (imported.ok) return alignIfDoor({ ...imported, method: imported.method ?? 'symbol' });
         if (imported.overlaps) return imported;

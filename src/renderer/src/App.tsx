@@ -30,6 +30,7 @@ import {
   type DragEvent as ReactDragEvent,
   type ReactNode,
 } from 'react';
+import { flushSync } from 'react-dom';
 import { CursorReadout, createCursorStore } from './CursorReadout.js';
 import { graphicsChipName, graphicsQuality, graphicsSnapshot, isGraphicsSetting, setGraphicsSetting, subscribeGraphics } from './graphics-quality.js';
 import { createPortal } from 'react-dom';
@@ -9351,13 +9352,17 @@ export function App() {
   useEffect(() => {
     return api.onAgentDoc(({ doc: next, opened }) => {
       if (!next) return;
-      if (opened) {
-        adopt(next as Doc);
-        return;
-      }
-      setDoc(next as Doc);
-      setSelectedIds([]);
-      setSelection(null);
+      // On screen before the assistant's next call: a picture asked for right
+      // after an edit showed the plan as it was before it.
+      flushSync(() => {
+        if (opened) {
+          adopt(next as Doc);
+          return;
+        }
+        setDoc(next as Doc);
+        setSelectedIds([]);
+        setSelection(null);
+      });
     });
   }, [adopt]);
 

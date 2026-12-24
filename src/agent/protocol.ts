@@ -1492,15 +1492,18 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'wings that stand IN FRONT of this wall\'s edges, overlapping them (overlapFt, default 1) with a walk-on gap behind ' +
       '(walkGapFt, default 3) so people can walk onto the stage; never butt LED walls side by side. ' +
       'elevationFt raises its bottom (2 to stand on a 24in stage). panel is p2.3-500, p2.6-500, p2.6-500x1000, ' +
-      'p3.9-500, p3.9-500x1000, p4.8-500x1000 or p6-500x1000 (or just the pitch, e.g. "2.6mm").',
+      'p3.9-500, p3.9-500x1000, p4.8-500x1000, p6-500x1000, p1.9-16x9 or p2.5-16x9 (or just the pitch, e.g. "2.6mm"). ' +
+      'A wall asked for by its picture ("a 1920 by 1080 LED wall"): give pixels "1920x1080" instead of columns and rows, ' +
+      'and leave panel out for an exact fit (8 × 8 of the 2.5mm 16:9 panel, 15.7 × 8.9 ft).',
     inputSchema: {
       type: 'object',
       properties: {
         xFt: num('Center of the wall (the middle of the line between its two ends)'),
         yFt: num('Center of the wall'),
-        panel: { type: 'string' },
-        columns: { type: 'number' },
-        rows: { type: 'number' },
+        panel: str('Panel type (default p2.5-16x9 with pixels)'),
+        columns: num('Panels across'),
+        rows: num('Panels down'),
+        pixels: str('Picture size instead of columns and rows, e.g. "1920x1080"'),
         name: str('Label for the wall, e.g. "Center LED Wall"'),
         rotationDeg: num('Clockwise turn (optional)'),
         curveDeg: num('Bend end to end in degrees, one continuous piece (optional)'),
@@ -1519,7 +1522,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
       },
-      required: ['xFt', 'yFt', 'panel', 'columns', 'rows'],
+      required: ['xFt', 'yFt'],
     },
   },
   {

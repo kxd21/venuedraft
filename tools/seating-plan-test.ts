@@ -134,13 +134,29 @@ console.log('\nseats face the stage\n');
   // Every seat's rotation must point at the focus, allowing for the quarter
   // turn a chair outline carries.
   const worst = solution.seats.reduce((max, s) => {
-    const wanted = Math.atan2(stage.y - s.y, stage.x - s.x) + Math.PI / 2;
+    const wanted = Math.atan2(stage.y - s.y, stage.x - s.x) - Math.PI / 2;
     let error = s.rotation - wanted;
     while (error > Math.PI) error -= 2 * Math.PI;
     while (error < -Math.PI) error += 2 * Math.PI;
     return Math.max(max, Math.abs(error));
   }, 0);
   check('every seat faces the stage exactly', worst < 1e-9, `${worst}`);
+
+  // The direction itself, not the formula: a chair drawn looking up (+y),
+  // turned counterclockwise, must look at the stage in every style.
+  for (const style of ['theatre', 'theatre-curved', 'chevron', 'schoolroom'] as const) {
+    const seats = solveSeating(createSeatingPlan(style, stage), room).seats;
+    const toward = seats.filter((s) => -Math.sin(s.rotation) * (stage.x - s.x) + Math.cos(s.rotation) * (stage.y - s.y) > 0).length;
+    check(`${style} chairs look at the stage, not away`, seats.length > 0 && toward === seats.length, `${toward} of ${seats.length}`);
+  }
+  // Chairs in a straight row share one heading and sit at one even pitch.
+  {
+    const aimed = { ...createSeatingPlan('theatre', stage), chairWidth: 180, chairDepth: 200, stagger: false };
+    const row = solveSeating(aimed, room).seats.filter((s) => s.row === 3 && s.section === 0).sort((a, b) => a.x - b.x || a.y - b.y);
+    const gaps = row.slice(1).map((s, i) => Math.hypot(s.x - row[i]!.x, s.y - row[i]!.y));
+    check('a straight row is one heading', row.length > 4 && row.every((s) => Math.abs(s.rotation - row[0]!.rotation) < 1e-9));
+    check('with no chair missing from it', gaps.filter((g) => g > aimed.seatSpacing * 1.01).length <= 1, gaps.map(Math.round).join(','));
+  }
 
   // Rows must be evenly spaced from the stage.
   const radii = [0, 1, 2].map((row) => {
@@ -249,7 +265,7 @@ console.log('\nrounds\n');
   const table = banquet.tables[0];
   const chairs = banquet.seats.filter((s) => s.table === table.index);
   const worst = chairs.reduce((max, c) => {
-    const wanted = Math.atan2(table.y - c.y, table.x - c.x) + Math.PI / 2;
+    const wanted = Math.atan2(table.y - c.y, table.x - c.x) - Math.PI / 2;
     let error = c.rotation - wanted;
     while (error > Math.PI) error -= 2 * Math.PI;
     while (error < -Math.PI) error += 2 * Math.PI;
@@ -388,7 +404,10 @@ console.log('\nschoolroom, conference and perimeter\n');
 {
   const room = hall();
   const school = solveSeating(createSeatingPlan('schoolroom', stage), room);
-  check('schoolroom pairs a table with each row', school.tables.length === school.rowCount, `${school.tables.length} vs ${school.rowCount}`);
+  check('schoolroom runs tables along each row', school.tables.length > school.rowCount, `${school.tables.length} for ${school.rowCount} rows`);
+  check('and every classroom chair has a table place', school.tables.reduce((n, t) => n + t.seats, 0) === school.seats.length);
+  const cappedSchool = solveSeating({ ...createSeatingPlan('schoolroom', stage), maxSeats: 20 }, room);
+  check('no classroom table stands without chairs', cappedSchool.tables.every((t) => t.seats > 0) && cappedSchool.tables.reduce((n, t) => n + t.seats, 0) === 20);
   check('the tables span their rows', school.tables.every((t) => (t.length ?? 0) > 0));
 
   const u = solveSeating(createSeatingPlan('u-shape', stage), room);
