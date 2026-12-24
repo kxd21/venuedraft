@@ -690,6 +690,14 @@ for (const deg of [40, 90, 180]) {
   const plasma = id;
   deck('Plasma - 50" on Stand', 60 * FT, 20 * FT, 4 * FT, 2 * FT);
   turns[plasma] = Math.PI;
+  // A distro has no target: its outlets face where the drawing and its turn put them.
+  const distro = [0, Math.PI / 2, Math.PI].map((turn, i) => {
+    const at = id;
+    const side = i === 1;
+    deck('400A Power Distribution', (100 + 5 * i) * FT, 70 * FT, (side ? 26 : 24) * IN, (side ? 24 : 26) * IN);
+    turns[at] = turn;
+    return { at, front: turn + Math.PI / 2 };
+  });
   const scene: Scene = {
     primitives: prims,
     extent: { minX: 0, minY: 0, maxX: 120 * FT, maxY: 80 * FT },
@@ -715,6 +723,10 @@ for (const deg of [40, 90, 180]) {
   assert.ok(near(byId.get(plainCamera)!.facing, -Math.PI / 2) && byId.get(plainCamera)!.guessedBack, 'an unturned camera is guessed round to the stage');
   assert.ok(near(byId.get(par)!.facing, (120 * Math.PI) / 180), 'a round light keeps the turn it was given');
   assert.ok(near(byId.get(upstageSpeaker)!.facing, Math.PI / 2) && !byId.get(upstageSpeaker)!.guessedBack, 'a speaker already drawn facing the audience is not');
+  for (const { at, front } of distro) {
+    const it = byId.get(at)!;
+    assert.ok(near(it.facing, front) && Math.abs(it.w - 24 * IN) < 1e-6, `a distro's outlets face ${((front * 180) / Math.PI).toFixed(0)} (got ${((it.facing * 180) / Math.PI).toFixed(0)})`);
+  }
   assert.ok(near(byId.get(plasma)!.facing, Math.PI / 2), 'a Room Viewer plasma turned round faces the audience');
   assert.ok(near(byId.get(turnedSpeaker)!.facing, Math.PI), `a speaker turned 90 degrees stays turned (got ${(byId.get(turnedSpeaker)!.facing * 180 / Math.PI).toFixed(0)}, unturned ${(audienceWay * 180 / Math.PI).toFixed(0)})`);
   assert.ok(!byId.get(mirrored)!.turnFromPlan, 'a turn that disagrees with the outline is not trusted');

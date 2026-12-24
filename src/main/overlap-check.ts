@@ -8,6 +8,7 @@
  */
 
 import { classify, type Category } from '../inventory/classify.js';
+import { showGear } from '../gear/show-gear.js';
 import {
   besidePosition,
   describeOverlap,
@@ -230,6 +231,8 @@ export function supportFor(
 }
 
 function sitsOnTables(name: string): boolean {
+  const shown = showGear(name);
+  if (shown) return shown.desk === true;
   const kind = objectCategory(name);
   if (kind === 'lighting-console' || kind === 'mixer' || kind === 'flat-panel' || kind === 'projector') return true;
   return kind === 'not-drawn' && TABLETOP_WORDS.test(name) && !/\b(table|desk|cart)\b/i.test(name);

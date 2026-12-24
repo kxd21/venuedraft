@@ -539,7 +539,10 @@ export function readRoom(scene: Scene): Room3D {
     // a guess and spun both round). Gear nobody turned still guesses, but only
     // between the drawing's front and back, never its sides.
     const turn = scene.turns?.[s.id];
-    const natural = target && planFront == null && hasDrawnFront(s.kind) && turn != null ? unturnedFront(s.name) : null;
+    // A rack has nothing to aim at, so its drawing alone says where its front
+    // is, turned or not: a power distro's feeders go to the wall they are drawn at.
+    const byDrawing = s.kind === 'rack';
+    const natural = (target || byDrawing) && planFront == null && hasDrawnFront(s.kind) && turn != null ? unturnedFront(s.name) : null;
     let guessedBack = false;
     let fromDrawing = false;
     let gearFront: number | null = null;
@@ -550,7 +553,7 @@ export function readRoom(scene: Scene): Room3D {
       const front = square && Number.isFinite(turn) ? turn! + natural : frontFromTurn(turn, rect.angle, natural);
       const allowed = (a: number) => square || sides.some((o) => angleBetween(o, a) < (10 * Math.PI) / 180);
       if (front != null && allowed(front)) {
-        if (Math.abs(Math.sin(turn! / 2)) > 1e-3) gearFront = front;
+        if (byDrawing || Math.abs(Math.sin(turn! / 2)) > 1e-3) gearFront = front;
         else {
           sides = [front, front + Math.PI];
           fromDrawing = true;

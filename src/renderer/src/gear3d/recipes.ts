@@ -17,6 +17,8 @@ import { COLUMN_SPEAKER, GROUND_STACK, LINE_ARRAY, SCISSOR_LIFT, columnSpeakerSi
 import { FT, IN, Kit } from './kit.js';
 import { modelKind } from '../gear-models.js';
 import { PIPE_BATTEN, isFlownPipe, pipeValanceFt } from '../../../inventory/flown-pipe.js';
+import { showGear } from '../../../gear/show-gear.js';
+import { POWER_DISTRO_400 } from '../../../inventory/power-distro.js';
 import { buildModel } from './models3d.js';
 
 const DEG = Math.PI / 180;
@@ -101,6 +103,8 @@ export function gearKind(name: string): GearKind {
   // A DSM surround or stage fascia is the panel that hides the monitors, not
   // a monitor: drawn as a plain panel in its own colour.
   if (FASCIA.test(name) && !/\bstage\b|\briser\b|\bdeck\b|\bplatform\b/i.test(name)) return 'generic';
+  // Show gear faces where it is drawn, like a rack; a forklift is no truss lift.
+  if (showGear(name)) return 'rack';
   if (CONFIDENCE.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
@@ -109,7 +113,7 @@ export function gearKind(name: string): GearKind {
   if (LINE_ARRAY.test(name) || COLUMN_SPEAKER.test(name)) return 'speaker';
   if (STAGE_BOX.test(name)) return 'stage-box';
   if (MIC_STAND.test(name)) return 'mic-stand';
-  if (RACK.test(name) || SWITCHER.test(name)) return 'rack';
+  if (RACK.test(name) || SWITCHER.test(name) || POWER_DISTRO_400.test(name)) return 'rack';
   // Named models the classifier misses (ERA 800, Color Force, QL5, URSA).
   const model = modelKind(name);
   if (model) return model;

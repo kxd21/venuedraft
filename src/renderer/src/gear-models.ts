@@ -13,6 +13,7 @@
  */
 
 import type { Category } from '../../inventory/classify.js';
+import { POWER_DISTRO_400 } from '../../inventory/power-distro.js';
 
 export type ModelLook =
   /** Moving head with a long profile/spot head: framing module, zoom tube, front lens. */
@@ -32,7 +33,9 @@ export type ModelLook =
   /** Broadcast camera on a fluid head: box lens, studio viewfinder, pan bars. */
   | 'camera-broadcast'
   /** Robotic PTZ camera: base, turning yoke and a round-nosed head on a stand. */
-  | 'camera-ptz';
+  | 'camera-ptz'
+  /** Rolling power distro: breakers and outlets on the front, cam-lock feeders on the back. */
+  | 'power-distro';
 
 export interface GearModel {
   id: string;
@@ -160,6 +163,21 @@ export const GEAR_MODELS: GearModel[] = [
     d: 7.5,
     h: 8,
     source: 'typical PTZ size, no single model',
+  },
+  {
+    // A shop's "400A Power Distro" names no maker, so this is a typical
+    // rolling 400A three-phase rack: cam-lock in and through, 16 six-circuit
+    // multipins (120V and 208V), 6 L21-30, 6 duplex Edison, 60 branch breakers.
+    // The classifier has no power kind; the kind stays 'not-drawn' and
+    // gearKind() files it with racks.
+    id: 'power-distro-400a',
+    match: POWER_DISTRO_400,
+    kind: 'not-drawn',
+    look: 'power-distro',
+    w: 24,
+    d: 26,
+    h: 39.5,
+    source: 'https://filmandvideolighting.com/lex-presidential-rolling-powerrack-400-amp-with-48-120vac-circuits.html',
   },
 ];
 

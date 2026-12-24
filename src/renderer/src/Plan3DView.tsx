@@ -38,7 +38,7 @@ import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d
 import { ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
-import { buildGear, drapeFabric, drapeScreen, drapeSection, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
+import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize } from './gear3d/recipes.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { SEAT_START, SeatView, type SeatState } from './seat-view.js';
 import { SeatViewHud } from './SeatViewHud.js';
@@ -1158,13 +1158,21 @@ function addCables(
 /** Half the beam angle of a drawn beam: a 25° spot, a typical mid-zoom. */
 const BEAM_HALF = (12.5 * Math.PI) / 180;
 
+/**
+ * How strong each beam is drawn. Beams add up where they cross, so a full rig
+ * shares one glow: at full strength it whited out the chairs, tables and LED
+ * wall it was lighting.
+ */
+function beamOpacity(lights: number): number {
+  return Math.min(0.13, 0.2 / Math.max(1, lights));
+}
+
 /** A soft cone from each aimed light to its target, so the focus reads at a glance. */
 function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number; z: number }> | undefined): void {
   if (!aims?.size) return;
   const mat = new THREE.MeshBasicMaterial({
     color: '#fff1c2',
     transparent: true,
-    opacity: 0.13,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
@@ -1191,6 +1199,7 @@ function addBeams(built: Built, aims: ReadonlyMap<number, { x: number; y: number
     group.add(cone);
     disposables.push(geo);
   }
+  mat.opacity = beamOpacity(group.children.length);
   built.scene.add(group);
   const dispose = built.dispose;
   built.dispose = () => {
@@ -1265,9 +1274,10 @@ export function Plan3DView(props: Props) {
   const liftsFrom = (elevations: ReadonlyMap<number, number> | undefined): Map<number, number> =>
     new Map([...(elevations ?? [])].map(([id, e]) => [id, e + floorBaseOf(id)] as const));
   const lifts = useRef<Map<number, number>>(liftsFrom(props.elevations));
-  // Heights set on flown pipes: the room is rebuilt when one changes, so the
-  // lights under a pipe follow it up or down.
-  const pipeLiftKey = useMemo(() => {
+  // Heights that change what is built, not just where it sits: the lights under
+  // a flown pipe follow it, and a console on a table loses its own stand. The
+  // room is rebuilt when one changes.
+  const liftBuildKey = useMemo(() => {
     const els = props.elevations;
     if (!els?.size) return '';
     const out: string[] = [];
@@ -1276,7 +1286,9 @@ export function Plan3DView(props: Props) {
       if (seen.has(p.selectId)) continue;
       seen.add(p.selectId);
       const e = els.get(p.selectId);
-      if (e != null && p.owner && isFlownPipe(p.owner)) out.push(`${p.selectId}:${e}`);
+      if (e == null || !p.owner) continue;
+      if (isFlownPipe(p.owner)) out.push(`${p.selectId}:${e}`);
+      else if (restsOnTable(gearKind(p.owner), e)) out.push(`${p.selectId}:table`);
     }
     return out.join(',');
   }, [planScene, props.elevations]);
@@ -2028,7 +2040,7 @@ export function Plan3DView(props: Props) {
     }
     if (pendingFocus.current && st.frameIds(pendingFocus.current)) pendingFocus.current = null;
     st.request();
-  }, [planScene, ceiling, paper, hiddenIds, props.aims, props.cableRises, glEpoch, stacked, graphicsSetting3d, pipeLiftKey]);
+  }, [planScene, ceiling, paper, hiddenIds, props.aims, props.cableRises, glEpoch, stacked, graphicsSetting3d, liftBuildKey]);
 
   // Layers list / select_objects zoom: glide to the items (after the room is built).
   useEffect(() => {

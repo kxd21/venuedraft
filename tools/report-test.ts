@@ -159,6 +159,8 @@ console.log('\nlayers\n');
   check('a leko goes on lighting', suggestLayer('Leko Light') === 'lighting');
   check('a deck goes on staging', suggestLayer("4' x 8' Stage Deck") === 'staging');
   check('drape goes on drape', suggestLayer('Pipe and Drape') === 'drape');
+  check('FOH drape goes on drape, not audio', ["FOH Drape", "Tech Drape 4'H x 5'W (FOH)"].every((n) => suggestLayer(n) === 'drape'));
+  check('an FOH console stays on audio', suggestLayer('FOH Console') === 'audio');
   check('a chair goes on seating', suggestLayer('Banquet Chair') === 'seating');
   check('a speaker goes on audio', suggestLayer('Line Array Speaker') === 'audio');
   check('something unrecognised still lands somewhere', !!suggestLayer('Widget 7'));
