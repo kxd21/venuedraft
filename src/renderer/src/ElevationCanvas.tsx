@@ -19,6 +19,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
+import { createPortal } from 'react-dom';
+import { IconFit, IconMinus, IconPlus } from './icons.js';
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, estimatedCeiling, frontOnRight, hasElevationFront, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
 import { displayStand } from '../../format/display-stand.js';
@@ -93,6 +95,12 @@ interface Props {
   floors?: FloorsInfo;
   /** Frame these items each time `n` changes (Layers list, select_objects zoom). */
   focusRequest?: { ids: number[]; n: number };
+  /** Bumped to show the whole room again. */
+  fitToken?: number;
+  /** Zoom by `factor` about the middle each time `n` changes. */
+  zoomRequest?: { factor: number; n: number };
+  /** The view bar's place for the zoom buttons. */
+  zoomSlot?: HTMLElement | null;
 }
 
 interface ViewBox {
@@ -530,7 +538,7 @@ function toScreen(x: number, y: number, view: ViewBox): { x: number; y: number }
   return { x: x * view.scale + view.offsetX, y: -y * view.scale + view.offsetY };
 }
 
-export function ElevationCanvas({ items: planItems, planView, selectedIds, units, onSelect, room: planRoom, paper = false, warningIds, floors: planFloors, focusRequest, audience = 'bottom', onMove, snapStep = 0, insets = NO_INSETS }: Props) {
+export function ElevationCanvas({ items: planItems, planView, selectedIds, units, onSelect, room: planRoom, paper = false, warningIds, floors: planFloors, focusRequest, audience = 'bottom', onMove, snapStep = 0, insets = NO_INSETS, fitToken = 0, zoomRequest, zoomSlot }: Props) {
   const items = useMemo(() => turnItems(planItems, audience), [planItems, audience]);
   const room = planRoom ? turnBounds(planRoom, audience) : planRoom;
   const floors = useMemo(() => planFloors && turnFloors(planFloors, audience), [planFloors, audience]);
@@ -1009,28 +1017,51 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
     return () => mo.disconnect();
   }, [paint]);
 
+  const zoomAt = useCallback(
+    (factor: number, sx: number, sy: number) => {
+      const view = viewRef.current;
+      const scale = Math.min(Math.max(view.scale * factor, 0.002), 5);
+      const k = scale / view.scale;
+      viewRef.current = { scale, offsetX: sx - (sx - view.offsetX) * k, offsetY: sy - (sy - view.offsetY) * k };
+      paintRef.current();
+    },
+    [],
+  );
+  const zoomBy = (factor: number) => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const area = clearArea(wrap.clientWidth, wrap.clientHeight, insetsRef.current);
+    zoomAt(factor, area.x + area.width / 2, area.y + area.height / 2);
+  };
+  const fit = () => {
+    fittedRef.current = false;
+    focusIdsRef.current = null;
+    paintRef.current();
+  };
+  const fitSeen = useRef(fitToken);
+  useEffect(() => {
+    if (fitSeen.current === fitToken) return;
+    fitSeen.current = fitToken;
+    fit();
+  }, [fitToken]);
+  const zoomSeen = useRef(zoomRequest?.n ?? 0);
+  useEffect(() => {
+    if (!zoomRequest || zoomRequest.n === zoomSeen.current) return;
+    zoomSeen.current = zoomRequest.n;
+    zoomBy(zoomRequest.factor);
+  }, [zoomRequest]);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
       const rect = canvas.getBoundingClientRect();
-      const sx = event.clientX - rect.left;
-      const sy = event.clientY - rect.top;
-      const view = viewRef.current;
-      const factor = Math.exp(-event.deltaY * 0.0015);
-      const scale = Math.min(Math.max(view.scale * factor, 0.002), 5);
-      const k = scale / view.scale;
-      viewRef.current = {
-        scale,
-        offsetX: sx - (sx - view.offsetX) * k,
-        offsetY: sy - (sy - view.offsetY) * k,
-      };
-      paint();
+      zoomAt(Math.exp(-event.deltaY * 0.0015), event.clientX - rect.left, event.clientY - rect.top);
     };
     canvas.addEventListener('wheel', onWheel, { passive: false });
     return () => canvas.removeEventListener('wheel', onWheel);
-  }, [paint]);
+  }, [zoomAt]);
 
   const idUnder = (event: { clientX: number; clientY: number }): number | null => {
     const rect = canvasRef.current!.getBoundingClientRect();
@@ -1109,11 +1140,6 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
     [onSelect, selectedIds, onMove, audience, planView, paint],
   );
 
-  const onDoubleClick = useCallback(() => {
-    fittedRef.current = false;
-    focusIdsRef.current = null;
-    paint();
-  }, [paint]);
 
   return (
     <div
@@ -1129,9 +1155,24 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
         onPointerCancel={onPointerUp}
-        onDoubleClick={onDoubleClick}
+        onDoubleClick={fit}
         style={{ display: 'block', cursor: carrying ? 'grabbing' : 'default', touchAction: 'none' }}
       />
+      {zoomSlot &&
+        createPortal(
+          <div className="zoom-cluster" role="toolbar" aria-label="View controls">
+            <button type="button" className="icon-btn" onClick={() => zoomBy(1 / 1.3)} title="Zoom out" aria-label="Zoom out">
+              <IconMinus />
+            </button>
+            <button type="button" className="icon-btn" onClick={() => zoomBy(1.3)} title="Zoom in" aria-label="Zoom in">
+              <IconPlus />
+            </button>
+            <button type="button" className="icon-btn" onClick={fit} title="Zoom to fit (Cmd/Ctrl+0)" aria-label="Zoom to fit">
+              <IconFit />
+            </button>
+          </div>,
+          zoomSlot,
+        )}
       {pulse && (
         <span
           key={pulse.n}

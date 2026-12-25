@@ -845,6 +845,8 @@ async function main(): Promise<void> {
     check('the 3D view reads it back by id', after.length === ids.length && after.every((o) => ids.includes(o.id) && o.elevation === 4 * F), JSON.stringify(after));
     check('placed items report it', placedItems(session.loaded.document).every((i) => i.elevation === 4 * F));
     const cleared = commit(session, () => setElevations(session, ids, null, 'imperial'));
+    const wild = setElevations(session, ids, 500 * F, 'imperial');
+    check('a height far above the room is refused and changes nothing', !wild.ok && placedItems(session.loaded.document).every((i) => i.elevation !== 500 * F), wild.reason);
     check('clearing it goes back to the default', cleared.ok && elevationOverrides(session).length === 0);
     const none = setElevations(session, [987654], 2 * F, 'imperial');
     check('an id that is not placed gear is refused', !none.ok);

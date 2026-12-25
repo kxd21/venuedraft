@@ -432,6 +432,7 @@ import {
   scaleCompanionBackground,
   selectionElevation,
   setInstanceElevation,
+  heightTooHigh,
   setElevations,
   elevationOverrides,
   aimOverrides,
@@ -10002,6 +10003,8 @@ function seedSeatingTemplate(
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
     if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    const refused = heightTooHigh(s, elevation == null ? null : Number(elevation), unitSystem());
+    if (refused) return { ok: false, reason: refused };
     let note: string | undefined;
     const result = applyEdit(
       () => {

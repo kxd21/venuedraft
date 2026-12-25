@@ -610,7 +610,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'Set how high objects sit: the underside\'s height above the floor, in feet (a truss trim, a monitor on a ' +
       'shelf, a speaker flown overhead). On a display or screen it is the underside of the picture; the stand still ' +
       'reaches the floor. 0 stands them on the floor; clear: true goes back to the usual height for ' +
-      'that kind of gear. One undo step for all of them. The 3D view, elevations and reports use it.',
+      'that kind of gear. A height at or above the ceiling is refused. One undo step for all of them. The 3D view, elevations and reports use it.',
     inputSchema: {
       type: 'object',
       properties: { ids, heightFt: num('Underside above the floor, feet'), clear: { type: 'boolean' } },
@@ -1674,7 +1674,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Set how high objects sit above the floor: a flown projector, a hung speaker, truss at trim height, a screen ' +
       'raised on its legs. Front/Side views and 3D draw them at that height and get_object reports it as ' +
-      'elevationFt. heightFt null puts an object back at its usual height.',
+      'elevationFt. A height at or above the ceiling is refused. heightFt null puts an object back at its usual height.',
     inputSchema: {
       type: 'object',
       properties: {

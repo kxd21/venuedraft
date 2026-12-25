@@ -63,6 +63,7 @@ import { rotateVector } from './view-rotation.js';
 import { spotFor3d, type SpotPose, type ViewSpot } from './view-spot.js';
 import { dirToWorld, M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
 import { audienceSide, sideDirection } from './show-side.js';
+import { heightRefusal } from '../../format/height-limit.js';
 
 type WallMode = 'auto' | 'up' | 'low';
 
@@ -1690,8 +1691,9 @@ export function Plan3DView(props: Props) {
       request();
     };
 
-    // Opens on the part of the plan you were working on, looked at the way the
-    // plan was turned: the plan tilted back, not the room from the audience.
+    // Opens on the part of the plan you were working on, seen from the audience
+    // like every other start of this view; a plan someone turned is looked at
+    // the way they turned it, tilted back.
     // Returns false when the whole room was showing.
     const openAtSpot = (): boolean => {
       const st = stateRef.current;
@@ -1720,8 +1722,9 @@ export function Plan3DView(props: Props) {
       const to = spotFor3d(was, picked);
       if (!to) return false;
       // Where the bottom of the page was: page down is world +z before a turn.
-      const down = rotateVector({ x: 0, y: 1 }, -viewRotation);
-      const dir = new THREE.Vector3(down.x, 1, down.y).normalize();
+      const page = rotateVector({ x: 0, y: 1 }, -viewRotation);
+      const from = viewRotation ? page : st.built.viewFrom;
+      const dir = new THREE.Vector3(from.x, 1, from.y).normalize();
       controls.target.set(worldX(to.x), 0.6, worldZ(to.y));
       camera.position.copy(controls.target).addScaledVector(dir, spanDistance(to.span * M));
       camera.near = Math.max(0.05, camera.position.distanceTo(controls.target) / 400);
@@ -2357,9 +2360,9 @@ export function Plan3DView(props: Props) {
     const text = heightDraft.trim();
     const parsed = text === '' || text === '0' ? 0 : parseLength(text, units);
     if (parsed == null || parsed < 0) return back();
-    const top = ceiling > 0 && !stacked ? ceiling : 200 * 12 * UNITS_PER_INCH;
-    if (parsed >= top) {
-      props.onNotice?.(`${formatLength(parsed, units)} is ${ceiling > 0 && !stacked ? `above the ${formatLength(ceiling, units)} ceiling` : 'too high'}, so the height did not change`);
+    const refused = heightRefusal(parsed, ceiling, !!stacked, units);
+    if (refused) {
+      props.onNotice?.(refused);
       return back();
     }
     if (currentHeight != null && Math.abs(parsed - currentHeight) < 0.5) return;

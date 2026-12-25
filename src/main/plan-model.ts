@@ -18,6 +18,7 @@
  *     they are held here and persisted beside it.
  */
 
+import { heightRefusal } from '../format/height-limit.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { classify } from '../inventory/classify.js';
@@ -2514,6 +2515,11 @@ export function elevationOverrides(session: Session): Array<{ id: number; elevat
   return out;
 }
 
+/** Why a height typed by hand (or sent by an assistant) is too high for this room, or null. */
+export function heightTooHigh(session: Session, elevation: number | null, units: UnitSystem): string | null {
+  return elevation == null ? null : heightRefusal(elevation, planCeiling(session), floorMembership(session) != null, units);
+}
+
 /**
  * Sets one height (above floor) on several placed items at once, so a lift in
  * the 3D view is one undo step however many items are selected. `null`
@@ -2530,6 +2536,8 @@ export function setElevations(
     .filter((item) => wanted.has(item.nodeId))
     .map((item) => item.key);
   if (!keys.length) return { ok: false, reason: 'nothing selected can take a height' };
+  const refused = heightTooHigh(session, elevation, units);
+  if (refused) return { ok: false, reason: refused };
   let last: ModelEdit = { ok: true };
   for (const key of keys) {
     last = setInstanceElevation(session, key, elevation, units);

@@ -897,6 +897,8 @@ export function App() {
     }
   });
   const [fitToken, setFitToken] = useState(0);
+  /** The same for Front and Side. */
+  const [elevationFit, setElevationFit] = useState(0);
   /** Counts plans opened into this window. */
   const [planOpened, setPlanOpened] = useState(0);
   /** The recovered-plan note was read and put away. */
@@ -908,6 +910,8 @@ export function App() {
     if (!spot) viewSpots.current.set(path, (spot = { current: null }));
     return spot;
   };
+  /** Top, Front, Side or 3D, as each open plan was left. */
+  const viewKinds = useRef(new Map<string, PlanViewMode>());
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
   /**
@@ -1363,6 +1367,7 @@ export function App() {
   const clearNewAssetRequest = useCallback(() => setNewAssetRequest(0), []);
   const [equipmentSource, setEquipmentSource] = useState<EquipmentSource>('inventory');
   const [planView, setPlanView] = useState<PlanViewMode>('top');
+  if (doc) viewKinds.current.set(doc.path, planView);
   const planViewRef = useRef(planView);
   planViewRef.current = planView;
   /** The 3D view's own Text has the clicks. */
@@ -1977,6 +1982,8 @@ export function App() {
       if (kept?.current) kept.current = { ...kept.current, fit: t + 1 };
       return t + 1;
     });
+    // Top, Front, Side or 3D belongs to the tab too; a plan just opened starts on the plan.
+    setPlanView((planTabPaths.current.has(result.path) && viewKinds.current.get(result.path)) || 'top');
 
     // Where the plan lands. A tab you already had open keeps the mode you left
     // it in; anything else follows what the document actually is. This is the
@@ -7670,7 +7677,8 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [doc?.revision, doc?.path, view, showSightlineMarkers]);
+    // `planOpened`: opening the same plan again put the underlay away above.
+  }, [doc?.revision, doc?.path, planOpened, view, showSightlineMarkers]);
   const singleIsAnnotation = !!selection && /dimension|text|label/i.test(selection.cls);
   const canTransformSelection = selectedIds.length > 1 || (!!selection && !singleIsAnnotation);
   const canResizeSelection =
@@ -9204,7 +9212,9 @@ export function App() {
           setShellMode('none');
           return;
         case 'view.fit':
-          setFitToken((t) => t + 1);
+          // Front and Side have a zoom of their own; the plan behind keeps its place.
+          if (planView === 'front' || planView === 'side') setElevationFit((t) => t + 1);
+          else setFitToken((t) => t + 1);
           return;
         case 'view.zoom-selection':
           if (!selectedIds.length || !jumpToItems(selectedIds)) {
@@ -9843,7 +9853,10 @@ export function App() {
         if (nextMode !== planView) setPlanView(nextMode);
         const nextChrome = typeof args.present === 'boolean' ? (args.present ? 'present' : 'normal') : chrome;
         if (nextChrome !== chrome) setChrome(nextChrome);
-        if (args.fit === true) setFitToken((t) => t + 1);
+        if (args.fit === true) {
+          if (nextMode === 'front' || nextMode === 'side') setElevationFit((t) => t + 1);
+          else setFitToken((t) => t + 1);
+        }
         if (typeof args.rotationDeg === 'number' && Number.isFinite(args.rotationDeg)) {
           announceTurn(turnView(args.rotationDeg));
         }
@@ -13169,6 +13182,9 @@ export function App() {
                 <ElevationCanvas
                   insets={canvasInsets}
                   planView={planView as 'front' | 'side'}
+                  fitToken={elevationFit}
+                  zoomRequest={zoomRequest}
+                  zoomSlot={zoomSlot}
                   audience={elevationSide}
                   onMove={doc.editable && !selectedIds.some((id) => lockedObjectIds.has(id)) ? (dx, dy) => void moveSelection(dx, dy) : undefined}
                   snapStep={snapStep}
