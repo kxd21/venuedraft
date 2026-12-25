@@ -1257,7 +1257,7 @@ export function App() {
   } | null>(null);
   /** Per-item need vs stock for the live pull sheet in the Assets panel. */
   const [allocationLines, setAllocationLines] = useState<
-    Map<string, { owned: number | null; shortfall: number; state: string }>
+    Map<string, { name: string; placed: number; owned: number | null; shortfall: number; state: string }>
   >(new Map());
   const [roomSizeText, setRoomSizeText] = useState<string | null>(null);
   const [roomCeilingHeight, setRoomCeilingHeight] = useState<number>(0);
@@ -4071,16 +4071,11 @@ export function App() {
           setSelection(null);
           void attachPlacedToParent(reply.created);
         }
-        enterMode('inspect');
+        // The gear list stays up for the next drag. A drag places the one item
+        // it carried; clicking a row is what keeps placing.
         setInspectorTab('properties');
         setSetupCompleted((current) => ({ ...current, insert: true }));
-        // Keep the same SKU armed so drag and click share one keep-placing flow.
-        setArmedInventoryId(id);
-        dispatchTool({
-          type: 'pick',
-          choice: { kind: 'stamp', stamp: { what: 'inventory', id, name } },
-        });
-        showStatus(`${placeMethodStatus(reply.method)} · still armed: click or drag again`);
+        showStatus(placeMethodStatus(reply.method));
       } else if (reply.overlaps?.length) {
         const overlaps = reply.overlaps;
         const settle = {
@@ -4105,12 +4100,6 @@ export function App() {
                 recentInventory.find((row) => row.id === id)?.name ??
                 'item';
               rememberRecentInventory(id, name);
-              // Same keep-placing flow as a clean drop: still armed afterwards.
-              setArmedInventoryId(id);
-              dispatchTool({
-                type: 'pick',
-                choice: { kind: 'stamp', stamp: { what: 'inventory', id, name } },
-              });
               showStatus(
                 `${settle.suggested ? 'Moved clear of' : 'Placed over'} ${overlaps[0]?.name ?? 'another item'} · ${
                   api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'
@@ -4126,7 +4115,7 @@ export function App() {
         notify(reply.reason ?? 'Could not place that item');
       }
     },
-    [dispatchTool, doc, inventoryRows, notify, recentInventory, rememberRecentInventory, showStatus, attachPlacedToParent, placeOnParentId],
+    [doc, inventoryRows, notify, recentInventory, rememberRecentInventory, showStatus, attachPlacedToParent, placeOnParentId],
   );
 
   /**
@@ -4216,23 +4205,18 @@ export function App() {
           setSelection(null);
           void attachPlacedToParent(reply.created);
         }
-        enterMode('inspect');
         setInspectorTab('properties');
         setSetupCompleted((current) => ({ ...current, insert: true }));
-        dispatchTool({
-          type: 'pick',
-          choice: { kind: 'stamp', stamp: { what: 'gear', description } },
-        });
         showStatus(
           settledNote
             ? `${settledNote} · ${api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} to undo`
-            : `${placeMethodStatus(reply.method, description)} · still armed: click or drag again`,
+            : placeMethodStatus(reply.method, description),
         );
       } else {
         notify(reply.reason ?? `Could not place ${description}`);
       }
     },
-    [dispatchTool, doc, notify, showStatus, attachPlacedToParent, placeOnParentId],
+    [doc, notify, showStatus, attachPlacedToParent, placeOnParentId],
   );
 
   const moveSelection = useCallback(
@@ -7184,26 +7168,49 @@ export function App() {
   }, [selectionScopeMeta, showStatus]);
 
   const extent = doc?.scene.roomExtent ?? doc?.scene.extent ?? null;
-  // Doors, technicians and marked-out areas are on the plan but not on the
-  // truck. The printed pull sheet leaves them out, so here they go last, under
-  // their own heading, and out of the total.
-  const pullState = (name: string) => allocationLines.get(name.trim().toLowerCase())?.state;
-  const inventoryTotal =
-    doc?.scene.inventory.reduce((sum, i) => sum + (pullState(i.name) === 'conceptual' ? 0 : i.count), 0) ?? 0;
-  // A filter with nothing left in it is no filter: buying the last short item
+  // The pull sheet lists what the printed one does: the gear and the cables,
+  // with stages and LED walls counted the way they are pulled. Doors,
+  // technicians and marked-out areas are on the plan but not on the truck, so
+  // they come last, under their own heading, and stay out of the total.
+  const onPlan = new Map((doc?.scene.inventory ?? []).map((item) => [item.name.trim().toLowerCase(), item]));
+  const pullLines = [...allocationLines].filter(([, line]) => line.state !== 'conceptual');
+  const inventoryTotal = allocationLines.size
+    ? pullLines.reduce((sum, [, line]) => sum + line.placed, 0)
+    : (doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0);
+  // A filter with nothing left in it is no filter: counting the last short item
   // must not leave an empty list behind a chip that is gone.
-  const activePullFilter =
-    pullFilter && doc?.scene.inventory.some((item) => pullState(item.name) === pullFilter) ? pullFilter : null;
+  const activePullFilter = pullFilter && pullLines.some(([, line]) => line.state === pullFilter) ? pullFilter : null;
   const pullRows = (() => {
     const wanted = invQuery.trim().toLowerCase();
-    const found = (doc?.scene.inventory ?? []).filter(
-      (item) =>
-        (!wanted || item.name.toLowerCase().includes(wanted) || (item.category ?? '').toLowerCase().includes(wanted)) &&
-        (!activePullFilter || pullState(item.name) === activePullFilter),
-    );
-    const pulled = found.filter((item) => pullState(item.name) !== 'conceptual');
-    const drawnOnly = found.filter((item) => pullState(item.name) === 'conceptual');
-    return [...pulled, ...drawnOnly].map((item, index) => ({ item, first: drawnOnly.length > 0 && index === pulled.length }));
+    const matches = (name: string, category?: string) =>
+      !wanted || name.toLowerCase().includes(wanted) || (category ?? '').toLowerCase().includes(wanted);
+    const pulled = pullLines
+      .filter(([, line]) => !activePullFilter || line.state === activePullFilter)
+      .map(([key, line]) => ({
+        name: line.name,
+        count: line.placed,
+        category: onPlan.get(key)?.category,
+        // A patch cable is pulled, but it is not something to set on the floor.
+        placeable: onPlan.has(key),
+        line,
+        heading: false,
+      }));
+    const notPulled = activePullFilter
+      ? []
+      : [...onPlan]
+          // A run drawn by hand is already above, as the cable to pull for it.
+          .filter(([key]) => (allocationLines.get(key)?.state ?? 'conceptual') === 'conceptual' && !/\((pwr|sig)\)$/.test(key))
+          .map(([, item]) => ({
+            name: item.name,
+            count: item.count,
+            category: item.category,
+            placeable: true,
+            line: undefined,
+            heading: false,
+          }));
+    const rows = [...pulled.filter((row) => matches(row.name, row.category))];
+    const rest = notPulled.filter((row) => matches(row.name, row.category));
+    return [...rows, ...rest.map((row, index) => ({ ...row, heading: index === 0 && allocationLines.size > 0 }))];
   })();
   const printPreview = useMemo(() => {
     if (!printSheet || !sheetScene) return null;
@@ -7588,7 +7595,7 @@ export function App() {
         new Map(
           result.lines.map((line) => [
             line.name.trim().toLowerCase(),
-            { owned: line.owned, shortfall: line.shortfall, state: line.state },
+            { name: line.name, placed: line.placed, owned: line.owned, shortfall: line.shortfall, state: line.state },
           ]),
         ),
       );
@@ -12648,14 +12655,20 @@ export function App() {
                       </div>
                       {(doc?.scene.inventory.length ?? 0) > 0 ? (
                         <ul className="inventory">
-                          {pullRows.map(({ item, first }) => (
+                          {pullRows.map(({ line, heading, placeable, ...item }) => (
                               <li key={item.name}>
-                                {first && <div className="pull-drawn-only">Room and people, not pulled</div>}
+                                {heading && <div className="pull-drawn-only">On the plan, not pulled</div>}
                                 <button
-                                  className="inv-add"
-                                  disabled={!doc?.editable}
-                                  draggable={!!doc?.editable}
-                                  title={doc?.editable ? `Place another ${item.name}` : 'This plan is read-only'}
+                                  className={placeable ? 'inv-add' : 'inv-add is-cable'}
+                                  disabled={!doc?.editable || !placeable}
+                                  draggable={!!doc?.editable && placeable}
+                                  title={
+                                    !placeable
+                                      ? `${item.name}, from the cable list`
+                                      : doc?.editable
+                                        ? `Place another ${item.name}`
+                                        : 'This plan is read-only'
+                                  }
                                   onClick={() => armGear(item.name)}
                                   onDragStart={(event) => {
                                     event.dataTransfer.effectAllowed = 'copy';
@@ -12669,8 +12682,7 @@ export function App() {
                                     {item.category && <em className="icat">{item.category}</em>}
                                   </span>
                                   {(() => {
-                                    const line = allocationLines.get(item.name.trim().toLowerCase());
-                                    if (!line || line.state === 'conceptual') {
+                                    if (!line) {
                                       return <span className="icount num">{item.count}</span>;
                                     }
                                     return (
@@ -12690,7 +12702,7 @@ export function App() {
                                       </span>
                                     );
                                   })()}
-                                  <IconPlus size={12} className="inv-plus" />
+                                  {placeable && <IconPlus size={12} className="inv-plus" />}
                                 </button>
                               </li>
                             ))}

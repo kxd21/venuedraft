@@ -368,6 +368,12 @@ button.pull-chip[aria-pressed='true'] {
   color: var(--surface);
 }
 
+/* A patch cable is on the list to be read, not placed: not a grayed-out row. */
+.inv-add.is-cable:disabled {
+  opacity: 1;
+  color: var(--ink-2);
+}
+
 .pull-drawn-only {
   padding: 12px 10px 4px;
   color: var(--ink-3);
