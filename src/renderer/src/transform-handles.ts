@@ -127,6 +127,9 @@ export function handlePoints(
 /** Below this many screen pixels an edge handle collides with its corners. */
 const EDGE_CLEARANCE = 34;
 
+/** This many times longer than wide counts as long and thin. */
+const LONG_AND_THIN = 4;
+
 /**
  * Whether an edge handle has room, per axis.
  *
@@ -134,11 +137,13 @@ const EDGE_CLEARANCE = 34;
  * sits between the two top corners and needs WIDTH, while an east handle sits
  * between the two right corners and needs HEIGHT. Gating both on both would
  * strip the end handles off a long thin truss that has plenty of room for them.
+ * The ends of a long thin item always get theirs: length is the size people
+ * pull on a drape or a truss, and a corner would make it thicker as well.
  */
 export function edgeHandleFits(frame: TransformFrame, view: View, id: HandleId): boolean {
   const off = 2 * standOff(frame, view);
-  if (id === 'n' || id === 's') return frame.width * view.scale + off > EDGE_CLEARANCE;
-  if (id === 'e' || id === 'w') return frame.height * view.scale + off > EDGE_CLEARANCE;
+  if (id === 'n' || id === 's') return frame.width * view.scale + off > EDGE_CLEARANCE || frame.height >= frame.width * LONG_AND_THIN;
+  if (id === 'e' || id === 'w') return frame.height * view.scale + off > EDGE_CLEARANCE || frame.width >= frame.height * LONG_AND_THIN;
   return true;
 }
 

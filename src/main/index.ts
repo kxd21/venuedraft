@@ -8207,6 +8207,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       return resizeAnchored(s.loaded.document, node, { width, height }, {
         hold: options?.hold,
         angle: options?.angle,
+        pin: options?.pin,
         chairs: chairs.flatMap((id) => s.index.byId.get(id) ?? []),
       });
     }),

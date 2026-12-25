@@ -220,6 +220,8 @@ export interface ResizeOptions {
   hold?: { x: number; y: number };
   /** Which way those axes point, in plan radians. A rectangle turned half round is the same rectangle. */
   angle?: number;
+  /** A plan point of the item that must not move: the end that is joined to the next drape or truss. */
+  pin?: { x: number; y: number };
   /** A table takes its chairs along, each keeping its gap from the edge. On unless false. */
   withChairs?: boolean;
 }
@@ -232,10 +234,11 @@ export function resizeAnchored(
   doc: RVDocument,
   node: RVNode,
   size: { width: number; height: number },
-  options: { hold?: ResizeOptions['hold']; angle?: number; chairs?: RVNode[] } = {},
+  options: { hold?: ResizeOptions['hold']; angle?: number; pin?: ResizeOptions['pin']; chairs?: RVNode[] } = {},
 ): EditResult {
   const before = ownRectangle(node);
   const at = nodeCentre(node);
+  const origin = node.cls === 'RVShape' && node.points[0] ? { ...node.points[0] } : null;
   const resized = resizeNode(doc, node, size.width / before.width, size.height / before.height);
   if (!resized.ok || !at) return resized;
   const after = ownRectangle(node);
@@ -247,6 +250,16 @@ export function resizeAnchored(
   // Where the middle has to be for the held side to stay where it was.
   const by = toPlan((hold.x * (after.width - before.width)) / 2, (hold.y * (after.height - before.height)) / 2);
   const now = nodeCentre(node) ?? at;
+  if (options.pin && origin) {
+    // A joint sits a little inside the end (the middle of a drape's upright),
+    // so holding the edge alone would open it. The item was sized about its
+    // insertion point; put the joint back where it was.
+    const ox = options.pin.x - origin.x;
+    const oy = options.pin.y - origin.y;
+    const went = toPlan(((ox * cos + oy * sin) * size.width) / before.width, ((-ox * sin + oy * cos) * size.height) / before.height);
+    by.x = options.pin.x - (origin.x + went.x) + now.x - at.x;
+    by.y = options.pin.y - (origin.y + went.y) + now.y - at.y;
+  }
   const dx = at.x + by.x - now.x;
   const dy = at.y + by.y - now.y;
   if (dx || dy) {

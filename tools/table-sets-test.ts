@@ -182,5 +182,20 @@ const sorted = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
   check('flipped chairs still face the table', facingTable);
 }
 
+{
+  // Lengthening a joined drape keeps its joint, which sits inside the end.
+  const { doc } = plan(1, 0);
+  const id = placeGear(doc, indexDocument(doc), 'Case', 3000, 400, { width: 1200, height: 120 }).created![0]!;
+  const node = by(doc).get(id)!;
+  const c = nodeCentre(node)!;
+  const o = node.points[0]!;
+  const own = { x: c.x + 575 - o.x, y: c.y + 10 - o.y };
+  const pin = { x: c.x + 575, y: c.y + 10 };
+  resizeAnchored(doc, node, { width: 1800, height: 120 }, { hold: { x: -1, y: 0 }, pin });
+  const p = node.points[0]!;
+  check('a joined end stays on its joint', near(p.x + own.x * 1.5, pin.x) && near(p.y + own.y, pin.y), { p, pin });
+  check('and the item has its new length', near(ownRectangle(node).width, 1800), ownRectangle(node));
+}
+
 console.log(`table sets: ${checks - failures}/${checks} passed`);
 if (failures) process.exit(1);

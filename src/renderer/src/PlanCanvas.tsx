@@ -22,6 +22,7 @@ import {
 import {
   collectJointItems,
   drapePivot,
+  joinedJoints,
   snapDrapeJoints,
   snapSwing,
   turnAbout,
@@ -53,7 +54,7 @@ import {
   type HandleId,
   type TransformFrame,
 } from './transform-handles.js';
-import { distanceToSegment, hitTest, hitTestCandidates } from './plan-hit.js';
+import { bandBetween, distanceToSegment, hitTest, hitTestCandidates } from './plan-hit.js';
 import { findJoinedEnds, stretchedPoints, wallBodyUnder, type JoinedEnd, type JoinPrimitive } from './wall-joins.js';
 import {
   frameToScreen,
@@ -238,7 +239,7 @@ interface Props {
    * Commit an absolute size from a handle drag, in logical units. `hold` is the
    * side that was pulled: the side across from it stays put.
    */
-  onResizeTo?: (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number) => void;
+  onResizeTo?: (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number, pin?: { x: number; y: number }) => void;
   /** A box select. The caller keeps table sets whole; `exact` (Alt) takes just what was caught. */
   onBoxSelect?: (ids: number[], crossing: boolean, exact: boolean) => void;
   /** Commits a grip turn, in degrees clockwise on screen. */
@@ -1035,6 +1036,35 @@ export function PlanCanvas({
       ),
     [prepared, visibleLayers],
   );
+  /**
+   * `pickable` plus the body of every drape section. Drape is drawn as a thin
+   * open zigzag, so a click between its strokes used to fall through to the
+   * floor and start a selection box.
+   */
+  const pickTargets = useMemo(() => {
+    const reach = Math.min(1, Math.max(0.5, 6 / labelScale / UNITS_PER_FOOT)) * UNITS_PER_FOOT;
+    const bodies: typeof pickable = [];
+    const done = new Set<number>();
+    for (const item of pickable) {
+      const id = item.primitive.selectId;
+      if (done.has(id)) continue;
+      const drape = jointItems.get(id);
+      if (drape?.family !== 'drape' || drape.joints.length !== 2) continue;
+      done.add(id);
+      const pts = bandBetween(drape.joints[0]!, drape.joints[1]!, reach);
+      const xs = pts.filter((_, i) => i % 2 === 0);
+      const ys = pts.filter((_, i) => i % 2 === 1);
+      bodies.push({
+        ...item,
+        primitive: { ...item.primitive, type: 'polygon', pts },
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      });
+    }
+    return bodies.length ? [...pickable, ...bodies] : pickable;
+  }, [pickable, jointItems, labelScale]);
   /** The item in hand as it will be drawn, turned, about its placing point. */
   const stampParts = useMemo(
     () =>
@@ -2467,7 +2497,7 @@ export function PlanCanvas({
     // grid snapping changes the coordinate. This lets a dimension follow the
     // object that was clicked instead of becoming a detached drawing line.
     const nodeId = pointerMode.associate
-      ? (hitTest(pickable, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
+      ? (hitTest(pickTargets, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
       : undefined;
     // A wall corner, line end or object corner within reach wins over the
     // grid, the way an endpoint snap does in any CAD tool. Stamps are left
@@ -2732,7 +2762,7 @@ export function PlanCanvas({
     if (scene) {
       const { x, y } = toPlan(e);
       const tolerance = 8 / view.scale;
-      const candidates = hitTestCandidates(pickable, visibleLayers, x, y, tolerance, lockedLayers, focusSet);
+      const candidates = hitTestCandidates(pickTargets, visibleLayers, x, y, tolerance, lockedLayers, focusSet);
 
       if (candidates.length >= 2) {
         onStackCandidates?.(candidates.map((c) => ({ id: c.id, name: c.name })));
@@ -3074,7 +3104,7 @@ export function PlanCanvas({
           const point = hoverPointRef.current;
           if (!point) return;
           const candidates = hitTestCandidates(
-            pickable,
+            pickTargets,
             visibleLayers,
             point.x,
             point.y,
@@ -3305,13 +3335,17 @@ export function PlanCanvas({
         Math.abs(drag.width - drag.frame.width) >= 1 ||
         Math.abs(drag.height - drag.frame.height) >= 1
       ) {
-        onResizeTo?.(
-          drag.nodeId,
-          drag.width,
-          drag.height,
-          drag.fromCentre ? undefined : pulledSide(drag.handle),
-          (drag.frame.angle * Math.PI) / 180,
-        );
+        const side = drag.fromCentre ? undefined : pulledSide(drag.handle);
+        const turn = (drag.frame.angle * Math.PI) / 180;
+        // The end joined to the next drape or truss stays on its joint.
+        const pin =
+          side &&
+          joinedJoints(jointItems, drag.nodeId).find((j) => {
+            const x = j.x - drag.frame.cx;
+            const y = j.y - drag.frame.cy;
+            return (x * Math.cos(turn) + y * Math.sin(turn)) * side.x + (-x * Math.sin(turn) + y * Math.cos(turn)) * side.y < 0;
+          });
+        onResizeTo?.(drag.nodeId, drag.width, drag.height, side, turn, pin);
       }
       return;
     }
@@ -3407,8 +3441,8 @@ export function PlanCanvas({
           planY: at.y,
           clientX: e.clientX,
           clientY: e.clientY,
-          nodeId: hitTest(pickable, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet),
-          stack: hitTestCandidates(pickable, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet)
+          nodeId: hitTest(pickTargets, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet),
+          stack: hitTestCandidates(pickTargets, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet)
             .slice(0, 12)
             .map((candidate) => ({ id: candidate.id, name: candidate.name })),
         });

@@ -5652,9 +5652,9 @@ export function App() {
    * panel's toggle would silently override what the drag asked for.
    */
   const resizeSelectionTo = useCallback(
-    async (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number) => {
+    async (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number, pin?: { x: number; y: number }) => {
       if (!doc?.editable || !(width > 0) || !(height > 0)) return;
-      applied((await api.resize(nodeId, width, height, { hold, angle })) as { ok: boolean; reason?: string; doc?: Doc });
+      applied((await api.resize(nodeId, width, height, { hold, angle, pin })) as { ok: boolean; reason?: string; doc?: Doc });
     },
     [doc?.editable, applied],
   );
@@ -8273,6 +8273,8 @@ export function App() {
             // With Properties open the same fields are its "Repeat in rows".
             const bar = document.querySelector<HTMLInputElement>('input[aria-label="Array columns"]');
             const field = bar?.offsetParent ? bar : document.querySelector<HTMLInputElement>('#array-cols');
+            const folded = field?.closest<HTMLElement>('.tool-group[data-collapsed="true"]');
+            folded?.querySelector<HTMLElement>(':scope > .tool-label')?.click();
             field?.scrollIntoView({ block: 'center' });
             field?.focus();
             field?.select();

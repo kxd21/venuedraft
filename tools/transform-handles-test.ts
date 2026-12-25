@@ -114,7 +114,10 @@ check('edge handles drop out on a small frame', hitHandle(tiny, view, 10, 0, tru
 // and loses only the ones that would sit on top of a corner.
 const truss: TransformFrame = { cx: 0, cy: 0, width: 400, height: 12, angle: 0 };
 check('a long thin frame keeps its north/south handles', hitHandle(truss, view, 0, 183, true) === 'n');
-check('a long thin frame drops its east/west handles', hitHandle(truss, view, 200, 200, true) !== 'e');
+{
+  const end = handlePoints(truss, view, true).find((p) => p.id === 'e')!;
+  check('a long thin frame has its end handles, for its length', hitHandle(truss, view, end.x, end.y, true) === 'e');
+}
 check('corner handles survive on a small frame', hitHandle(tiny, view, 21, 221, true) === 'se');
 // Pressing anywhere on an item this small moves it: the handles stand clear.
 for (const small of [tiny, truss, { ...truss, angle: 33 }, { cx: 0, cy: 0, width: 5, height: 5, angle: 0 }]) {

@@ -602,7 +602,7 @@ const api = {
     nodeId: number,
     width: number,
     height: number,
-    options?: { hold?: { x: number; y: number }; angle?: number; withChairs?: boolean },
+    options?: { hold?: { x: number; y: number }; angle?: number; pin?: { x: number; y: number }; withChairs?: boolean },
   ): Promise<EditReply> => ipcRenderer.invoke('plan:resize', nodeId, width, height, options),
   addLabel: (text: string, x: number, y: number, color?: number): Promise<EditReply> =>
     ipcRenderer.invoke('plan:add-label', text, x, y, color),
