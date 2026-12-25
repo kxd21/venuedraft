@@ -10792,18 +10792,45 @@ export function App() {
                       ? `Wall ${wallEdit.selected + 1}`
                       : null
                 }
-                wallLengthText={(() => {
+                wallLength={(() => {
                   const index = wallPickIndex ?? wallEdit?.selected ?? null;
                   const wall =
                     index != null ? wallEdit?.walls.find((entry) => entry.index === index) : null;
-                  return wall ? formatLength(wall.length, unitSystem) : null;
+                  return wall?.length ?? null;
                 })()}
+                units={unitSystem}
                 curved={(() => {
                   const index = wallPickIndex ?? wallEdit?.selected ?? null;
                   const wall =
                     index != null ? wallEdit?.walls.find((entry) => entry.index === index) : null;
                   return Boolean(wall?.curved);
                 })()}
+                onSetLength={(length) => {
+                  const index = wallPickIndex ?? wallEdit?.selected;
+                  if (index == null) return;
+                  void (async () => {
+                    const reply = await api.roomWallLength(index, length);
+                    if (!reply.ok) {
+                      notify(reply.reason ?? 'That wall could not be changed');
+                      return;
+                    }
+                    if (reply.doc) setDoc(reply.doc as Doc);
+                    showStatus(`Wall ${index + 1} is ${formatLength(length, unitSystem)}`);
+                  })();
+                }}
+                onRemoveCorner={() => {
+                  const index = wallPickIndex ?? wallEdit?.selected;
+                  if (index == null) return;
+                  void (async () => {
+                    const reply = await api.roomCornerRemove(index);
+                    if (!reply.ok) {
+                      notify(reply.reason ?? 'Corner could not be removed');
+                      return;
+                    }
+                    if (reply.doc) setDoc(reply.doc as Doc);
+                    showStatus(`Corner ${index + 1} removed`);
+                  })();
+                }}
                 editable={Boolean(doc?.editable)}
                 onNudgeIn={() => wallActionsRef.current.nudge(-1)}
                 onNudgeOut={() => wallActionsRef.current.nudge(1)}
@@ -10830,14 +10857,16 @@ export function App() {
                       return;
                     }
                     if (reply.doc) setDoc(reply.doc as Doc);
+                    // Pick the new corner, so Remove corner takes the same one out.
+                    setWallPickIndex(index + 1);
                     showStatus(`Corner added on wall ${index + 1}`);
                   })();
                 }}
-                onRoundCorner={() => {
+                onRoundCorner={(radius) => {
                   const index = wallPickIndex ?? wallEdit?.selected;
                   if (index == null) return;
                   void (async () => {
-                    const reply = await api.roomCornerRound(index, 2 * 120);
+                    const reply = await api.roomCornerRound(index, radius);
                     if (!reply.ok) {
                       notify(reply.reason ?? 'Corner could not be rounded');
                       return;
@@ -12626,6 +12655,17 @@ export function App() {
                   `Wall ${index + 1} selected · drag to ${wallEditGesture}`,
                   3200,
                 );
+              }}
+              onMoveWallCorner={(index, x, y) => {
+                void (async () => {
+                  const reply = await api.roomCornerMove(index, x, y);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'That corner could not be moved');
+                    return;
+                  }
+                  if (reply.doc) setDoc(reply.doc as Doc);
+                  showStatus(`Corner ${index + 1} moved`);
+                })();
               }}
               onWallGesture={(index, gesture, amount) => {
                 void (async () => {
@@ -16448,6 +16488,7 @@ export function App() {
               }}
               onWallEditChange={setWallEdit}
               wallPickIndex={wallPickIndex}
+            onPickWall={setWallPickIndex}
               preferredWallAction={wallEditGesture}
               onPreferredWallActionChange={setWallEditGesture}
             />
@@ -16485,6 +16526,7 @@ export function App() {
             }}
             onWallEditChange={setWallEdit}
             wallPickIndex={wallPickIndex}
+            onPickWall={setWallPickIndex}
             wallEditGesture={wallEditGesture}
             onWallEditGestureChange={setWallEditGesture}
             onClose={() => {

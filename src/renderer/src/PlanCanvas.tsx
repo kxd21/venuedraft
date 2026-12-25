@@ -308,6 +308,8 @@ interface Props {
   onPickWall?: (index: number) => void;
   /** Commit a push (perpendicular), curve (bow), or length (chord) drag on one wall. */
   onWallGesture?: (index: number, gesture: 'push' | 'curve' | 'length', amount: number) => void;
+  /** A room corner was dragged to a new place. */
+  onMoveWallCorner?: (index: number, x: number, y: number) => void;
 }
 
 /**
@@ -569,6 +571,7 @@ export function PlanCanvas({
   wallEdit = null,
   onPickWall,
   onWallGesture,
+  onMoveWallCorner,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /**
@@ -711,6 +714,8 @@ export function PlanCanvas({
     baseAmount: number;
     amount: number;
   } | null>(null);
+  const cornerDragRef = useRef<{ index: number; x: number; y: number; moved: boolean } | null>(null);
+  const [cornerPreview, setCornerPreview] = useState<{ index: number; x: number; y: number } | null>(null);
   const [wallDragPreview, setWallDragPreview] = useState<{
     index: number;
     amount: number;
@@ -2005,6 +2010,51 @@ export function PlanCanvas({
       }
     }
 
+    // Room corners: every one can be dragged, and the one the corner tools
+    // will act on is filled in, so "corner 3" is never a guess.
+    if (wallEdit && wallEdit.editable && wallEdit.walls.length) {
+      const line = paper ? '#0b6ecb' : '#8ec5ff';
+      const count = wallEdit.walls.length;
+      ctx.save();
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 1.5;
+      wallEdit.walls.forEach((wall, at) => {
+        const dragged = cornerPreview?.index === wall.index ? cornerPreview : null;
+        const marked = Boolean(dragged) || wall.index === wallEdit.selected;
+        const named = Boolean(dragged) || (marked && wallEdit.cornerMarked === true);
+        const cx = tx(dragged?.x ?? wall.startX);
+        const cy = ty(dragged?.y ?? wall.startY);
+        if (dragged) {
+          const before = wallEdit.walls[(at - 1 + count) % count]!;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(tx(before.startX), ty(before.startY));
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(tx(wall.endX), ty(wall.endY));
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        const half = marked ? 6 : 4;
+        ctx.fillStyle = marked ? line : paper ? '#fff' : '#141414';
+        ctx.fillRect(cx - half, cy - half, half * 2, half * 2);
+        ctx.strokeRect(cx - half, cy - half, half * 2, half * 2);
+        if (named) {
+          ctx.fillStyle = line;
+          ctx.font = '600 11px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          let label = `Corner ${wall.index + 1}`;
+          if (dragged) {
+            const before = wallEdit.walls[(at - 1 + count) % count]!;
+            const a = Math.hypot(dragged.x - before.startX, dragged.y - before.startY);
+            const b = Math.hypot(wall.endX - dragged.x, wall.endY - dragged.y);
+            label = `${formatLength(a, units)} · ${formatLength(b, units)}`;
+          }
+          ctx.fillText(label, cx + 12, cy - 10);
+        }
+      });
+      ctx.restore();
+    }
+
     if (pointerMode.mode === 'direct-select') {
       for (const path of directPaths) {
         const points = path.points.map((point) =>
@@ -2185,6 +2235,7 @@ export function PlanCanvas({
     textEditor,
     wallEdit,
     wallDragPreview,
+    cornerPreview,
     placeOnParentId,
     placeOnLabel,
     warningIds,
@@ -2451,6 +2502,15 @@ export function PlanCanvas({
     // cannot steal the click meant for push / curve.
     if (wallEdit && wallEdit.editable && e.button === 0 && pointerMode.mode === 'select') {
       const at = toPlan(e);
+      const corner = wallEdit.walls.find(
+        (wall) => Math.hypot(at.x - wall.startX, at.y - wall.startY) <= 9 / view.scale,
+      );
+      if (corner) {
+        onPickWall?.(corner.index);
+        onSelect([]);
+        cornerDragRef.current = { index: corner.index, x: corner.startX, y: corner.startY, moved: false };
+        return;
+      }
       const wallHit = hitTestWall(wallEdit.walls, at.x, at.y, 14 / view.scale);
       if (wallHit != null) {
         onPickWall?.(wallHit);
@@ -2792,6 +2852,27 @@ export function PlanCanvas({
       return;
     }
 
+    if (cornerDragRef.current && wallEdit) {
+      const drag = cornerDragRef.current;
+      const at = wallEdit.walls.findIndex((wall) => wall.index === drag.index);
+      const wall = wallEdit.walls[at];
+      if (!wall) return;
+      if (!drag.moved && Math.hypot(plan.x - wall.startX, plan.y - wall.startY) * view.scale < 4) return;
+      const next = snapPlanPoint(plan, snapStep, units, { shift: e.shiftKey, alt: e.altKey });
+      if (!e.altKey) {
+        // Line up with the corners on either side, so walls stay square.
+        const before = wallEdit.walls[(at - 1 + wallEdit.walls.length) % wallEdit.walls.length]!;
+        const reach = 8 / view.scale;
+        for (const other of [{ x: before.startX, y: before.startY }, { x: wall.endX, y: wall.endY }]) {
+          if (Math.abs(plan.x - other.x) <= reach) next.x = other.x;
+          if (Math.abs(plan.y - other.y) <= reach) next.y = other.y;
+        }
+      }
+      cornerDragRef.current = { index: drag.index, x: next.x, y: next.y, moved: true };
+      setCornerPreview({ index: drag.index, x: next.x, y: next.y });
+      return;
+    }
+
     if (wallDragRef.current) {
       const drag = wallDragRef.current;
       const dx = plan.x - drag.originX;
@@ -3007,6 +3088,8 @@ export function PlanCanvas({
     moveRef.current = null;
     pointMoveRef.current = null;
     wallDragRef.current = null;
+    cornerDragRef.current = null;
+    setCornerPreview(null);
     transformRef.current = null;
     dragSpanRef.current = null;
     marqueeRef.current = null;
@@ -3152,6 +3235,14 @@ export function PlanCanvas({
       pointMoveRef.current = null;
       setPointPreview(null);
       onMovePoint?.(moved.pathNodeId, moved.pointIndex, moved.x, moved.y);
+      return;
+    }
+
+    if (cornerDragRef.current) {
+      const drag = cornerDragRef.current;
+      cornerDragRef.current = null;
+      setCornerPreview(null);
+      if (drag.moved) onMoveWallCorner?.(drag.index, drag.x, drag.y);
       return;
     }
 

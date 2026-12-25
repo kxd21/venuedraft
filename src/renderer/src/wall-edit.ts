@@ -19,4 +19,6 @@ export interface WallEditSession {
   /** Mid-handle drag: push moves the wall, curve bows it, length stretches the chord. */
   gesture: WallEditGesture;
   editable: boolean;
+  /** The tool in use acts on the picked wall's first corner, so mark it. */
+  cornerMarked?: boolean;
 }

@@ -22,6 +22,8 @@ interface Props {
   onRoomAuthored?: () => void | Promise<void>;
   onWallEditChange?: (session: WallEditSession | null) => void;
   wallPickIndex?: number | null;
+  /** The panel picked a wall, so the bar above the plan speaks about it too. */
+  onPickWall?: (index: number) => void;
   wallEditGesture?: WallEditGesture;
   onWallEditGestureChange?: (action: WallEditGesture) => void;
   onClose: () => void;
@@ -45,6 +47,7 @@ export default function RoomRefineWorkspace({
   onRoomAuthored,
   onWallEditChange,
   wallPickIndex = null,
+  onPickWall,
   wallEditGesture = 'push',
   onWallEditGestureChange,
   onClose,
@@ -114,6 +117,7 @@ export default function RoomRefineWorkspace({
             onRoomAuthored={onRoomAuthored}
             onWallEditChange={onWallEditChange}
             wallPickIndex={wallPickIndex}
+            onPickWall={onPickWall}
             preferredWallAction={wallEditGesture}
             onPreferredWallActionChange={onWallEditGestureChange}
           />
