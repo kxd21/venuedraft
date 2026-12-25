@@ -309,6 +309,8 @@ interface Props {
   readout?: { points: PlanPoint[] } | null;
   /** Set only while measuring: a double-click stops adding points. */
   onFinishMeasure?: () => void;
+  /** Set while a cable run is being drawn: a double click ends it. */
+  onFinishRun?: () => void;
   /** A click that the pointer mode says means something. Already snapped. */
   onCanvasClick?: (at: PlanPoint) => void;
   /** The Hand button and H both ask for the same tool, which App owns. */
@@ -590,6 +592,7 @@ export function PlanCanvas({
   pathAngleLock = 'free',
   readout,
   onFinishMeasure,
+  onFinishRun,
   onCanvasClick,
   onToggleHand,
   directPaths = [],
@@ -2950,6 +2953,11 @@ export function PlanCanvas({
   };
 
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (onFinishRun) {
+      e.preventDefault();
+      onFinishRun();
+      return;
+    }
     if (!editable || !onEditText || !scene || pointerMode.mode !== 'select') return;
     const { x, y } = toPlan(e);
     const hit = hitTest(

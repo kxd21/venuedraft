@@ -127,7 +127,7 @@ async function main(): Promise<void> {
     { name: "XLR - 25'", qty: 6, cable: true },
     { name: 'SolaSpot Frame 1500', qty: 6, sQty: 2, sourceDepartment: 'Lighting', weightLb: 90, estimated: true },
     { name: "12\" x 8' Box Truss - Black", qty: 3 },
-    { name: "Edison Triple Outlet - 25'", qty: 14 },
+    { name: "Edison Triple Outlet - 25'", qty: 14, stockUnknown: true },
     { name: 'Chair 20.5W X 23.23D', qty: 300 },
     { name: 'Nothing', qty: 0 },
   ];
@@ -146,6 +146,7 @@ async function main(): Promise<void> {
   check('header has job, show and venue', html.includes('Job # 2146') && html.includes('WFU Face to Face') && html.includes('Wait Chapel'));
   check('columns as the standard', ['QTY', 'S-QTY', 'Product Name', 'Part Number', 'PO#'].every((h) => html.includes(`>${h}</th>`)));
   check('sub-rent count shows in S-QTY', /ps-short">2</.test(html));
+  check('no stock count prints ? and says so, covered stays blank', /class="n">14<\/td><td class="n ps-unknown">\?</.test(html) && html.includes('no stock count on file') && /class="n">4<\/td><td class="n"><\/td>/.test(html));
   check('weight line', html.includes('Total Weight = <span>(560.00 lbs)') && html.includes('(728.00 lbs)'));
   check('names are escaped', !pullSheetHtml({ header: { show: '<b>x</b>', printed: 'now' }, rows: [] }).includes('<b>x</b>'));
 

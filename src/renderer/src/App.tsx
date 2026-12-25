@@ -105,7 +105,9 @@ import { useCollapsibleGroups } from './useCollapsibleGroups.js';
 import { formatCollisionPrompt, type OverlapHit } from './collision-ui.js';
 import { PLAN_3D_CAMERA_EVENT, planViewLabel, type PlanViewMode } from './plan-view.js';
 import { SettingsDialog, type SettingsAppPreferences } from './SettingsDialog.js';
-import { toSvg } from './svg.js';
+import { drawingSize, toSvg } from './svg.js';
+import { PrintSheetPreview } from './PrintSheetPreview.js';
+import { buildSheets, type PrintSheetInput, type SheetLegendEntry } from '../../format/print-sheet.js';
 import {
   DIMENSION,
   DIRECT_SELECT,
@@ -455,6 +457,9 @@ const PRINT_PAPERS: Record<string, { width: number; height: number; label: strin
   A3: { width: 11.69, height: 16.54, label: 'A3 · 297 × 420 mm' },
 };
 
+/** What a plan's own title block says, on top of the show details. */
+type SheetText = { sheetNote?: string; drawnBy?: string; revision?: string };
+
 const PRINT_SCALES: Array<{ id: string; label: string; inchesPerFoot: number }> = [
   { id: '1/16', label: '1/16″ = 1′-0″', inchesPerFoot: 1 / 16 },
   { id: '3/32', label: '3/32″ = 1′-0″', inchesPerFoot: 3 / 32 },
@@ -490,6 +495,8 @@ export interface Doc {
   };
   identity?: { date: string; venue: string; event: string; contact: string };
   hasRoom?: boolean;
+  /** Patch cables plus runs drawn by hand. */
+  cableCount?: number;
 }
 
 interface Selection {
@@ -976,13 +983,7 @@ export function App() {
   const [showStackPeek, setShowStackPeek] = useState(true);
   const [showSightlineMarkers, setShowSightlineMarkers] = useState(false);
   /** Cable mode: the patch list docked under the plan, with cable lines drawn between gear. */
-  const [cableMode, setCableMode] = useState(() => {
-    try {
-      return localStorage.getItem('venuedraft.cable-mode') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [cableMode, setCableMode] = useState(false);
   /** The default sheet last read from the settings. */
   const sheetSettingRef = useRef<string | null>(null);
   const [patchReport, setPatchReport] = useState<PatchReport | null>(null);
@@ -1541,18 +1542,20 @@ export function App() {
   const [printScale, setPrintScale] = useState('1/8');
   const [printPaper, setPrintPaper] = useState('Tabloid');
   const [printLandscape, setPrintLandscape] = useState(true);
-  const [printSubtitle, setPrintSubtitle] = useState('');
   /**
    * Who drew the sheet, and which revision it is.
    *
    * Both belong on a drawing that gets issued: without a revision there is no
    * way to say "we are working to Rev C" in a production meeting, and without
-   * a name there is nobody to ask about it. They persist because "drawn by" is
-   * effectively constant for one operator and a revision carries between
-   * reissues of the same plan.
+   * a name there is nobody to ask about it. They belong to the plan (its show
+   * brief): kept with the app, "Rev B" typed for one show was printed on the
+   * next. A plan that says nothing starts from the defaults in Settings; those
+   * have no revision, since that is never true of another plan.
+   *
+   * What is being typed is held here, with the plan it is for, until it is saved.
    */
-  const [printDrawnBy, setPrintDrawnBy] = useState('');
-  const [printRevision, setPrintRevision] = useState('');
+  const [printDefaults, setPrintDefaults] = useState({ subtitle: '', drawnBy: '' });
+  const [sheetText, setSheetText] = useState<{ path?: string } & SheetText>({});
   const [dxfIncludeSchedule, setDxfIncludeSchedule] = useState(true);
   const [dxfVisibleOnly, setDxfVisibleOnly] = useState(true);
   const [libDept, setLibDept] = useState<string | null>(null);
@@ -2165,7 +2168,6 @@ export function App() {
             landscape: boolean;
             subtitle: string;
             drawnBy?: string;
-            revision?: string;
           };
           dxf: { includeSchedule: boolean; visibleLayersOnly: boolean };
           drawing: {
@@ -2194,9 +2196,7 @@ export function App() {
         setPrintScale(s.print.scale);
         setPrintPaper(s.print.paper);
         setPrintLandscape(s.print.landscape);
-        setPrintSubtitle(s.print.subtitle);
-        setPrintDrawnBy(s.print.drawnBy ?? '');
-        setPrintRevision(s.print.revision ?? '');
+        setPrintDefaults({ subtitle: s.print.subtitle ?? '', drawnBy: s.print.drawnBy ?? '' });
         setDxfIncludeSchedule(s.dxf.includeSchedule);
         setDxfVisibleOnly(s.dxf.visibleLayersOnly);
         setSnapStep(s.drawing.snapStep);
@@ -3081,6 +3081,8 @@ export function App() {
     // later still auto-saves / dimensions the New Plan file.
     setArmedInventoryId(null);
     dispatchTool({ type: 'pick', choice: SELECT });
+    // The last placing message asks for another click, which now selects.
+    setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
     if (abandonedNewOutline) {
       setAwaitingRoomOutline(true);
       openCreateDialog();
@@ -3739,7 +3741,7 @@ export function App() {
     if (reply.cancelled) return;
     if (reply.ok) {
       showStatus(
-        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${dxfIncludeSchedule ? ', plus the schedule' : ''}`,
+        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule ? ', plus a schedule CSV beside it' : ''}`,
         4200,
       );
     } else if (reply.reason) notify(reply.reason);
@@ -3800,7 +3802,7 @@ export function App() {
   }, [refreshBrief, doc?.path, doc?.revision]);
 
   const saveShowBrief = useCallback(
-    async (patch: Partial<ShowBrief>) => {
+    async (patch: Partial<ShowBrief>, options: { quiet?: boolean } = {}) => {
       /*
        * No `doc` guard. New Plan writes the brief in the same tick it adopts a
        * freshly created plan, when this closure's `doc` is still the previous
@@ -3818,7 +3820,7 @@ export function App() {
         if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
         // The trailer moved too, so the title-block fields the app caches are
         // stale until the document round-trips.
-        showStatus('Show details saved');
+        if (!options.quiet) showStatus('Show details saved');
       } finally {
         setBriefBusy(false);
       }
@@ -3879,65 +3881,114 @@ export function App() {
     return ids.size ? ids : undefined;
   }, [doc, visible, hiddenObjectIds]);
 
-  const printPdf = useCallback(async () => {
-    if (!doc || printBusy || visible.size === 0) return;
+  const sheetDraft = sheetText.path && sheetText.path === doc?.path ? sheetText : undefined;
+  const printSubtitle = sheetDraft?.sheetNote ?? showBrief?.sheetNote ?? printDefaults.subtitle;
+  const printDrawnBy = sheetDraft?.drawnBy ?? showBrief?.drawnBy ?? printDefaults.drawnBy;
+  const printRevision = sheetDraft?.revision ?? showBrief?.revision ?? '';
+  const typeSheetText = (patch: SheetText) =>
+    setSheetText((current) => ({ ...(current.path === doc?.path ? current : {}), ...patch, path: doc?.path }));
+  /** Keeps what was typed for the title block with the plan, when it says something new. */
+  const saveSheetText = async () => {
+    if (!sheetDraft) return;
+    const patch: Partial<ShowBrief> = {};
+    for (const key of ['sheetNote', 'drawnBy', 'revision'] as const) {
+      const typed = sheetDraft[key]?.trim();
+      if (typed !== undefined && typed !== (showBrief?.[key] ?? '')) patch[key] = typed;
+    }
+    if (Object.keys(patch).length) await saveShowBrief(patch, { quiet: true });
+    setSheetText({});
+  };
+
+  // Once per visit to the print window, so one undo takes it all back.
+  const saveSheetTextRef = useRef(saveSheetText);
+  saveSheetTextRef.current = saveSheetText;
+  useEffect(() => {
+    if (!printOpen) void saveSheetTextRef.current();
+  }, [printOpen]);
+
+  /** The plan as it prints: without the items hidden one by one. */
+  const sheetScene = useMemo(() => {
+    if (!doc) return null;
+    return hiddenObjectIds.size
+      ? { ...doc.scene, primitives: doc.scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
+      : doc.scene;
+  }, [doc, hiddenObjectIds]);
+
+  const loadPrintLegend = useCallback(
+    () => api.printLegend({ layers: [...printableLayers], hiddenIds: [...hiddenObjectIds] }).catch(() => []),
+    [printableLayers, hiddenObjectIds],
+  );
+
+  /** Everything on the sheet but the drawing, the same for the preview, the PDF and the AI's export. */
+  const sheetFacts = useCallback((): Omit<PrintSheetInput, 'svg' | 'scale' | 'paper' | 'landscape' | 'legend'> | null => {
+    if (!doc) return null;
+    const extent = doc.scene.roomExtent ?? doc.scene.extent;
+    return {
+      title: planTitle(doc.name),
+      show: showBrief?.name || planIdentityFields.event || undefined,
+      subtitle: printSubtitle.trim() || undefined,
+      jobNumber: showBrief?.jobNumber || gear?.lists[gearIndex]?.jobNumber || undefined,
+      venue: planIdentityFields.venue || undefined,
+      contact: planIdentityFields.contact || undefined,
+      drawnBy: printDrawnBy.trim() || undefined,
+      revision: printRevision.trim() || undefined,
+      roomWidth: extent ? extent.maxX - extent.minX : undefined,
+      roomHeight: extent ? extent.maxY - extent.minY : undefined,
+      ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
+      printedOn: new Date().toLocaleDateString(),
+    };
+  }, [doc, showBrief, planIdentityFields, printSubtitle, gear, gearIndex, printDrawnBy, printRevision, roomCeilingHeight]);
+
+  const [printLegend, setPrintLegend] = useState<SheetLegendEntry[] | null>(null);
+  useEffect(() => {
+    if (!printOpen) {
+      setPrintLegend(null);
+      return;
+    }
+    let live = true;
+    void loadPrintLegend().then((legend) => {
+      if (live) setPrintLegend(legend);
+    });
+    return () => {
+      live = false;
+    };
+  }, [printOpen, loadPrintLegend, doc]);
+
+  /** The sheet being set up: what the preview shows is what the PDF prints. */
+  const printSheet = useMemo<PrintSheetInput | null>(() => {
+    const facts = printOpen && printLegend ? sheetFacts() : null;
+    if (!facts || !sheetScene || !printLegend) return null;
+    const sheet = { paper: printPaper, landscape: printLandscape, legend: printLegend };
+    return { ...facts, ...sheet, scale: printScale, svg: toSvg(sheetScene, printableLayers, printScale, planBackground, sheet) };
+  }, [printOpen, printLegend, sheetFacts, sheetScene, printPaper, printLandscape, printScale, printableLayers, planBackground]);
+
+  const printPdf = async () => {
+    if (!doc || !printSheet || printBusy || visible.size === 0) return;
     setPrintBusy(true);
     try {
-      const extent = doc.scene.roomExtent ?? doc.scene.extent;
-      const reply = await api.printPdf({
-        svg: toSvg(doc.scene, printableLayers, printScale, planBackground, { paper: printPaper, landscape: printLandscape }),
-        title: doc.scene.title ?? doc.name.replace(/\.[^.]+$/, ''),
-        subtitle: gear?.lists[gearIndex]?.jobNumber
-          ? `Job ${gear.lists[gearIndex].jobNumber}`
-          : [planIdentityFields.venue, planIdentityFields.event].filter(Boolean).join(' · ') ||
-            printSubtitle ||
-            undefined,
-        venue: planIdentityFields.venue || undefined,
-        event: planIdentityFields.event || undefined,
-        contact: planIdentityFields.contact || undefined,
-        drawnBy: printDrawnBy.trim() || undefined,
-        revision: printRevision.trim() || undefined,
-        roomWidth: extent ? extent.maxX - extent.minX : undefined,
-        roomHeight: extent ? extent.maxY - extent.minY : undefined,
-        ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
-        scale: printScale,
-        paper: printPaper,
-        landscape: printLandscape,
-        tilePages: true,
-        suggestedName: doc.name.replace(/\.[^.]+$/, '') + '.pdf',
-      });
+      const reply = await api.printPdf({ ...printSheet, suggestedName: `${planTitle(doc.name)}.pdf` });
       if (reply.cancelled) return;
       if (reply.ok) {
         setPrintOpen(false);
         setSetupCompleted((current) => ({ ...current, print: true }));
+        const drawnBy = printDrawnBy.trim();
+        setPrintDefaults((current) => ({ ...current, drawnBy: drawnBy || current.drawnBy }));
         void api.settingsPatch({
           print: {
             scale: printScale,
             paper: printPaper,
             landscape: printLandscape,
-            subtitle: printSubtitle,
-            drawnBy: printDrawnBy,
-            revision: printRevision,
+            // The same person draws the next plan. The note and the revision are this plan's alone.
+            ...(drawnBy ? { drawnBy } : {}),
           },
         });
         const name = reply.path?.split(/[\\/]/).pop();
-        const pages = (reply as { pages?: number }).pages;
-        if (pages && pages > 1) {
-          showStatus(`Saved ${name} · ${pages} sheets at scale`);
-        } else if (reply.fits === false) {
-          // Better to be told the sheet crops than to find out at the venue.
-          notify(
-            `Saved ${name}, but the drawing is ${Math.round(((reply.overBy ?? 1) - 1) * 100)}% larger than ` +
-              `this sheet at that scale: use a bigger sheet or a smaller scale to see all of it.`,
-          );
-        } else {
-          showStatus(`Saved ${name}`);
-        }
+        showStatus(`Saved ${name}${reply.pages && reply.pages > 1 ? ` · ${reply.pages} sheets` : ''}`);
       } else if (reply.reason) notify(reply.reason);
     } finally {
       setPrintBusy(false);
     }
-  }, [doc, printBusy, printableLayers, printScale, printPaper, printLandscape, printSubtitle, printDrawnBy, printRevision, gear, gearIndex, notify, showStatus, planBackground, planIdentityFields, roomCeilingHeight]);
+  };
 
   /** Places a inventory item where it was dropped on the drawing. */
   const dropItem = useCallback(
@@ -4697,12 +4748,6 @@ export function App() {
 
   /** Cable mode's patch report, read back after every plan change (gear moves change lengths). */
   useEffect(() => {
-    try {
-      // The list the Cables step opened belongs to that step, and a plan does not open on that step.
-      localStorage.setItem('venuedraft.cable-mode', cableMode && !cablesByStep.current ? '1' : '0');
-    } catch {
-      /* private mode */
-    }
     if (!cableMode || !doc) return;
     let live = true;
     void api.patches().then((report) => {
@@ -4712,6 +4757,39 @@ export function App() {
       live = false;
     };
   }, [cableMode, doc]);
+
+  /**
+   * The patch row that is picked, while the plan still shows its ends as the
+   * selection. Picking anything else on the plan lets the row go.
+   */
+  const pickedCable = useMemo(() => {
+    if (!cableMode || !activePatchId) return null;
+    const row = patchReport?.rows.find((r) => r.id === activePatchId);
+    if (!row) return null;
+    const ends = [...new Set([row.fromId, row.toId].filter((v): v is number => v != null))];
+    // Nothing selected leaves the row as the only thing picked (a cable just added).
+    if (selectedIds.length && (planView !== 'top' || selectedIds.length !== ends.length || !ends.every((id) => selectedIds.includes(id)))) return null;
+    return activePatchId;
+  }, [cableMode, activePatchId, patchReport, planView, selectedIds]);
+  const deletePatchCable = useCallback(
+    async (id: string) => {
+      if (!patchReport) return;
+      const reply = await api.setPatches({
+        cables: patchReport.cables.filter((c) => c.id !== id),
+        devices: patchReport.devices,
+      });
+      if (!reply.ok || !reply.report) {
+        notify(reply.reason ?? 'Could not delete the cable');
+        return;
+      }
+      setActivePatchId(null);
+      setSelectedIds([]);
+      setPatchReport(reply.report);
+      if (reply.doc) setDoc(reply.doc as Doc);
+      showStatus('Cable deleted', 3000);
+    },
+    [patchReport, notify, showStatus],
+  );
 
   /** Lines on the plan between the two ends of each cable, one per pair of gear. */
   const patchLines = useMemo(() => {
@@ -5083,9 +5161,7 @@ export function App() {
     if (!doc) return;
     setCrewPacketBusy(true);
     try {
-      const shown = hiddenObjectIds.size
-        ? { ...doc.scene, primitives: doc.scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
-        : doc.scene;
+      const shown = sheetScene ?? doc.scene;
       const planSvg = sections.includes('plan')
         ? toSvg(shown, printableLayers, 'fit', planBackground, { paper: printPaper, landscape: true })
         : undefined;
@@ -5703,6 +5779,9 @@ export function App() {
       keepPaneOnSelectRef.current = false;
       return;
     }
+    // Nor does the step's own list (Show on a check, a cable row); its effect
+    // below clears the mark.
+    if (keepStep.current) return;
     if (openPropertiesOnSelect && opensProperties(selectedIds.length, tool)) {
       setInspectorTab('properties');
     }
@@ -6150,6 +6229,12 @@ export function App() {
           dispatchTool({ type: 'undo-point' });
           return;
         }
+        // A cable row picked in the patch list is what Delete takes, not the gear at its ends.
+        if (doc?.editable && pickedCable) {
+          e.preventDefault();
+          void deletePatchCable(pickedCable);
+          return;
+        }
         if (doc?.editable && selectedIds.length) {
           e.preventDefault();
           void deleteSelection();
@@ -6265,6 +6350,7 @@ export function App() {
           e.preventDefault();
           dispatchTool({ type: 'escape' });
           setArmedInventoryId(null);
+          setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
           return;
         }
         // (2) Workspace escape: overlay → leave room → leave mode.
@@ -7037,136 +7123,78 @@ export function App() {
 
   const extent = doc?.scene.roomExtent ?? doc?.scene.extent ?? null;
   const inventoryTotal = doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0;
-  /**
-   * The actual drawing, for the sheet preview.
-   *
-   * This pane used to render a grey box containing the word "PLAN" sized to the
-   * footprint ratio, while its own heading advertised "Visible layers · N
-   * objects". At the one moment a user decides whether to commit — did the
-   * stage make it onto the sheet, is anything clipped — it showed them nothing.
-   *
-   * It reuses `toSvg`, the same renderer behind Export SVG, so the preview and
-   * the exported artwork cannot drift apart. Only built while the dialog is
-   * open, and it escapes plan text itself (`svg.ts:79`), which is what makes it
-   * safe to inject as markup.
-   */
-  const printPreviewSvg = useMemo(() => {
-    if (!printOpen || !doc) return null;
-    try {
-      return toSvg(doc.scene, printableLayers, printScale, planBackground, { paper: printPaper, landscape: printLandscape });
-    } catch {
-      return null;
-    }
-  }, [printOpen, doc, printableLayers, printScale, planBackground, printPaper, printLandscape]);
-
   const printPreview = useMemo(() => {
-    if (!doc) return null;
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    const visibleIds = new Set<number>();
-    for (const primitive of doc.scene.primitives) {
+    if (!printSheet || !sheetScene) return null;
+    const objects = new Set<number>();
+    for (const primitive of sheetScene.primitives) {
       // Production layers, as printed (toSvg takes printableLayers).
-      if (!printableLayers.has(primitive.discipline)) continue;
-      visibleIds.add(primitive.selectId);
-      for (let index = 0; index + 1 < primitive.pts.length; index += 2) {
-        const x = primitive.pts[index];
-        const y = primitive.pts[index + 1];
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-      }
+      if (printableLayers.has(primitive.discipline)) objects.add(primitive.selectId);
     }
-    const fallback = doc.scene.roomExtent ?? doc.scene.extent;
-    const drawingWidth = Number.isFinite(maxX - minX) && maxX > minX
-      ? maxX - minX
-      : fallback
-        ? fallback.maxX - fallback.minX
-        : 1;
-    const drawingHeight = Number.isFinite(maxY - minY) && maxY > minY
-      ? maxY - minY
-      : fallback
-        ? fallback.maxY - fallback.minY
-        : 1;
-    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const scale = PRINT_SCALES.find((candidate) => candidate.id === printScale) ?? PRINT_SCALES[2];
-
-    const calculate = (landscape: boolean) => {
-      const pageWidth = landscape ? paper.height : paper.width;
-      const pageHeight = landscape ? paper.width : paper.height;
-      const frameWidth = Math.max(0.1, pageWidth - 1);
-      const frameHeight = Math.max(0.1, pageHeight - 1.85);
-      const inchesPerFoot = scale.inchesPerFoot || 1 / 8;
-      const naturalWidth = (drawingWidth / 120) * inchesPerFoot;
-      const naturalHeight = (drawingHeight / 120) * inchesPerFoot;
-      const fitFactor = Math.min(frameWidth / naturalWidth, frameHeight / naturalHeight);
-      const displayFactor = scale.inchesPerFoot ? 1 : fitFactor;
-      const overBy = scale.inchesPerFoot
-        ? Math.max(naturalWidth / frameWidth, naturalHeight / frameHeight)
-        : 1;
-      return {
-        pageWidth,
-        pageHeight,
-        frameWidth,
-        frameHeight,
-        fits: overBy <= 1.001,
-        overBy,
-        footprintWidth: Math.min(170, (naturalWidth * displayFactor / frameWidth) * 100),
-        footprintHeight: Math.min(170, (naturalHeight * displayFactor / frameHeight) * 100),
-      };
-    };
-
-    const current = calculate(printLandscape);
-    const alternate = calculate(!printLandscape);
     return {
-      ...current,
-      drawingWidth,
-      drawingHeight,
-      visibleObjects: visibleIds.size,
-      scaleLabel: scale.label,
-      paperLabel: paper.label,
-      alternateFits: alternate.fits,
-      alternateOrientation: printLandscape ? 'Portrait' : 'Landscape',
+      sheets: buildSheets(printSheet),
+      visibleObjects: objects.size,
+      paperLabel: (PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid).label,
     };
-  }, [doc, printLandscape, printPaper, printScale, printableLayers]);
+  }, [printSheet, sheetScene, printableLayers, printPaper]);
+
+  /** The largest scale that puts the whole plan and its legend on one sheet, or null. */
+  const largestSetup = useCallback(
+    (paper: string, landscape: boolean, legend: SheetLegendEntry[]) =>
+      sheetScene
+        ? largestPrintSetup({
+            drawing: (scaleId, turned) =>
+              drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper, landscape: turned, legend }) ?? {
+                width: 1,
+                height: 1,
+              },
+            paper,
+            legend,
+            scales: PRINT_SCALES,
+            landscape,
+          })
+        : null,
+    [sheetScene, printableLayers, planBackground],
+  );
   // Opening Export: keep the saved scale if the plan fits, otherwise turn the
   // sheet or step down to the largest measurable scale that shows all of it,
   // so the dialog never opens on a cropped drawing. Runs once per opening;
   // what the user picks after that is theirs.
   const printFittedRef = useRef(false);
   const printScaleChosenRef = useRef(false);
+  // A choice made for one plan is not a choice for the next.
+  useEffect(() => {
+    printScaleChosenRef.current = false;
+  }, [doc?.path]);
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
       return;
     }
-    if (printFittedRef.current || !printPreview) return;
+    if (printFittedRef.current || !printLegend || !sheetScene) return;
     printFittedRef.current = true;
-    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const size = { drawingWidth: printPreview.drawingWidth, drawingHeight: printPreview.drawingHeight, paper, scales: PRINT_SCALES };
     // A scale picked by hand this session is kept while it fits; otherwise
     // the sheet opens at the largest scale that shows the whole plan.
     const next =
-      (printScaleChosenRef.current ? null : largestPrintSetup({ ...size, landscape: printLandscape })) ??
-      fittingPrintSetup({ ...size, scaleId: printScale, landscape: printLandscape });
+      (printScaleChosenRef.current ? null : largestSetup(printPaper, printLandscape, printLegend)) ??
+      fittingPrintSetup({
+        drawing: (scaleId, landscape) =>
+          drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper: printPaper, landscape, legend: printLegend }) ?? {
+            width: 1,
+            height: 1,
+          },
+        paper: printPaper,
+        legend: printLegend,
+        scales: PRINT_SCALES,
+        scaleId: printScale,
+        landscape: printLandscape,
+      });
     if (next.scaleId !== printScale) setPrintScale(next.scaleId);
     if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
-  /** The largest fixed scale that fits the sheet as it is turned now, for the "Largest scale that fits" note. */
-  const printLargest = useMemo(() => {
-    if (!printPreview) return null;
-    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    return largestPrintSetup({
-      drawingWidth: printPreview.drawingWidth,
-      drawingHeight: printPreview.drawingHeight,
-      paper,
-      scales: PRINT_SCALES,
-      landscape: printLandscape,
-    });
-  }, [printPreview, printPaper, printLandscape]);
+  }, [printOpen, printLegend, sheetScene, printableLayers, planBackground, largestSetup, printPaper, printScale, printLandscape]);
+  const printLargest = useMemo(
+    () => (printLegend ? largestSetup(printPaper, printLandscape, printLegend) : null),
+    [printLegend, largestSetup, printPaper, printLandscape],
+  );
 
   /** Placed items no loaded shape library draws (dashed stand-ins on the plan). */
   const missingLibraryItems = useMemo(
@@ -7210,7 +7238,7 @@ export function App() {
   const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
     keepStep.current = true;
     setSelectionScope(null);
-    setSelectedIds(row.ids);
+    setSelectedIds([...row.ids]);
     if (row.x != null && row.y != null) {
       const { x, y } = row;
       setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: row.ids }));
@@ -8686,10 +8714,8 @@ export function App() {
     // A step starts clean: the last step's left panel does not follow along.
     if (next !== step && leftShown) enterMode('canvas');
     if (next === 'cables') {
-      if (!cableMode) {
-        setCableMode(true);
-        cablesByStep.current = true;
-      }
+      setCableMode(true);
+      cablesByStep.current = true;
     } else if (cablesByStep.current) {
       cablesByStep.current = false;
       setCableMode(false);
@@ -8707,7 +8733,7 @@ export function App() {
       return;
     }
     // The tile you are on folds its block away, and brings it back.
-    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown) {
+    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown && (next !== 'cables' || cableMode)) {
       setRightPanel(false);
       if (workspace.mode === 'inspect') runCommand('mode.none');
       return;
@@ -8722,14 +8748,15 @@ export function App() {
     setStep(doc?.hasRoom ? 'seating' : 'room');
     setWorkTab('step');
     paneByHand.current = false;
-    if (cablesByStep.current) setCableMode(false);
+    // The patch list belongs to the Cables step, and a plan never opens there.
     cablesByStep.current = false;
+    setCableMode(false);
+    setActivePatchId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planOpened]);
 
   // Pick something and its Properties come up; let go and the step returns.
   const picked = selectedIds.length > 0;
-  const pickedKey = selectedIds.length === 1 ? selectedIds[0] : selectedIds.length;
   useEffect(() => {
     if (keepStep.current) {
       keepStep.current = false;
@@ -8738,9 +8765,10 @@ export function App() {
     if (picked) {
       if (openPropertiesOnSelect) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
     } else if (!paneByHand.current) setWorkTab('step');
+    // selectedIds, not its count: the mark must clear on this very selection.
     // Turning the setting on is not picking something.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [picked, pickedKey]);
+  }, [picked, selectedIds]);
   // The Properties tool asks for the panels by name.
   useEffect(() => {
     if (workspace.mode === 'inspect') setWorkTab('panes');
@@ -8806,7 +8834,7 @@ export function App() {
       gearPieces: gear ? (gear.totals[gearIndex]?.pieces ?? 0) : null,
       inventory: inventory?.total ?? 0,
       missing: missingLibraryItems,
-      cables: patchReport?.cables.length ?? 0,
+      cables: doc?.cableCount ?? 0,
       checks: planCheck.rows.length,
       checksReady: planCheck.ready,
       shapes: doc?.scene.primitives.length ?? 0,
@@ -9789,49 +9817,28 @@ export function App() {
         const paper = typeof args.paper === 'string' && args.paper ? args.paper : printPaper;
         let scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
         let landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        const legend = forSheet ? await loadPrintLegend() : [];
         // "largest": the biggest standard scale that shows the whole plan, turning the sheet if needed.
         if (scale === 'largest') {
-          const best = printPreview
-            ? largestPrintSetup({
-                drawingWidth: printPreview.drawingWidth,
-                drawingHeight: printPreview.drawingHeight,
-                paper: PRINT_PAPERS[paper] ?? PRINT_PAPERS.Tabloid,
-                scales: PRINT_SCALES,
-                landscape,
-              })
-            : null;
+          const best = largestSetup(paper, landscape, legend);
           scale = best?.scaleId ?? 'fit';
           if (best && typeof args.landscape !== 'boolean') landscape = best.landscape;
         }
-        const shown = hiddenObjectIds.size
-          ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
-          : scene;
+        const shown = sheetScene ?? scene;
         // The assistant's own look (not a sheet) shows a trace image even when
         // it is left off prints, so it can trace what the user sees.
         const shownBackground =
           !forSheet && planBackground?.visible ? { ...planBackground, includeInExport: true } : planBackground;
-        const svg = toSvg(shown, layers, scale, shownBackground, { paper, landscape });
-        const extent = scene.roomExtent ?? scene.extent;
+        const svg = toSvg(shown, layers, scale, shownBackground, { paper, landscape, legend });
         return {
           svg,
           layers: [...layers],
           sheet: {
-            title: scene.title ?? doc!.name.replace(/\.[^.]+$/, ''),
-            subtitle: gear?.lists[gearIndex]?.jobNumber
-              ? `Job ${gear.lists[gearIndex].jobNumber}`
-              : [planIdentityFields.venue, planIdentityFields.event].filter(Boolean).join(' · ') || printSubtitle || undefined,
-            venue: planIdentityFields.venue || undefined,
-            event: planIdentityFields.event || undefined,
-            contact: planIdentityFields.contact || undefined,
-            drawnBy: printDrawnBy.trim() || undefined,
-            revision: printRevision.trim() || undefined,
-            roomWidth: extent ? extent.maxX - extent.minX : undefined,
-            roomHeight: extent ? extent.maxY - extent.minY : undefined,
-            ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
+            ...sheetFacts(),
+            legend,
             scale,
             paper,
             landscape,
-            tilePages: true,
           },
         };
       }
@@ -11475,7 +11482,7 @@ export function App() {
 
       <div
         className={`body${
-          railOpen && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
+          (railOpen || view === 'inventory') && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
         }${
           inspectorShown && !welcomeMode && !refineRoomOpen ? '' : ' is-inspector-hidden'
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
@@ -11835,16 +11842,29 @@ export function App() {
                 setSelectedIds(ids);
               }
             }}
-            onReport={setPatchReport}
+            onReport={(report, next) => {
+              setPatchReport(report);
+              if (next) setDoc(next as Doc);
+            }}
+            onPickRun={(id) => {
+              keepStep.current = true;
+              setActivePatchId(null);
+              setSelectionScope(null);
+              setSelectedIds([id]);
+            }}
             onStatus={(message) => showStatus(message, 3000)}
             onError={notify}
             onExportPullSheet={() => void exportPullSheet()}
-            onClose={() => runCommand('view.cable-mode')}
+            onClose={() => {
+              cablesByStep.current = false;
+              setCableMode(false);
+              setActivePatchId(null);
+            }}
           />
           </div>
         )}
         {view !== 'plan' && <div className="rs-bottom is-ask-only">{askBox}</div>}
-        <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
+        <aside className="rail" aria-hidden={!(railOpen || view === 'inventory') || refineRoomOpen}>
           {planDock && (
             <div className="panel-tabs-row">
               <div className="panel-tabs" role="tablist" aria-label="Library">
@@ -12481,12 +12501,14 @@ export function App() {
                       </div>
                       {allocationSummary && (
                         <div className="pull-sheet-summary" role="status">
-                          <span className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
+                          <span
+                            title={allocationSummary.short ? 'Kinds of gear you own too few of' : undefined}
+                            className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
                             {allocationSummary.short
                               ? `${allocationSummary.short} short`
                               : 'Nothing short'}
                           </span>
-                          <span className="pull-chip">{allocationSummary.ok} covered</span>
+                          <span className="pull-chip" title="Kinds of gear you own enough of">{allocationSummary.ok} covered</span>
                           {allocationSummary.untracked > 0 && (
                             <span
                               className="pull-chip is-untracked"
@@ -12981,7 +13003,7 @@ export function App() {
                       applied(await api.placeCablePath(`${base} run`, points, kind));
                     }}
                     cableRises={cableRises3d}
-                    cableTool={isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'audio' : null}
+                    cableTool={isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'signal' : null}
                     onCableDone={() => {
                       const choice = isPressed(tool, powerCableChoice) ? powerCableChoice : isPressed(tool, signalCableChoice) ? signalCableChoice : null;
                       if (choice) dispatchTool({ type: 'toggle', choice });
@@ -13314,6 +13336,9 @@ export function App() {
                     ? { points: bgCalibratePoints }
                     : null
                   : tool.readout
+              }
+              onFinishRun={
+                isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice) ? finishRoomOutline : undefined
               }
               onFinishMeasure={
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure'
@@ -13690,7 +13715,7 @@ export function App() {
                   <span className="print-dialog-icon" aria-hidden><IconPrint size={18} /></span>
                   <span className="print-dialog-title">
                     <strong id="print-dialog-title">Print plan to PDF</strong>
-                    <small title={doc.name}>{doc.name.replace(/\.[^.]+$/, '')}</small>
+                    <small title={doc.name}>{planTitle(doc.name)}</small>
                   </span>
                   <button
                     type="button"
@@ -13713,103 +13738,74 @@ export function App() {
                       </span>
                       <span className="print-preview-sheet-badge">{printPaper} · {printLandscape ? 'Landscape' : 'Portrait'}</span>
                     </div>
-                    <div className="print-preview-stage">
-                      <div
-                        className="print-sheet"
-                        style={{ aspectRatio: `${printPreview.pageWidth} / ${printPreview.pageHeight}` }}
-                      >
-                        <div className="print-sheet-frame">
-                          <div
-                            className={`print-plan-footprint${printPreview.fits ? '' : ' is-cropped'}`}
-                            style={{
-                              width: `${printPreview.footprintWidth}%`,
-                              height: `${printPreview.footprintHeight}%`,
-                            }}
-                          >
-                            {printPreviewSvg ? (
-                              <div
-                                className="print-plan-render"
-                                aria-hidden
-                                dangerouslySetInnerHTML={{ __html: printPreviewSvg }}
-                              />
-                            ) : (
-                              <span>PLAN</span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="print-title-block">
-                          <span className="print-title-plan">
-                            <small>Plan</small>
-                            <strong>{doc.scene.title ?? doc.name.replace(/\.[^.]+$/, '')}</strong>
-                          </span>
-                          <span>
-                            <small>Scale</small>
-                            <strong>{printPreview.scaleLabel}</strong>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                    <PrintSheetPreview sheets={printPreview.sheets} />
                     <div className="print-preview-meta">
                       <span>
-                        <small>Drawing</small>
+                        <small>Room</small>
                         <strong>
-                          {formatLength(printPreview.drawingWidth, unitSystem)} ×{' '}
-                          {formatLength(printPreview.drawingHeight, unitSystem)}
+                          {formatLength(printSheet?.roomWidth ?? 0, unitSystem)} × {formatLength(printSheet?.roomHeight ?? 0, unitSystem)}
                         </strong>
                       </span>
                       <span>
                         <small>Paper</small>
-                        <strong>{printPreview.paperLabel}</strong>
+                        <strong>
+                          {printPreview.sheets.layout.pages.length > 1 ? `${printPreview.sheets.layout.pages.length} sheets · ` : ''}
+                          {printPreview.paperLabel}
+                        </strong>
                       </span>
                     </div>
                     <div
                       className={`print-fit-callout${
-                        printScale === 'fit' ? ' is-info' : printPreview.fits ? ' is-ok' : ' is-warning'
+                        printScale === 'fit' ? ' is-info' : printPreview.sheets.layout.drawingFits ? ' is-ok' : ' is-warning'
                       }`}
                       role="status"
                     >
                       <span className="print-fit-icon" aria-hidden>
-                        {printScale !== 'fit' && !printPreview.fits ? <IconWarning size={15} /> : <IconFit size={15} />}
+                        {printPreview.sheets.layout.drawingFits ? <IconFit size={15} /> : <IconWarning size={15} />}
                       </span>
                       <span className="print-fit-copy">
                         <strong>
                           {printScale === 'fit'
                             ? 'Fits on one sheet, not to scale'
-                            : printPreview.fits
+                            : printPreview.sheets.layout.onePage
                               ? printLargest?.scaleId === printScale
                                 ? 'Largest scale that fits'
                                 : 'Fits at this scale'
-                              : `Drawing will crop by about ${Math.max(1, Math.round((printPreview.overBy - 1) * 100))}%`}
+                              : printPreview.sheets.layout.drawingFits
+                                ? 'Drawing fits, legend on its own sheet'
+                                : `Prints on ${printPreview.sheets.layout.pages.length} sheets`}
                         </strong>
                         <small>
                           {printScale === 'fit'
                             ? 'Overview only. Don’t measure it.'
-                            : printPreview.fits
+                            : printPreview.sheets.layout.drawingFits
                               ? 'Measurable. Scale is on the title block.'
-                              : 'Try a smaller scale, a bigger sheet, or Fit to page.'}
+                              : 'Nothing is cut off. Joining edges are marked so the sheets can be taped together.'}
                         </small>
                       </span>
-                      {printScale !== 'fit' && printPreview.fits && printLargest && printLargest.scaleId !== printScale && (
+                      {printScale !== 'fit' && !(printPreview.sheets.layout.onePage && printLargest?.scaleId === printScale) && (
                         <span className="print-fit-actions">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPrintScale(printLargest.scaleId);
-                              setPrintLandscape(printLargest.landscape);
-                            }}
-                          >
-                            Use largest that fits
-                          </button>
-                        </span>
-                      )}
-                      {printScale !== 'fit' && !printPreview.fits && (
-                        <span className="print-fit-actions">
-                          {printPreview.alternateFits && (
-                            <button type="button" onClick={() => setPrintLandscape((current) => !current)}>
-                              Use {printPreview.alternateOrientation.toLowerCase()}
+                          {printLargest ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPrintScale(printLargest.scaleId);
+                                setPrintLandscape(printLargest.landscape);
+                              }}
+                            >
+                              Use largest that fits
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                printScaleChosenRef.current = true;
+                                setPrintScale('fit');
+                              }}
+                            >
+                              Fit to page
                             </button>
                           )}
-                          <button type="button" onClick={() => setPrintScale('fit')}>Fit to page</button>
                         </span>
                       )}
                     </div>
@@ -13836,7 +13832,10 @@ export function App() {
                             key={String(landscape)}
                             className={printLandscape === landscape ? 'active' : ''}
                             aria-pressed={printLandscape === landscape}
-                            onClick={() => setPrintLandscape(landscape)}
+                            onClick={() => {
+                              printScaleChosenRef.current = true;
+                              setPrintLandscape(landscape);
+                            }}
                           >
                             <span className={`print-orientation-page${landscape ? ' is-landscape' : ''}`} aria-hidden />
                             <span>{landscape ? 'Landscape' : 'Portrait'}</span>
@@ -13870,15 +13869,15 @@ export function App() {
                     <div className="print-settings-section">
                       <div className="print-settings-title">
                         <span className="num">3</span>
-                        <span><strong>Title block</strong><small>Optional</small></span>
+                        <span><strong>Title block</strong><small>Optional. Kept with this plan; job number comes from Show info.</small></span>
                       </div>
                       <div className="field">
-                        <label htmlFor="p-subtitle">Subtitle</label>
+                        <label htmlFor="p-subtitle">Note</label>
                         <input
                           id="p-subtitle"
                           value={printSubtitle}
-                          onChange={(event) => setPrintSubtitle(event.target.value)}
-                          placeholder="Job number or issue note"
+                          onChange={(event) => typeSheetText({ sheetNote: event.target.value })}
+                          placeholder="For approval, for load-in…"
                           maxLength={80}
                         />
                       </div>
@@ -13888,7 +13887,7 @@ export function App() {
                           <input
                             id="p-drawn-by"
                             value={printDrawnBy}
-                            onChange={(event) => setPrintDrawnBy(event.target.value)}
+                            onChange={(event) => typeSheetText({ drawnBy: event.target.value })}
                             placeholder="Name or company"
                             maxLength={60}
                           />
@@ -13898,7 +13897,7 @@ export function App() {
                           <input
                             id="p-revision"
                             value={printRevision}
-                            onChange={(event) => setPrintRevision(event.target.value)}
+                            onChange={(event) => typeSheetText({ revision: event.target.value })}
                             placeholder="A"
                             maxLength={12}
                           />
@@ -14404,8 +14403,9 @@ export function App() {
           accessibleSeats={setupState.accessible}
           revision={printRevision}
           drawnBy={printDrawnBy}
-          onRevision={setPrintRevision}
-          onDrawnBy={setPrintDrawnBy}
+          onRevision={(revision) => typeSheetText({ revision })}
+          onDrawnBy={(drawnBy) => typeSheetText({ drawnBy })}
+          onSheetTextDone={() => void saveSheetText()}
         />
       )}
 

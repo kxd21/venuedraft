@@ -565,11 +565,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'add_cable_run',
     description:
       'Draw a cable run through two or more points in feet, like the Power run and Signal run tools. ' +
-      'kind is power (default), audio, video, network, fiber or dmx.',
+      'kind is power (default), signal, audio, video, network, fiber or dmx. ' +
+      'Drawn runs count on the cable pull list and the pull sheet by their own length.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['power', 'audio', 'video', 'network', 'fiber', 'dmx'] },
+        kind: { type: 'string', enum: ['power', 'signal', 'audio', 'video', 'network', 'fiber', 'dmx'] },
         name: str('Label for the run, e.g. "Power run" or "Signal run"'),
         points: {
           type: 'array',
@@ -1068,6 +1069,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         venueContact: { type: 'string' },
         productionContact: { type: 'string' },
         targetAttendance: num('People expected'),
+        sheetNote: str('Line for this issue on the printed title block, e.g. "For approval"'),
+        drawnBy: str('Who drew it, on the title block (default: Settings, print, drawnBy)'),
+        revision: str('Revision of this plan, e.g. "B"'),
         notes: { type: 'string' },
       },
     },
@@ -1974,8 +1978,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'get_settings',
     description:
-      'Read the app\'s Settings: units, snapping, grid, sheet color, print defaults (scale, paper, drawn by, ' +
-      'revision), DXF export, default colors for measurements and screens, catalog and update checks, inventory ' +
+      'Read the app\'s Settings: units, snapping, grid, sheet color, print defaults (scale, paper, drawn by), ' +
+      'DXF export, default colors for measurements and screens, catalog and update checks, inventory ' +
       'and Stream Deck / Loupedeck options. Give section to read one part.',
     inputSchema: { type: 'object', properties: { section: str('One section, e.g. "drawing", "print", "colors"') } },
   },

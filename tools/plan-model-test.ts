@@ -41,6 +41,8 @@ import {
   aimOverrides,
   cableRises,
   addCablePath,
+  planCableCount,
+  planPatchReport,
   overrideKeysById,
   rekeyOverrides,
   overridesById,
@@ -49,7 +51,8 @@ import {
 import { companionPathFor } from '../src/main/companion-store.js';
 import { planIdentity } from '../src/format/plan-skeleton.js';
 import { verifyWritable } from '../src/format/write.js';
-import { duplicateNode, measureNode, moveNode } from '../src/format/edit.js';
+import { addRoot, duplicateNode, measureNode, moveNode } from '../src/format/edit.js';
+import { createShape } from '../src/format/synthesize.js';
 import { walk } from '../src/format/rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../src/format/rv.js';
 import { fixturePlanBuffer } from './test-fixture.js';
@@ -923,6 +926,35 @@ async function main(): Promise<void> {
     });
     check('a run placed through the edit path keeps its heights', viaEdit.ok && cableRises(session).length === 3, JSON.stringify(cableRises(session).map((r) => r.id)));
     check('a run named for its gear keeps its heights', named.ok && cableRises(session).length === 3, JSON.stringify(placedItems(session.loaded.document).map((i) => i.key).filter((k) => /power/i.test(k))));
+  }
+
+  console.log('\nruns drawn by hand are counted as cable\n');
+
+  {
+    const session = await open();
+    const before = planPatchReport(session).pull.length;
+    commit(session, () => addCablePath(session, 'Power run', [{ x: 0, y: 0 }, { x: 40 * F, y: 0 }]));
+    commit(session, () => addCablePath(session, 'Power run', [{ x: 0, y: 3 * F }, { x: 8 * F, y: 3 * F }]));
+    commit(session, () => addCablePath(session, 'Signal run', [{ x: 0, y: 6 * F }, { x: 30 * F, y: 6 * F }]));
+    const report = planPatchReport(session);
+    check(
+      'each run keeps its own length',
+      report.runs.map((r) => r.lengthFt).sort((a, b) => a - b).join() === '8,30,40',
+      report.runs.map((r) => `${r.name} ${r.lengthFt}`).join(),
+    );
+    check('a signal run is not called power', report.runs.some((r) => r.name === 'Signal run (SIG)' && r.type === 'Signal'), report.runs.map((r) => r.name).join());
+    check('all three are on the cable pull list', before === 0 && report.pull.reduce((n, l) => n + l.count, 0) === 3 && planCableCount(session) === 3);
+    for (const [name, x] of [['Door 36"', 0], ['Technician', 5 * F], ['Lectern', 9 * F]] as const) {
+      commit(session, () => {
+        const doc = session.loaded.document;
+        const side = F;
+        const made = createShape(doc, { name, x, y: 20 * F, outline: [[{ x: -side, y: -side }, { x: side, y: -side }, { x: side, y: side }, { x: -side, y: side }]] });
+        return made.node ? addRoot(doc, made.node) : made;
+      });
+    }
+    const lines = planAllocation(session, []).lines.map((l) => l.name);
+    check('doors and people are not pulled, gear is', lines.includes('Lectern') && !lines.includes('Door 36"') && !lines.includes('Technician'), lines.join());
+    check('the pull sheet lists the cable, not the line on the plan', lines.includes("Power cable 50'") && !lines.some((n) => /run \(/.test(n)), lines.join());
   }
 
  } finally {

@@ -122,6 +122,8 @@ interface Props {
   drawnBy?: string;
   onRevision?: (next: string) => void;
   onDrawnBy?: (next: string) => void;
+  /** Typing in either field is finished; keep it with the plan. */
+  onSheetTextDone?: () => void;
 
   onExportSchedule?: () => void;
   onExportReport?: () => void;
@@ -181,6 +183,7 @@ export default function ShowSetupPanel({
   drawnBy = '',
   onRevision,
   onDrawnBy,
+  onSheetTextDone,
   onExportSchedule,
   onExportReport,
   onExportPullSheet,
@@ -432,6 +435,7 @@ export default function ShowSetupPanel({
         drawnBy={drawnBy}
         onRevision={(next) => onRevision?.(next)}
         onDrawnBy={(next) => onDrawnBy?.(next)}
+        onSheetTextDone={() => onSheetTextDone?.()}
         onPrint={onPrint}
         printDisabled={!hasRoom}
       />

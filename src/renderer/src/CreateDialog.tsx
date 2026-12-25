@@ -106,6 +106,7 @@ interface Props {
   drawnBy?: string;
   onRevision?: (next: string) => void;
   onDrawnBy?: (next: string) => void;
+  onSheetTextDone?: () => void;
 }
 
 export default function CreateDialog({
@@ -163,6 +164,7 @@ export default function CreateDialog({
   drawnBy,
   onRevision,
   onDrawnBy,
+  onSheetTextDone,
 }: Props) {
   if (!open) return null;
 
@@ -228,6 +230,7 @@ export default function CreateDialog({
           drawnBy={drawnBy}
           onRevision={onRevision}
           onDrawnBy={onDrawnBy}
+          onSheetTextDone={onSheetTextDone}
           onOpenRoom={onOpenRoom}
           onDrawRoomOutline={onDrawRoomOutline}
           onOpenBackground={onOpenBackground}

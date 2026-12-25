@@ -506,3 +506,41 @@ export interface LedWallRequest {
   /** Stage-left and stage-right wings that overlap this wall's edges in front, with a walk-on gap behind. */
   wings?: LedWingRequest;
 }
+
+/**
+ * Leaves one item per wall where a wall is drawn as one piece per column.
+ *
+ * Older plans draw a curved wall that way, every piece named for the whole wall
+ * ("SL LED Wing 13.1' W x 14.8' H", eight times), so counting pieces counted
+ * eight wings. A piece much narrower than the width in its own name is a column.
+ */
+export function wholeLedWalls<T extends { name: string; width: number; depth: number }>(items: T[]): T[] {
+  const pieces = new Map<string, { columns: number; count: number }>();
+  for (const item of items) {
+    const columns = ledColumnPiece(item);
+    if (!columns) continue;
+    const entry = pieces.get(item.name) ?? { columns, count: 0 };
+    entry.count++;
+    pieces.set(item.name, entry);
+  }
+  if (!pieces.size) return items;
+  // Two wings can share one name.
+  const left = new Map([...pieces].map(([name, p]) => [name, Math.max(1, Math.round(p.count / p.columns))] as const));
+  return items.filter((item) => {
+    if (!ledColumnPiece(item)) return true;
+    const n = left.get(item.name)!;
+    left.set(item.name, n - 1);
+    return n > 0;
+  });
+}
+
+/** How many such pieces make the wall this one is named for; 0 when it is a whole wall. */
+function ledColumnPiece(item: { name: string; width: number; depth: number }): number {
+  if (!LED_WALL.test(item.name)) return 0;
+  const wide = /(\d+(?:\.\d+)?)\s*['’′]\s*W?\s*[x×]/i.exec(item.name);
+  if (!wide) return 0;
+  const whole = Number(wide[1]) * UNITS_PER_FOOT;
+  const own = Math.hypot(item.width, item.depth);
+  const columns = Math.round((whole / UNITS_PER_FOOT) * 0.6096);
+  return columns >= 3 && own < whole / 2 && own < 4 * UNITS_PER_FOOT ? columns : 0;
+}

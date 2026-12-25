@@ -48,6 +48,8 @@ function filterDepartments(departments: GearDepartment[], query: string): GearDe
     .filter((d) => d.items.length > 0);
 }
 
+const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 function countPieces(items: GearItem[]): number {
   return items.reduce((sum, i) => sum + (i.note ? 0 : i.quantity) + countPieces(i.children), 0);
 }
@@ -554,7 +556,7 @@ export function GearView({
               <header>
                 <h2>{d.name}</h2>
                 <span className="num">
-                  {d.items.filter((i) => !i.note).length} lines · {countPieces(d.items)} pieces
+                  {count(d.items.filter((i) => !i.note).length, 'line')} · {count(countPieces(d.items), 'piece')}
                 </span>
                 <button
                   className="icon-btn"

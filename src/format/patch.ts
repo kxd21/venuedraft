@@ -222,7 +222,9 @@ export function parsePatchCable(value: unknown): PatchCable | null {
   const from = parseEnd(value.from);
   const to = parseEnd(value.to);
   if (!from || !to) return null;
-  if (!from.item && !to.item) return null;
+  const id = text(value.id, 60).trim();
+  // A row somebody just added is kept while it is empty, so it can be filled in.
+  if (!from.item && !to.item && !id) return null;
   const type = canonicalType(text(value.type, 60)) || 'Other';
   const label = text(value.label).trim();
   const note = text(value.note, 500).trim();
@@ -234,7 +236,7 @@ export function parsePatchCable(value: unknown): PatchCable | null {
         ? parseLengthFt(value.lengthFt) ?? undefined
         : undefined;
   return {
-    id: text(value.id, 60).trim() || newPatchId(),
+    id: id || newPatchId(),
     type,
     ...(label ? { label } : {}),
     ...(lengthFt ? { lengthFt } : {}),
@@ -243,6 +245,11 @@ export function parsePatchCable(value: unknown): PatchCable | null {
     ...(runKey ? { runKey } : {}),
     ...(note ? { note } : {}),
   };
+}
+
+/** A row added but not filled in yet: nothing to pull or print. */
+export function isBlankPatch(cable: PatchCable): boolean {
+  return !cable.from.item && !cable.to.item && !cable.lengthFt && !cable.runKey;
 }
 
 function parseDevice(value: unknown): PatchDevice | null {
@@ -395,7 +402,7 @@ function openQuote(line: string): boolean {
 type Column = 'type' | 'label' | 'length' | 'fromItem' | 'fromPort' | 'toItem' | 'toPort' | 'note';
 
 const HEAD_WORDS: Array<[Column, RegExp]> = [
-  ['type', /^(cable )?type$|^cable$/],
+  ['type', /^(cable )?type$/],
   ['label', /^(cable )?label$|^name$|^id$/],
   ['length', /^(cable )?length|^len(gth)?$|^ft$|^feet$/],
   ['fromItem', /^from( item| device)?$|^source( device)?$|^src$/],
@@ -429,6 +436,13 @@ export function parsePatchCsv(input: string): PatchCsvResult {
   head.forEach((h, i) => {
     for (const [col, re] of HEAD_WORDS) if (!columns.has(col) && re.test(h)) columns.set(col, i);
   });
+  // A bare "Cable" column is the type only when no column says "Type"; beside
+  // one it holds the cable's number or name.
+  const bare = head.findIndex((h) => /^cable( ?#| no\.?| number)?$/.test(h));
+  if (bare >= 0) {
+    if (!columns.has('type') && head[bare] === 'cable') columns.set('type', bare);
+    else if (!columns.has('label')) columns.set('label', bare);
+  }
   const hasHeader = columns.has('fromItem') || columns.has('toItem') || columns.has('type');
   if (!hasHeader) {
     // H2R order, with the arrow column between the two ends.
@@ -485,6 +499,7 @@ function csvCell(value: string): string {
 export function patchCsv(cables: PatchCable[], lengths?: Map<string, number | null>): string {
   const rows = [PATCH_CSV_HEADER.join(',')];
   for (const c of cables) {
+    if (isBlankPatch(c)) continue;
     const planned = c.lengthFt ?? lengths?.get(c.id) ?? null;
     rows.push(
       [c.type, c.label ?? '', planned ? formatFeet(planned) : '', c.from.item, c.from.port, '→', c.to.item, c.to.port]
@@ -776,17 +791,43 @@ export interface CablePullLine {
   estimated: number;
 }
 
+/** A run drawn by hand, as the cable to pull for it. */
+export interface DrawnRunPull {
+  type: string;
+  lengthFt: number;
+  stockFt: number | null;
+  pullName: string;
+  /** A patch cable already takes its length from this run, so it is counted there. */
+  linked: boolean;
+}
+
+/** The cable to pull for each drawn run: the shop's own when it has one long enough. */
+export function drawnRunPulls<T extends { key: string; lengthFt: number; type: string }>(
+  runs: T[],
+  cables: PatchCable[],
+  inventory: StockItem[] = [],
+): Array<T & DrawnRunPull> {
+  const linked = new Set(cables.map((c) => c.runKey).filter(Boolean));
+  return runs.map((run) => {
+    const stock = stockFor(run.type, run.lengthFt, stockCables(run.type, inventory));
+    return { ...run, stockFt: stock.stockFt, pullName: stock.name, linked: linked.has(run.key) };
+  });
+}
+
 /** Cable pull lines: how many of each stock cable, by type then length. */
-export function cablePullLines(resolved: ResolvedPatch[]): CablePullLine[] {
+export function cablePullLines(resolved: ResolvedPatch[], drawn: DrawnRunPull[] = []): CablePullLine[] {
   const lines = new Map<string, CablePullLine>();
-  for (const r of resolved) {
-    const type = canonicalType(r.cable.type) || 'Other';
-    const k = r.pullName;
-    const line = lines.get(k) ?? { name: k, type, stockFt: r.stockFt, count: 0, estimated: 0 };
+  const add = (name: string, type: string, stockFt: number | null, estimated: boolean) => {
+    const line = lines.get(name) ?? { name, type, stockFt, count: 0, estimated: 0 };
     line.count++;
-    if (r.source === 'plan' || r.source === 'run') line.estimated++;
-    lines.set(k, line);
+    if (estimated) line.estimated++;
+    lines.set(name, line);
+  };
+  for (const r of resolved) {
+    if (isBlankPatch(r.cable)) continue;
+    add(r.pullName, canonicalType(r.cable.type) || 'Other', r.stockFt, r.source === 'plan' || r.source === 'run');
   }
+  for (const run of drawn) if (!run.linked) add(run.pullName, run.type, run.stockFt, true);
   const order = (t: string) => {
     const i = PATCH_TYPES.findIndex((p) => p.id === t);
     return i < 0 ? PATCH_TYPES.length : i;
@@ -800,6 +841,7 @@ export function cablePullLines(resolved: ResolvedPatch[]): CablePullLine[] {
 export function patchTotals(resolved: ResolvedPatch[]): Array<{ type: string; count: number; feet: number; unknown: number }> {
   const byType = new Map<string, { type: string; count: number; feet: number; unknown: number }>();
   for (const r of resolved) {
+    if (isBlankPatch(r.cable)) continue;
     const type = canonicalType(r.cable.type) || 'Other';
     const t = byType.get(type) ?? { type, count: 0, feet: 0, unknown: 0 };
     t.count++;

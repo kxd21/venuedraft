@@ -13,15 +13,18 @@
  */
 
 import { walk, UNITS_PER_FOOT, type RVDocument } from './rv.js';
+import type { Scene } from './scene.js';
 
 export interface ScheduleEntry {
   /** Stable-ish key: what it is, and where, to the nearest inch. */
   key: string;
+  /** The object's id in this parse. */
+  id?: number;
   name: string;
   /** Position in logical units. */
   x: number;
   y: number;
-  /** Footprint in logical units. */
+  /** Footprint on the sheet, turned as the item is, in logical units. */
   width: number;
   height: number;
   /** Rotation in degrees, normalised to 0–359. */
@@ -76,6 +79,7 @@ export function buildSchedule(doc: RVDocument, data?: Record<string, Record<stri
 
     const entry: ScheduleEntry = {
       key,
+      id: node.id,
       name,
       x: at.x,
       y: at.y,
@@ -96,6 +100,29 @@ export function buildSchedule(doc: RVDocument, data?: Record<string, Record<stri
     groups: [...groups.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     total,
   };
+}
+
+/** Each turned item's own width and depth, as drawn before its turn. */
+export function ownSizes(scene: Scene): Map<number, { width: number; height: number }> {
+  const boxes = new Map<number, [number, number, number, number]>();
+  for (const prim of scene.primitives) {
+    const id = prim.selectId;
+    const turn = scene.turns?.[id];
+    if (!turn || prim.type === 'text' || prim.type === 'dimension' || !prim.pts) continue;
+    const c = Math.cos(-turn);
+    const s = Math.sin(-turn);
+    const box = boxes.get(id) ?? [Infinity, Infinity, -Infinity, -Infinity];
+    for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+      const x = prim.pts[i]! * c - prim.pts[i + 1]! * s;
+      const y = prim.pts[i]! * s + prim.pts[i + 1]! * c;
+      box[0] = Math.min(box[0], x);
+      box[1] = Math.min(box[1], y);
+      box[2] = Math.max(box[2], x);
+      box[3] = Math.max(box[3], y);
+    }
+    boxes.set(id, box);
+  }
+  return new Map([...boxes].filter(([, b]) => Number.isFinite(b[0])).map(([id, b]) => [id, { width: b[2] - b[0], height: b[3] - b[1] }]));
 }
 
 /** Fields the schedule offers beyond position — the ones this trade uses. */
@@ -120,6 +147,8 @@ export type ItemSource = (typeof ITEM_SOURCES)[number];
 export function scheduleToCsv(
   schedule: Schedule,
   elevations?: Map<string, number> | Record<string, number>,
+  /** The items' own sizes (ownSizes): without them a turned item shows its box on the sheet. */
+  sizes?: Map<number, { width: number; height: number }>,
 ): string {
   const escape = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const elevOf = (key: string): number | undefined => {
@@ -132,7 +161,7 @@ export function scheduleToCsv(
     'X (ft)',
     'Y (ft)',
     'Width (ft)',
-    'Height (ft)',
+    'Depth (ft)',
     'Rotation',
     'AFF (ft)',
     ...SCHEDULE_FIELDS,
@@ -142,13 +171,14 @@ export function scheduleToCsv(
   for (const group of schedule.groups) {
     for (const entry of group.entries) {
       const aff = elevOf(entry.key);
+      const size = (entry.id != null ? sizes?.get(entry.id) : undefined) ?? entry;
       rows.push(
         [
           escape(entry.name),
           (entry.x / UNITS_PER_FOOT).toFixed(2),
           (entry.y / UNITS_PER_FOOT).toFixed(2),
-          (entry.width / UNITS_PER_FOOT).toFixed(2),
-          (entry.height / UNITS_PER_FOOT).toFixed(2),
+          (size.width / UNITS_PER_FOOT).toFixed(2),
+          (size.height / UNITS_PER_FOOT).toFixed(2),
           `${entry.rotation}`,
           aff != null && Number.isFinite(aff) ? (aff / UNITS_PER_FOOT).toFixed(2) : '',
           ...SCHEDULE_FIELDS.map((f) => escape(entry.data?.[f] ?? '')),

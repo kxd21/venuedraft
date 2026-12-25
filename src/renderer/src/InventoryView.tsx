@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import { isListOnly } from '../../inventory/classify.js';
@@ -203,7 +203,11 @@ function InventoryPreview({ item, photo }: { item: InventoryItem; photo?: string
   return (
     <svg className={`inv-thumb-standin${item.symbolPath ? '' : ' is-missing'}`} viewBox="-12 -12 24 24" aria-hidden>
       <title>{item.symbolPath ? 'Has a plan symbol' : 'No shape yet'}</title>
-      <rect x={-bw / 2} y={-bh / 2} width={bw} height={bh} rx={1.5} />
+      {item.category === 'table-round' ? (
+        <ellipse rx={bw / 2} ry={bh / 2} />
+      ) : (
+        <rect x={-bw / 2} y={-bh / 2} width={bw} height={bh} rx={1.5} />
+      )}
     </svg>
   );
 }
@@ -258,6 +262,27 @@ export function InventoryView({
   const [rowMenu, setRowMenu] = useState<{ id: string; button: HTMLElement } | null>(null);
   const [sort, setSort] = useState<InventorySort>(() => readSort());
   const [detailId, setDetailId] = useState<string | null>(null);
+  /** The item its page shows, kept when a rename or the search takes it off the list. */
+  const [openItem, setOpenItem] = useState<InventoryItem | null>(null);
+  /** The More menu closes on Escape and on a click anywhere else. */
+  const moreRef = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    const away = (e: Event) => {
+      const menu = moreRef.current;
+      if (!menu?.open) return;
+      if (e instanceof KeyboardEvent) {
+        if (e.key !== 'Escape') return;
+        e.stopPropagation();
+      } else if (menu.contains(e.target as Node)) return;
+      menu.open = false;
+    };
+    window.addEventListener('pointerdown', away, true);
+    window.addEventListener('keydown', away, true);
+    return () => {
+      window.removeEventListener('pointerdown', away, true);
+      window.removeEventListener('keydown', away, true);
+    };
+  }, []);
   const [mountFilter, setMountFilter] = useState<Mounting | 'all'>('all');
   const changeSort = (next: InventorySort) => {
     setSort(next);
@@ -400,7 +425,11 @@ export function InventoryView({
   }, [shownItems, photos]);
   const sized = useMemo(() => items.filter((i) => i.width && i.height).length, [items]);
   const editorItem = editorId ? items.find((i) => i.id === editorId) ?? null : null;
-  const detailItem = detailId ? items.find((i) => i.id === detailId) ?? null : null;
+  const listed = detailId ? items.find((i) => i.id === detailId) : undefined;
+  useEffect(() => {
+    if (listed) setOpenItem(listed);
+  }, [listed]);
+  const detailItem = detailId ? listed ?? (openItem?.id === detailId ? openItem : null) : null;
   const departmentNames = useMemo(
     () => [...new Set(items.map((i) => i.department).filter((d): d is string => !!d))].sort(),
     [items],
@@ -561,6 +590,11 @@ export function InventoryView({
     if (reply.ok) {
       onChanged();
       onStatus(`Added ${name}`);
+      // Opened, so its size can be filled in, and found even while a search hides it.
+      if (reply.id) {
+        setOpenItem({ id: reply.id, name, department: department ?? undefined, sizeSource: 'unknown', timesSeen: 0, peakQuantity: 0, addedAt: '' });
+        setDetailId(reply.id);
+      }
     } else if (reply.reason) onError(reply.reason);
   };
 
@@ -685,7 +719,7 @@ export function InventoryView({
             detailItem.department !== g?.group ? detailItem.department : undefined,
             detailItem.category?.replace(/-/g, ' '),
             g?.mounting ? MOUNTING_LABELS[g.mounting].toLowerCase() : undefined,
-            `used on ${detailItem.timesSeen} job${detailItem.timesSeen === 1 ? '' : 's'}`,
+            detailItem.timesSeen ? `used on ${detailItem.timesSeen} show${detailItem.timesSeen === 1 ? '' : 's'}` : undefined,
           ]
             .filter(Boolean)
             .join(' · ')}
@@ -693,7 +727,10 @@ export function InventoryView({
           catalogNames={items.map((row) => row.name)}
           units={units}
           onClose={() => setDetailId(null)}
-          onSaved={onChanged}
+          onSaved={(saved) => {
+            setOpenItem((held) => (held && saved && held.id === detailItem.id ? { ...held, ...saved } : held));
+            onChanged();
+          }}
           onError={onError}
           onStatus={onStatus}
           onDrawElevation={onDrawElevation}
@@ -769,8 +806,9 @@ export function InventoryView({
           <span className="inventory-workspace-eyebrow">Company library</span>
           <strong>Gear inventory</strong>
           <span>
-            {inventory.total.toLocaleString()} items · {sized.toLocaleString()} sized
-            {health ? ` · ${health.placeable.toLocaleString()} placeable` : ''}
+            {items.length < inventory.total
+              ? `${items.length.toLocaleString()} of ${inventory.total.toLocaleString()} items shown`
+              : `${inventory.total.toLocaleString()} items · ${sized.toLocaleString()} sized · ${(readinessCounts.get('placeable') ?? 0).toLocaleString()} ready to place`}
           </span>
         </div>
         <div className="inventory-primary-actions">
@@ -787,7 +825,14 @@ export function InventoryView({
             <IconExport size={13} />
             Add gear…
           </button>
-          <details className="inventory-more-actions">
+          <details
+            className="inventory-more-actions"
+            ref={moreRef}
+            onClick={(e) => {
+              // Any choice in the menu puts it away.
+              if ((e.target as HTMLElement).closest('[role="menuitem"]') && moreRef.current) moreRef.current.open = false;
+            }}
+          >
             <summary className="btn-outline">
               <IconMore size={13} />
               More
@@ -1080,8 +1125,8 @@ export function InventoryView({
                 </button>
               )}
 
-              <span className="inv-seen num" title={`Used on ${item.timesSeen} job${item.timesSeen === 1 ? '' : 's'}`}>
-                {item.timesSeen}
+              <span className="inv-seen num" title={item.timesSeen ? `Used on ${item.timesSeen} show${item.timesSeen === 1 ? '' : 's'}` : 'Not on a show yet'}>
+                {item.timesSeen || ''}
               </span>
 
               <span className="gear-actions">

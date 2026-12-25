@@ -53,6 +53,8 @@ console.log('\na run is classified by what it is called');
     ['SMPTE fibre', 'fiber'],
     ['DMX to truss', 'dmx'],
     ['sACN control run', 'dmx'],
+    ['Signal run', 'signal'],
+    ['Signal run (SDI)', 'video'],
   ];
   for (const [name, want] of cases) {
     const got = classifyCable(name);

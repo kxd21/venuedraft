@@ -363,6 +363,7 @@ interface ReviewProps {
   drawnBy: string;
   onRevision: (next: string) => void;
   onDrawnBy: (next: string) => void;
+  onSheetTextDone: () => void;
   onPrint: () => void;
   printDisabled?: boolean;
 }
@@ -374,6 +375,7 @@ export function ReviewCard({
   drawnBy,
   onRevision,
   onDrawnBy,
+  onSheetTextDone,
   onPrint,
   printDisabled,
 }: ReviewProps) {
@@ -487,6 +489,7 @@ export function ReviewCard({
               value={drawnBy}
               placeholder="Name or company"
               onChange={(event) => onDrawnBy(event.target.value)}
+              onBlur={onSheetTextDone}
             />
           </div>
           <div className="brief-field">
@@ -497,6 +500,7 @@ export function ReviewCard({
               placeholder="A"
               maxLength={12}
               onChange={(event) => onRevision(event.target.value)}
+              onBlur={onSheetTextDone}
             />
           </div>
         </div>

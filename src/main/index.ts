@@ -253,7 +253,7 @@ import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
-import { scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
+import { ownSizes, scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
 import { planTitle } from '../renderer/src/plan-title.js';
 import { importGearPdf } from '../gear/import-pdf.js';
 import { loadGearFileWithStatus, saveGearFile, GEAR_EXTENSION } from '../gear/store.js';
@@ -276,6 +276,7 @@ import {
 import { pullRows, reconcile, type ReconcileReport } from '../gear/reconcile.js';
 import {
   emptyInventory,
+  jobsSeen,
   mergeItems,
   normaliseName,
   locateInventoryItem,
@@ -404,6 +405,7 @@ import {
   persistSavedViews,
   planSeatPins,
   setSeatPins,
+  planCableCount,
   planCableSchedule,
   planLegend,
   planLoad,
@@ -804,6 +806,8 @@ export interface OpenResult {
   identity?: { date: string; venue: string; event: string; contact: string };
   /** True when an authored room outline with at least three walls exists. */
   hasRoom: boolean;
+  /** Patch cables plus runs drawn by hand. */
+  cableCount: number;
 }
 
 /** Details of the currently selected object, for the properties panel. */
@@ -1851,8 +1855,8 @@ async function writeCrewPacket(
     planName: session.loaded.name,
     brief,
     printedOn,
-    drawnBy: request.drawnBy?.trim() || settings?.print.drawnBy || undefined,
-    revision: request.revision?.trim() || settings?.print.revision || undefined,
+    drawnBy: request.drawnBy?.trim() || brief?.drawnBy || settings?.print.drawnBy || undefined,
+    revision: request.revision?.trim() || brief?.revision || undefined,
     sections,
     planSvg: typeof request.planSvg === 'string' ? request.planSvg : undefined,
     roomLine: extent ? `${ft(extent.maxX - extent.minX)} × ${ft(extent.maxY - extent.minY)}` : undefined,
@@ -1922,7 +1926,8 @@ function inventoryState(
   // Photos stay on the main-process inventory; list payloads only flag that one
   // exists so the UI can fetch it for visible rows.
   const items = searchInventory(inventory, query, department, category).map((item) => {
-    const { photoDataUrl, ...rest } = item;
+    const { photoDataUrl, ...own } = item;
+    const rest = { ...own, timesSeen: jobsSeen(inventory, item) };
     return photoDataUrl ? { ...rest, hasPhoto: true as const } : rest;
   });
 
@@ -2508,6 +2513,7 @@ function describe(s: Session): OpenResult {
       const wallish = s.scene.primitives.filter((p) => p.layer === 'walls' || p.layer === 'region').length;
       return wallish >= 3;
     })(),
+    cableCount: planCableCount(s),
   };
 }
 
@@ -3046,7 +3052,6 @@ const agentToolDispatch = createAgentDispatcher({
     const fit = await printPlanToPdf(
       {
         ...(request as Omit<PrintRequest, 'printedOn'>),
-        legend: session ? planLegend(session) : undefined,
         printedOn: new Date().toLocaleDateString(),
       },
       path,
@@ -3065,7 +3070,7 @@ const agentToolDispatch = createAgentDispatcher({
   scheduleCsv: async () => {
     if (!session) throw new Error('no plan is open');
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    return scheduleToCsv(schedule, placementElevations(session));
+    return scheduleToCsv(schedule, placementElevations(session), ownSizes(session.scene));
   },
   gearState: () => gearState(),
   callSteps: (calls) => agentCallSteps(agentSession(), calls),
@@ -7817,7 +7822,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const copy = inventory.items.find((i) => !beforeIds.has(i.id) && normaliseName(i.name) === normaliseName(wanted));
     if (!copy) return { ok: false, reason: 'could not create the copy' };
     // A copy starts unused rather than inheriting the original's history.
-    copy.timesSeen = 1;
+    copy.timesSeen = 0;
+    copy.legacyTimesSeen = 0;
+    copy.provenanceIds = [];
     copy.peakQuantity = 0;
     copy.category = item.category;
 
@@ -9524,6 +9531,9 @@ function seedSeatingTemplate(
           replaceExistingSeating: Boolean(options?.replaceExistingSeating),
           replaceExistingGear: Boolean(options?.replaceExistingGear),
           createRoomIfMissing: true,
+          // A template brings a layout. The open plan is still its own show:
+          // "Ballroom, Banquet for 120" ended up on its title block.
+          applyIdentity: false,
           fitToExistingRoom: options?.fitToExistingRoom !== false,
           includeStage: options?.includeStage,
           includeSeating: options?.includeSeating,
@@ -11604,7 +11614,7 @@ function seedSeatingTemplate(
     const elevations = summary ? undefined : placementElevations(session);
     await atomicWriteFile(
       result.filePath,
-      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations),
+      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations, ownSizes(session.scene)),
       {
         backupPath: existsSync(result.filePath) ? `${result.filePath}.bak` : undefined,
       },
@@ -11761,6 +11771,17 @@ function seedSeatingTemplate(
 
   handle('print:scales', () => SCALES.map((s2) => ({ id: s2.id, label: s2.label })), []);
 
+  // What the sheet's legend lists. The window asks before it lays the sheet
+  // out, because the legend takes room the drawing then cannot have.
+  handle('print:legend', (_event, shown: { layers?: string[]; hiddenIds?: number[] }) =>
+    session
+      ? planLegend(session, {
+          layers: Array.isArray(shown?.layers) ? shown.layers.map(String) : undefined,
+          hiddenIds: Array.isArray(shown?.hiddenIds) ? shown.hiddenIds.filter(Number.isFinite) : undefined,
+        })
+      : [],
+  );
+
   /**
    * DXF for Vectorworks and other CAD.
    *
@@ -11790,13 +11811,15 @@ function seedSeatingTemplate(
     // The schedule rides along unless asked not to; nobody wants to remember to
     // export it separately.
     const csvPath = chosen.filePath.replace(/\.dxf$/i, '') + ' schedule.csv';
+    let wroteSchedule = false;
     try {
       if (!includeSchedule) throw new Error('skipped by preference');
       const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations), {
+      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations, ownSizes(session.scene)), {
         backupPath: existsSync(csvPath) ? `${csvPath}.bak` : undefined,
       });
       grantPath(csvPath);
+      wroteSchedule = true;
     } catch {
       // A missing schedule should not fail the drawing export.
     }
@@ -11807,6 +11830,7 @@ function seedSeatingTemplate(
       blocks: result.blocks,
       inserts: result.inserts,
       loose: result.loose,
+      schedule: wroteSchedule,
     };
   });
 
@@ -11820,15 +11844,11 @@ function seedSeatingTemplate(
       });
       if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
 
-      let fit: { fits: boolean; overBy: number };
+      let fit: { fits: boolean; pages: number };
       try {
         fit = await printPlanToPdf(
           {
             ...payload,
-            // The legend comes from the drawing, not from the window: the main
-            // process is the one holding the document, so it is the one that
-            // can answer "what is on this sheet".
-            legend: session ? planLegend(session) : undefined,
             printedOn: new Date().toLocaleDateString(),
           },
           result.filePath,
@@ -11836,9 +11856,7 @@ function seedSeatingTemplate(
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) };
       }
-      // A fixed scale prints to size, so an oversized room crops rather than
-      // shrinking. Say so — a silently cropped sheet is worse than no sheet.
-      return { ok: true, path: grantPath(result.filePath), fits: fit.fits, overBy: fit.overBy };
+      return { ok: true, path: grantPath(result.filePath), fits: fit.fits, pages: fit.pages };
     },
   );
 
@@ -12102,6 +12120,11 @@ function seedSeatingTemplate(
     return connectApp(id, pairingPlaces(), pairingLaunch());
   });
   handle('agent:disconnect-app', async (_event, id: PairingTargetId) => disconnectApp(id, pairingPlaces()));
+
+  handle('catalog:check-update', async () => {
+    await runCatalogUpdate(true);
+    return { ok: true };
+  });
 
   handle('app:check-update', async () => {
     await runAppUpdate(true);

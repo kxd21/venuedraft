@@ -24,6 +24,8 @@ export interface PullSheetRow {
   qty: number;
   /** How many to sub-rent (beyond stock). Zero or absent prints blank. */
   sQty?: number;
+  /** No stock count on file, so S-QTY prints "?" rather than a blank that reads as covered. */
+  stockUnknown?: boolean;
   partNumber?: string;
   po?: string;
   /** An instruction under the line, printed in italics ("Check for windscreen"). */
@@ -171,6 +173,7 @@ export const PULL_SHEET_CSS = `
 .ps-child td.name { padding-left: 18px; }
 .ps-note td { font-style: italic; text-align: center; color: #333; border-bottom: none; }
 .ps-short { color: #b3261e; font-weight: 700; }
+.ps-unknown { color: #777; }
 .ps-est { color: #777; font-size: 8pt; margin-top: 6px; }
 `;
 
@@ -213,7 +216,7 @@ export function pullSheetBody(input: PullSheetInput): string {
     for (const row of group.rows) {
       const short = row.sQty && row.sQty > 0 ? row.sQty : 0;
       body.push(
-        `<tr><td class="n">${row.qty}</td><td class="n${short ? ' ps-short' : ''}">${short || ''}</td><td class="name">${esc(row.name)}</td><td class="pn">${esc(row.partNumber ?? '')}</td><td class="po">${esc(row.po ?? '')}</td></tr>`,
+        `<tr><td class="n">${row.qty}</td><td class="n${short ? ' ps-short' : row.stockUnknown ? ' ps-unknown' : ''}">${short || (row.stockUnknown ? '?' : '')}</td><td class="name">${esc(row.name)}</td><td class="pn">${esc(row.partNumber ?? '')}</td><td class="po">${esc(row.po ?? '')}</td></tr>`,
       );
       if (row.note) body.push(`<tr class="ps-note"><td colspan="5">${esc(row.note)}</td></tr>`);
       for (const child of row.children ?? []) {
@@ -234,6 +237,7 @@ export function pullSheetBody(input: PullSheetInput): string {
   <thead><tr><th class="n">QTY</th><th class="n">S-QTY</th><th>Product Name</th><th class="pn">Part Number</th><th class="po">PO#</th></tr></thead>
   <tbody>${body.join('')}</tbody>
 </table>
+<p class="ps-est">S-QTY: how many to sub-rent.${input.rows.some((row) => row.stockUnknown && !row.sQty) ? ' ? means no stock count on file.' : ''}</p>
 ${notes.length ? `<p class="ps-est">Total weight: ${esc(notes.join('; '))}.</p>` : ''}
 </div>`;
 }

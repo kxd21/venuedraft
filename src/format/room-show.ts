@@ -224,7 +224,12 @@ function piecesPixels(geo: ScreenGeometry, pieces: Array<ScreenFacts | undefined
   const each = pieces.map((p) => pixelsOf(geo, p, usual));
   const first = each[0]!;
   if (each.some((p) => p.pixelsFrom === 'guess' || p.pixels[1] !== first.pixels[1])) return pixelsOf(geo, undefined, usual);
-  return { ...first, pixels: [each.reduce((sum, p) => sum + p.pixels[0], 0), first.pixels[1]] };
+  const together: Pixels = [each.reduce((sum, p) => sum + p.pixels[0], 0), first.pixels[1]];
+  // Some plans note the whole wall's pixels on every piece. The wall's own
+  // shape says which it is: LED pixels are square.
+  const shape = pathLength(geo.path) / geo.height;
+  const off = (px: Pixels) => Math.abs(Math.log((px[0] / px[1]) / shape));
+  return { ...first, pixels: off(first.pixels) < off(together) ? first.pixels : together };
 }
 
 /** Monitors on desks and in racks are the crew's: left out unless somebody ticks them. */

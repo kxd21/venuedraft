@@ -275,15 +275,25 @@ const api = {
     blocks?: number;
     inserts?: number;
     loose?: number;
+    /** True when the schedule CSV was written beside the drawing. */
+    schedule?: boolean;
   }> => ipcRenderer.invoke('export:dxf', layers, includeSchedule),
   printScales: (): Promise<Array<{ id: string; label: string }>> => ipcRenderer.invoke('print:scales'),
+  /** What the printed legend lists for these layers, less the items hidden one by one. */
+  printLegend: (shown: {
+    layers: string[];
+    hiddenIds?: number[];
+  }): Promise<Array<{ layer: string; name: string; count: number }>> => ipcRenderer.invoke('print:legend', shown),
   printPdf: (payload: {
     svg: string;
     title: string;
+    /** The show's name, when it differs from the plan's. */
+    show?: string;
     subtitle?: string;
+    jobNumber?: string;
     venue?: string;
-    event?: string;
     contact?: string;
+    legend?: Array<{ layer: string; name: string; count: number }>;
     /** Who drew the sheet, for the title block. */
     drawnBy?: string;
     /** Which revision this issue is, for the title block. */
@@ -296,18 +306,17 @@ const api = {
     scale: string;
     paper: string;
     landscape: boolean;
-    tilePages?: boolean;
     suggestedName: string;
   }): Promise<{
     ok: boolean;
     cancelled?: boolean;
     reason?: string;
     path?: string;
-    /** False when a fixed scale makes the drawing larger than the sheet. */
+    /** False when the drawing is split over several sheets at this scale. */
     fits?: boolean;
-    overBy?: number;
     pages?: number;
   }> => ipcRenderer.invoke('print:pdf', payload),
+  checkCatalogUpdate: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('catalog:check-update'),
   checkAppUpdate: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:check-update'),
   /** Installs a release from a folder on a USB stick, signature checked. */
   updateFromUsb: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:update-from-usb'),
@@ -948,7 +957,7 @@ const api = {
     /** z is height above the floor, so rises count in the length. */
     points: Array<{ x: number; y: number; z?: number }>,
     /** Omit to read the kind out of the run's name. */
-    kind?: 'power' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx',
+    kind?: 'power' | 'signal' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx',
   ): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:add-cable-path', name, points, kind),
 

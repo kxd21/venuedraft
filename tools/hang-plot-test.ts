@@ -6,7 +6,7 @@
 import type { PlacedItem } from '../src/format/definition.js';
 import { hangPlotItems, hangPlotToCsv } from '../src/format/hang-plot.js';
 import { UNITS_PER_FOOT } from '../src/format/rv.js';
-import { scheduleToCsv, type Schedule } from '../src/format/schedule.js';
+import { ownSizes, scheduleToCsv, type Schedule } from '../src/format/schedule.js';
 
 let failed = 0;
 function check(name: string, ok: boolean, detail = '') {
@@ -77,5 +77,18 @@ const withAff = scheduleToCsv(schedule, new Map([['truss@12,24', 16 * UNITS_PER_
 check('schedule CSV has AFF column', withAff.includes('AFF (ft)'));
 check('schedule CSV AFF value', withAff.includes('16.00'));
 
-console.log(failed ? `${failed} failed` : '6/6 checks passed');
+// A turned item keeps its own size: a 2' x 1' box at 30 degrees is still 2' x 1'.
+{
+  const turn = Math.PI / 6;
+  const corners = [[0, 0], [240, 0], [240, 120], [0, 120]].flatMap(([x, y]) => [
+    x! * Math.cos(turn) - y! * Math.sin(turn),
+    x! * Math.sin(turn) + y! * Math.cos(turn),
+  ]);
+  const sizes = ownSizes({ primitives: [{ type: 'polygon', selectId: 9, nodeId: 9, pts: corners }], turns: { 9: turn } } as never);
+  const turned: Schedule = { total: 1, groups: [{ name: 'Box', count: 1, entries: [{ key: 'box@0,0', id: 9, name: 'Box', x: 0, y: 0, width: 268, height: 224, rotation: 330 }] }] };
+  const csv = scheduleToCsv(turned, undefined, sizes);
+  check('schedule CSV gives a turned item its own width and depth', csv.includes(',2.00,1.00,330') && csv.includes('Depth (ft)'));
+}
+
+console.log(failed ? `${failed} failed` : '7/7 checks passed');
 process.exit(failed ? 1 : 0);

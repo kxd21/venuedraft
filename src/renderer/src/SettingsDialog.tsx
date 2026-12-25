@@ -1037,6 +1037,10 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                 <button type="button" onClick={() => void api.checkAppUpdate()}>Check now</button>
               </div>
             </div>
+            <div className="settings-actions-row">
+              <span>Look for new gear in the catalog</span>
+              <button type="button" onClick={() => void api.checkCatalogUpdate()}>Check now</button>
+            </div>
             <div className="settings-slider-stack">
               <div data-setting-id="catalog-limit" className="settings-slider-row">
                 <SnappySlider
