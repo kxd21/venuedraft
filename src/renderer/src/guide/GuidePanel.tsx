@@ -440,7 +440,7 @@ function ToolTour({
 const EXAMPLES = [
   'Dimension the room',
   'Seating for 200 guests in rounds',
-  'Build a stage on the short wall',
+  'Build a stage',
   'Add a double door',
 ];
 

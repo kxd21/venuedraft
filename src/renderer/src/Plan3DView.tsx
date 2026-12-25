@@ -34,9 +34,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { displayStand, USUAL_UNDERSIDE, type DisplayStand } from '../../format/display-stand.js';
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, estimatedCeiling, restsOnTable } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, estimatedCeiling, restsOnTable } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { behindDrape, ledTowerColumns, readRoom, segmentsOf, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { behindDrape, drapeRunHeight, ledTowerColumns, readRoom, segmentsOf, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize, type RecipeInput } from './gear3d/recipes.js';
@@ -64,6 +64,7 @@ import { spotFor3d, type SpotPose, type ViewSpot } from './view-spot.js';
 import { dirToWorld, M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
 import { audienceSide, sideDirection } from './show-side.js';
 import { planTitle } from './plan-title.js';
+import { heightRefusal } from '../../format/height-limit.js';
 
 type WallMode = 'auto' | 'up' | 'low';
 
@@ -838,18 +839,12 @@ export function buildScene(
     if (runLen < 0.1) continue;
     const ux = (b[0] - a[0]) / (runLen / M);
     const uy = (b[1] - a[1]) / (runLen / M);
-    // The height the drape's name gives (tech drape 4′, other drape 8′ unless named).
-    const named = run.sectionNames.length ? Math.max(...run.sectionNames.map((n) => drapeHeight(n))) * M : 8 * FT;
     const openings = run.openings.map((o) => {
       // A screen moved up or down takes its opening with it.
       const at = o.screenId != null && stands.has(o.screenId) ? underside.get(o.screenId)! - runBase : o.bottom * M;
       return { at: o.at * M, width: o.width * M, bottom: at, top: at + (o.top - o.bottom) * M };
     });
-    const tallestScreen = openings.reduce((t, o) => Math.max(t, o.top), 0);
-    // With screens cut in, the drape line stands 12″ over the tallest one so
-    // a 12″ valance dresses its top; otherwise the name's height, or 8′.
-    // Drape stands DRAPE_MAX (30′) at most, and 1′ under the ceiling.
-    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, DRAPE_MAX, ceiling - 1 * FT);
+    const h = drapeRunHeight(run, openings.map((o) => o.top / M), ceiling / M) * M;
     // Turn the run's local +x onto its direction; +z (drape face) to the audience.
     const turn = yawAlong(Math.atan2(uy, ux));
     const rot = new THREE.Quaternion().setFromAxisAngle(up, turn);
@@ -1426,6 +1421,10 @@ export function Plan3DView(props: Props) {
     if (openModal() || isTypingTarget(document.activeElement as HTMLElement | null)) return;
     canvasRef.current?.focus({ preventScroll: true });
   }, [props.lookOnly]);
+  // Labels behind an LED wall are not drawn over it while presenting.
+  useEffect(() => {
+    stateRef.current?.seat.recheckLabels();
+  }, [props.lookOnly]);
   const [wallMode, setWallMode] = useState<WallMode>('auto');
   const stateRef = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -1691,8 +1690,9 @@ export function Plan3DView(props: Props) {
       request();
     };
 
-    // Opens on the part of the plan you were working on, looked at the way the
-    // plan was turned: the plan tilted back, not the room from the audience.
+    // Opens on the part of the plan you were working on, seen from the audience
+    // like every other start of this view; a plan someone turned is looked at
+    // the way they turned it, tilted back.
     // Returns false when the whole room was showing.
     const openAtSpot = (): boolean => {
       const st = stateRef.current;
@@ -1721,8 +1721,9 @@ export function Plan3DView(props: Props) {
       const to = spotFor3d(was, picked);
       if (!to) return false;
       // Where the bottom of the page was: page down is world +z before a turn.
-      const down = rotateVector({ x: 0, y: 1 }, -viewRotation);
-      const dir = new THREE.Vector3(down.x, 1, down.y).normalize();
+      const page = rotateVector({ x: 0, y: 1 }, -viewRotation);
+      const from = viewRotation ? page : st.built.viewFrom;
+      const dir = new THREE.Vector3(from.x, 1, from.y).normalize();
       controls.target.set(worldX(to.x), 0.6, worldZ(to.y));
       camera.position.copy(controls.target).addScaledVector(dir, spanDistance(to.span * M));
       camera.near = Math.max(0.05, camera.position.distanceTo(controls.target) / 400);
@@ -1996,6 +1997,7 @@ export function Plan3DView(props: Props) {
         addText: (text, x, y) => live.current.props.onAddText?.(text, x, y),
         canAddText: () => !!(live.current.props.editable && live.current.props.onAddText),
         editing: () => live.current.editing,
+        presenting: () => !!live.current.props.lookOnly,
         select: (id, extend) => {
           const { onSelect: select, selectedIds: ids } = liveRef.current;
           if (id == null) select([]);
@@ -2333,14 +2335,16 @@ export function Plan3DView(props: Props) {
     stateRef.current?.seat.editChanged();
   }, [editing]);
 
-  // The height field shows the first selected item's height.
+  // The height field shows the height the selected items share. It is left
+  // empty when they stand at different heights, and then an empty box is no edit.
   const selectionKey = selectedIds.join(',');
   const [currentHeight, setCurrentHeight] = useState<number | null>(null);
   // An effect, not a memo: the items have to stand at their new heights first.
   useEffect(() => {
-    const id = selectedIds[0];
-    const lifted = id == null || !editing ? null : props.elevations?.get(id);
-    const height = id == null || !editing ? null : (lifted ?? Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id)));
+    const heightOf = (id: number) => props.elevations?.get(id) ?? Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id));
+    const first = selectedIds[0];
+    const shared = first == null || !editing ? null : heightOf(first);
+    const height = shared != null && selectedIds.some((id) => Math.abs(heightOf(id) - shared) >= 0.5) ? null : shared;
     setCurrentHeight(height);
     // Also when the number is the same: a draft that was not taken goes back.
     setHeightDraft(height == null ? '' : height > 0.5 ? formatLength(height, units) : '0');
@@ -2357,11 +2361,12 @@ export function Plan3DView(props: Props) {
     }
     if (!selectedIds.length || !props.onLift) return;
     const text = heightDraft.trim();
+    if (text === '' && currentHeight == null) return;
     const parsed = text === '' || text === '0' ? 0 : parseLength(text, units);
     if (parsed == null || parsed < 0) return back();
-    const top = ceiling > 0 && !stacked ? ceiling : 200 * 12 * UNITS_PER_INCH;
-    if (parsed >= top) {
-      props.onNotice?.(`${formatLength(parsed, units)} is ${ceiling > 0 && !stacked ? `above the ${formatLength(ceiling, units)} ceiling` : 'too high'}, so the height did not change`);
+    const refused = heightRefusal(parsed, ceiling, !!stacked, units);
+    if (refused) {
+      props.onNotice?.(refused);
       return back();
     }
     if (currentHeight != null && Math.abs(parsed - currentHeight) < 0.5) return;
@@ -2569,18 +2574,29 @@ export function Plan3DView(props: Props) {
     const measure = () => {
       app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
       app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
-      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 80 : 0));
+      // The bars at the bottom take more rows too: what stands over them moves up.
+      const extra = (el: HTMLElement | null) => Math.max(0, (el?.offsetHeight ?? 0) - 44);
+      const room = extra(roomBar);
+      app?.style.setProperty('--more-b', `${room}px`);
+      app?.style.setProperty('--more-e', `${room + extra(wrap.querySelector<HTMLElement>('.plan-3d-edit.is-on'))}px`);
     };
+    const roomBar = wrap.querySelector<HTMLElement>('.plan-3d-hud[role="radiogroup"]');
+    const editBar = wrap.querySelector<HTMLElement>('.plan-3d-edit');
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(wrap);
     if (bar) watch.observe(bar);
+    if (roomBar) watch.observe(roomBar);
+    if (editBar) watch.observe(editBar);
     return () => {
       watch.disconnect();
       app?.style.removeProperty('--own-t');
       app?.style.removeProperty('--own-b');
+      app?.style.removeProperty('--more-b');
+      app?.style.removeProperty('--more-e');
     };
-  }, [failed, seatState.mode, walkState.active, inLeft, inRight]);
+  }, [failed, seatState.mode, walkState.active, inLeft, inRight, editing, stacked]);
 
   // A bar or panel came, went or moved: the labels step out of its way, now and
   // again once it has stopped moving.
@@ -2762,6 +2778,7 @@ export function Plan3DView(props: Props) {
                 <span>Height</span>
                 <input
                   value={heightDraft}
+                  placeholder={selectedIds.length > 1 && currentHeight == null ? 'Mixed' : undefined}
                   aria-label="Height above floor"
                   onChange={(e) => setHeightDraft(e.target.value)}
                   onBlur={commitHeight}

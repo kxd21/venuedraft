@@ -54,3 +54,30 @@ export function saveSeatingSession(
     /* quota / private mode */
   }
 }
+
+/** What was asked for in words ("200 guests in rounds"), for the planner to start from. */
+export interface SeatingAsk {
+  guests?: number;
+  style?: 'banquet' | 'theatre' | 'schoolroom';
+}
+
+let asked: SeatingAsk | null = null;
+const askListeners = new Set<() => void>();
+
+/** Hands an ask to Chairs and tables, open or about to open. */
+export function askSeating(ask: SeatingAsk): void {
+  asked = ask;
+  for (const listener of askListeners) listener();
+}
+
+/** The ask waiting for the planner, once. */
+export function takeSeatingAsk(): SeatingAsk | null {
+  const ask = asked;
+  asked = null;
+  return ask;
+}
+
+export function onSeatingAsk(listener: () => void): () => void {
+  askListeners.add(listener);
+  return () => askListeners.delete(listener);
+}

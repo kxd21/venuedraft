@@ -7,6 +7,8 @@
  * checkbox that had been clicked swallow every shortcut.
  */
 
+import type { CommandId } from '../../shell/command-ids.js';
+
 /** The parts of an element these rules read, so they can be tested without a page. */
 export interface KeyTarget {
   tagName: string;
@@ -44,4 +46,17 @@ export function changesPlan(e: { key: string; metaKey: boolean; ctrlKey: boolean
   if (e.metaKey || e.ctrlKey) return /^[adgxyz]$/i.test(e.key);
   if (e.altKey) return /^Arrow/.test(e.key);
   return /^(Delete|Backspace|Arrow.*|\[|\]|[adeglmrstvw])$/i.test(e.key);
+}
+
+/**
+ * True for the commands that change the plan, or open something made for
+ * changing it. They wait while presenting, whichever menu, key or button sent
+ * them: presenting shows the plan to someone.
+ */
+export function commandChangesPlan(id: CommandId): boolean {
+  if (id.startsWith('edit.')) return id !== 'edit.copy';
+  if (/^(room|wall|seating|stage|led|insert|shape)\./.test(id)) return true;
+  if (id.startsWith('tool.')) return id !== 'tool.select' && id !== 'tool.hand' && id !== 'tool.measure';
+  if (id.startsWith('floors.')) return id !== 'floors.up' && id !== 'floors.down';
+  return id === 'plan.fix-show' || id === 'plan.dimension-room' || id === 'plan.dimension-room-corners' || id === 'view.snap';
 }

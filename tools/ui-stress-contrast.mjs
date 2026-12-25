@@ -158,6 +158,12 @@ const auditContrast = async (theme, surface) => {
     '  const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);',
     '  const contrast = (a, b) => { const L1 = lum(a), L2 = lum(b); const hi = Math.max(L1, L2), lo = Math.min(L1, L2); return (hi + 0.05) / (lo + 0.05); };',
     '  const bgOf = (el) => {',
+    // The status line has no ground of its own: it lies on the drawing sheet, a
+    // canvas this walk cannot see. In the dark theme a white sheet read as black.
+    '    if (el.closest(".statusbar")) {',
+    '      const sheet = document.querySelector(".canvas-wrap, .elevation-canvas");',
+    '      if (sheet) return sheet.classList.contains("is-paper") ? { r: 255, g: 255, b: 255, a: 1 } : { r: 0, g: 0, b: 0, a: 1 };',
+    '    }',
     '    let node = el;',
     '    while (node && node.nodeType === 1) {',
     '      const cs = getComputedStyle(node);',

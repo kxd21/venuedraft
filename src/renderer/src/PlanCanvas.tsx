@@ -932,6 +932,8 @@ export function PlanCanvas({
         : preparedAll,
     [preparedAll, hiddenObjectIds],
   );
+  const preparedRef = useRef(prepared);
+  preparedRef.current = prepared;
 
   /**
    * Painting order. Filled surfaces (stage decks) go down first, as they do on
@@ -1352,6 +1354,19 @@ export function PlanCanvas({
       maxX: Math.min(Math.max(room.maxX, all.maxX), room.maxX + reach),
       maxY: Math.min(Math.max(room.maxY, all.maxY), room.maxY + reach),
     };
+    // A note beside the room is fitted whole, not just the point it stands on.
+    const by = Math.max(roomW, roomH) * 0.35;
+    const most = Math.max(roomW, roomH) * 0.6;
+    for (const item of preparedRef.current) {
+      const p = item.primitive;
+      if (p.type !== 'text' || p.discipline === 'measurements') continue;
+      const [x, y] = p.pts;
+      if (x == null || y == null || x < room.minX - by || x > room.maxX + by || y < room.minY - by || y > room.maxY + by) continue;
+      near.minX = Math.min(near.minX, Math.max(item.minX, room.minX - most));
+      near.maxX = Math.max(near.maxX, Math.min(item.maxX, room.maxX + most));
+      near.minY = Math.min(near.minY, Math.max(item.minY, room.minY - most));
+      near.maxY = Math.max(near.maxY, Math.min(item.maxY, room.maxY + most));
+    }
     const margin = Math.max(near.maxX - near.minX, near.maxY - near.minY) * 0.04;
     const target = {
       minX: near.minX - margin,
@@ -3310,10 +3325,15 @@ export function PlanCanvas({
             const rawX = client ? client.x - rect.left + 14 : point.x * viewRef.current.scale + viewRef.current.offsetX + 14;
             const rawY = client ? client.y - rect.top + 10 : point.y * viewRef.current.scale + viewRef.current.offsetY + 10;
             const cardW = 188;
-            const cardH = 28 + peek.length * 28;
+            const cardH = 34 + peek.length * 29;
+            // In the part of the plan the bars and panels leave clear; above
+            // the pointer when there is no room under it.
+            const area = clearArea(rect.width, rect.height, insetsRef.current);
+            const right = area.x + area.width - cardW - 8;
+            const bottom = area.y + area.height - cardH - 8;
             setPeekCardPos({
-              x: Math.max(8, Math.min(rect.width - cardW - 8, rawX)),
-              y: Math.max(8, Math.min(rect.height - cardH - 8, rawY)),
+              x: Math.max(area.x + 8, Math.min(right, rawX)),
+              y: Math.max(area.y + 8, rawY <= bottom ? rawY : Math.min(bottom, rawY - 20 - cardH)),
             });
           } else {
             setPeekCardPos(null);

@@ -107,6 +107,11 @@ function MenuPanel({ entries, anchor, depth, label, onClose, onBack, autoFocus }
   const [openSub, setOpenSub] = useState<{ id: string; rect: DOMRect; focus: boolean } | null>(null);
   const hoverTimer = useRef<number | null>(null);
 
+  // The rows can change while the menu is open: right-clicking an item selects
+  // it a moment after, and the menu for an item is far longer than the one it
+  // was first measured with.
+  const rows = items.map((item) => item.id).join(' ');
+
   // Measured before paint so it never jumps, and by its laid-out size: the
   // drawn size is smaller while the menu is still growing in.
   useLayoutEffect(() => {
@@ -114,12 +119,13 @@ function MenuPanel({ entries, anchor, depth, label, onClose, onBack, autoFocus }
     if (!el) return;
     setPosition(
       placeMenu(
-        { width: el.offsetWidth, height: el.offsetHeight },
+        // Its full height: a menu already placed may be scrolling in less.
+        { width: el.offsetWidth, height: Math.max(el.offsetHeight, el.scrollHeight + el.offsetHeight - el.clientHeight) },
         { width: window.innerWidth, height: window.innerHeight },
         anchor.parent ? { row: anchor.parent } : anchor.button ? { button: anchor.button.getBoundingClientRect() } : { point: anchor },
       ),
     );
-  }, [anchor.x, anchor.y, anchor.parent, anchor.button]);
+  }, [anchor.x, anchor.y, anchor.parent, anchor.button, rows]);
 
   // A submenu opened from the keyboard starts on its first row. The root menu
   // takes focus itself, without a highlighted row, so the arrow keys move

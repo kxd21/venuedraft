@@ -17,7 +17,7 @@
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
 import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, isPlanOnlySymbol, type GearKind } from './recipes.js';
-import { TECH_DRAPE, drapeHeight } from '../elevation-profiles.js';
+import { DRAPE_MAX, TECH_DRAPE, drapeHeight } from '../elevation-profiles.js';
 import { unturnedFront } from '../../../format/drawn-front.js';
 import { chairFrontFromTurn, convexHull, frontFromTurn, minAreaRect, type Rect } from '../../../format/footprint.js';
 
@@ -85,6 +85,18 @@ export interface DrapeRun {
   tech: boolean;
   /** Ends that turn a corner into another run: the cloth carries on, so no upright shows there. */
   corners?: { start: boolean; end: boolean };
+}
+
+/**
+ * How tall a joined run of drape stands (plan units), one answer for 3D and the
+ * elevations: 12″ over the tallest screen cut into it, so a valance dresses its
+ * top; otherwise the tallest height its sections' names give, or 8′. At most
+ * 30′, and 1′ under the ceiling (0 is not known). `tops` are the screens' tops.
+ */
+export function drapeRunHeight(run: Pick<DrapeRun, 'sectionNames' | 'tech'>, tops: number[], ceiling: number): number {
+  const tallest = Math.max(0, ...tops);
+  const named = run.sectionNames.length ? Math.max(...run.sectionNames.map((n) => drapeHeight(n))) : 96 * 10;
+  return Math.min(tallest > 0 && !run.tech ? tallest + 120 : named, DRAPE_MAX, ceiling > 0 ? ceiling - 120 : Infinity);
 }
 
 export interface Room3D {

@@ -17518,6 +17518,11 @@ a,
   margin: 0;
 }
 
+/* Beside a taller field the slider keeps its own height: its label is laid over it. */
+.calc-fields .snappy-slider {
+  align-self: end;
+}
+
 .trace-controls {
   align-items: stretch;
 }

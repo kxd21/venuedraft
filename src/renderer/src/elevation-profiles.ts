@@ -65,6 +65,8 @@ export interface ProfileInput {
    * end towards the viewer, for a section seen edge-on.
    */
   joined?: { left?: boolean; right?: boolean; near?: boolean };
+  /** Drape: how tall its whole run stands. */
+  tall?: number;
 }
 
 /** A display or screen on its own stand or legs, whose set height is its picture's underside. */
@@ -738,8 +740,9 @@ export function elevationProfile(input: ProfileInput): Profile {
       } else {
         ops.push(rect(0, 0, span, h, 'sheet'));
         for (let i = 1; i < steps; i++) ops.push(line(0, i * rise, span, i * rise));
-        ops.push(line(0, 36 * IN + h, 0, h), line(span, 36 * IN + h, span, h)); // handrail posts
-        ops.push(line(0, 36 * IN + h, span, 36 * IN + h));
+        // The handrails run up each side of the flight, away from the viewer:
+        // seen end-on they are two posts, with nothing across between them.
+        ops.push(line(0, 36 * IN + h, 0, h), line(span, 36 * IN + h, span, h));
       }
       break;
     }
@@ -1091,7 +1094,7 @@ export function elevationProfile(input: ProfileInput): Profile {
       break;
     }
     case 'drape': {
-      const h = drapeHeight(name);
+      const h = input.tall ?? drapeHeight(name);
       const foot = 18 * IN;
       const { left = false, right = false, near = false } = input.joined ?? {};
       if (drapeShowsCloth(span, across, facing)) {
@@ -1335,4 +1338,4 @@ export function deckUnder(item: StandsHere, decks: ReturnType<typeof stageDecks>
 }
 
 /** Whether an item stands on a deck drawn under it (a deck, its stairs and truss stand on the floor). */
-export const standsOnDecks = (name: string): boolean => !['riser', 'stairs', 'truss'].includes(elevationCategory(name));
+export const standsOnDecks = (name: string): boolean => !['riser', 'stairs', 'truss', 'drape'].includes(elevationCategory(name));
