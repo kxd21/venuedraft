@@ -18,7 +18,7 @@ import { basename, extname } from 'node:path';
 import type { Session } from './session.js';
 import { UNITS_PER_FOOT, type RVNode } from '../format/rv.js';
 import { arcChord, arcLengthFor, HD_PANEL, PANEL_TYPES, panelSpec, panelsForPixels, parsePixels, type LedWingRequest } from '../format/led.js';
-import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent } from '../format/edit.js';
+import { facingClockwiseDegrees, measureNode, nodeCentre, orientedExtent, separatePieces } from '../format/edit.js';
 import { buildSchedule } from '../format/schedule.js';
 import { feetToUnits, unitsToFeet, type BridgeCallReply } from '../agent/protocol.js';
 import { gearGroup, gearGroupRank } from '../inventory/groups.js';
@@ -639,6 +639,20 @@ function turnedCorners(node: RVNode, box: { minX: number; minY: number; maxX: nu
   });
 }
 
+/** Steps at both ends of a stage are one item: each flight, where it stands. */
+function stairFlights(node: RVNode, box: { minX: number; minY: number; maxX: number; maxY: number }): SpatialItem['parts'] {
+  const pieces = separatePieces(node, feetToUnits(2));
+  if (!pieces) return undefined;
+  const minX = Math.min(...pieces.map((p) => p.minX));
+  const minY = Math.min(...pieces.map((p) => p.minY));
+  return pieces.map((p) => ({
+    minX: p.minX - minX + box.minX,
+    maxX: p.maxX - minX + box.minX,
+    minY: p.minY - minY + box.minY,
+    maxY: p.maxY - minY + box.minY,
+  }));
+}
+
 export function spatialItems(session: Session): SpatialItem[] {
   const out: SpatialItem[] = [];
   // Items on an upper floor stand that much higher, so they never clash with the floor below.
@@ -672,6 +686,7 @@ export function spatialItems(session: Session): SpatialItem[] {
       top: Math.max(topOf(item), item.elevation) + (base?.get(item.nodeId) ?? 0),
       weightLb: item.spec.weightLb ?? undefined,
       corners: node ? turnedCorners(node, box) : undefined,
+      parts: node && category === 'stairs' ? stairFlights(node, box) : undefined,
       sets: item.sets,
     });
   }
@@ -3781,7 +3796,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const raw = Array.isArray(args.points) ? (args.points as Array<Record<string, unknown>>) : [];
           if (raw.length < 2) throw new Error('a run needs at least two points');
           raw.forEach((point) => requireNumbers(point, ['xFt', 'yFt']));
-          const kinds = ['power', 'audio', 'video', 'network', 'fiber', 'dmx'];
+          const kinds = ['power', 'signal', 'audio', 'video', 'network', 'fiber', 'dmx'];
           const kind = typeof args.kind === 'string' && kinds.includes(args.kind) ? args.kind : 'power';
           const name =
             typeof args.name === 'string' && args.name.trim()

@@ -215,5 +215,25 @@ const ledWall = box("Center LED Wall 29.5' W x 16.4' H", 'screen', 95, 0, 20, 0.
 report = spatialCheck([wallTruss, hungLight, ledWall]);
 check('a light hung on truss does not load the LED wall under it', !report.loads.some((l) => l.id === ledWall.id) && report.loads.some((l) => l.id === wallTruss.id && l.carries[0]?.how === 'hangs-from'), report.loads);
 
+// Bentley: steps at both ends are one item, and the chairs between them are clear of it.
+{
+  const flights = {
+    ...box("Stairs · Stage 32' x 12'", 'stairs', 0, 0, 38, 4, 0, 2),
+    parts: [
+      { minX: 0, minY: 0, maxX: 360, maxY: 480 },
+      { minX: 35 * 120, minY: 0, maxX: 38 * 120, maxY: 480 },
+    ],
+  };
+  const stool = box('Barstool', 'chair', 18, 1, 2, 2, 0, 3.8);
+  const onSteps = box('Barstool', 'chair', 0.5, 1, 2, 2, 0, 3.8);
+  check('a stool between the two flights is clear', spatialCheck([flights, stool]).conflicts.length === 0);
+  check('a stool on a flight is still a clash', spatialCheck([flights, onSteps]).conflicts.length === 1);
+  const sub = box('L-Acoustics SB15m', 'subwoofer', 0, 10, 2, 2, 0, 1.4);
+  const fill = box('QSC K8.2 Front Fill on Sub Pole', 'speaker', 0.5, 10.5, 1, 1, 0, 4);
+  const loose = box('QSC K8.2', 'speaker', 0.5, 10.5, 1, 1, 0, 4);
+  check('a speaker on its sub pole is not a clash', spatialCheck([sub, fill]).conflicts.length === 0);
+  check('a speaker standing in a sub is', spatialCheck([sub, loose]).conflicts.length === 1);
+}
+
 console.log(`\nload check: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

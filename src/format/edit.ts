@@ -592,6 +592,39 @@ export function measureNode(node: RVNode): { width: number; height: number } {
 }
 
 /**
+ * The separate pieces a shape is drawn as, relative to its insertion point,
+ * when they stand well apart: one item for the steps at both ends of a stage is
+ * two flights with the stage between them, not one box over the whole deck.
+ * Undefined when it is all one piece.
+ */
+export function separatePieces(node: RVNode, gap: number): Box2[] | undefined {
+  const geometry = node.children.find((child) => child.cls === 'RVGeometry') ?? node;
+  let pieces: Box2[] = [];
+  for (const child of geometry.children) {
+    const box = localBounds(child);
+    if (!box) continue;
+    const near = (p: Box2) =>
+      p.minX <= box.maxX + gap && box.minX <= p.maxX + gap && p.minY <= box.maxY + gap && box.minY <= p.maxY + gap;
+    const joined = pieces.filter(near);
+    pieces = pieces.filter((p) => !near(p));
+    pieces.push(
+      joined.reduce(
+        (sum, p) => ({
+          minX: Math.min(sum.minX, p.minX),
+          minY: Math.min(sum.minY, p.minY),
+          maxX: Math.max(sum.maxX, p.maxX),
+          maxY: Math.max(sum.maxY, p.maxY),
+        }),
+        { ...box },
+      ),
+    );
+  }
+  return pieces.length > 1 ? pieces : undefined;
+}
+
+type Box2 = { minX: number; minY: number; maxX: number; maxY: number };
+
+/**
  * The object's OWN rectangle — width, height, and the angle it is drawn at.
  *
  * `node.angle` cannot answer this. `rotateNode` turns the outline *and* adds the

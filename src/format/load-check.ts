@@ -47,6 +47,8 @@ export interface SpatialItem {
    * catch gear standing clear of it.
    */
   corners?: Array<{ x: number; y: number }>;
+  /** The separate pieces it is drawn as, when they stand apart (steps at both ends of a stage). */
+  parts?: Array<{ minX: number; minY: number; maxX: number; maxY: number }>;
   /** Stage sets it is there for; absent when it is always there. */
   sets?: string[];
 }
@@ -384,6 +386,9 @@ export function weightOf(item: SpatialItem): Weighed {
 }
 
 function footprintOverlap(a: SpatialItem, b: SpatialItem): number {
+  // Only what is drawn takes up floor, not the gap between the pieces.
+  if (a.parts) return a.parts.reduce((sum, part) => sum + footprintOverlap({ ...a, ...part, parts: undefined, corners: undefined }, b), 0);
+  if (b.parts) return footprintOverlap(b, a);
   // Shrink by half an inch so items that only touch do not count.
   const w = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) - INCH / 2;
   const h = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY) - INCH / 2;
@@ -476,6 +481,8 @@ function sharesSpaceOnPurpose(a: SpatialItem, b: SpatialItem): boolean {
   if (pair.size === 1 && a.category === 'chair') return true;
   // Boxes of one model stacked or hung together are a line array, not a clash.
   if (pair.size === 1 && (a.category === 'speaker' || a.category === 'subwoofer') && a.name === b.name) return true;
+  // A top on its pole stands in the sub it is named for.
+  if (both('speaker', 'subwoofer') && /\b(sub pole|on sub|pole ?mount(ed)?|on pole)\b/i.test(`${a.name} ${b.name}`)) return true;
   // LED walls butt into each other: a curved wing's columns, and a wing
   // meeting a flat wall, are one band of tiles.
   if (LED_WALL.test(a.name) && LED_WALL.test(b.name)) return true;
