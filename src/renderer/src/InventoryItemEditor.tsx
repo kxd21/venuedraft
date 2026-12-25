@@ -63,7 +63,7 @@ interface Props {
   catalogNames?: string[];
   units: UnitSystem;
   onClose: () => void;
-  onSaved: () => void;
+  onSaved: (saved?: Partial<EditableInventoryItem>) => void;
   onError: (message: string) => void;
   onStatus: (message: string) => void;
   /** Open Shape Editor to author a missing Front/Side silhouette. */
@@ -162,6 +162,8 @@ export default function InventoryItemEditor({
     item.quantityOwned != null && Number.isFinite(item.quantityOwned) ? String(item.quantityOwned) : '',
   );
   const [photoDataUrl, setPhotoDataUrl] = useState<string | null>(item.photoDataUrl ?? null);
+  /** The photo the library holds, to tell a new one from it. */
+  const storedPhoto = useRef<string | null>(item.photoDataUrl ?? null);
   const [tracedIcon, setTracedIcon] = useState(item.tracedIcon ?? null);
   const [clearPhoto, setClearPhoto] = useState(false);
   const [clearTrace, setClearTrace] = useState(false);
@@ -180,6 +182,7 @@ export default function InventoryItemEditor({
     let live = true;
     void api.inventoryGetPhoto(item.id).then((reply) => {
       if (!live || !reply.ok || !reply.photoDataUrl) return;
+      storedPhoto.current = reply.photoDataUrl;
       setPhotoDataUrl(reply.photoDataUrl);
     });
     return () => {
@@ -305,18 +308,36 @@ export default function InventoryItemEditor({
     onStatus('Outline ready: save to apply it to this item');
   };
 
-  const save = async () => {
+  const traceChanged = useMemo(
+    () => !!tracedIcon && JSON.stringify(tracedIcon.paths) !== JSON.stringify(item.tracedIcon?.paths ?? null),
+    [tracedIcon, item.tracedIcon],
+  );
+  /** What the page holds that the library does not have yet. */
+  const dirty =
+    name.trim() !== item.name ||
+    department.trim() !== (item.department ?? '') ||
+    notes.trim() !== (item.notes ?? '').trim() ||
+    ownedDraft.trim() !== (item.quantityOwned != null ? String(item.quantityOwned) : '') ||
+    wDraft.trim() !== (item.width != null ? formatLength(item.width, units) : '') ||
+    hDraft.trim() !== (item.height != null ? formatLength(item.height, units) : '') ||
+    (clearTrace && !!item.tracedIcon) ||
+    (!clearTrace && traceChanged) ||
+    (!clearPhoto && !!photoDataUrl && photoDataUrl !== storedPhoto.current) ||
+    (clearPhoto && !!(item.hasPhoto || item.photoDataUrl));
+
+  /** Resolves false when something typed cannot be saved. `quiet`: the page saving by itself. */
+  const save = async (quiet = false): Promise<boolean> => {
     const wanted = name.trim();
     if (!wanted) {
       onError('Name cannot be empty');
-      return;
+      return false;
     }
     const width = parseLength(wDraft, units);
     const height = parseLength(hDraft, units);
     if (wDraft.trim() || hDraft.trim()) {
       if (width == null || height == null || width <= 0 || height <= 0) {
         onError(sizeHint(units));
-        return;
+        return false;
       }
     }
 
@@ -334,7 +355,7 @@ export default function InventoryItemEditor({
       const owned = Number(ownedTrim);
       if (!Number.isFinite(owned) || owned < 0 || !Number.isInteger(owned)) {
         onError('Owned quantity must be a whole non-negative number');
-        return;
+        return false;
       }
       patch.quantityOwned = owned;
     }
@@ -351,19 +372,42 @@ export default function InventoryItemEditor({
     if (clearPhoto) patch.photoDataUrl = null;
     else if (photoDataUrl && photoDataUrl !== item.photoDataUrl) patch.photoDataUrl = photoDataUrl;
 
-    setBusy(true);
+    if (!quiet) setBusy(true);
     try {
       const reply = await api.inventoryUpdate(item.id, patch);
       if (!reply.ok) {
         onError(reply.reason ?? 'Could not save item');
-        return;
+        return false;
       }
-      onStatus(reply.changed ? `Saved ${wanted}` : 'No changes');
-      onSaved();
+      if (patch.photoDataUrl !== undefined) storedPhoto.current = patch.photoDataUrl;
+      if (!quiet || reply.changed) onStatus(reply.changed ? `Saved ${wanted}` : 'No changes');
+      onSaved({
+        name: wanted,
+        department: patch.department ?? item.department,
+        notes: notes.trim() || undefined,
+        ...(patch.width ? { width: patch.width, height: patch.height } : {}),
+        quantityOwned: ownedTrim ? Number(ownedTrim) : undefined,
+        ...(clearTrace ? { tracedIcon: undefined } : tracedIcon ? { tracedIcon } : {}),
+      });
       if (layout === 'sheet') onClose();
+      return true;
     } finally {
       setBusy(false);
     }
+  };
+
+  // The page saves by itself: when a field is left, and when the page is.
+  const latest = useRef({ dirty, save });
+  latest.current = { dirty, save };
+  useEffect(
+    () => () => {
+      if (layout === 'page' && latest.current.dirty) void latest.current.save(true);
+    },
+    [layout],
+  );
+  const leave = async () => {
+    if (dirty && !(await save(true))) return;
+    onClose();
   };
 
   const showPhoto = !clearPhoto && (photoDataUrl || item.photoDataUrl);
@@ -639,7 +683,7 @@ export default function InventoryItemEditor({
     return (
       <div className="item-detail-page" aria-label={`${item.name} details`}>
         <header className="item-detail-head">
-          <button type="button" className="btn-ghost item-detail-back" onClick={onClose} disabled={busy}>
+          <button type="button" className="btn-ghost item-detail-back" onClick={() => void leave()}>
             ‹ Inventory
           </button>
           <div className="item-detail-title">
@@ -655,7 +699,17 @@ export default function InventoryItemEditor({
         </header>
         <div className="item-detail-body">
           {aside && <div className="item-detail-aside">{aside(draft)}</div>}
-          <div className="item-detail-form">{formBody}</div>
+          <div
+            className="item-detail-form"
+            onBlur={(e) => {
+              // A size is two boxes: wait until both have been left.
+              const next = e.relatedTarget as HTMLElement | null;
+              if (next && e.target.closest('.size-row') && e.target.closest('.size-row') === next.closest('.size-row')) return;
+              if (dirty && !busy) void save(true);
+            }}
+          >
+            {formBody}
+          </div>
         </div>
       </div>
     );

@@ -12,6 +12,8 @@
  * placement of that item is right.
  */
 
+import { splitCsvLine } from '../format/patch.js';
+import { parseLength } from '../format/units.js';
 import {
   classify,
   CATEGORY_LABELS,
@@ -786,32 +788,24 @@ export function parseCsv(text: string): IncomingItem[] {
   const rows = text.split(/\r?\n/).filter((r) => r.trim());
   if (rows.length === 0) return [];
 
-  const split = (row: string): string[] => {
-    const out: string[] = [];
-    let cell = '';
-    let quoted = false;
-    for (let i = 0; i < row.length; i++) {
-      const c = row[i];
-      if (quoted) {
-        if (c === '"' && row[i + 1] === '"') {
-          cell += '"';
-          i++;
-        } else if (c === '"') quoted = false;
-        else cell += c;
-      } else if (c === '"') quoted = true;
-      else if (c === ',') {
-        out.push(cell);
-        cell = '';
-      } else cell += c;
-    }
-    out.push(cell);
-    return out;
-  };
+  // Lenient about inch marks: 27" Monitor is a name, not an open quote.
+  const split = (row: string): string[] => splitCsvLine(row, ',');
 
   const header = split(rows[0]).map((h) => h.trim().toLowerCase());
   const nameAt = header.findIndex((h) => /name|description|item/.test(h));
   const deptAt = header.findIndex((h) => /department|category|dept/.test(h));
-  const qtyAt = header.findIndex((h) => /quantity|qty|count/.test(h));
+  const qtyAt = header.findIndex((h) => /quantity|qty|count|owned|on hand|stock/.test(h));
+  const widthAt = header.findIndex((h) => /^(width|w)\b/.test(h));
+  const depthAt = header.findIndex((h, i) => i !== widthAt && /^(depth|length|d|l)\b/.test(h));
+  // "Width (in)" says what a bare number means; without it, feet and inches as typed.
+  const sizeOf = (cells: string[], at: number): number | undefined => {
+    if (at === -1) return undefined;
+    const raw = (cells[at] ?? '').trim();
+    if (!raw) return undefined;
+    const unit = /\b(in|inches|ft|feet|cm|mm|m)\b/.exec(header[at]!.replace(/^\w+/, ''))?.[1];
+    const value = parseLength(unit && /^\d+(\.\d+)?$/.test(raw) ? `${raw} ${unit}` : raw, 'imperial');
+    return value != null && value > 0 ? value : undefined;
+  };
 
   // A file with no recognisable header is treated as one item per line.
   if (nameAt === -1) {
@@ -822,7 +816,10 @@ export function parseCsv(text: string): IncomingItem[] {
     .slice(1)
     .map((row) => {
       const cells = split(row);
+      const width = sizeOf(cells, widthAt);
+      const height = sizeOf(cells, depthAt);
       return {
+        ...(width && height ? { width, height, sizeSource: 'parsed' as const } : {}),
         name: (cells[nameAt] ?? '').trim(),
         department: deptAt === -1 ? undefined : (cells[deptAt] ?? '').trim() || undefined,
         quantity: qtyAt === -1 ? undefined : Number(cells[qtyAt]) || undefined,

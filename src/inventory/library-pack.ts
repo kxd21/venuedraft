@@ -75,6 +75,8 @@ export function libraryItems(
   let duplicates = 0;
   for (const entry of readLibrary(source.document)) {
     const key = normaliseName(entry.name);
+    // Room Viewer's own stand-in for a shape it could not read.
+    if (/^\*\s*invalid shape\s*\*$/i.test(entry.name.trim())) continue;
     if (seen.has(key)) {
       duplicates++;
       continue;
