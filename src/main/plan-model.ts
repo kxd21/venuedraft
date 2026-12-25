@@ -48,7 +48,7 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, type LedWallRequest } from '../format/led.js';
+import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, wholeLedWalls, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -161,6 +161,8 @@ import type { Session } from './session.js';
 import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
 import {
   cablePullLines,
+  drawnRunPulls,
+  type DrawnRunPull,
   patchColor,
   parsePatchList,
   resolvePatches,
@@ -2834,23 +2836,50 @@ export function planLegend(
  * against.
  */
 export function planCableRuns(session: Session): CableRun[] {
-  const items = placedItems(session.loaded.document);
-  const runs: CableRun[] = [];
+  return drawnRuns(session).map((run) => ({
+    name: run.name,
+    kind: classifyCable(run.name),
+    length: run.lengthFt * UNITS_PER_FOOT,
+  }));
+}
 
+/** Only placements the cable tool made carry a run note; anything else with a cable-ish name is equipment. */
+const RUN_NOTE = /~([\d.]+) ft as drawn/;
+const isDrawnRun = (item: PlacedItem): boolean => RUN_NOTE.test(item.spec.notes ?? '');
+
+/**
+ * The runs drawn by hand, each with its own length. The note is shared by every
+ * run of one name (it holds the first one's length), so a run's own length is
+ * read from the label it was placed with.
+ */
+function drawnRuns(session: Session, items = placedItems(session.loaded.document)): PlanRun[] {
+  const labels = new Map((state.companion?.overrides ?? []).map((o) => [o.key, o.label] as const));
+  const runs: PlanRun[] = [];
   for (const item of items) {
-    const spec = item.spec;
-    // Only placements the cable tool made carry a run note; anything else with
-    // a cable-ish name is a piece of equipment, not a run.
-    const match = /~([\d.]+) ft as drawn/.exec(spec.notes ?? '');
-    if (!match) continue;
-    runs.push({
-      name: item.name,
-      kind: classifyCable(item.name),
-      length: Number(match[1]) * UNITS_PER_FOOT,
-    });
+    const note = RUN_NOTE.exec(item.spec.notes ?? '');
+    if (!note) continue;
+    const own = /^([\d.]+) ft$/.exec(labels.get(item.key) ?? '');
+    runs.push({ key: item.key, nodeId: item.nodeId, name: item.name, lengthFt: Number((own ?? note)[1]) });
   }
-
   return runs;
+}
+
+/** The patch list type a drawn run is pulled as. */
+const RUN_TYPE: Record<CableKind, string> = {
+  power: 'Power',
+  signal: 'Signal',
+  audio: 'XLR',
+  video: 'SDI',
+  network: 'Ethernet',
+  fiber: 'Fiber',
+  dmx: 'DMX',
+};
+
+/** How many cables the plan has: the patch list, and runs drawn by hand that no patch cable stands for. */
+export function planCableCount(session: Session): number {
+  const cables = planPatchList().cables;
+  const linked = new Set(cables.map((c) => c.runKey).filter(Boolean));
+  return cables.length + drawnRuns(session).filter((run) => !linked.has(run.key)).length;
 }
 
 /** The cable schedule: how much of what goes on the truck. */
@@ -3307,10 +3336,18 @@ export function planAllocation(
   stock: StockItem[] = [],
 ): { lines: Allocation[]; summary: ReturnType<typeof summariseAllocation> } {
   const cables = patchPullItems(session, stock);
-  const items = [...itemsToBring(placedItems(session.loaded.document)), ...cables];
+  // Runs drawn by hand are on the list as the cable to pull, not as gear.
+  // Doors belong to the house and people walk in by themselves: neither is pulled.
+  const placed = wholeLedWalls(placedItems(session.loaded.document).filter((item) => !isDrawnRun(item) && !notPulled(item.name)));
+  const items = [...itemsToBring(placed), ...cables];
   // A cable is never "an area", whatever its name says.
   const lines = allocate(items, new Map(owned.map((o) => [o.name, o.quantity])), { literal: cables.map((i) => i.name) });
   return { lines, summary: summariseAllocation(lines) };
+}
+
+function notPulled(name: string): boolean {
+  const { category } = classify(name);
+  return category === 'person' || (category === 'door' && suggestLayer(name) === 'architecture');
 }
 
 /* ── Cable mode: the patch list ──────────────────────────────────────────── */
@@ -3340,7 +3377,7 @@ export interface PatchReport {
   /** Names of things placed on the plan, for linking a device by hand. */
   planNames: string[];
   /** Drawn cable runs a cable can take its length from. */
-  runs: Array<{ key: string; id: number; name: string; lengthFt: number }>;
+  runs: Array<{ key: string; id: number; name: string; lengthFt: number } & DrawnRunPull>;
   /** Lengths along the drawn runs ('route', the default) or straight-line estimates. */
   measure: 'route' | 'direct';
 }
@@ -3435,16 +3472,13 @@ const routeFeet = (path: RoutePath): number => {
 /** Placed gear and drawn runs, in feet, for the patch resolver. */
 function patchPlanInputs(session: Session): { gear: PlanGear[]; runs: PlanRun[] } {
   const gear: PlanGear[] = [];
-  const runs: PlanRun[] = [];
+  const items = placedItems(session.loaded.document);
+  const runs = drawnRuns(session, items);
   // Heights set by hand (flown arrays, lifted gear) win over the shape's own.
   const lifted = new Map<string, number>();
   for (const o of state.companion?.overrides ?? []) if (o.elevation != null && o.elevation >= 0) lifted.set(o.key, o.elevation);
-  for (const item of placedItems(session.loaded.document)) {
-    const match = /~([\d.]+) ft as drawn/.exec(item.spec.notes ?? '');
-    if (match) {
-      runs.push({ key: item.key, nodeId: item.nodeId, name: item.name, lengthFt: Number(match[1]) });
-      continue;
-    }
+  for (const item of items) {
+    if (isDrawnRun(item)) continue;
     const elevation = lifted.get(item.key) ?? item.elevation;
     const elevFt = elevation > 0 ? elevation / UNITS_PER_FOOT : 0;
     gear.push({ key: item.key, nodeId: item.nodeId, name: item.name, xFt: item.x / UNITS_PER_FOOT, yFt: item.y / UNITS_PER_FOOT, elevFt });
@@ -3477,6 +3511,11 @@ export function planPatchReport(session: Session, inventory: StockItem[] = []): 
           return path && path.length > 1 ? routeFeet(path) : null;
         })
       : first;
+  const drawn = drawnRunPulls(
+    runs.map((r) => ({ ...r, type: RUN_TYPE[classifyCable(r.name)] })),
+    list.cables,
+    inventory,
+  );
   return {
     cables: list.cables,
     devices: list.devices ?? [],
@@ -3499,9 +3538,18 @@ export function planPatchReport(session: Session, inventory: StockItem[] = []): 
         route: path ? path.flatMap((p) => [p.x, p.y]) : null,
       };
     }),
-    pull: cablePullLines(resolved),
+    pull: cablePullLines(resolved, drawn),
     planNames: [...new Set(gear.map((g) => g.name))].sort((a, b) => a.localeCompare(b)),
-    runs: runs.map((r) => ({ key: r.key, id: r.nodeId, name: r.name, lengthFt: r.lengthFt })),
+    runs: drawn.map((r) => ({
+      key: r.key,
+      id: r.nodeId,
+      name: r.name,
+      lengthFt: r.lengthFt,
+      type: r.type,
+      stockFt: r.stockFt,
+      pullName: r.pullName,
+      linked: r.linked,
+    })),
     measure,
   };
 }
@@ -3523,7 +3571,7 @@ export function setPatchList(session: Session, value: unknown, units: UnitSystem
 
 /** Cable lines for the pull sheet, as pseudo-placements allocate() can count. */
 export function patchPullItems(session: Session, inventory: StockItem[]): Array<{ name: string; estimated: boolean }> {
-  if (!state.companion?.patches?.cables.length) return [];
+  if (!planCableCount(session)) return [];
   const out: Array<{ name: string; estimated: boolean }> = [];
   for (const line of planPatchReport(session, inventory).pull) {
     for (let i = 0; i < line.count; i++) out.push({ name: line.name, estimated: i < line.estimated || line.stockFt == null });

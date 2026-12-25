@@ -937,7 +937,7 @@ const api = {
     /** z is height above the floor, so rises count in the length. */
     points: Array<{ x: number; y: number; z?: number }>,
     /** Omit to read the kind out of the run's name. */
-    kind?: 'power' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx',
+    kind?: 'power' | 'signal' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx',
   ): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:add-cable-path', name, points, kind),
 

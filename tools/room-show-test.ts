@@ -219,6 +219,9 @@ async function columns(): Promise<void> {
   check('and it bends toward the house', path[0]![1] < path[3]![1] && path[6]![1] < path[3]![1], path);
   const [one] = nameScreens(model.screens, planScreenFacts(s));
   check('its pixels are all the columns together', one!.pixels.join() === '1296,1728', one);
+  const whole = planScreenFacts(s).map((f) => ({ nodeId: f.nodeId, notes: '1296×1728 px · 500×500 · one piece per column' }));
+  const [noted] = nameScreens(model.screens, whole);
+  check('pixels noted for the whole wall on every column count once', noted!.pixels.join() === '1296,1728', noted);
 }
 
 /** A side file written between saves must match the plan that is on disk. */

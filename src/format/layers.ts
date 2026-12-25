@@ -20,6 +20,7 @@
 import { classify } from '../inventory/classify.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { PlacedItem } from './definition.js';
+import { wholeLedWalls } from './led.js';
 import type { Layer as SceneLayer, ScenePrimitive } from './scene.js';
 
 export interface LayerDefinition {
@@ -143,6 +144,9 @@ export function suggestLayer(name: string): string {
   // A door is part of the room, which is what the Architecture layer says it
   // holds ("walls, doors, columns"). Falling through to the furniture guess
   // filed every door in a plan under Seating and counted it with the chairs.
+  // Projectors and the like known by maker rather than by a crew word.
+  if (/\b(barco|christie|laptop|macbook|atem|decimator|resolume)\b/i.test(name)) return 'video';
+  if (/\b(l-?acoustics|kiva|qsc|d&b|shure|sennheiser|meyer sound|jbl)\b/i.test(name)) return 'audio';
   const category = classify(name).category;
   if (category === 'door') return 'architecture';
   // Likewise a lectern stands on the stage plot, not in the seat count.
@@ -278,7 +282,7 @@ export function buildLegend(
 ): LegendEntry[] {
   const out: LegendEntry[] = [];
 
-  for (const { layer, items: group } of groupByLayer(items, layers, assignment)) {
+  for (const { layer, items: group } of groupByLayer(wholeLedWalls(items), layers, assignment)) {
     if (!layer.printed) continue;
     const counts = new Map<string, number>();
     for (const item of group) counts.set(item.name, (counts.get(item.name) ?? 0) + 1);

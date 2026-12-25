@@ -271,6 +271,7 @@ import {
 import { pullRows, reconcile, type ReconcileReport } from '../gear/reconcile.js';
 import {
   emptyInventory,
+  jobsSeen,
   mergeItems,
   normaliseName,
   locateInventoryItem,
@@ -396,6 +397,7 @@ import {
   persistSavedViews,
   planSeatPins,
   setSeatPins,
+  planCableCount,
   planCableSchedule,
   planLegend,
   planLoad,
@@ -790,6 +792,8 @@ export interface OpenResult {
   identity?: { date: string; venue: string; event: string; contact: string };
   /** True when an authored room outline with at least three walls exists. */
   hasRoom: boolean;
+  /** Patch cables plus runs drawn by hand. */
+  cableCount: number;
 }
 
 /** Details of the currently selected object, for the properties panel. */
@@ -1831,7 +1835,8 @@ function inventoryState(
   // Photos stay on the main-process inventory; list payloads only flag that one
   // exists so the UI can fetch it for visible rows.
   const items = searchInventory(inventory, query, department, category).map((item) => {
-    const { photoDataUrl, ...rest } = item;
+    const { photoDataUrl, ...own } = item;
+    const rest = { ...own, timesSeen: jobsSeen(inventory, item) };
     return photoDataUrl ? { ...rest, hasPhoto: true as const } : rest;
   });
 
@@ -2361,6 +2366,7 @@ function describe(s: Session): OpenResult {
       const wallish = s.scene.primitives.filter((p) => p.layer === 'walls' || p.layer === 'region').length;
       return wallish >= 3;
     })(),
+    cableCount: planCableCount(s),
   };
 }
 
@@ -7475,7 +7481,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const copy = inventory.items.find((i) => !beforeIds.has(i.id) && normaliseName(i.name) === normaliseName(wanted));
     if (!copy) return { ok: false, reason: 'could not create the copy' };
     // A copy starts unused rather than inheriting the original's history.
-    copy.timesSeen = 1;
+    copy.timesSeen = 0;
+    copy.legacyTimesSeen = 0;
+    copy.provenanceIds = [];
     copy.peakQuantity = 0;
     copy.category = item.category;
 

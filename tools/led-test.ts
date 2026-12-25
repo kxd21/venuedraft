@@ -17,6 +17,7 @@ import {
   solveWall,
   unitsToFeet,
   wallBuildList,
+  wholeLedWalls,
 } from '../src/format/led.js';
 
 let passed = 0;
@@ -193,6 +194,20 @@ console.log('\npanels resolve by id, label or pitch; LED wall names are recogniz
   for (const name of ['LED Par', 'LED Desk Lamp', '65" 4K LED TV', 'LED Fiber Converters w/Fiber']) {
     check(`"${name}" is not an LED wall`, !LED_WALL.test(name));
   }
+}
+
+console.log('\na wall drawn one piece per column is one wall');
+{
+  const piece = (name: string, width: number) => ({ name, width: width * 120, depth: 60 });
+  const plan = [
+    ...Array.from({ length: 8 }, () => piece("SL LED Wing 13.1' W x 14.8' H", 1.5)),
+    ...Array.from({ length: 8 }, () => piece("SR LED Wing 13.1' W x 14.8' H", 1.5)),
+    piece("SL LED Wall 27.9' W x 14.8' H", 27.9),
+    piece("SL LED Wall 27.9' W x 14.8' H", 27.9),
+    piece('Chair', 1.5),
+  ];
+  const names = wholeLedWalls(plan).map((i) => i.name.split(' ').slice(0, 3).join(' '));
+  check('two wings, two whole walls and the chair', names.join('|') === 'SL LED Wing|SR LED Wing|SL LED Wall|SL LED Wall|Chair', names.join('|'));
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

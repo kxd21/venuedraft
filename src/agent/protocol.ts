@@ -560,11 +560,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'add_cable_run',
     description:
       'Draw a cable run through two or more points in feet, like the Power run and Signal run tools. ' +
-      'kind is power (default), audio, video, network, fiber or dmx.',
+      'kind is power (default), signal, audio, video, network, fiber or dmx. ' +
+      'Drawn runs count on the cable pull list and the pull sheet by their own length.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['power', 'audio', 'video', 'network', 'fiber', 'dmx'] },
+        kind: { type: 'string', enum: ['power', 'signal', 'audio', 'video', 'network', 'fiber', 'dmx'] },
         name: str('Label for the run, e.g. "Power run" or "Signal run"'),
         points: {
           type: 'array',

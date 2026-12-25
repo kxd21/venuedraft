@@ -407,7 +407,9 @@ export function reduce(state: ToolState, event: ToolEvent): Transition {
       // An arc finishes on its third click or a typed size, never on Enter alone.
       if (tool.path.what === 'arc') return { state, effect: null };
       if (tool.path.what === 'cable') {
-        if (tool.points.length < 2) {
+        // A double click ends the run and leaves its last point twice.
+        const points = tool.points.filter((p, i, all) => !i || Math.hypot(p.x - all[i - 1]!.x, p.y - all[i - 1]!.y) > 5);
+        if (points.length < 2) {
           return { state, effect: null, refusal: 'Click at least two points for a cable run.' };
         }
         return {
@@ -415,7 +417,7 @@ export function reduce(state: ToolState, event: ToolEvent): Transition {
           effect: {
             do: 'placeCable',
             name: tool.path.name,
-            points: tool.points.map((point) => ({ ...point })),
+            points: points.map((point) => ({ ...point })),
             epoch: state.epoch,
           },
         };
@@ -735,10 +737,10 @@ export function banner(state: ToolState): Banner | null {
         message: tool.closing
           ? 'Creating the run…'
           : count === 0
-            ? 'Click the start of the cable / power run'
+            ? 'Click where the cable starts'
             : count === 1
-              ? '1 point · click the next bend or end'
-              : `${count} points · Enter or Finish to place`,
+              ? 'Click the next bend or the end'
+              : `${Math.round(tool.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - tool.points[i]!.x, p.y - tool.points[i]!.y), 0) / 120)} ft · Enter or double-click to finish`,
         actions: tool.closing
           ? []
           : [

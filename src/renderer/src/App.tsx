@@ -495,6 +495,8 @@ export interface Doc {
   };
   identity?: { date: string; venue: string; event: string; contact: string };
   hasRoom?: boolean;
+  /** Patch cables plus runs drawn by hand. */
+  cableCount?: number;
 }
 
 interface Selection {
@@ -955,13 +957,7 @@ export function App() {
   const [showStackPeek, setShowStackPeek] = useState(true);
   const [showSightlineMarkers, setShowSightlineMarkers] = useState(false);
   /** Cable mode: the patch list docked under the plan, with cable lines drawn between gear. */
-  const [cableMode, setCableMode] = useState(() => {
-    try {
-      return localStorage.getItem('venuedraft.cable-mode') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [cableMode, setCableMode] = useState(false);
   const [patchReport, setPatchReport] = useState<PatchReport | null>(null);
   const [activePatchId, setActivePatchId] = useState<string | null>(null);
   const [nudgeStep, setNudgeStep] = useState(UNITS_PER_INCH);
@@ -4612,11 +4608,6 @@ export function App() {
 
   /** Cable mode's patch report, read back after every plan change (gear moves change lengths). */
   useEffect(() => {
-    try {
-      localStorage.setItem('venuedraft.cable-mode', cableMode ? '1' : '0');
-    } catch {
-      /* private mode */
-    }
     if (!cableMode || !doc) return;
     let live = true;
     void api.patches().then((report) => {
@@ -4626,6 +4617,38 @@ export function App() {
       live = false;
     };
   }, [cableMode, doc]);
+
+  /**
+   * The patch row that is picked, while the plan still shows its ends as the
+   * selection. Picking anything else on the plan lets the row go.
+   */
+  const pickedCable = useMemo(() => {
+    if (!cableMode || !activePatchId) return null;
+    const row = patchReport?.rows.find((r) => r.id === activePatchId);
+    if (!row) return null;
+    const ends = [...new Set([row.fromId, row.toId].filter((v): v is number => v != null))];
+    if (planView === 'top' ? selectedIds.length !== ends.length || !ends.every((id) => selectedIds.includes(id)) : selectedIds.length) return null;
+    return activePatchId;
+  }, [cableMode, activePatchId, patchReport, planView, selectedIds]);
+  const deletePatchCable = useCallback(
+    async (id: string) => {
+      if (!patchReport) return;
+      const reply = await api.setPatches({
+        cables: patchReport.cables.filter((c) => c.id !== id),
+        devices: patchReport.devices,
+      });
+      if (!reply.ok || !reply.report) {
+        notify(reply.reason ?? 'Could not delete the cable');
+        return;
+      }
+      setActivePatchId(null);
+      setSelectedIds([]);
+      setPatchReport(reply.report);
+      if (reply.doc) setDoc(reply.doc as Doc);
+      showStatus('Cable deleted', 3000);
+    },
+    [patchReport, notify, showStatus],
+  );
 
   /** Lines on the plan between the two ends of each cable, one per pair of gear. */
   const patchLines = useMemo(() => {
@@ -5895,6 +5918,12 @@ export function App() {
         ) {
           e.preventDefault();
           dispatchTool({ type: 'undo-point' });
+          return;
+        }
+        // A cable row picked in the patch list is what Delete takes, not the gear at its ends.
+        if (doc?.editable && pickedCable) {
+          e.preventDefault();
+          void deletePatchCable(pickedCable);
           return;
         }
         if (doc?.editable && selectedIds.length) {
@@ -8274,10 +8303,8 @@ export function App() {
     // A step starts clean: the last step's left panel does not follow along.
     if (next !== step && leftShown) enterMode('canvas');
     if (next === 'cables') {
-      if (!cableMode) {
-        setCableMode(true);
-        cablesByStep.current = true;
-      }
+      setCableMode(true);
+      cablesByStep.current = true;
     } else if (cablesByStep.current) {
       cablesByStep.current = false;
       setCableMode(false);
@@ -8295,7 +8322,7 @@ export function App() {
       return;
     }
     // The tile you are on folds its block away, and brings it back.
-    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown) {
+    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown && (next !== 'cables' || cableMode)) {
       setRightPanel(false);
       if (workspace.mode === 'inspect') runCommand('mode.none');
       return;
@@ -8310,7 +8337,10 @@ export function App() {
     setStep(doc?.hasRoom ? 'seating' : 'room');
     setWorkTab('step');
     paneByHand.current = false;
+    // The patch list belongs to the Cables step, and a plan never opens there.
     cablesByStep.current = false;
+    setCableMode(false);
+    setActivePatchId(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planKey]);
 
@@ -8390,7 +8420,7 @@ export function App() {
       gearPieces: gear ? (gear.totals[gearIndex]?.pieces ?? 0) : null,
       inventory: inventory?.total ?? 0,
       missing: missingLibraryItems,
-      cables: patchReport?.cables.length ?? 0,
+      cables: doc?.cableCount ?? 0,
       checks: planCheck.rows.length,
       checksReady: planCheck.ready,
       shapes: doc?.scene.primitives.length ?? 0,
@@ -11264,11 +11294,24 @@ export function App() {
                 setSelectedIds(ids);
               }
             }}
-            onReport={setPatchReport}
+            onReport={(report, next) => {
+              setPatchReport(report);
+              if (next) setDoc(next as Doc);
+            }}
+            onPickRun={(id) => {
+              keepStep.current = true;
+              setActivePatchId(null);
+              setSelectionScope(null);
+              setSelectedIds([id]);
+            }}
             onStatus={(message) => showStatus(message, 3000)}
             onError={notify}
             onExportPullSheet={() => void exportPullSheet()}
-            onClose={() => runCommand('view.cable-mode')}
+            onClose={() => {
+              cablesByStep.current = false;
+              setCableMode(false);
+              setActivePatchId(null);
+            }}
           />
           </div>
         )}
@@ -12407,7 +12450,7 @@ export function App() {
                       applied(await api.placeCablePath(`${base} run`, points, kind));
                     }}
                     cableRises={cableRises3d}
-                    cableTool={isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'audio' : null}
+                    cableTool={isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'signal' : null}
                     onCableDone={() => {
                       const choice = isPressed(tool, powerCableChoice) ? powerCableChoice : isPressed(tool, signalCableChoice) ? signalCableChoice : null;
                       if (choice) dispatchTool({ type: 'toggle', choice });
@@ -12719,6 +12762,9 @@ export function App() {
                     ? { points: bgCalibratePoints }
                     : null
                   : tool.readout
+              }
+              onFinishRun={
+                isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice) ? finishRoomOutline : undefined
               }
               onFinishMeasure={
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure'
