@@ -2424,6 +2424,7 @@ export function App() {
           notify(reply.reason ?? 'The background image could not be saved.');
           return;
         }
+        if (reply.doc) setDoc(reply.doc as Doc);
         if (message) showStatus(message);
       } catch (error) {
         notify(error instanceof Error ? error.message : String(error));
@@ -7636,9 +7637,8 @@ export function App() {
     { id: 'labels-level', label: 'Keep labels level when turned', checked: levelLabels, onSelect: () => runCommand('view.labels-level') },
     { id: 'sep-floors', separator: true },
     { id: 'floors-heading', heading: multiFloor ? `Floors · ${activeFloorName}` : 'Floors' },
-    multiFloor
-      ? { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') }
-      : { id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') },
+    { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') },
+    ...(multiFloor ? [] : [{ id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') }]),
     { id: 'sep-sheet', separator: true },
     { id: 'sheet-heading', heading: 'Sheet' },
     { id: 'sheet-paper', label: 'Paper', checked: paper, onSelect: () => setPaper(true) },
@@ -8962,11 +8962,8 @@ export function App() {
           void editFloor({ op: 'add' });
           return;
         case 'floors.manage':
-          if (!multiFloor) void editFloor({ op: 'add' });
-          else {
-            if (planView !== 'top' && planView !== '3d') setPlanView('top');
-            setFloorsOpen(true);
-          }
+          if (planView !== 'top' && planView !== '3d') setPlanView('top');
+          setFloorsOpen(true);
           return;
         case 'floors.up':
           stepFloor(1);
