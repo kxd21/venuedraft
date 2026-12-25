@@ -64,12 +64,15 @@ export function clearArea(width: number, height: number, insets: ViewInsets): { 
   const w = width - insets.left - insets.right;
   const h = height - insets.top - insets.bottom;
   const across = w >= 220;
-  const down = h >= 160;
+  const down = h >= 110;
+  // The bars on top are always there, so only what is along the bottom (the
+  // patch list on a small window) gives way first.
+  const under = !down && height - insets.top >= 160;
   return {
     x: across ? insets.left : 0,
-    y: down ? insets.top : 0,
+    y: down || under ? insets.top : 0,
     width: across ? w : width,
-    height: down ? h : height,
+    height: down ? h : under ? height - insets.top : height,
   };
 }
 

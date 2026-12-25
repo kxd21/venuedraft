@@ -1343,6 +1343,7 @@ const api = {
     ipcRenderer.invoke('show:link-current', listIndex),
   gearReconcile: (listIndex: number): Promise<unknown | null> => ipcRenderer.invoke('gear:reconcile', listIndex),
   gearExportCsv: (listIndex: number): Promise<string | null> => ipcRenderer.invoke('gear:export-csv', listIndex),
+  gearExportPdf: (listIndex: number): Promise<string | null> => ipcRenderer.invoke('gear:export-pdf', listIndex),
   gearUpdate: (
     listIndex: number,
     itemId: string,

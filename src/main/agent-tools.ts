@@ -109,6 +109,7 @@ export interface AgentHostContext {
     path: string;
   }): Promise<{ ok: boolean; reason?: string; path?: string; sections?: string[]; skipped?: Array<{ section: string; reason: string }> }>;
   /** Pull sheet PDF in the company's standard layout. */
+  gearListPdf?(path: string, listIndex: number): Promise<string>;
   pullSheetPdf?(path: string, company?: string): Promise<{ ok: boolean; reason?: string; path?: string; lines?: number }>;
   savePlanAs?(path: string): Promise<{ ok: boolean; reason?: string; path?: string; cancelled?: boolean }>;
   /** Drops the open plan's unsaved changes: back to the saved file, with a version kept first. */
@@ -2154,8 +2155,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               await ctx.writeFile(path, toCsv(list));
               return { ok: true, result: { ok: true, path } };
             }
+            case 'export-pdf': {
+              if (!ctx.outputPath || !ctx.gearListPdf) throw new Error('exporting needs the VenueDraft app');
+              return { ok: true, result: { ok: true, path: await ctx.gearListPdf(ctx.outputPath(args.path, 'pdf'), listIndex) } };
+            }
             default:
-              throw new Error('action must be status, new, open, import, add-department, add, update, duplicate, restore, compare, link, save or export-csv');
+              throw new Error('action must be status, new, open, import, add-department, add, update, duplicate, restore, undo, redo, compare, match, link, save, export-csv or export-pdf');
           }
         }
 

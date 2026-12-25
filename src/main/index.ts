@@ -219,6 +219,7 @@ import { agentCallSteps, noteAgentCall } from './agent-calls.js';
 import { likelyGear, type BlockSize, type SheetGear } from '../gear/likely-blocks.js';
 import {
   decideOverlap,
+  hungOnTrusses,
   supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
@@ -264,7 +265,9 @@ import {
   updateGearItem,
   removeGearItem,
   restoreGearItem,
+  BLANK_GEAR_TITLE,
   createBlankGearList,
+  gearListHtml,
   cloneGearItem,
   type GearList,
   type GearTotals,
@@ -747,7 +750,9 @@ const requireGrantedDirectory = (path: unknown): string => {
 };
 
 async function enforceFileSize(path: string, maximum: number): Promise<void> {
-  const info = await stat(path);
+  const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new Error(`“${basename(path)}” was not found. It may have been moved, renamed or deleted.`) : error;
+  });
   if (!info.isFile()) throw new Error('the selected path is not a file');
   if (info.size > maximum) {
     throw new Error(`the selected file is too large (${Math.ceil(info.size / 1024 / 1024)} MB)`);
@@ -1068,12 +1073,9 @@ function persistRecentTimes(): void {
  * delivers an `open-file` event, handled separately below.
  */
 function pathFromArgv(argv: string[]): string | null {
-  for (const arg of argv.slice(1)) {
-    if (arg.startsWith('-')) continue;
-    if (!OPENABLE_EXTENSIONS.includes(extname(arg).toLowerCase())) continue;
-    if (existsSync(arg)) return arg;
-  }
-  return null;
+  const plans = argv.slice(1).filter((arg) => !arg.startsWith('-') && OPENABLE_EXTENSIONS.includes(extname(arg).toLowerCase()));
+  // A plan that is gone is still opened, so the window says it was not found.
+  return plans.find((arg) => existsSync(arg)) ?? plans[0] ?? null;
 }
 
 /**
@@ -1296,6 +1298,23 @@ function chairsOfTables(s: Session, ids: number[]): number[] {
     }
   }
   return [...out];
+}
+
+/** What goes where these go without being picked: chairs round a table, lights hung on a truss. */
+function carriedWith(s: Session, ids: number[]): number[] {
+  const trusses = new Set(ids.filter((id) => {
+    const node = s.index.byId.get(id);
+    return !!node && /truss/i.test(shapeCatalogueName(node));
+  }));
+  const chairs = chairsOfTables(s, ids);
+  if (!trusses.size) return chairs;
+  const items = placedItems(s.loaded.document).flatMap((item) => {
+    const node = s.index.byId.get(item.nodeId);
+    const box = node ? worldAabb(node) : null;
+    return box ? [{ ...box, id: item.nodeId, name: item.name, elevation: item.elevation, top: item.top }] : [];
+  });
+  const picked = new Set(ids);
+  return [...chairs, ...hungOnTrusses(trusses, items).filter((id) => !picked.has(id))];
 }
 
 type EditRunResult = {
@@ -2969,6 +2988,12 @@ const agentToolDispatch = createAgentDispatcher({
     await printHtmlToPdf(pullSheetHtml(input), path, { footer: pullSheetFooter(input.header) });
     return { ok: true, path: grantPath(path), lines: input.rows.length };
   },
+  gearListPdf: async (path, listIndex) => {
+    const list = gear?.lists[listIndex];
+    if (!list) throw new Error('no gear list is open');
+    await printHtmlToPdf(gearListHtml(list, new Date().toLocaleDateString('en-US')), path);
+    return grantPath(path);
+  },
   savePlanAs: async (path) => {
     if (!PLAN_EXTENSIONS.includes(extname(path).toLowerCase())) {
       throw new Error(`save as a plan file (${PLAN_EXTENSIONS.join(', ')})`);
@@ -3913,6 +3938,11 @@ async function saveGearDocumentCore(saveAs: boolean): Promise<SaveGearResult> {
     }
   }
 
+  // A list nobody named takes the name it is saved under.
+  if (!source && state.lists.length === 1 && state.lists[0]?.title === BLANK_GEAR_TITLE) {
+    const name = basename(target).slice(0, -GEAR_EXTENSION.length).trim();
+    if (name) state.lists[0].title = name;
+  }
   const listsAtSave = structuredClone(state.lists);
   try {
     await saveGearFile(target, listsAtSave);
@@ -8019,6 +8049,19 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return grantPath(result.filePath);
   });
 
+  handle('gear:export-pdf', async (_event, listIndex: number) => {
+    const list = gear?.lists[listIndex];
+    if (!list) return null;
+    const result = await showSaveDialogHere({
+      title: 'Save gear list as PDF',
+      defaultPath: `${list.title.replace(/[\\/:*?"<>|]/g, '-')}.pdf`,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    await printHtmlToPdf(gearListHtml(list, new Date().toLocaleDateString('en-US')), result.filePath);
+    return grantPath(result.filePath);
+  });
+
   handle('gear:update', (_event, listIndex: number, itemId: string, patch: GearItemPatch) => {
     const list = gear?.lists[listIndex];
     if (!list || !gear) return { ok: false, reason: 'no gear list is open' };
@@ -9985,7 +10028,7 @@ function seedSeatingTemplate(
 
   /** Chairs that follow the selected tables when they move or turn (for live previews). */
   handle('plan:chairs-of-tables', (_event, ids: number[]) =>
-    session && Array.isArray(ids) ? chairsOfTables(session, ids.map(Number).filter(Number.isFinite)) : [],
+    session && Array.isArray(ids) ? carriedWith(session, ids.map(Number).filter(Number.isFinite)) : [],
   );
 
   /** Items that overlap other gear or block a door's clear space (all items, or just these ids). */
@@ -10359,7 +10402,7 @@ function seedSeatingTemplate(
         // move / rotate / delete / duplicate. rotate-each and orient spin only
         // the ids you picked (straighten a bank of chairs without orbiting).
         const withChairs =
-          options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? chairsOfTables(s, ids) : [];
+          options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? carriedWith(s, ids) : [];
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
             ? expandLinkedIds([...ids, ...withChairs, ...textsOfDimensions(s, ids)])

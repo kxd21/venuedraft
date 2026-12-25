@@ -249,6 +249,27 @@ export function supportFor(
   return table ? { id: table.id, name: table.name, how: 'on', height: table.top } : null;
 }
 
+/** The lights hung on these trusses: over the truss, at its height, and not nearer to another one. */
+export function hungOnTrusses(
+  trussIds: ReadonlySet<number>,
+  items: Array<Box & { id: number; name: string; elevation: number; top: number }>,
+): number[] {
+  const trusses = items.filter((o) => o.elevation > 0 && objectCategory(o.name) === 'truss');
+  if (!trusses.some((t) => trussIds.has(t.id))) return [];
+  return items
+    .filter((item) => {
+      if (trussIds.has(item.id) || item.elevation <= 0 || !HANGS.has(objectCategory(item.name))) return false;
+      const x = (item.minX + item.maxX) / 2;
+      const y = (item.minY + item.maxY) / 2;
+      const off = (t: Box) => Math.hypot(Math.max(t.minX - x, 0, x - t.maxX), Math.max(t.minY - y, 0, y - t.maxY));
+      const near = trusses
+        .filter((t) => item.top >= t.elevation - 120 && item.elevation <= t.top + 120 && off(t) <= 60)
+        .sort((a, b) => off(a) - off(b) || Number(trussIds.has(b.id)) - Number(trussIds.has(a.id)))[0];
+      return !!near && trussIds.has(near.id);
+    })
+    .map((item) => item.id);
+}
+
 function sitsOnTables(name: string): boolean {
   const shown = showGear(name);
   if (shown) return shown.desk === true;

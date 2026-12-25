@@ -866,7 +866,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
           <>
             <div className="settings-health-strip" aria-label="Current application settings summary">
               <span><small>Theme</small><strong>{appPreferences.appearance === 'system' ? 'System' : appPreferences.appearance === 'dark' ? 'Dark' : 'Light'}</strong></span>
-              <span><small>Size</small><strong>{appPreferences.uiScale === 'auto' || appPreferences.uiScale == null ? `Auto (${Math.round((uiZoom?.auto ?? 1) * 100)}%)` : `${appPreferences.uiScale}%`}</strong></span>
+              <span><small>Size</small><strong>{appPreferences.uiScale === 'auto' || appPreferences.uiScale == null ? `Auto (${Math.round((uiZoom?.auto ?? 1) * 100)}%)` : Math.round((uiZoom?.zoom ?? 1) * 100) < Number(appPreferences.uiScale) ? `${appPreferences.uiScale}%, ${Math.round((uiZoom?.zoom ?? 1) * 100)}% fits this window` : `${appPreferences.uiScale}%`}</strong></span>
               <span><small>Density</small><strong>{appPreferences.density === 'compact' ? 'Compact' : 'Comfortable'}</strong></span>
             </div>
             <section className="settings-card" aria-labelledby="settings-section-appearance">

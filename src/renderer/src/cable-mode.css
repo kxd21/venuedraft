@@ -58,6 +58,10 @@
   flex-wrap: nowrap;
 }
 
+.cable-dock-empty {
+  white-space: normal;
+}
+
 .cable-type-count {
   display: inline-flex;
   align-items: center;

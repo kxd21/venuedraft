@@ -582,7 +582,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'move_objects',
     description:
       'Move objects by a distance in feet (positive x moves right, positive y moves down the screen). A table brings ' +
-      'the chairs set around it, as when the user drags it; pass withChairs: false to move the table alone.',
+      'the chairs set around it and a flown truss the lights hung on it, as when the user drags it; pass withChairs: false to move it alone.',
     inputSchema: {
       type: 'object',
       properties: { ids, dxFt: { type: 'number' }, dyFt: { type: 'number' }, withChairs: { type: 'boolean' } },
@@ -613,14 +613,14 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'duplicate_objects',
-    description: 'Copy objects, offset by a distance in feet. Copied tables bring their chairs. Returns the new ids.',
+    description: 'Copy objects, offset by a distance in feet. Copied tables bring their chairs, a flown truss its lights. Returns the new ids.',
     inputSchema: {
       type: 'object',
       properties: {
         ids,
         dxFt: { type: 'number' },
         dyFt: { type: 'number' },
-        withChairs: { type: 'boolean', description: 'Copy the chairs round copied tables too (default true)' },
+        withChairs: { type: 'boolean', description: 'Copy the chairs round copied tables and the lights on copied truss too (default true)' },
       },
       required: ['ids', 'dxFt', 'dyFt'],
     },
@@ -1818,13 +1818,13 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'boxes); "compare" {path} checks a pull sheet PDF against the open plan in one call without opening it in the ' +
       'Gear tab; "match" is the short list of what to draw: ' +
       'gear the library has (with the name to place), close guesses, and gear it is missing, with cable, cases and hardware only counted; "save" saves it; ' +
-      '"export-csv" {path} writes a CSV without a dialog.',
+      '"export-csv" {path} writes a CSV and "export-pdf" {path} a PDF to print, both without a dialog.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'undo', 'redo', 'compare', 'match', 'link', 'save', 'export-csv'],
+          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'undo', 'redo', 'compare', 'match', 'link', 'save', 'export-csv', 'export-pdf'],
         },
         listIndex: num('Which list in the document (default 0)'),
         department: str('Department name or id, for add'),
@@ -1835,7 +1835,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         itemId: str('Row id from status'),
         checked: { type: 'boolean', description: 'update: ticked off in prep' },
         remove: { type: 'boolean', description: 'update: delete the row (ask the user first)' },
-        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv: the CSV to write'),
+        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv, export-pdf: the file to write'),
       },
       required: ['action'],
     },

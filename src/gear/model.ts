@@ -160,13 +160,50 @@ export function toCsv(list: GearList): string {
   return rows.join('\n');
 }
 
+/** The list as a page to print: one table, a heading per department, a box to tick per line. */
+export function gearListHtml(list: GearList, printed: string): string {
+  const esc = (s: string) =>
+    s.replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c] ?? c);
+  const rows = (items: GearItem[], depth: number): string =>
+    items
+      .map(
+        (item) =>
+          `<tr${item.note ? ' class="note"' : ''}><td class="tick">${item.note ? '' : item.checked ? '&#9745;' : '&#9744;'}</td>` +
+          `<td class="qty">${item.note ? '' : item.quantity}</td>` +
+          `<td style="padding-left:${6 + depth * 18}px">${esc(item.description)}</td></tr>` +
+          rows(item.children, depth + 1),
+      )
+      .join('');
+  const body = list.departments
+    .filter((d) => d.items.length)
+    .map((d) => `<tbody><tr class="dept"><th colspan="3">${esc(d.name)}</th></tr>${rows(d.items, 0)}</tbody>`)
+    .join('');
+  const under = [list.jobNumber ? `Job # ${list.jobNumber}` : '', list.location ?? '', `Printed ${printed}`]
+    .filter(Boolean)
+    .map(esc)
+    .join(' &middot; ');
+  return (
+    `<!doctype html><html><head><meta charset="utf-8"><title>${esc(list.title)}</title><style>` +
+    '@page{size:letter;margin:.6in}body{font:11px/1.35 Inter,Arial,Helvetica,sans-serif;color:#111;margin:0}' +
+    'h1{font-size:18px;margin:0 0 2px}p{margin:0 0 12px;color:#555}table{border-collapse:collapse;width:100%}' +
+    'td{border-bottom:1px solid #ddd;padding:3px 6px;vertical-align:top}tr{break-inside:avoid}' +
+    '.dept th{text-align:left;font-size:12px;padding:12px 6px 4px;border-bottom:1.5px solid #111;break-after:avoid}' +
+    '.tick{width:16px;font-size:13px}.qty{width:44px;text-align:right}.note td{font-style:italic}' +
+    `</style></head><body><h1>${esc(list.title)}</h1><p>${under}</p>` +
+    (body ? `<table>${body}</table>` : '<p>This list is empty.</p>') +
+    '</body></html>'
+  );
+}
+
 /**
  * Generates an opaque ID that remains safe across restarts and concurrent
  * imports. The old implementation used a module counter, so opening a saved
  * list and adding an item could reuse an existing ID.
  */
+export const BLANK_GEAR_TITLE = 'New gear list';
+
 /** An empty working list with one department ready for typing. */
-export function createBlankGearList(title = 'New gear list'): GearList {
+export function createBlankGearList(title = BLANK_GEAR_TITLE): GearList {
   return {
     id: nextId('list'),
     revision: 1,

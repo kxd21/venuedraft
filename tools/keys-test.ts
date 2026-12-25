@@ -9,6 +9,9 @@
  * dimension was written in feet, and one drag through the color picker took
  * more than six undos to take back.
  */
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createBlankPlan } from '../src/format/blank.js';
 import { arrangeMoves } from '../src/format/arrange.js';
 import { createDimension } from '../src/format/annotate.js';
@@ -17,6 +20,9 @@ import { isDrawnRect, orientedExtent, recolorNode, resizeNode, rotateNode } from
 import { INSERT_TREE, flattenInsertLeaves, matchInsertItem } from '../src/inventory/insert-catalog.js';
 import { UNITS_PER_FOOT, walk } from '../src/format/rv.js';
 import { drawShape } from '../src/main/plan-model.js';
+import { hungOnTrusses } from '../src/main/overlap-check.js';
+import { createBlankGearList, gearListHtml } from '../src/gear/model.js';
+import { saveGearFile } from '../src/gear/store.js';
 import { Session } from '../src/main/session.js';
 import { changesPlan, controlUsesKey, isTypingTarget } from '../src/renderer/src/shortcut-target.js';
 import { gridSnapStep, snapPlanPoint } from '../src/renderer/src/snap.js';
@@ -131,5 +137,34 @@ console.log('\nInsert menu');
   ok('a real tripod screen is found', matchInsertItem(leaf('tripod'), [...stock, { id: 's', name: "Tripod 6'x6'", category: 'screen' }])?.id === 's');
 }
 
-console.log(`\n${pass} passed, ${fail} failed`);
-if (fail) process.exit(1);
+console.log('\nlights on a truss');
+{
+  const box = (id: number, name: string, x: number, y: number, w: number, h: number, elevation: number, tall: number) =>
+    ({ id, name, minX: x - w / 2, maxX: x + w / 2, minY: y - h / 2, maxY: y + h / 2, elevation, top: elevation + tall });
+  const items = [
+    box(1, '12" Box Truss 10 ft', 0, 0, 1200, 120, 1440, 120),
+    box(2, '12" Box Truss 10 ft', 0, 150, 1200, 120, 1440, 120),
+    box(3, 'Mac 500', 100, 0, 180, 180, 1200, 240),
+    box(4, 'Mac 500', 100, 150, 180, 180, 1200, 240),
+    box(5, 'Mac 500', -100, 0, 180, 180, 0, 240),
+    box(6, '60" Round', 0, 0, 600, 600, 0, 300),
+  ];
+  ok('its own light goes along, not the next truss\'s, the floor light or a table', hungOnTrusses(new Set([1]), items).join() === '3');
+  ok('a table carries no lights', hungOnTrusses(new Set([6]), items).length === 0);
+}
+
+console.log('\ngear list file');
+void (async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gear-'));
+  const list = createBlankGearList();
+  list.departments[0]!.items.push({ id: 'a', quantity: 2, description: 'Round <60">', children: [], checked: false });
+  const before = JSON.stringify(list);
+  await saveGearFile(join(dir, 'a.gear.json'), [list]);
+  ok('saving leaves the open list as it was', JSON.stringify(list) === before);
+  const html = gearListHtml(list, 'today');
+  ok('the printed list has its rows, escaped', html.includes('Round &lt;60&quot;&gt;') && html.includes('General'));
+  rmSync(dir, { recursive: true });
+
+  console.log(`\n${pass} passed, ${fail} failed`);
+  if (fail) process.exit(1);
+})();

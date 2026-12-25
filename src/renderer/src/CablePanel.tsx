@@ -285,7 +285,7 @@ export function CablePanel(props: Props) {
                 {notOnPlan > 0 && <span className="cable-dock-warn">{notOnPlan} not on the plan</span>}
               </>
             ) : (
-              'Add cables or import a patch list. Lengths come from where the gear sits.'
+              <span className="cable-dock-empty">Add cables or import a patch list. Lengths come from where the gear sits.</span>
             )}
           </p>
         </div>

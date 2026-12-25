@@ -315,7 +315,7 @@ function layerItemIcon(kind: string) {
 const LAYER_ITEM_KINDS: Record<string, string> = {
   RVSegmentLine: 'Line',
   RVSegmentRect: 'Rectangle',
-  RVSegmentPoly: 'Polyline',
+  RVSegmentPoly: 'Shape',
   RVSegmentArc: 'Curve',
   RVSegmentOle: 'Embedded object',
   RVDimensionLine: 'Dimension',
@@ -971,6 +971,10 @@ export function App() {
       return false;
     }
   });
+  /** The default sheet last read from the settings. */
+  const sheetSettingRef = useRef<string | null>(null);
+  /** The recovered plan whose banner was put away. */
+  const [recoveredSeen, setRecoveredSeen] = useState<string | null>(null);
   const [patchReport, setPatchReport] = useState<PatchReport | null>(null);
   const [activePatchId, setActivePatchId] = useState<string | null>(null);
   const [nudgeStep, setNudgeStep] = useState(UNITS_PER_INCH);
@@ -1273,6 +1277,18 @@ export function App() {
     'left-right' | 'top-bottom' | 'right-left' | 'bottom-top'
   >('left-right');
   const [wallSetbackDraft, setWallSetbackDraft] = useState("2'");
+  // These fields belong to no item, so changing the units has to rewrite them itself.
+  const draftUnitsRef = useRef(unitSystem);
+  useEffect(() => {
+    const from = draftUnitsRef.current;
+    if (from === unitSystem) return;
+    draftUnitsRef.current = unitSystem;
+    const rewrite = (current: string) => {
+      const length = current.trim() ? parseLength(current, from) : null;
+      return length == null ? current : formatLength(length, unitSystem);
+    };
+    for (const set of [setTableChairGapDraft, setTableSpacingDraft, setWallSetbackDraft, setArrayGapXDraft, setArrayGapYDraft]) set(rewrite);
+  }, [unitSystem]);
   const [wallSetbackMode, setWallSetbackMode] = useState<'each' | 'group'>('each');
   const [wallSetbackFace, setWallSetbackFace] = useState(true);
   const [stackCandidates, setStackCandidates] = useState<
@@ -2154,7 +2170,11 @@ export function App() {
         setUnitSystem(s.drawing.units === 'metric' ? 'metric' : 'imperial');
         setShowGrid(s.drawing.showGrid !== false);
         setObjectSnap(s.drawing.objectSnap !== false);
-        setPaperChoice(s.drawing.sheet === 'paper' ? true : s.drawing.sheet === 'dark' ? false : null);
+        // View > Sheet holds until the default itself is changed, not until any setting is.
+        if (sheetSettingRef.current !== (s.drawing.sheet ?? 'match')) {
+          sheetSettingRef.current = s.drawing.sheet ?? 'match';
+          setPaperChoice(s.drawing.sheet === 'paper' ? true : s.drawing.sheet === 'dark' ? false : null);
+        }
         setAutoFitOnOpen(s.drawing.autoFitOnOpen !== false);
         localStorage.setItem('groundplan:auto-fit', String(s.drawing.autoFitOnOpen !== false));
         setWheelPrimary(s.drawing.wheelPrimary === 'zoom' ? 'zoom' : 'pan');
@@ -3500,6 +3520,19 @@ export function App() {
     [notify, showStatus],
   );
 
+  const exportGear = useCallback(
+    async (kind: 'pdf' | 'csv') => {
+      if (!gear) return showStatus('Open a gear list first', 2500);
+      try {
+        const path = await (kind === 'pdf' ? api.gearExportPdf(gearIndex) : api.gearExportCsv(gearIndex));
+        if (path) showStatus(`Saved ${path.split(/[\\/]/).pop()}`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [gear, gearIndex, notify, showStatus],
+  );
+
   const [gearUndone, setGearUndone] = useState(0);
   /** Undo and redo on the gear list page: they step the list, never the plan behind it. */
   const stepGear = useCallback(
@@ -4661,7 +4694,8 @@ export function App() {
   /** Cable mode's patch report, read back after every plan change (gear moves change lengths). */
   useEffect(() => {
     try {
-      localStorage.setItem('venuedraft.cable-mode', cableMode ? '1' : '0');
+      // The list the Cables step opened belongs to that step, and a plan does not open on that step.
+      localStorage.setItem('venuedraft.cable-mode', cableMode && !cablesByStep.current ? '1' : '0');
     } catch {
       /* private mode */
     }
@@ -5873,6 +5907,8 @@ export function App() {
       const wantsRedo = e.shiftKey || e.key.toLowerCase() === 'y';
       const modal = openModal();
       if (target && isTypingTarget(target)) {
+        // A dropdown has no words of its own to select, so the browser would take the whole window.
+        if (target.tagName === 'SELECT' && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') e.preventDefault();
         // Cmd+Z in a field whose value is already committed undoes the plan
         // (see field-undo.ts). Mid-typing, the field keeps its own text undo.
         if (
@@ -7956,6 +7992,18 @@ export function App() {
             { id: 'sep-file', separator: true },
           ] as PlanMenuEntry[])
         : []),
+      ...(view === 'gear'
+        ? ([
+            { id: 'gear-save-as', label: 'Save list as…', shortcut: hint('plan.save-as'), disabled: !gear, onSelect: () => void saveGear(true) },
+            { id: 'gear-pdf', label: 'List as PDF…', shortcut: hint('plan.print'), disabled: !gear, onSelect: () => void exportGear('pdf') },
+            { id: 'gear-csv', label: 'List as CSV…', disabled: !gear, onSelect: () => void exportGear('csv') },
+            { id: 'sep-gear', separator: true },
+            { id: 'gear-new', label: 'New gear list', onSelect: () => void newGear() },
+            { id: 'gear-open', label: 'Open gear list…', onSelect: () => void openGear() },
+            { id: 'gear-import', label: 'Import gear list PDF…', disabled: busy, onSelect: () => void importGear() },
+            { id: 'sep-gear-plan', separator: true },
+          ] as PlanMenuEntry[])
+        : []),
       { id: 'new', label: 'New plan…', shortcut: hint('plan.new'), disabled: busy, onSelect: () => runCommand('plan.new') },
       { id: 'open', label: 'Open…', shortcut: hint('plan.open'), disabled: busy, onSelect: () => runCommand('plan.open') },
       { id: 'recent', label: 'Recent plans…', disabled: busy, onSelect: () => setOpenPlanChooserOpen(true) },
@@ -8469,6 +8517,10 @@ export function App() {
     goToStep(next);
   };
 
+  useEffect(() => {
+    if (!doc?.recovered) setRecoveredSeen(null);
+  }, [doc?.recovered]);
+
   // A plan with no room starts at Room; any other starts at Seating.
   const planKey = doc?.path ?? null;
   useEffect(() => {
@@ -8476,6 +8528,7 @@ export function App() {
     setStep(doc?.hasRoom ? 'seating' : 'room');
     setWorkTab('step');
     paneByHand.current = false;
+    if (cablesByStep.current) setCableMode(false);
     cablesByStep.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planKey]);
@@ -8777,7 +8830,9 @@ export function App() {
           if (view === 'plan') void fixShow();
           return;
         case 'plan.print':
-          setPrintOpen(true);
+          // On the gear list page it is the list that prints, not the plan behind it.
+          if (view === 'gear') void exportGear('pdf');
+          else setPrintOpen(true);
           return;
         case 'plan.export-dxf':
           if (view === 'plan') void exportDxf();
@@ -9188,6 +9243,7 @@ export function App() {
       openNewPlanDialog,
       save,
       saveGear,
+      exportGear,
       exportDxf,
       exportSvg,
       view,
@@ -12309,7 +12365,7 @@ export function App() {
 
         <main
           className={
-            `stage is-view-${view}${view === 'plan' && doc?.recovered ? ' has-recovery' : ''}` +
+            `stage is-view-${view}${view === 'plan' && doc?.recovered && recoveredSeen !== doc.path ? ' has-recovery' : ''}` +
             `${view === 'plan' && doc?.dimensionWarning ? ' has-dimension-warning' : ''}`
           }
         >
@@ -13178,7 +13234,7 @@ export function App() {
               commandPaletteShortcut={shortcut('K')}
             />
           )}
-          {view === 'plan' && doc?.recovered && (
+          {view === 'plan' && doc?.recovered && recoveredSeen !== doc.path && (
             <div className="recovered-plan-banner" role="alert">
               <IconWarning size={14} />
               <span>
@@ -13186,6 +13242,9 @@ export function App() {
               </span>
               <button className="btn-outline" onClick={() => void save(true)}>
                 Save a copy…
+              </button>
+              <button type="button" className="icon-btn" aria-label="Hide this message" onClick={() => setRecoveredSeen(doc.path)}>
+                <IconClose size={14} />
               </button>
             </div>
           )}
@@ -15380,7 +15439,14 @@ export function App() {
                     )}
 
                     {selection.dimension && (
-                      <div className="tool-group">
+                      <div
+                        className="tool-group"
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
+                          event.preventDefault();
+                          event.target.closest('.field-row, .field:not(.field-row .field)')?.nextElementSibling?.querySelector('button')?.click();
+                        }}
+                      >
                         <span className="tool-label">Dimension</span>
                         <div className="field-row">
                           <div className="field">

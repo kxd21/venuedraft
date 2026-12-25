@@ -213,6 +213,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
 export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
   'reached another way (a tool does this through another handler or the host)': [
     'command:list', // run_command list
+    'gear:export-pdf', // gear_list export-pdf (ctx.gearListPdf, no dialog)
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
     'plan:fix-show', // fix_show finds and removes the doubles; save_plan writes the copy without a dialog
     'plan:space-warnings', // plan_check (the same list), check_space (with detail)
