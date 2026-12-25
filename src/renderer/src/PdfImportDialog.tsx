@@ -651,18 +651,15 @@ export default function PdfImportDialog({ units, canReplaceRoom, openPlanItems =
                     <span>Draw into the open plan instead of a new one (replaces its room)</span>
                   </label>
                 ) : null}
-                {canReplaceRoom && intoOpenPlan && openPlanItems > 0 ? (
-                  <p className="pdf-import-hint">
-                    {openPlanItems === 1 ? 'The item already on this plan stays' : `The ${openPlanItems} items already on this plan stay`} where{' '}
-                    {openPlanItems === 1 ? 'it is' : 'they are'}, under the new ones.
-                  </p>
-                ) : null}
               </section>
             </aside>
           </div>
         )}
         <div className="sheet-actions pdf-import-footer">
-          <span role="status">{nextStep ?? 'One Undo takes the whole build back.'}</span>
+          <span role="status">{nextStep ??
+              (canReplaceRoom && intoOpenPlan && openPlanItems > 0
+                ? `The ${openPlanItems === 1 ? 'item' : `${openPlanItems} items`} already on this plan will stay under the new ones. One Undo takes the whole build back.`
+                : 'One Undo takes the whole build back.')}</span>
           <button type="button" onClick={onClose} disabled={!!busy}>
             Cancel
           </button>

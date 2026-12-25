@@ -152,7 +152,7 @@
   display: inline;
 }
 
-:root .vd-file-row .vd-file-description > :first-child:not(:only-child)[class] {
+:root .vd-file-row .vd-file-description > :first-child:not(:only-child, .vd-file-detail)[class] {
   margin-right: 5px;
 }
 
