@@ -88,6 +88,8 @@ export interface CompanionSeating {
   tablesAcross?: number;
   sectionCentre?: number;
   sectionWing?: number;
+  /** The seat target typed for this layout; absent fills the room. */
+  maxSeats?: number;
   /** Node ids managed by the last fill/update (replace target). */
   nodeIds: number[];
   banks: CompanionSeatingBank[];
@@ -152,6 +154,8 @@ export interface CompanionDocument {
   stage?: StageBuild;
   /** Last fill-room seating request + managed node ids (parametric spine). */
   seating?: CompanionSeating;
+  /** The same for each floor above or below the first, by floor id. */
+  floorSeating?: Record<string, CompanionSeating>;
   /** Keeps a traced room labelled as derived when a background alone creates a sidecar. */
   roomIsDerived?: boolean;
   /**
@@ -478,6 +482,7 @@ export function parseCompanionSeating(value: unknown): CompanionSeating | null {
     tablesAcross: optionalFinite(value.tablesAcross),
     sectionCentre: optionalFinite(value.sectionCentre),
     sectionWing: optionalFinite(value.sectionWing),
+    ...(optionalFinite(value.maxSeats) ? { maxSeats: optionalFinite(value.maxSeats) } : {}),
     nodeIds,
     banks,
     chairs,
@@ -693,6 +698,13 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
   const background = parsePlanBackground(value.background);
   const stage = parseStage(value.stage);
   const seating = parseCompanionSeating(value.seating);
+  const floorSeating: Record<string, CompanionSeating> = {};
+  if (isRecord(value.floorSeating)) {
+    for (const [floor, raw] of Object.entries(value.floorSeating)) {
+      const spine = parseCompanionSeating(raw);
+      if (spine) floorSeating[floor] = spine;
+    }
+  }
   // Absent on every plan predating the brief, which must still open.
   const showBrief = parseShowBrief(value.showBrief);
   const patches = parsePatchList(value.patches);
@@ -719,6 +731,7 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
     ...(background ? { background } : {}),
     ...(stage ? { stage } : {}),
     ...(seating ? { seating } : {}),
+    ...(Object.keys(floorSeating).length ? { floorSeating } : {}),
     ...(value.roomIsDerived === true ? { roomIsDerived: true } : {}),
     ...(showBrief ? { showBrief } : {}),
     ...(savedViews.length ? { savedViews } : {}),

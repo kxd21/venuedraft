@@ -8267,34 +8267,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     // seating used to call placeGear alone, so the first chair synthesized a
     // box and every later clone copied that box. Seed the chair/table from the
     // inventory once (off-plan), let addSeating clone them, then drop the seeds.
-    const byName = (name: string) =>
-      inventory.items.find((item) => normaliseName(item.name) === normaliseName(name));
-
-    const loadSymbolDoc = async (symbolPath: string | undefined) => {
-      if (!symbolPath || !existsSync(symbolPath)) return undefined;
-      try {
-        let source = symbolCache.get(symbolPath);
-        if (!source) {
-          source = loadBuffer(await readFile(symbolPath), symbolPath).document;
-          symbolCache.set(symbolPath, source);
-        }
-        return source;
-      } catch {
-        return undefined;
-      }
-    };
-
-    const chairItem = byName(request.chair);
-    const tableItem = request.table ? byName(request.table) : undefined;
-    const chairChoice =
-      chairItem?.symbolPath ? null : chooseSymbol(inventory, request.chair);
-    const tableChoice =
-      request.table && !tableItem?.symbolPath
-        ? chooseSymbol(inventory, request.table)
-        : null;
-
-    const chairSource = await loadSymbolDoc(chairItem?.symbolPath ?? chairChoice?.symbolPath);
-    const tableSource = await loadSymbolDoc(tableItem?.symbolPath ?? tableChoice?.symbolPath);
+    const chairItem = inventoryItemByName(request.chair);
+    const tableItem = inventoryItemByName(request.table);
+    const chairChoice = borrowedSymbol(request.chair, chairItem);
+    const tableChoice = request.table ? borrowedSymbol(request.table, tableItem) : null;
+    const chairSource = await loadInventorySymbolDoc(chairItem?.symbolPath ?? chairChoice?.symbolPath);
+    const tableSource = await loadInventorySymbolDoc(tableItem?.symbolPath ?? tableChoice?.symbolPath);
 
     const enriched: SeatingRequest = {
       ...request,
@@ -8317,66 +8295,18 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       gridColumns * gridRows >= 2;
 
     return applyEdit((s) => {
-      // Far outside any real room so the seed never collides with the stamp.
-      const PARK = 500_000;
       const seeds: number[] = [];
-      let live = s.index;
-
-      const placeSeed = (
-        name: string,
-        item: InventoryItem | undefined,
-        source: ReturnType<typeof loadBuffer>['document'] | undefined,
-        symbolName?: string,
-      ) => {
-        if (findMatchingShape(s.loaded.document, name)) return;
-        const known =
-          item?.width && item?.height ? { width: item.width, height: item.height } : undefined;
-        const lookFor = item?.symbolName ?? symbolName ?? name;
-        let placed:
-          | { ok: boolean; reason?: string; created?: number[]; method?: string }
-          | undefined;
-
-        if (source) {
-          if (isLibrary(source)) {
-            placed = placeFromLibrary(s.loaded.document, source, lookFor, PARK, PARK);
-          }
-          if (!placed?.ok) {
-            placed = importSymbol(s.loaded.document, live, source, lookFor, PARK, PARK);
-          }
-        }
-        if (
-          !placed?.ok &&
-          item?.tracedIcon?.paths?.length &&
-          !prefersDoorSynthesis(item.name, item.category)
-        ) {
-          placed = placeTracedIcon(
-            s.loaded.document,
-            live,
-            item.name,
-            PARK,
-            PARK,
-            item.tracedIcon,
-          );
-        }
-        if (!placed?.ok) {
-          placed = placeGear(s.loaded.document, live, name, PARK, PARK, known);
-        }
-        if (placed.ok && placed.created?.length) {
-          const seedId = placed.created[0];
-          live = indexDocument(s.loaded.document);
-          const seedNode = live.byId.get(seedId);
-          // Catalogue name on the stamp must match the Create dialog chair —
-          // library symbols often ship under a shorter name ("Chair").
-          if (seedNode) renameNode(s.loaded.document, seedNode, name);
-          seeds.push(seedId);
-          live = indexDocument(s.loaded.document);
-        }
-      };
-
-      placeSeed(request.chair, chairItem, chairSource, chairChoice?.symbolName);
+      const chairSeed = seedSeatingTemplate(s.loaded.document, s.index, request.chair, chairItem, chairSource, chairChoice?.symbolName);
+      let live = chairSeed.live;
+      if (chairSeed.seedId != null) seeds.push(chairSeed.seedId);
+      let tableSeedId: number | undefined;
       if (request.table) {
-        placeSeed(request.table, tableItem, tableSource, tableChoice?.symbolName);
+        const seeded = seedSeatingTemplate(s.loaded.document, live, request.table, tableItem, tableSource, tableChoice?.symbolName);
+        live = seeded.live;
+        tableSeedId = seeded.seedId;
+        if (tableSeedId != null) seeds.push(tableSeedId);
       }
+      enriched.templates = { chair: chairSeed.seedId, table: tableSeedId };
 
       const result = useGrid
         ? stampTableGrid(s.loaded.document, live, {
@@ -8397,6 +8327,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             seats: request.seats ?? 10,
             chairSize: enriched.chairSize,
             tableSize: enriched.tableSize,
+            templates: enriched.templates,
           })
         : addSeating(s.loaded.document, live, enriched);
       if (!result.ok) return result;
@@ -9079,6 +9010,15 @@ async function loadInventorySymbolDoc(symbolPath: string | undefined) {
 }
 
 /**
+ * A library symbol to stand in for an item that has no drawing of its own. An
+ * item that carries its outline is drawn from that: borrowing first gave a 60"
+ * round the outline of an 18" plate.
+ */
+function borrowedSymbol(name: string, item: InventoryItem | undefined): ReturnType<typeof chooseSymbol> {
+  return item?.symbolPath || item?.tracedIcon?.paths?.length ? null : chooseSymbol(inventory, name);
+}
+
+/**
  * Parks a real inventory silhouette off-plan so seating clones copy the symbol
  * rather than synthesizing a labelled box.
  */
@@ -9090,7 +9030,15 @@ function seedSeatingTemplate(
   source: Awaited<ReturnType<typeof loadInventorySymbolDoc>>,
   symbolName?: string,
 ): { live: ReturnType<typeof indexDocument>; seedId?: number } {
-  if (findMatchingShape(doc, name)) return { live };
+  // A drawing already on the plan is the one to copy, corrections and all, but
+  // only the same item at its own size: "Round 60\"" also answers to a longer
+  // name, and older plans hold tables drawn as an 18" plate.
+  const own = findMatchingShape(doc, name);
+  if (own && normaliseName(shapeCatalogueName(own)) === normaliseName(name)) {
+    const size = orientedExtent(own) ?? measureNode(own);
+    const near = (a: number, b: number | undefined) => !b || Math.abs(a - b) <= b * 0.2;
+    if (near(size.width, item?.width) && near(size.height, item?.height)) return { live };
+  }
   const PARK = 500_000;
   const known = item?.width && item?.height ? { width: item.width, height: item.height } : undefined;
   const lookFor = item?.symbolName ?? symbolName ?? name;
@@ -9140,12 +9088,9 @@ function seedSeatingTemplate(
     });
     const chairItem = inventoryItemByName(chair);
     const tableItem = table ? inventoryItemByName(table) : undefined;
-    const chairChoice = chairItem?.symbolPath ? null : chooseSymbol(inventory, chair);
-    const tableChoice =
-      table && !tableItem?.symbolPath ? chooseSymbol(inventory, table) : null;
-    const chairSource = await loadInventorySymbolDoc(
-      chairItem?.symbolPath ?? chairChoice?.symbolPath,
-    );
+    const chairChoice = borrowedSymbol(chair, chairItem);
+    const tableChoice = table ? borrowedSymbol(table, tableItem) : null;
+    const chairSource = await loadInventorySymbolDoc(chairItem?.symbolPath ?? chairChoice?.symbolPath);
     const tableSource = table
       ? await loadInventorySymbolDoc(tableItem?.symbolPath ?? tableChoice?.symbolPath)
       : undefined;
@@ -9162,6 +9107,7 @@ function seedSeatingTemplate(
         chairChoice?.symbolName,
       );
       live = chairSeed.live;
+      let tableSeedId: number | undefined;
       if (chairSeed.seedId != null) seeds.push(chairSeed.seedId);
       if (table) {
         const tableSeed = seedSeatingTemplate(
@@ -9173,12 +9119,13 @@ function seedSeatingTemplate(
           tableChoice?.symbolName,
         );
         live = tableSeed.live;
+        tableSeedId = tableSeed.seedId;
         if (tableSeed.seedId != null) seeds.push(tableSeed.seedId);
       }
 
       // applySeatingModel reads session.index; refresh after seeds land.
       s.index = live;
-      const result = applySeatingModel(s, enriched, chair, table);
+      const result = applySeatingModel(s, enriched, chair, table, { chair: chairSeed.seedId, table: tableSeedId });
 
       live = indexDocument(s.loaded.document);
       for (const id of seeds) {

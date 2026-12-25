@@ -42,6 +42,7 @@ export interface TableStampRequest {
   seats: number;
   chairSize?: { width: number; height: number };
   tableSize?: { width: number; height: number };
+  templates?: { chair?: number; table?: number };
 }
 
 export interface TableStampResult extends EditResult {
@@ -98,7 +99,7 @@ function isTableName(name: string): boolean {
 // Room Viewer's stock chair is named by size alone ("Standard 18\"x18\"").
 const STOCK_CHAIR_RE = /^\s*standard\s*\d+\s*["″]?\s*x\s*\d+\s*["″]?\s*$/i;
 
-function isChairName(name: string): boolean {
+export function isChairName(name: string): boolean {
   return classify(name).category === 'chair' || /\bchair\b|\bseat\b/i.test(name) || STOCK_CHAIR_RE.test(name);
 }
 
@@ -141,6 +142,7 @@ export function stampTableGrid(
         seats,
         chairSize: request.chairSize,
         tableSize: request.tableSize,
+        templates: request.templates,
       });
       if (!result.ok) return { ...result, created, placed, tableIds, chairIdsByTable };
       const ids = result.created ?? [];

@@ -63,6 +63,8 @@ export interface SeatingRequest {
   chairSize?: { width: number; height: number };
   /** Footprint from the company inventory when the plan has no table to clone. */
   tableSize?: { width: number; height: number };
+  /** Shapes to copy, by object id, instead of whatever the plan has under the name. */
+  templates?: { chair?: number; table?: number };
 }
 
 export interface SeatingResult extends EditResult {
@@ -109,7 +111,9 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
   let live = index;
 
   const put = (name: string, x: number, y: number, rotate: number, known?: { width: number; height: number }) => {
-    const result = placeGear(doc, live, name, x, y, known);
+    const template = name === request.table ? request.templates?.table : request.templates?.chair;
+    const from = template != null ? findNode(doc, template) : null;
+    const result = placeGear(doc, live, name, x, y, known, from ?? undefined);
     if (!result.ok || !result.created?.length) return result;
 
     // Only the placed shape itself. A matched clone also reports the outline
