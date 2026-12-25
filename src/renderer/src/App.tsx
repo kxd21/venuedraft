@@ -203,6 +203,7 @@ import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
 import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
+import { printSetupFor, rememberPrintSetup, type PrintSetup } from './print-setup-memory.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
@@ -7244,16 +7245,18 @@ export function App() {
         : null,
     [sheetScene, printableLayers, planBackground],
   );
-  // Opening Export: keep the saved scale if the plan fits, otherwise turn the
-  // sheet or step down to the largest measurable scale that shows all of it,
-  // so the dialog never opens on a cropped drawing. Runs once per opening;
-  // what the user picks after that is theirs.
+  // Opening Export: the setup picked for this plan, or the largest measurable
+  // scale that shows all of it. Runs once per opening; what the user picks
+  // after that is theirs.
   const printFittedRef = useRef(false);
-  const printScaleChosenRef = useRef(false);
-  // A choice made for one plan is not a choice for the next.
-  useEffect(() => {
-    printScaleChosenRef.current = false;
-  }, [doc?.path]);
+  /** What the person picks in the print window, kept with the plan (print-setup-memory.ts). */
+  const pickPrintSetup = (pick: Partial<Omit<PrintSetup, 'picked'>>, picked = true) => {
+    const next = { paper: printPaper, landscape: printLandscape, scale: printScale, ...pick };
+    setPrintPaper(next.paper);
+    setPrintLandscape(next.landscape);
+    setPrintScale(next.scale);
+    rememberPrintSetup(localStorage, doc?.path, { ...next, picked });
+  };
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
@@ -7261,17 +7264,25 @@ export function App() {
     }
     if (printFittedRef.current || !printLegend || !sheetScene) return;
     printFittedRef.current = true;
-    // A scale picked by hand this session is kept while it fits; otherwise
-    // the sheet opens at the largest scale that shows the whole plan.
+    // A setup picked by hand for this plan is theirs, even one that takes
+    // several sheets. Otherwise open at the largest scale that shows it all.
+    const kept = printSetupFor(localStorage, doc?.path);
+    const paper = kept?.paper && PRINT_PAPERS[kept.paper] ? kept.paper : printPaper;
+    if (paper !== printPaper) setPrintPaper(paper);
+    if (kept?.picked && PRINT_SCALES.some((scale) => scale.id === kept.scale)) {
+      setPrintScale(kept.scale);
+      setPrintLandscape(kept.landscape);
+      return;
+    }
     const next =
-      (printScaleChosenRef.current ? null : largestSetup(printPaper, printLandscape, printLegend)) ??
+      largestSetup(paper, printLandscape, printLegend) ??
       fittingPrintSetup({
         drawing: (scaleId, landscape) =>
-          drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper: printPaper, landscape, legend: printLegend }) ?? {
+          drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper, landscape, legend: printLegend }) ?? {
             width: 1,
             height: 1,
           },
-        paper: printPaper,
+        paper,
         legend: printLegend,
         scales: PRINT_SCALES,
         scaleId: printScale,
@@ -7279,7 +7290,7 @@ export function App() {
       });
     if (next.scaleId !== printScale) setPrintScale(next.scaleId);
     if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printLegend, sheetScene, printableLayers, planBackground, largestSetup, printPaper, printScale, printLandscape]);
+  }, [printOpen, printLegend, sheetScene, printableLayers, planBackground, largestSetup, printPaper, printScale, printLandscape, doc?.path]);
   const printLargest = useMemo(
     () => (printLegend ? largestSetup(printPaper, printLandscape, printLegend) : null),
     [printLegend, largestSetup, printPaper, printLandscape],
@@ -13923,8 +13934,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                setPrintScale(printLargest.scaleId);
-                                setPrintLandscape(printLargest.landscape);
+                                pickPrintSetup({ scale: printLargest.scaleId, landscape: printLargest.landscape }, false);
                               }}
                             >
                               Use largest that fits
@@ -13933,8 +13943,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                printScaleChosenRef.current = true;
-                                setPrintScale('fit');
+                                pickPrintSetup({ scale: 'fit' });
                               }}
                             >
                               Fit to page
@@ -13953,7 +13962,12 @@ export function App() {
                       </div>
                       <div className="field">
                         <label htmlFor="p-paper">Paper size</label>
-                        <Select id="p-paper" value={printPaper} onChange={(event) => setPrintPaper(event.target.value)}>
+                        <Select id="p-paper" value={printPaper} onChange={(event) =>
+                            pickPrintSetup(
+                              { paper: event.target.value },
+                              printSetupFor(localStorage, doc?.path)?.picked ?? false,
+                            )
+                          }>
                           {Object.entries(PRINT_PAPERS).map(([id, paper]) => (
                             <option value={id} key={id}>{paper.label}</option>
                           ))}
@@ -13967,8 +13981,7 @@ export function App() {
                             className={printLandscape === landscape ? 'active' : ''}
                             aria-pressed={printLandscape === landscape}
                             onClick={() => {
-                              printScaleChosenRef.current = true;
-                              setPrintLandscape(landscape);
+                              pickPrintSetup({ landscape });
                             }}
                           >
                             <span className={`print-orientation-page${landscape ? ' is-landscape' : ''}`} aria-hidden />
@@ -13989,8 +14002,7 @@ export function App() {
                           id="p-scale"
                           value={printScale}
                           onChange={(event) => {
-                            printScaleChosenRef.current = true;
-                            setPrintScale(event.target.value);
+                            pickPrintSetup({ scale: event.target.value });
                           }}
                         >
                           {PRINT_SCALES.map((scale) => (
