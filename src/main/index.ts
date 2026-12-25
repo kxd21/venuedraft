@@ -193,7 +193,7 @@ import {
   setDimensionLengthAngle,
   type AnnotationCapabilities,
 } from '../format/annotate.js';
-import { type UnitSystem } from '../format/units.js';
+import { formatLength, type UnitSystem } from '../format/units.js';
 import { INSERT_TREE, isInsertLeaf, type InsertBranch, type InsertLeaf } from '../inventory/insert-catalog.js';
 import { UNITS_PER_FOOT, walk, type RVDocument, type RVNode } from '../format/rv.js';
 import { importDetachedObject, listSymbols, importSymbol } from '../format/symbol.js';
@@ -1860,6 +1860,7 @@ async function writeCrewPacket(
   const brief = planShowBrief();
   const extent = session.scene.roomExtent ?? session.scene.extent;
   const ft = (u: number) => {
+    if (unitSystem() === 'metric') return formatLength(u, 'metric');
     const inches = Math.round(u / 10);
     const f = Math.floor(inches / 12);
     const i = inches - f * 12;

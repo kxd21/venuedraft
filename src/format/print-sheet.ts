@@ -11,6 +11,7 @@
  * Pure: no Electron and no DOM, so tools/print-sheet-test.ts can check it.
  */
 
+import { formatLength, type UnitSystem } from './units.js';
 import { fitInchesPerFoot, PAPER_SIZES, SHEET_MARGIN, SHEET_TITLE_BLOCK, sheetFrame } from './style.js';
 
 export interface SheetLegendEntry {
@@ -37,6 +38,8 @@ export interface PrintSheetInput {
   roomWidth?: number;
   roomHeight?: number;
   ceilingHeight?: number;
+  /** The units the room size is printed in; feet when not given. */
+  units?: UnitSystem;
   scale: string;
   paper: string;
   landscape: boolean;
@@ -361,9 +364,10 @@ function cell(label: string, value: string | undefined, className = ''): string 
  */
 function titleBlockHtml(request: PrintSheetInput, drawnAt: string, sheetLabel: string): string {
   const same = (a?: string, b?: string) => (a ?? '').trim().toLowerCase() === (b ?? '').trim().toLowerCase();
+  const size = (units?: number) => (request.units === 'metric' && units ? formatLength(units, 'metric') : feetInches(units));
   const room =
-    `${feetInches(request.roomWidth)} × ${feetInches(request.roomHeight)}` +
-    (request.ceilingHeight ? ` × ${feetInches(request.ceilingHeight)} ceiling` : '');
+    `${size(request.roomWidth)} × ${size(request.roomHeight)}` +
+    (request.ceilingHeight ? ` × ${size(request.ceilingHeight)} ceiling` : '');
   return `<div class="title">
       <div class="row names">
         ${cell('Plan', request.title, 'plan')}

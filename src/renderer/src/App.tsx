@@ -3670,10 +3670,14 @@ export function App() {
     }
     setTextEditingId(nodeId);
     textEditRef.current = { from: doc.undoSteps, saves: 0, placed };
-    enterMode('inspect');
+    // Properties opens beside All tools, which stays for the next tool.
+    if (workspace.mode === 'draw') {
+      setRightPanel(true);
+      setWorkTab('panes');
+    } else enterMode('inspect');
     setInspectorTab('properties');
     dispatchTool({ type: 'pick', choice: SELECT });
-  }, [dispatchTool, doc]);
+  }, [dispatchTool, doc, enterMode, setRightPanel, workspace.mode]);
 
   // Text placed with the starter word opens for typing, once the plan holds it.
   useEffect(() => {
@@ -3992,9 +3996,10 @@ export function App() {
       roomWidth: extent ? extent.maxX - extent.minX : undefined,
       roomHeight: extent ? extent.maxY - extent.minY : undefined,
       ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
+      units: unitSystem,
       printedOn: new Date().toLocaleDateString(),
     };
-  }, [doc, showBrief, planIdentityFields, printSubtitle, gear, gearIndex, printDrawnBy, printRevision, roomCeilingHeight]);
+  }, [doc, showBrief, planIdentityFields, printSubtitle, gear, gearIndex, printDrawnBy, printRevision, roomCeilingHeight, unitSystem]);
 
   const [printLegend, setPrintLegend] = useState<SheetLegendEntry[] | null>(null);
   useEffect(() => {
@@ -7662,7 +7667,8 @@ export function App() {
     return () => {
       cancelled = true;
     };
-  }, [doc?.revision, doc?.path, view, showSightlineMarkers]);
+    // The sizes come back written out, so a change of units asks again.
+  }, [doc?.revision, doc?.path, view, showSightlineMarkers, unitSystem]);
   const singleIsAnnotation = !!selection && /dimension|text|label/i.test(selection.cls);
   const canTransformSelection = selectedIds.length > 1 || (!!selection && !singleIsAnnotation);
   const canResizeSelection =
@@ -10698,6 +10704,7 @@ export function App() {
             <div className="seating-window-body">
               <RoomPanel
                 mode="seating"
+                unitSystem={unitSystem}
                 doc={doc}
                 onDoc={setDoc}
                 onStatus={showStatus}
@@ -17211,6 +17218,7 @@ export function App() {
             <RoomPanel
               mode="room"
               editWallsMode
+              unitSystem={unitSystem}
               doc={doc}
               onDoc={setDoc}
               onStatus={showStatus}

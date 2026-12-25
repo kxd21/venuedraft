@@ -49,6 +49,8 @@ import { Select } from './ui/Select.js';
 const api = window.groundplan;
 
 interface Props {
+  /** The plan's units: every size here comes back written out, so a change asks again. */
+  unitSystem?: UnitSystem;
   /** Room keeps outline/more; seating and refine are dedicated destinations. */
   mode?: 'room' | 'seating' | 'refine';
   doc: Doc;
@@ -232,6 +234,7 @@ export default function RoomPanel({
   onShowSightlineMarkersChange,
   planPath = null,
   inventoryVersion = 0,
+  unitSystem,
   onArmSeatingStamp,
   seatingStampArmed = false,
   onDoneSeatingStamp,
@@ -261,7 +264,7 @@ export default function RoomPanel({
     return () => {
       cancelled = true;
     };
-  }, [doc.revision, doc.path]);
+  }, [doc.revision, doc.path, unitSystem]);
 
   /** Runs an edit, folds the new document back in, and reports the outcome. */
   const run = useCallback(

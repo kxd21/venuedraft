@@ -104,4 +104,13 @@ check('the title block says what the plan is, and nothing empty', () => {
   assert.match(html, /<title>Spring Gala<\/title>/);
 });
 
+check('a metric plan prints its room size in meters', () => {
+  const svg = toSvg(scene(wall), all, '1/8', null, { paper: 'Letter', landscape: true });
+  const { html } = buildSheets({
+    svg, title: 'Gala', scale: '1/8', paper: 'Letter', landscape: true, printedOn: '1/2/2027',
+    roomWidth: 7200, roomHeight: 4800, ceilingHeight: 2160, units: 'metric',
+  });
+  assert.match(html, /<span class="k">Room<\/span><span class="v">18\.29 m × 12\.19 m × 5\.49 m ceiling<\/span>/);
+});
+
 console.log(`\n${passed} passed`);
