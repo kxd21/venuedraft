@@ -47,7 +47,7 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, wholeLedWalls, type LedWallRequest } from '../format/led.js';
+import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -3226,6 +3226,56 @@ export function planCableSchedule(session: Session): ReturnType<typeof cableSche
  * is on the truck and what the crew counts on site. The outline is the wall;
  * the divisions are the panels.
  */
+/** Reads a wall this app built back into what it was built from; null for anything else. */
+export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | null {
+  const item = placedItems(session.loaded.document).find((one) => one.nodeId === nodeId);
+  const screen = item && state.companion?.overrides.find((o) => o.key === item.key)?.screen;
+  if (!item || !screen?.panel || !screen.columns || !screen.rows) return null;
+  // Its outline, as addLedWall draws it: the front from left to right, then the back from right to left.
+  const n = screen.columns;
+  const band = session.scene.primitives.find((p) => p.selectId === nodeId && p.pts.length / 2 === 2 * (n + 1) + 1)?.pts;
+  if (!band) return null;
+  const at = (i: number) => ({ x: band[i * 2]!, y: band[i * 2 + 1]! });
+  const face = (i: number) => {
+    const front = at(i);
+    const back = at(2 * n + 1 - i);
+    return { x: (front.x + back.x) / 2, y: (front.y + back.y) / 2, angle: Math.atan2(front.y - back.y, front.x - back.x) };
+  };
+  const first = face(0);
+  const last = face(n);
+  let bend = last.angle - first.angle;
+  while (bend > Math.PI) bend -= 2 * Math.PI;
+  while (bend <= -Math.PI) bend += 2 * Math.PI;
+  const turn = first.angle + bend / 2 - Math.PI / 2;
+  // Mirrored, its left end is on its right: the bend reads the other way round.
+  const mirrored = (last.x - first.x) * Math.cos(turn) + (last.y - first.y) * Math.sin(turn) < 0;
+  const degrees = (rad: number) => Math.round((rad * 1800) / Math.PI) / 10;
+  return {
+    name: ledBaseName(item.name),
+    panel: screen.panel,
+    columns: n,
+    rows: screen.rows,
+    curveDeg: degrees(mirrored ? -bend : bend),
+    x: (first.x + last.x) / 2,
+    y: (first.y + last.y) / 2,
+    rotationDeg: degrees(-turn),
+  };
+}
+
+/** Builds a wall in place of one that stands: same spot, same height off the floor. One edit. */
+export function replaceLedWall(session: Session, request: LedWallRequest): ReturnType<typeof addLedWall> {
+  const old = builtLedWall(session, Number(request.replace));
+  if (!old) return { ok: false, reason: 'that wall was not built here, so it cannot be rebuilt' };
+  const height = elevationOverrides(session).find((row) => row.id === request.replace)?.elevation;
+  if (!removePieces(session, [Number(request.replace)])) return { ok: false, reason: 'the old wall could not be taken away' };
+  const built = addLedWall(session, old.x, old.y, { ...request, rotationDeg: old.rotationDeg });
+  if (built.ok && height != null && built.created?.length) {
+    session.refresh();
+    setElevations(session, built.created, height, 'imperial');
+  }
+  return built;
+}
+
 export function addLedWall(
   session: Session,
   x: number,
@@ -3318,7 +3368,8 @@ export function addLedWall(
         angle,
       });
     }
-    warnings.push(...wing.warnings.filter((w) => !warnings.includes(w)));
+    // Named as the wings' own: said of "the wall", a wing's shape reads as the center's.
+    warnings.push(...wing.warnings.filter((w) => !warnings.includes(w)).map((w) => w.replace(/^The wall /, 'Each wing ')));
   }
 
   const host = planBody(doc);

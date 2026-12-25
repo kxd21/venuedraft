@@ -16317,8 +16317,21 @@ a,
   line-height: 1.4;
 }
 
+.stage-caution {
+  margin-top: 4px;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* Stays in sight however far the form above it runs. */
 .stage-actions {
-  margin-top: 0;
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 
 /* —— Insert sheet —— */

@@ -1,4 +1,5 @@
 import { startingSeating } from './seating-options.js';
+import type { BuiltLedWall } from '../../format/led.js';
 import type { PlanSeatRating } from './plan-seat-ratings.js';
 import { UpdateProgressCard } from './UpdateProgressCard.js';
 import { ControlSurfaceOffer } from './ControlSurfaceOffer.js';
@@ -523,6 +524,8 @@ interface Selection {
   /** Actual chairs currently associated with a selected table. */
   squareToPlan?: boolean;
   chairsAround?: number;
+  /** What an LED wall built here was built from. */
+  ledWall?: BuiltLedWall;
   textStyle?: {
     family: string;
     size: number;
@@ -3332,6 +3335,38 @@ export function App() {
   const [stageRebuildOrigin, setStageRebuildOrigin] = useState<{ x: number; y: number } | null>(
     null,
   );
+  /** The wall Edit LED wall was opened on; null builds a new one. */
+  const [ledRebuild, setLedRebuild] = useState<(BuiltLedWall & { nodeId: number }) | null>(null);
+  /** What stands in a rectangle of the plan: "12 tables, 96 chairs". */
+  const standingIn = useCallback(
+    (rect: { minX: number; minY: number; maxX: number; maxY: number }) => {
+      const boxes = new Map<number, { name: string; minX: number; minY: number; maxX: number; maxY: number }>();
+      for (const prim of doc?.scene.primitives ?? []) {
+        if (prim.type === 'text' || !prim.owner || prim.discipline === 'measurements' || otherFloorRef.current.has(prim.selectId)) continue;
+        const box = boxes.get(prim.selectId) ?? { name: prim.owner, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+          box.minX = Math.min(box.minX, prim.pts[i]!);
+          box.maxX = Math.max(box.maxX, prim.pts[i]!);
+          box.minY = Math.min(box.minY, prim.pts[i + 1]!);
+          box.maxY = Math.max(box.maxY, prim.pts[i + 1]!);
+        }
+        boxes.set(prim.selectId, box);
+      }
+      let tables = 0;
+      let chairs = 0;
+      let stages = 0;
+      // An inch of overlap is drawing, not a clash.
+      for (const box of boxes.values()) {
+        if (box.maxX <= rect.minX + 10 || box.minX >= rect.maxX - 10 || box.maxY <= rect.minY + 10 || box.minY >= rect.maxY - 10) continue;
+        if (/chair|stool/i.test(box.name)) chairs++;
+        else if (/table|\bround\b|classroom|banquet/i.test(box.name)) tables++;
+        else if (/^(tiered )?stage \d/i.test(box.name)) stages++;
+      }
+      const many = (n: number, word: string) => (n ? [`${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`] : []);
+      return [...many(stages, 'stage'), ...many(tables, 'table'), ...many(chairs, 'chair')].join(', ');
+    },
+    [doc?.scene],
+  );
   const stageOrigin = useMemo(() => {
     if (stageRebuildOrigin) return stageRebuildOrigin;
     const extent = doc?.scene.roomExtent;
@@ -4609,9 +4644,9 @@ export function App() {
       suffix: tableNumberSuffixDraft.trim() || undefined,
       padWidth: padWidth > 0 ? padWidth : undefined,
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string; created?: number[] };
-    applied(reply);
+    // The tables stay selected, not their new numbers, so the numbering options stay in reach.
+    applied({ ...reply, created: undefined });
     if (reply.ok) {
-      // The tables stay selected, so the numbering options stay in reach.
       showStatus(reply.text ?? 'Numbered tables', 3500);
     } else if (reply.reason) notify(reply.reason);
   }, [
@@ -5564,6 +5599,12 @@ export function App() {
   );
 
   /** Reopens Build a stage with the plan's saved stage build. */
+  const editLedWall = () => {
+    if (!selection?.ledWall) return;
+    setLedRebuild({ ...selection.ledWall, nodeId: selection.nodeId });
+    setBuildLedWallOpen(true);
+  };
+
   const editStage = useCallback(async () => {
     if (!doc) return;
     const model = await api.planModel();
@@ -8665,6 +8706,9 @@ export function App() {
     if (isStage) {
       entries.push({ id: 'edit-stage', label: 'Edit stage…', disabled: !editable, onSelect: () => void editStage() });
     }
+    if (selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.ledWall) {
+      entries.push({ id: 'edit-led', label: 'Edit LED wall…', disabled: !editable, onSelect: editLedWall });
+    }
     entries.push(
       { id: 'sep-transform', separator: true },
       { id: 'rotate-left', label: 'Rotate left 90°', shortcut: hint('edit.rotate-ccw'), disabled: !editable, onSelect: () => runCommand('edit.rotate-ccw') },
@@ -10653,8 +10697,13 @@ export function App() {
       <BuildLedWallDialog
         open={buildLedWallOpen}
         origin={ledWallOrigin}
+        rebuild={ledRebuild}
+        roomWidthFt={doc?.scene.roomExtent ? (doc.scene.roomExtent.maxX - doc.scene.roomExtent.minX) / UNITS_PER_FOOT : 0}
         disabled={!doc?.editable}
-        onClose={() => setBuildLedWallOpen(false)}
+        onClose={() => {
+          setBuildLedWallOpen(false);
+          setLedRebuild(null);
+        }}
         onBuilt={(next, created) => {
           if (next) setDoc(next as Doc);
           enterMode('inspect');
@@ -10674,6 +10723,7 @@ export function App() {
         units={unitSystem}
         origin={stageOrigin}
         rebuild={stageRebuild}
+        standingIn={standingIn}
         wanted={
           stageRebuild
             ? null
@@ -15019,6 +15069,21 @@ export function App() {
                         {isolationFocusIds.length === 1 ? '' : 's'} · others dimmed
                       </p>
                     )}
+                  </div>
+                )}
+
+                {selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.ledWall && (
+                  <div className="tool-group stage-ops-group">
+                    <span className="tool-label">LED wall</span>
+                    <p className="hint">
+                      {selection.ledWall.columns} × {selection.ledWall.rows} panels
+                      {selection.ledWall.curveDeg ? ` · curved ${selection.ledWall.curveDeg}°` : ''}
+                    </p>
+                    <div className="text-action-row">
+                      <button type="button" className="text-action" disabled={!doc.editable} onClick={editLedWall}>
+                        Edit LED wall
+                      </button>
+                    </div>
                   </div>
                 )}
 

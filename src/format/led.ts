@@ -503,8 +503,24 @@ export interface LedWallRequest {
   rotationDeg?: number;
   /** Bend end to end, degrees: one continuous curved piece. */
   curveDeg?: number;
+  /** The wall this one takes the place of: it goes, and the new one stands at the height it stood at. */
+  replace?: number;
   /** Stage-left and stage-right wings that overlap this wall's edges in front, with a walk-on gap behind. */
   wings?: LedWingRequest;
+}
+
+/** What a built wall was built from, enough to build it again where it stands. */
+export interface BuiltLedWall {
+  name: string;
+  panel: string;
+  columns: number;
+  rows: number;
+  curveDeg: number;
+  /** Middle of the line between its ends. */
+  x: number;
+  y: number;
+  /** Clockwise on screen, degrees. */
+  rotationDeg: number;
 }
 
 /**

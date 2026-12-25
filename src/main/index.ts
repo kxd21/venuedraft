@@ -10,7 +10,7 @@
 import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
-import type { LedWallRequest } from '../format/led.js';
+import type { BuiltLedWall, LedWallRequest } from '../format/led.js';
 import type { InstanceOverride } from '../format/definition.js';
 import {
   deleteVersion,
@@ -391,6 +391,8 @@ import {
   placedItems,
   planAllocation,
   addLedWall,
+  builtLedWall,
+  replaceLedWall,
   comparePlanWith,
   planShowBrief,
   setShowBrief,
@@ -840,6 +842,8 @@ export interface SelectionInfo {
   /** Width and height are of the box square to the plan, not the item's own turned rectangle. */
   squareToPlan?: boolean;
   chairsAround?: number;
+  /** What an LED wall built here was built from. */
+  ledWall?: BuiltLedWall;
   /** Saved typography for an RVLabel. */
   textStyle?: {
     family: string;
@@ -9114,7 +9118,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {
-        const result = addLedWall(s, x, y, request);
+        const result = request.replace != null ? replaceLedWall(s, request) : addLedWall(s, x, y, request);
         extra = { wall: result.wall, buildList: result.buildList, warnings: result.warnings };
         return result;
       });
@@ -11126,6 +11130,7 @@ function seedSeatingTemplate(
       angleDegrees: facing,
       squareToPlan: !own,
       chairsAround,
+      ledWall: builtLedWall(session, nodeId) ?? undefined,
       textStyle:
         node.cls === 'RVLabel'
           ? {
