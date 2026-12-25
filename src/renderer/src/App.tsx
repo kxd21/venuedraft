@@ -7018,13 +7018,24 @@ export function App() {
       const includeStage = options?.includeStage !== false;
       const chairs = options?.assumeOpen && options?.quiet ? 0 : furnitureCounts.chairs;
       let replaceExistingSeating = false;
-      let replaceExistingGear = false;
       if (chairs > 0 && includeSeating && !options?.quiet) {
+        const model = await api.planModel().catch(() => null);
+        const old = model?.kit;
+        const n = (count: number, one: string, many = `${one}s`) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+        const goes = old
+          ? [
+              ...(includeStage ? n(old.stages ? 1 : 0, 'stage') : []),
+              ...(includeGear ? n(old.gear, 'piece of gear', 'pieces of gear') : []),
+              ...n(old.notes, 'label'),
+              ...(includeGear ? n(old.cables, 'cable') : []),
+            ]
+          : [];
         const ok = await api.confirm({
           title: 'Replace the layout?',
-          message: `This plan already has ${chairs.toLocaleString()} chairs.`,
+          message: `This plan already has ${chairs.toLocaleString()} chairs. They are cleared, with the tables they sit at.`,
           detail:
-            'Seating on the plan is cleared and replaced with this layout, fitted to the room.',
+            (goes.length ? `What the “${old!.name}” template added goes too: ${goes.join(', ')}. ` : '') +
+            'Your own stage, LED walls and other gear stay. You can undo this.',
           confirmLabel: 'Replace seating',
           danger: true,
         });
@@ -7036,17 +7047,10 @@ export function App() {
       } else if (chairs > 0 && includeSeating) {
         replaceExistingSeating = true;
       }
-      if (includeGear && !options?.quiet && furnitureCounts.chairs >= 0) {
-        // Full kit apply also refreshes gear when replacing seating.
-        replaceExistingGear = includeSeating && replaceExistingSeating;
-      } else if (includeGear && options?.quiet) {
-        replaceExistingGear = replaceExistingSeating;
-      }
       setKitsBusy(true);
       try {
         const reply = await api.applyLayoutRecipe(kitId, {
           replaceExistingSeating,
-          replaceExistingGear,
           fitToExistingRoom: true,
           includeStage,
           includeSeating,

@@ -9,7 +9,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { Session } from '../src/main/session.js';
-import { openPlanModel, resetPlanModel } from '../src/main/plan-model.js';
+import { currentStageBuild, openPlanModel, placedItems, resetPlanModel } from '../src/main/plan-model.js';
 import { createBlankPlan } from '../src/format/blank.js';
 import { buildSchedule } from '../src/format/schedule.js';
 import {
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
     const chairs = sched.groups.filter((g) => /chair/i.test(g.name)).reduce((a, g) => a + g.count, 0);
     check('schedule chairs 2234', chairs === 2234, String(chairs));
 
-    const exported = exportLayoutRecipe(session.loaded.document);
+    const exported = exportLayoutRecipe(session.loaded.document, placedItems(session.loaded.document), currentStageBuild());
     check('export is recipe', isLayoutRecipe(exported));
     check('export chair total > 0', exported.expectations.chairs > 0, String(exported.expectations.chairs));
 

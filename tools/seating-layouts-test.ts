@@ -11,6 +11,8 @@ import { tmpdir } from 'node:os';
 import { Session } from '../src/main/session.js';
 import {
   addStage,
+  createPolygonalRoom,
+  currentStageBuild,
   applySeating,
   clearManagedSeating,
   editFloors,
@@ -29,6 +31,11 @@ import { addSeating } from '../src/format/seating.js';
 import { createLabel } from '../src/format/annotate.js';
 import { placeGear } from '../src/format/place.js';
 import { indexDocument, measureNode } from '../src/format/edit.js';
+import { emptyInventory, mergeItems } from '../src/inventory/model.js';
+import { recipeCatalogueStub, type LayoutRecipe } from '../src/inventory/layout-recipe.js';
+import { applyFullLayoutRecipe, type ApplyFullLayoutOptions } from '../src/inventory/apply-layout.js';
+import { exportLayoutRecipe } from '../src/inventory/export-layout-recipe.js';
+import { loadLayoutKit } from '../src/inventory/layout-kits.js';
 import { UNITS_PER_FOOT as F, UNITS_PER_INCH as IN, walk } from '../src/format/rv.js';
 
 let passed = 0;
@@ -59,6 +66,19 @@ const labels = (s: Session) => [...walk(s.loaded.document)].filter((n) => n.cls 
 const view = (s: Session) => planModelView(s, 'imperial');
 const theater = { style: 'theatre' as const, focusX: 0, focusY: -26 * F, chairWidth: 18 * IN, chairDepth: 18 * IN };
 const banquet = { ...theater, style: 'banquet' as const, tableWidth: 60 * IN, tableDepth: 60 * IN };
+
+const kit = (id: string): LayoutRecipe => loadLayoutKit('/nonexistent', `bundled:${id}`)!;
+/** Applies a template the way the app does: seats and the last template go, the rest stays. */
+function apply(s: Session, recipe: LayoutRecipe, more: Partial<ApplyFullLayoutOptions> = {}) {
+  const inventory = emptyInventory();
+  mergeItems(inventory, recipeCatalogueStub(recipe));
+  return applyFullLayoutRecipe(s, recipe, { inventory, replaceExistingSeating: true, ...more });
+}
+const spots = (s: Session) =>
+  placedItems(s.loaded.document)
+    .map((i) => ({ name: i.name, x: i.x, y: i.y, turn: Math.round(i.rotation) % 360 }));
+type Spot = ReturnType<typeof spots>[number];
+const near = (a: Spot, b: Spot) => a.name === b.name && Math.abs(a.x - b.x) < 3 && Math.abs(a.y - b.y) < 3 && a.turn === b.turn;
 
 async function main(): Promise<void> {
   {
@@ -157,6 +177,89 @@ async function main(): Promise<void> {
     check('Update draws the tables the first placement drew', first !== '' && first === sizes(), `${first} then ${sizes()}`);
     const table = [...walk(s.loaded.document)].find((n) => n.cls === 'RVShape' && n.labels.some((l) => /round/i.test(l)))!;
     check('a 60" round is 60" wide', Math.abs(measureNode(table).width - 600) < 30, measureNode(table).width);
+  }
+
+  {
+    // One template after another.
+    const s = await plan(90, 70);
+    const doc = s.loaded.document;
+    placeGear(doc, s.index, "LED wall 16' x 9'", 0, 30 * F, { width: 16 * F, height: 1 * F });
+    createLabel(doc, indexDocument(doc), 'Fire exit', 40 * F, 30 * F);
+    s.refresh();
+    const first = apply(s, kit('general-session-300'));
+    check('the first template lands', first.ok && first.chairsPlaced === 300, first.reason ?? first.status);
+    check('and is named as what the next one takes', view(s).kit?.stages === 3 && view(s).kit?.gear === 8 && view(s).kit?.notes === 7, JSON.stringify(view(s).kit));
+    const second = apply(s, kit('banquet-120'));
+    check('the second replaces its seats', second.ok && count(s, /chair/i) === 120, `${count(s, /chair/i)}`);
+    check('its stage and gear', count(s, /^(Tiered )?Stage/) === 1 && count(s, /speaker|camera/i) === 0, JSON.stringify(spots(s)).slice(0, 400));
+    check('and its notes', !labels(s).some((l) => /SCREEN L|VIDEO WORLD|300 Chairs/.test(l)), labels(s).join('|'));
+    check("the user's LED wall and label stay", count(s, /LED wall/) === 1 && labels(s).some((l) => /Fire exit/.test(l)));
+  }
+
+  {
+    // A stage of the user's own stays the stage; no table lands on it.
+    const s = await plan(60, 40);
+    addStage(s, -12 * F, -20 * F, 24 * F, 12 * F, 24 * IN);
+    s.refresh();
+    const own = placedItems(s.loaded.document).find((i) => /^Stage/.test(i.name))!;
+    const done = apply(s, kit('banquet-120'));
+    const items = placedItems(s.loaded.document);
+    check('one stage, the user own', items.filter((i) => /^Stage/.test(i.name)).length === 1 && /Kept your stage/.test(done.status ?? ''), done.status);
+    const on = items.filter((i) => /chair|round/i.test(i.name) && Math.abs(i.x - own.x) < own.width / 2 && Math.abs(i.y - own.y) < own.depth / 2);
+    check('nothing sits on it', on.length === 0, on.length);
+    check('whole tables were left out', count(s, /chair/i) === 10 * count(s, /round/i) && done.chairsPlaced === count(s, /chair/i), `${count(s, /chair/i)} at ${count(s, /round/i)}`);
+  }
+
+  {
+    // An L-shaped room: nobody sits outside it.
+    const s = await plan(60, 40);
+    const corners = [[-30, -20], [30, -20], [30, 0], [0, 0], [0, 20], [-30, 20]].map(([x, y]) => ({ x: x! * F, y: y! * F }));
+    createPolygonalRoom(s, corners, 'imperial');
+    s.refresh();
+    const done = apply(s, kit('banquet-120'));
+    const out = placedItems(s.loaded.document).filter((i) => /chair|round/i.test(i.name) && i.x > 0 && i.y > 0);
+    check('no seat outside an L-shaped room', done.ok && out.length === 0 && done.chairsPlaced < 120, `${out.length} outside, ${done.chairsPlaced} placed`);
+    check('and it says how many were left out', /left out/.test(done.status ?? ''), done.status);
+  }
+
+  {
+    const s = await plan(30, 18);
+    apply(s, kit('boardroom-20'));
+    const items = placedItems(s.loaded.document);
+    const chairs = items.filter((i) => /chair/i.test(i.name));
+    const tables = items.filter((i) => /30/.test(i.name) && !/chair/i.test(i.name));
+    check('Boardroom for 20 seats 20', chairs.length === 20, chairs.length);
+    const clash = chairs.filter((c) => tables.some((t) => Math.abs(c.x - t.x) < (c.width + t.width) / 2 - 10 && Math.abs(c.y - t.y) < (c.depth + t.depth) / 2 - 10));
+    check('round one table, no chair on it', tables.length === 6 && clash.length === 0, `${tables.length} tables, ${clash.length} clashes`);
+  }
+
+  for (const id of ['classroom-96', 'general-session-300', 'banquet-120', 'boardroom-20', 'arena-floor']) {
+    // Saved as a template and put back, a plan is the plan it was.
+    const recipe = kit(id);
+    const s = await plan(recipe.room!.widthFt, recipe.room!.depthFt);
+    apply(s, recipe);
+    s.refresh();
+    const before = spots(s);
+    const notes = labels(s).length;
+    const saved = exportLayoutRecipe(s.loaded.document, placedItems(s.loaded.document), currentStageBuild());
+    const t = await plan(recipe.room!.widthFt, recipe.room!.depthFt);
+    const back = apply(t, saved);
+    const after = spots(t);
+    const odd = [...before.filter((x) => !after.some((y) => near(x, y))), ...after.filter((x) => !before.some((y) => near(x, y)))];
+    check(`${id} comes back as it was saved`, back.ok && before.length === after.length && odd.length === 0 && notes === labels(t).length, back.reason ?? `${before.length} then ${after.length}: ${JSON.stringify(odd.slice(0, 4))}, labels ${notes} then ${labels(t).length}`);
+    check(`${id} is filed under ${recipe.setup ?? 'Banquet'}`, saved.setup === ({ 'classroom-96': 'Classroom', 'banquet-120': 'Banquet', 'boardroom-20': 'Boardroom' }[id] ?? 'Theater'), saved.setup);
+  }
+
+  {
+    // An item no library lists is drawn at its size, not a reason to refuse.
+    const s = await plan();
+    placeGear(s.loaded.document, s.index, "Elevator 7' x 7'", 10 * F, 0, { width: 7 * F, height: 7 * F });
+    s.refresh();
+    const saved = exportLayoutRecipe(s.loaded.document, placedItems(s.loaded.document));
+    const t = await plan();
+    const back = applyFullLayoutRecipe(t, saved, { inventory: emptyInventory() });
+    const lift = placedItems(t.loaded.document).find((i) => /elevator/i.test(i.name));
+    check('a plan with an elevator comes back', back.ok && !!lift && Math.abs(lift.width - 7 * F) < 20, back.reason ?? lift?.width);
   }
 }
 

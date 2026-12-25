@@ -359,7 +359,10 @@ import {
   applySeating as applySeatingModel,
   avSummary,
   clearStage,
-  clearManagedSeating,
+  clearFloorSeating,
+  floorItemIds,
+  recordKitCables,
+  currentStageBuild,
   companionSnapshot,
   createCircularRoom,
   createPolygonalRoom,
@@ -9190,23 +9193,30 @@ function seedSeatingTemplate(
           includeGear: options?.includeGear,
           includeAnnotations: options?.includeAnnotations,
           units: unitSystem(),
+          name: layout.identity?.event,
         });
         if (!result.ok) return { ok: false, reason: result.reason };
         // Kit seating is flattened stamps — drop the fill-room spine so Update
         // does not try to replace kit chairs with a stale parametric request.
         if (options?.includeSeating !== false) {
-          clearManagedSeating();
+          clearFloorSeating();
         }
         let cablesAdded = 0;
         const withCables = options?.includeCables ?? options?.includeGear !== false;
-        if (withCables && layout.cables?.cables.length) {
-          const merged = mergeCablePackage(planPatchList(), layout.cables);
+        const list = planPatchList();
+        // The last template's cables leave with it.
+        const retired = new Set(result.retiredCables ?? []);
+        if (withCables) {
+          const current = retired.size ? { ...list, cables: list.cables.filter((c) => !retired.has(c.id)) } : list;
+          const had = new Set(current.cables.map((c) => c.id));
+          const merged = mergeCablePackage(current, layout.cables ?? { cables: [] });
           cablesAdded = merged.added;
-          if (merged.added || merged.devicesChanged) setPatchList(s, merged.list, unitSystem());
-        }
+          if (merged.added || merged.devicesChanged || current !== list) setPatchList(s, merged.list, unitSystem());
+          recordKitCables(merged.list.cables.filter((c) => !had.has(c.id)).map((c) => c.id), layout.identity?.event);
+        } else recordKitCables([...retired], layout.identity?.event);
         return {
           ok: true,
-          text: cablesAdded ? `${result.status} · ${cablesAdded} cable${cablesAdded === 1 ? '' : 's'} added to the patch list` : result.status,
+          text: cablesAdded ? `${result.status} ${cablesAdded} cable${cablesAdded === 1 ? '' : 's'} added to the patch list.` : result.status,
           created: result.created,
           placed: result.chairsPlaced,
         };
@@ -9216,7 +9226,7 @@ function seedSeatingTemplate(
 
   handle('plan:save-open-as-kit', (_event, fileName?: string) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
-    const recipe = exportLayoutRecipe(session.loaded.document);
+    const recipe = exportLayoutRecipe(session.loaded.document, placedItems(session.loaded.document), currentStageBuild());
     // The plan's patch list rides along as the template's cable package.
     const patches = planPatchList();
     if (patches.cables.length) recipe.cables = patches;
@@ -9234,8 +9244,9 @@ function seedSeatingTemplate(
     applyEdit((s) => {
       let removed = 0;
       if (kind === 'seating' || kind === 'all') {
-        removed += clearSeatingShapes(s);
-        clearManagedSeating();
+        // The floor being edited only: the chairs upstairs are another room's.
+        removed += clearSeatingShapes(s, floorItemIds(s));
+        clearFloorSeating();
       }
       if (kind === 'gear' || kind === 'all') removed += clearGearShapes(s);
       return {
@@ -9350,7 +9361,7 @@ function seedSeatingTemplate(
 
   handle('plan:export-layout-recipe', async () => {
     if (!session) return { ok: false, reason: 'no plan is open' };
-    const recipe = exportLayoutRecipe(session.loaded.document);
+    const recipe = exportLayoutRecipe(session.loaded.document, placedItems(session.loaded.document), currentStageBuild());
     const defaultName = `${recipe.identity?.event ?? 'show-kit'}.json`.replace(/[^\w.\- ]+/g, '');
     const picked = await dialog.showSaveDialog(mainWindow!, {
       title: 'Export layout recipe',

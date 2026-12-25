@@ -138,6 +138,17 @@ export interface PlanBackground {
   grayscale: number;
 }
 
+/**
+ * What a template put on the plan besides its seats. Pieces are known by what
+ * they are and where they stand: one the user moved or renamed is theirs now.
+ */
+export interface CompanionKit {
+  name: string;
+  pieces: Array<{ kind: 'stage' | 'gear' | 'note'; name: string; x: number; y: number }>;
+  /** Patch list ids of its cables. */
+  cables: string[];
+}
+
 export interface CompanionDocument {
   format: typeof COMPANION_FORMAT;
   version: typeof COMPANION_VERSION;
@@ -156,6 +167,8 @@ export interface CompanionDocument {
   seating?: CompanionSeating;
   /** The same for each floor above or below the first, by floor id. */
   floorSeating?: Record<string, CompanionSeating>;
+  /** The template last applied, so the next one can take its pieces away. */
+  kit?: CompanionKit;
   /** Keeps a traced room labelled as derived when a background alone creates a sidecar. */
   roomIsDerived?: boolean;
   /**
@@ -687,6 +700,17 @@ export function parsePlanBackground(value: unknown): PlanBackground | null {
  */
 const SHOW_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
+function parseKit(value: unknown): CompanionKit | null {
+  if (!isRecord(value) || !Array.isArray(value.pieces)) return null;
+  const pieces = value.pieces.flatMap((p): CompanionKit['pieces'] =>
+    isRecord(p) && typeof p.name === 'string' && Number.isFinite(p.x) && Number.isFinite(p.y) && (p.kind === 'stage' || p.kind === 'gear' || p.kind === 'note')
+      ? [{ kind: p.kind, name: p.name, x: Number(p.x), y: Number(p.y) }]
+      : [],
+  );
+  const cables = Array.isArray(value.cables) ? value.cables.filter((id): id is string => typeof id === 'string') : [];
+  return pieces.length || cables.length ? { name: typeof value.name === 'string' ? value.name : 'Template', pieces, cables } : null;
+}
+
 export function parseCompanion(value: unknown): CompanionDocument | null {
   if (!isRecord(value)) return null;
   if (value.format !== COMPANION_FORMAT) return null;
@@ -705,6 +729,7 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
       if (spine) floorSeating[floor] = spine;
     }
   }
+  const kit = parseKit(value.kit);
   // Absent on every plan predating the brief, which must still open.
   const showBrief = parseShowBrief(value.showBrief);
   const patches = parsePatchList(value.patches);
@@ -732,6 +757,7 @@ export function parseCompanion(value: unknown): CompanionDocument | null {
     ...(stage ? { stage } : {}),
     ...(seating ? { seating } : {}),
     ...(Object.keys(floorSeating).length ? { floorSeating } : {}),
+    ...(kit ? { kit } : {}),
     ...(value.roomIsDerived === true ? { roomIsDerived: true } : {}),
     ...(showBrief ? { showBrief } : {}),
     ...(savedViews.length ? { savedViews } : {}),

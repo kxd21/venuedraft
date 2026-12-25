@@ -33,7 +33,7 @@ import {
   type SightlineSummary,
   type SightlineVerdict,
 } from '../format/av.js';
-import type { CompanionDocument, CompanionSeating, PlanBackground } from '../format/companion.js';
+import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
 import { instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
@@ -780,6 +780,8 @@ export interface PlanModelView {
   seatingBanks: Array<{ id: string; label: string; ids: number[]; chairs: number; tables: number }>;
   /** Chairs and tables on the floor being edited that Replace layout takes away. */
   seatingToReplace: { chairs: number; tables: number };
+  /** The template on the plan, by what is left of it: what the next one takes away. */
+  kit: { name: string; stages: number; gear: number; notes: number; cables: number } | null;
   /**
    * Parametric seating spine from the companion — restores planner controls and
    * marks that Update placed seating will replace managed nodes.
@@ -970,6 +972,10 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
       .map((bank) => ({ id: bank.id, label: bank.label, ids: [...bank.ids], ...seatingCounts(items, bank.ids) }))
       .filter((bank) => bank.chairs || bank.tables),
     seatingToReplace: seatingCounts(items, seatingToReplace(session, items)),
+    kit: (() => {
+      const kit = kitOnPlan(session);
+      return kit && { name: kit.name, stages: kit.ids.stage.length, gear: kit.ids.gear.length, notes: kit.ids.note.length, cables: kit.cables.length };
+    })(),
     seatingSpine: (() => {
       const spine = currentSeating();
       if (!spine) return null;
@@ -1725,6 +1731,11 @@ function seatingToReplace(session: Session, all = placedItems(session.loaded.doc
     const live = items.filter((item) => managed.has(item.nodeId)).map((item) => item.nodeId);
     if (live.length) return live;
   }
+  return seatsOnFloor(items);
+}
+
+/** Every chair among these, but those at a console, and every table with chairs at it. */
+function seatsOnFloor(items: PlacedItem[]): number[] {
   const near = (a: PlacedItem, b: PlacedItem, gap: number) =>
     Math.abs(a.x - b.x) < (a.width + b.width) / 2 + gap && Math.abs(a.y - b.y) < (a.depth + b.depth) / 2 + gap;
   const desks = items.filter((item) => ['lighting-console', 'mixer'].includes(classify(item.name).category));
@@ -1747,6 +1758,97 @@ function seatingToReplace(session: Session, all = placedItems(session.loaded.doc
     return false;
   });
   return [...tables, ...chairs].map((item) => item.nodeId);
+}
+
+// ---------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------
+
+/** All the seating on the floor being edited, wherever it came from. */
+export function floorSeating(session: Session): number[] {
+  const items = itemsHere(session);
+  const managed = new Set(currentSeating()?.nodeIds ?? []);
+  return [...new Set([...items.filter((item) => managed.has(item.nodeId)).map((item) => item.nodeId), ...seatsOnFloor(items)])];
+}
+
+/** Forgets the seating of the floor being edited: a template or Clear seating took it. */
+export function clearFloorSeating(): void {
+  clearManagedSeating(seatingFloor());
+}
+
+/** Deletes placed objects, indexing the plan once. */
+export function removePieces(session: Session, ids: number[]): number {
+  const doc = session.loaded.document;
+  let removed = 0;
+  for (const id of new Set(ids)) {
+    // Deleting takes children with it, so the index is stale only for them.
+    const live = session.index;
+    const node = live.byId.get(id);
+    if (!node || !deleteNode(doc, live, node).ok) continue;
+    removed++;
+  }
+  if (removed) session.refresh();
+  if (state.stage && !placedItems(doc).some((item) => BUILT_STAGE.test(item.name))) clearStage();
+  return removed;
+}
+
+/** The stage pieces on the floor being edited. */
+export function stagesHere(session: Session): PlacedItem[] {
+  return itemsHere(session).filter((item) => BUILT_STAGE.test(item.name) || classify(item.name).category === 'riser');
+}
+
+export type KitPiece = CompanionKit['pieces'][number];
+
+const pieceName = (node: RVNode) => (node.cls === 'RVShape' || node.cls === 'RVLabel' ? labelText(node) : node.cls);
+
+/** Every free-standing object with its name and middle, as a template records it. */
+function piecesOf(session: Session, ids?: Set<number>): Array<{ id: number; name: string; x: number; y: number }> {
+  const out: Array<{ id: number; name: string; x: number; y: number }> = [];
+  for (const node of walk(session.loaded.document)) {
+    if (ids && !ids.has(node.id)) continue;
+    const at = nodeCentre(node);
+    if (at) out.push({ id: node.id, name: pieceName(node), x: at.x, y: at.y });
+  }
+  return out;
+}
+
+/** Remembers what a template placed. */
+export function recordKit(session: Session, name: string, placed: Record<KitPiece['kind'], number[]>, cables: string[]): void {
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, 'imperial');
+  const pieces = (['stage', 'gear', 'note'] as const).flatMap((kind) =>
+    placed[kind].length ? piecesOf(session, new Set(placed[kind])).map(({ name: n, x, y }) => ({ kind, name: n, x: Math.round(x), y: Math.round(y) })) : [],
+  );
+  if (pieces.length || cables.length) state.companion.kit = { name, pieces, cables };
+  else delete state.companion.kit;
+}
+
+/** Adds the cables a template put on the patch list to its record. */
+export function recordKitCables(cables: string[], name = 'Template'): void {
+  if (!state.companion) return;
+  if (state.companion.kit) state.companion.kit.cables = cables;
+  else if (cables.length) state.companion.kit = { name, pieces: [], cables };
+}
+
+/** Object ids on the floor being edited; undefined on a plan with one floor. */
+export function floorItemIds(session: Session): Set<number> | undefined {
+  return floorMembership(session) ? new Set(itemsHere(session).map((item) => item.nodeId)) : undefined;
+}
+
+/** The last template's pieces that are still where it put them. */
+export function kitOnPlan(session: Session): { name: string; cables: string[]; ids: Record<KitPiece['kind'], number[]> } | null {
+  const kit = state.companion?.kit;
+  if (!kit) return null;
+  const byName = new Map<string, Array<{ id: number; x: number; y: number }>>();
+  for (const piece of piecesOf(session)) byName.set(piece.name, [...(byName.get(piece.name) ?? []), piece]);
+  const ids: Record<KitPiece['kind'], number[]> = { stage: [], gear: [], note: [] };
+  const taken = new Set<number>();
+  for (const piece of kit.pieces) {
+    const hit = byName.get(piece.name)?.find((p) => !taken.has(p.id) && Math.abs(p.x - piece.x) < UNITS_PER_INCH && Math.abs(p.y - piece.y) < UNITS_PER_INCH);
+    if (!hit) continue;
+    taken.add(hit.id);
+    ids[piece.kind].push(hit.id);
+  }
+  return { name: kit.name, cables: kit.cables, ids };
 }
 
 /** Ground-level objects already on the drawing are unavailable floor. */

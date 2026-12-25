@@ -19,7 +19,7 @@ export interface QuickStartSuggestion {
 }
 
 export const QUICK_START_SIZES: readonly QuickStartSuggestion[] = [
-  { width: 20, depth: 16, ceilingFt: 10, kitId: 'bundled:boardroom-20', label: 'Boardroom', seats: 18 },
+  { width: 30, depth: 18, ceilingFt: 10, kitId: 'bundled:boardroom-20', label: 'Boardroom', seats: 20 },
   { width: 60, depth: 56, ceilingFt: 14, kitId: 'bundled:classroom-96', label: 'Classroom', seats: 96 },
   { width: 60, depth: 40, ceilingFt: 18, kitId: 'bundled:banquet-120', label: 'Ballroom', seats: 120 },
   { width: 90, depth: 70, ceilingFt: 20, kitId: 'bundled:general-session-300', label: 'General session', seats: 300 },

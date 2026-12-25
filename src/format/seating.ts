@@ -14,8 +14,8 @@
 
 import type { RVDocument } from './rv.js';
 import { UNITS_PER_FOOT } from './rv.js';
-import { indexDocument, rotateNode, type DocumentIndex, type EditResult } from './edit.js';
-import { placeGear, type PlaceResult } from './place.js';
+import { indexDocument, measureNode, orientedExtent, rotateNode, type DocumentIndex, type EditResult } from './edit.js';
+import { findMatchingShape, gearSize, placeGear, type PlaceResult } from './place.js';
 
 export type SeatingKind = 'round' | 'theatre' | 'schoolroom';
 
@@ -89,6 +89,46 @@ const DEFAULT_SEAT_SPACING = 2 * UNITS_PER_FOOT;
 const DEFAULT_ROW_SPACING = 3 * UNITS_PER_FOOT;
 /** Gap between the table edge and the chair's centre. */
 const CHAIR_STANDOFF = 1.1 * UNITS_PER_FOOT;
+/** Room to push a chair back between it and the table behind. */
+const BEHIND_CHAIR = 0.5 * UNITS_PER_FOOT;
+
+/**
+ * Seats round a table, from its middle: a ring for a round one, the two long
+ * sides and then the ends for a long one. `turn` is the way the chair faces.
+ */
+export function seatsAround(
+  seats: number,
+  table: { width: number; height: number },
+  chairDepth = 1.5 * UNITS_PER_FOOT,
+): Array<{ x: number; y: number; turn: number }> {
+  const long = Math.max(table.width, table.height);
+  const short = Math.min(table.width, table.height);
+  if (long <= short * 1.15) {
+    const radius = long / 2 + CHAIR_STANDOFF;
+    // Start at the top of the table and work clockwise. A chair drawn facing up
+    // must turn to face the centre.
+    return Array.from({ length: seats }, (_, i) => {
+      const bearing = -Math.PI / 2 + (i * 2 * Math.PI) / seats;
+      return { x: radius * Math.cos(bearing), y: radius * Math.sin(bearing), turn: bearing + Math.PI / 2 };
+    });
+  }
+  // Two feet a seat along the sides; what is left sits at the ends.
+  const perSide = Math.max(1, Math.floor(long / (1.75 * UNITS_PER_FOOT)));
+  const ends = Math.min(2 * Math.max(1, Math.floor(short / (1.75 * UNITS_PER_FOOT))), Math.max(0, seats - 2 * perSide));
+  const sides = seats - ends;
+  const off = short / 2 + chairDepth / 2 + 10;
+  const out: Array<{ x: number; y: number; turn: number }> = [];
+  const lay = (count: number, length: number, at: (u: number) => { x: number; y: number; turn: number }) => {
+    for (let i = 0; i < count; i++) out.push(at(((i + 0.5) / count - 0.5) * length));
+  };
+  lay(Math.ceil(sides / 2), long, (u) => ({ x: u, y: -off, turn: 0 }));
+  lay(Math.floor(sides / 2), long, (u) => ({ x: u, y: off, turn: Math.PI }));
+  const endOff = long / 2 + chairDepth / 2 + 10;
+  lay(Math.ceil(ends / 2), short, (u) => ({ x: -endOff, y: u, turn: -Math.PI / 2 }));
+  lay(Math.floor(ends / 2), short, (u) => ({ x: endOff, y: u, turn: Math.PI / 2 }));
+  if (table.width >= table.height) return out;
+  return out.map((s) => ({ x: -s.y, y: s.x, turn: s.turn + Math.PI / 2 }));
+}
 
 function sizeOf(result: PlaceResult, fallback: number): { width: number; height: number } {
   if (result.size) return { width: result.size.width, height: result.size.height };
@@ -139,18 +179,18 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
     const table = put(request.table, request.x, request.y, 0, request.tableSize);
     if (!table.ok) return table;
 
-    const size = sizeOf(table as PlaceResult, 5 * UNITS_PER_FOOT);
-    const radius = Math.max(size.width, size.height) / 2 + CHAIR_STANDOFF;
-
-    // `angle` turns the ring, so chairs can match a drawing they came from.
+    const node = findNode(doc, table.created![0]!);
+    const size = node ? measureNode(node) : sizeOf(table as PlaceResult, 5 * UNITS_PER_FOOT);
+    // `angle` turns the ring, so chairs can match a drawing they came from. A
+    // long table turns with its chairs; a round one looks the same either way.
     const turn = ((request.angle ?? 0) * Math.PI) / 180;
-    for (let i = 0; i < seats; i++) {
-      // Start at the top of the table and work clockwise.
-      const bearing = -Math.PI / 2 + turn + (i * 2 * Math.PI) / seats;
-      const x = request.x + radius * Math.cos(bearing);
-      const y = request.y + radius * Math.sin(bearing);
-      // A chair drawn facing up must turn to face the centre.
-      const result = put(request.chair, x, y, bearing + Math.PI / 2, request.chairSize);
+    if (turn && node && Math.abs(size.width - size.height) > 0.15 * Math.min(size.width, size.height)) rotateNode(doc, node, turn);
+    const cos = Math.cos(turn);
+    const sin = Math.sin(turn);
+    for (const seat of seatsAround(seats, size, request.chairSize?.height)) {
+      const x = request.x + seat.x * cos - seat.y * sin;
+      const y = request.y + seat.x * sin + seat.y * cos;
+      const result = put(request.chair, x, y, seat.turn + turn, request.chairSize);
       if (!result.ok) return { ...result, created, placed };
     }
 
@@ -170,7 +210,18 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
   ];
 
   const seatGap = request.seatSpacing ?? DEFAULT_SEAT_SPACING;
-  const rowGap = request.rowSpacing ?? (request.kind === 'schoolroom' ? 5 * UNITS_PER_FOOT : DEFAULT_ROW_SPACING);
+  let rowGap = request.rowSpacing ?? (request.kind === 'schoolroom' ? 5 * UNITS_PER_FOOT : DEFAULT_ROW_SPACING);
+  let tableSize = { width: 6 * UNITS_PER_FOOT, height: 1.5 * UNITS_PER_FOOT };
+  const chairDepth = request.chairSize?.height ?? 1.5 * UNITS_PER_FOOT;
+  if (request.kind === 'schoolroom' && request.table) {
+    const known = templateSize(doc, request) ?? request.tableSize ?? gearSize(request.table, undefined);
+    if (known.width <= known.height * 1.15) {
+      return { ok: false, reason: 'classroom rows need a long table, like a 6 ft x 18 in' };
+    }
+    tableSize = known;
+    // Rows closer than this put the tables on the chairs in front.
+    rowGap = Math.max(rowGap, tableSize.height + chairDepth + BEHIND_CHAIR);
+  }
 
   const rowLengths = sanitizeRowLengths(request.rowLengths);
   const rows = rowLengths
@@ -189,10 +240,14 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
     const rowWidth = Math.max(0, seatsInRow - 1) * seatGap;
 
     if (request.kind === 'schoolroom' && request.table) {
-      // One long table per row, in front of the chairs.
-      const [tx, ty] = placeAt(0, dy + ahead * 0.9 * UNITS_PER_FOOT);
-      const result = put(request.table, tx, ty, blockAngle, request.tableSize);
-      if (!result.ok) return { ...result, created, placed };
+      // Long tables end to end in front of the chairs, enough for the row.
+      const count = Math.max(1, Math.round((seatsInRow * seatGap) / tableSize.width));
+      const ty = dy + ahead * (tableSize.height / 2 + chairDepth / 2 + 10);
+      for (let t = 0; t < count; t++) {
+        const [x, y] = placeAt((t - (count - 1) / 2) * tableSize.width, ty);
+        const result = put(request.table, x, y, blockAngle, request.tableSize);
+        if (!result.ok) return { ...result, created, placed };
+      }
     }
 
     for (let c = 0; c < seatsInRow; c++) {
@@ -204,6 +259,13 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
   }
 
   return { ok: true, created, placed };
+}
+
+/** The size of the table that will be copied, when the plan already holds it. */
+function templateSize(doc: RVDocument, request: SeatingRequest): { width: number; height: number } | null {
+  const id = request.templates?.table;
+  const node = (id != null ? findNode(doc, id) : null) ?? findMatchingShape(doc, request.table!);
+  return node ? orientedExtent(node) ?? measureNode(node) : null;
 }
 
 /** Clamps and filters a row-length list; empty / invalid → undefined (use perRow). */
