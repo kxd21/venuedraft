@@ -232,7 +232,6 @@ import GuidePanel, { GUIDE_SEEN_KEY, type GuideTab } from './guide/GuidePanel.js
 import type { GuideContext } from './guide/guide-content.js';
 import { flattenInsertLeaves, matchInsertItem } from '../../inventory/insert-catalog.js';
 import { type PlanIdentityFields, type ShowKitInfo } from './ShowSetupPanel.js';
-import { suggestKit } from '../../format/kit-fit.js';
 import NewPlanDialog from './NewPlanDialog.js';
 import PdfImportDialog from './PdfImportDialog.js';
 import { runPdfAgentRequest } from './pdf-import.js';
@@ -2793,45 +2792,11 @@ export function App() {
         }
         setCustomRoomPrefs(null);
         setAwaitingRoomOutline(false);
-        openCreateDialog();
-        const roomDoc = (persisted.doc ?? result.doc) as Doc | undefined;
-        const extent = roomDoc?.scene?.roomExtent;
-        if (extent && layoutKits.length) {
-          const widthFt = (extent.maxX - extent.minX) / UNITS_PER_FOOT;
-          const depthFt = (extent.maxY - extent.minY) / UNITS_PER_FOOT;
-          // Score against the brief, not the kit's name. `suggestKit` returns
-          // nothing when there is neither a stated headcount nor a room to fit
-          // against, and auto-applying a guess is worse than applying nothing.
-          const pick = suggestKit(layoutKits, showBriefRef.current, { widthFt, depthFt });
-          const kitId = pick && !pick.oversize && pick.score >= 0.6 ? pick.kitId : undefined;
-          if (kitId) {
-            showStatus('Room ready. Adding the best-fit layout…', 4200);
-            setKitsBusy(true);
-            void api
-              .applyLayoutRecipe(kitId, {
-                replaceExistingSeating: true,
-                fitToExistingRoom: true,
-              })
-              .then((reply) => {
-                if (reply.ok && reply.doc) {
-                  setDoc(reply.doc as Doc);
-                  setSetupCompleted((current) => ({
-                    ...current,
-                    stage: true,
-                    seating: true,
-                    insert: true,
-                  }));
-                  showStatus(reply.text ?? 'Layout added', 5000);
-                  setFitToken((t) => t + 1);
-                } else if (reply.reason) {
-                  notify(reply.reason);
-                }
-              })
-              .catch((err) => notify(err instanceof Error ? err.message : String(err)))
-              .finally(() => setKitsBusy(false));
-          } else {
-            showStatus('Room ready. Pick a layout or build your own.', 5200);
-          }
+        // The outline is all this adds. A layout is offered in Show Setup for
+        // the person to pick; a redrawn room stays where they were working.
+        if (awaitingRoomOutline) {
+          openCreateDialog();
+          result.status = `${result.status ?? 'Room ready'} · pick a layout or build your own`;
         }
       }
         if (result.ok && result.doc) {
@@ -2920,7 +2885,7 @@ export function App() {
       }
       dispatchTool({ type: 'settled', epoch: effect.epoch, ok: result.ok });
     },
-    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, customRoomPrefs, layoutKits, attachPlacedToParent, snapPlacedDrape, placeOnParentId],
+    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, awaitingRoomOutline, customRoomPrefs, attachPlacedToParent, snapPlacedDrape, placeOnParentId],
   );
 
   const finishRoomOutline = useCallback(() => {

@@ -10162,7 +10162,10 @@ function seedSeatingTemplate(
         }
       }
     } else if (ceilingHeight && session) {
-      const applied = updateRoomMeta(session, { ceilingHeight }, unitSystem());
+      // An empty sheet has a size but no walls yet. Setting the ceiling on it
+      // recorded the sheet itself as a finished room.
+      const applied =
+        width > 0 && depth > 0 ? updateRoomMeta(session, { ceilingHeight }, unitSystem()) : { ok: false };
       if (!applied.ok) {
         // Custom / site-plan path: walls come later — hold ceiling until then.
         setPendingCeilingHeight(ceilingHeight);
