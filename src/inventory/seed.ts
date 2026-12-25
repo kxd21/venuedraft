@@ -253,7 +253,6 @@ export async function ensureStarterInventory(options: {
     .map((item) => ({
       name: item.name,
       department: item.department,
-      quantity: item.peakQuantity || 1,
       width: item.width,
       height: item.height,
       sizeSource: item.sizeSource,

@@ -177,7 +177,8 @@ export async function importInventoryPack(
     incoming.items.map((item) => ({
       name: item.name,
       department: item.department,
-      quantity: item.peakQuantity || 1,
+      quantity: item.peakQuantity || undefined,
+      quantityOwned: item.quantityOwned,
       width: item.width,
       height: item.height,
       sizeSource: item.sizeSource,

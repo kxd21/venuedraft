@@ -216,6 +216,8 @@ export interface IncomingItem {
   name: string;
   department?: string;
   quantity?: number;
+  /** What the shop owns, when the source says so itself. Beats reading it out of `quantity`. */
+  quantityOwned?: number | null;
   width?: number;
   height?: number;
   sizeSource?: SizeSource;
@@ -311,6 +313,16 @@ function recordSighting(item: InventoryItem, provenanceId: string | null): {
 }
 
 /**
+ * How many shows used an item: the gear lists and plans it came in with.
+ * Stock sheets, symbol libraries, shared packs and the starter set are not shows.
+ */
+export function jobsSeen(inventory: Inventory, item: InventoryItem): number {
+  const type = new Map((inventory.imports ?? []).map((entry) => [entry.id, entry.type] as const));
+  const jobs = (item.provenanceIds ?? []).filter((id) => type.get(id) === 'gear-pdf' || type.get(id) === 'plan').length;
+  return (item.legacyTimesSeen ?? 0) + jobs;
+}
+
+/**
  * Folds items into the inventory, matching on name.
  *
  * A size the user has corrected is never overwritten by a guess — that
@@ -329,6 +341,13 @@ export function mergeItems(
   let updated = 0;
   let duplicateSightings = 0;
   let unchanged = 0;
+  // A gear list says how many one show needs, a plan how many it draws. Only a
+  // stock sheet says how many the shop has.
+  const countsStock = !importContext || ['csv', 'spotlight-xml', 'manual'].includes(importContext.type);
+  const ownedOf = (item: IncomingItem): number | null => {
+    const n = item.quantityOwned ?? (countsStock ? item.quantity : null);
+    return n != null && Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+  };
 
   for (const item of incoming) {
     const name = item.name.trim();
@@ -358,10 +377,7 @@ export function mergeItems(
         legacyTimesSeen: provenanceId ? 0 : 1,
         provenanceIds: provenanceId ? [provenanceId] : [],
         peakQuantity: item.quantity ?? 0,
-        quantityOwned:
-          item.quantity != null && Number.isFinite(item.quantity)
-            ? Math.max(0, Math.round(item.quantity))
-            : undefined,
+        quantityOwned: ownedOf(item) ?? undefined,
         virtual: item.virtual || undefined,
         addedAt: at,
       };
@@ -380,12 +396,10 @@ export function mergeItems(
       existing.peakQuantity = item.quantity ?? 0;
       changed = true;
     }
-    if (item.quantity != null && Number.isFinite(item.quantity)) {
-      const owned = Math.max(0, Math.round(item.quantity));
-      if (existing.quantityOwned == null || owned > existing.quantityOwned) {
-        existing.quantityOwned = owned;
-        changed = true;
-      }
+    const owned = ownedOf(item);
+    if (owned != null && (existing.quantityOwned == null || owned > existing.quantityOwned)) {
+      existing.quantityOwned = owned;
+      changed = true;
     }
     if (item.virtual && !existing.virtual) {
       existing.virtual = true;
