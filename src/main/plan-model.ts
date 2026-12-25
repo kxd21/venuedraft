@@ -37,7 +37,7 @@ import {
 import type { CompanionDocument, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
-import { instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
+import { drawnShapes, instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
 import {
   angleDimension,
   arcDimension,
@@ -1126,6 +1126,11 @@ function describeSource(source: 'walls' | 'region' | 'extent' | 'none'): string 
 export function placedItems(doc: RVDocument): PlacedItem[] {
   const library = new SpecLibrary(state.companion?.library ?? []);
   return resolveInstances(doc, library, state.companion?.overrides ?? []);
+}
+
+/** Everything that stands on one floor: placed items, and lines and shapes drawn on the plan. */
+function floorShapes(doc: RVDocument): Array<{ nodeId: number; key: string; name: string; rotation?: number }> {
+  return [...placedItems(doc), ...drawnShapes(doc)];
 }
 
 // ---------------------------------------------------------------------------
@@ -2275,14 +2280,14 @@ export function overrideKeysById(session: Session): Map<number, string> | null {
   }
   if (!keys.size) return null;
   const out = new Map<number, string>();
-  for (const item of placedItems(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
+  for (const item of floorShapes(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
   return out.size ? out : null;
 }
 
 export function rekeyOverrides(session: Session, before: Map<number, string>): number {
   const companion = state.companion;
   if (!companion) return 0;
-  const now = new Map(placedItems(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
+  const now = new Map(floorShapes(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
   let moved = 0;
   for (const [id, oldKey] of before) {
     const newKey = now.get(id);
@@ -3588,7 +3593,7 @@ export function floorsInfo(session: Session): FloorsInfo {
   const byKey = new Map<string, InstanceOverride>();
   for (const o of state.companion?.overrides ?? []) if (o.floor || o.toFloor || o.link) byKey.set(o.key, o);
   const items: FloorItem[] = [];
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of floorShapes(session.loaded.document)) {
     const o = byKey.get(item.key);
     const floor = o?.floor && known.has(o.floor) ? o.floor : main;
     const row: FloorItem = { id: item.nodeId, floor };
@@ -3597,7 +3602,7 @@ export function floorsInfo(session: Session): FloorsInfo {
       row.link = o.link ?? 'stair';
       // Stairs climb along their own +x: the drawn arrow (elevators: the door is
       // on their −y). Room Viewer stores the turn with the opposite sign (see rotateNode).
-      row.climb = (-item.rotation * Math.PI) / 180;
+      row.climb = (-(item.rotation ?? 0) * Math.PI) / 180;
     }
     items.push(row);
   }
@@ -3746,7 +3751,7 @@ export function assignFloor(session: Session, ids: number[], key: unknown, units
   const floor = findFloor(floors, key);
   if (!floor) return { ok: false, reason: 'No such floor.' };
   const wanted = new Set(ids);
-  const items = placedItems(session.loaded.document).filter((item) => wanted.has(item.nodeId));
+  const items = floorShapes(session.loaded.document).filter((item) => wanted.has(item.nodeId));
   if (!items.length) return { ok: false, reason: 'Nothing selected can go on a floor. Walls belong to every floor.' };
   if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
   const main = mainFloor(floors)!.id;
@@ -3774,14 +3779,14 @@ export function assignFloor(session: Session, ids: number[], key: unknown, units
 export function placedIdsForFloors(session: Session): Set<number> | null {
   const active = activeFloorId();
   if (!active || active === mainFloor(planFloors())?.id) return null;
-  return new Set(placedItems(session.loaded.document).map((item) => item.nodeId));
+  return new Set(floorShapes(session.loaded.document).map((item) => item.nodeId));
 }
 
 export function tagNewItemsWithFloor(session: Session, before: Set<number>): number {
   const active = activeFloorId();
   if (!active || !state.companion) return 0;
   let tagged = 0;
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of floorShapes(session.loaded.document)) {
     if (before.has(item.nodeId)) continue;
     const prior = state.companion.overrides.find((o) => o.key === item.key);
     if (prior?.floor || prior?.toFloor) continue;
