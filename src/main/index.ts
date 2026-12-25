@@ -447,6 +447,7 @@ import {
   setPatchList,
   setPendingCeilingHeight,
   sightlineMarkers,
+  planBackgroundNow,
   updatePlanBackground,
   updateRoomMeta,
   type DrawTool,
@@ -1579,7 +1580,7 @@ interface UndoSideState {
 }
 
 /** What the last undo, redo or rollback changed beside the drawing. */
-let sideRestored: { links: boolean; model: boolean } | null = null;
+let sideRestored: { links: boolean; model: boolean; background: boolean } | null = null;
 
 const undoSideState: SideStateHooks = {
   capture: (): UndoSideState => ({
@@ -1594,8 +1595,10 @@ const undoSideState: SideStateHooks = {
     const links = JSON.stringify(snapshotObjectLinks()) !== JSON.stringify(saved.links);
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
+    const image = planBackgroundNow();
     const model = restoreModelFromUndo(saved.model, session?.loaded.document);
     sideRestored = {
+      background: planBackgroundNow() !== image || !!sideRestored?.background,
       links: links || !!sideRestored?.links,
       model: model || !!sideRestored?.model,
     };
@@ -1615,7 +1618,10 @@ function persistRestoredSide(s: Session): void {
   sideRestored = null;
   if (!restored) return;
   if (restored.links) scheduleObjectLinkPersist();
-  if (restored.model && !s.dirty) {
+  if (restored.background) {
+    // The trace image does not wait for a plan save, so neither does undoing it.
+    void persistSavedViews(s);
+  } else if (restored.model && !s.dirty) {
     void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
       planSidecarPending = true;
       if (session === s) schedulePlanRecovery(s);
@@ -8674,12 +8680,17 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('plan:background-set', async (_event, background: unknown) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     try {
-      const reply = await updatePlanBackground(session, background, unitSystem());
+      const s = session;
+      const reply = await updatePlanBackground(s, background, unitSystem(), (change) => {
+        s.checkpoint();
+        change();
+        s.refresh({ bodyChanged: false });
+      });
       if (reply.ok) {
-        grantPath(companionPathFor(session.path));
+        grantPath(companionPathFor(s.path));
         planSidecarPending = false;
       }
-      return reply;
+      return session === s && reply.ok ? { ...reply, doc: describe(s) } : reply;
     } catch (err) {
       planSidecarPending = true;
       schedulePlanRecovery(session);

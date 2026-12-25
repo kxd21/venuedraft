@@ -665,7 +665,7 @@ const api = {
   planModel: (): Promise<PlanModelView | null> => ipcRenderer.invoke('plan:model'),
   backgroundSet: (
     background: PlanBackground | null,
-  ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> =>
+  ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null; doc?: EditReply['doc'] }> =>
     ipcRenderer.invoke('plan:background-set', background),
   roomCreate: (width: number, height: number): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:room-create', width, height),

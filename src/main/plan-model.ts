@@ -283,14 +283,16 @@ export function restorePlanModel(snapshot: PlanModelSnapshot): void {
 export interface PlanModelUndoState {
   state: PlanModelState;
   pendingCeilingHeight: number | undefined;
+  /** The trace image as it was: the same object, never copied (see below). */
+  background?: PlanBackground;
 }
 
 /**
  * Copies the model so an undo step can put it back.
  *
- * The background image is left out: it can be megabytes of data URL, it is
- * not changed by any edit that takes an undo step, and restoring an old copy
- * would make an image placed after that step vanish on undo.
+ * The trace image is kept by reference, not copied: it can be megabytes of
+ * data URL. Every change to it makes a new object, so the one held here stays
+ * as it was.
  */
 export function captureModelForUndo(): PlanModelUndoState {
   const background = state.companion?.background;
@@ -298,19 +300,19 @@ export function captureModelForUndo(): PlanModelUndoState {
   const companion = state.companion!;
   delete companion.background;
   try {
-    return { state: structuredClone(state), pendingCeilingHeight };
+    return { state: structuredClone(state), pendingCeilingHeight, background };
   } finally {
     companion.background = background;
   }
 }
 
 /**
- * Puts back a model copied by captureModelForUndo, keeping today's background
- * and the ids the Room App was given: an export is not undone. `doc` is the
+ * Puts back a model copied by captureModelForUndo, keeping the ids the Room
+ * App was given: an export is not undone. `doc` is the
  * plan as undo has put it back.
  */
 export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument): boolean {
-  const background = state.companion?.background;
+  const background = saved.background;
   const showId = state.companion?.showId;
   const next = structuredClone(saved.state);
   next.exported = state.exported;
@@ -329,14 +331,21 @@ export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument
     if (records.size) putScreenRecords(next.companion, doc, records);
     next.exported = seen;
   }
+  // Undoing the first image of a plan still has to take it out of the sidecar.
+  if (doc && state.companion?.background && !next.companion) next.companion = createCompanion(doc, state.companion.units);
   if (next.companion) {
     if (background) next.companion.background = background;
     else delete next.companion.background;
   }
-  const changed = !sameModel(state, next);
+  const changed = !sameModel(state, next) || planBackgroundNow() !== background;
   state = next;
   pendingCeilingHeight = saved.pendingCeilingHeight;
   return changed;
+}
+
+/** The trace image under the plan now, if there is one. */
+export function planBackgroundNow(): PlanBackground | undefined {
+  return state.companion?.background;
 }
 
 function sameModel(a: PlanModelState, b: PlanModelState): boolean {
@@ -642,16 +651,25 @@ export function scaleCompanionBackground(factor: number): PlanBackground | null 
   return next;
 }
 
-/** Sets or removes the raster underlay and persists it without dirtying the RV file. */
+/**
+ * Sets or removes the raster underlay and persists it without dirtying the RV
+ * file. `step` takes the undo step, once the new image is known to be good.
+ */
 export async function updatePlanBackground(
   session: Session,
   value: unknown,
   units: UnitSystem,
+  step?: (change: () => void) => void,
 ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> {
   const background = value == null ? null : parsePlanBackground(value);
   if (value != null && !background) return { ok: false, reason: 'that background image is invalid' };
-  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
-  state.companion.background = background ?? undefined;
+  if (!background && !state.companion?.background) return { ok: true, background };
+  const change = () => {
+    if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+    state.companion.background = background ?? undefined;
+  };
+  if (step) step(change);
+  else change();
   await persistSidecar(session);
   return { ok: true, background };
 }
