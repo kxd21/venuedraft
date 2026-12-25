@@ -164,13 +164,7 @@
       "yFt": -7
     }
   ],
-  "labels": [
-    {
-      "text": "BOARDROOM",
-      "xFt": 0,
-      "yFt": 7.5
-    }
-  ],
+  "labels": [],
   "dimensions": [],
   "expectations": {
     "chairs": 20,

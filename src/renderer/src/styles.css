@@ -7531,7 +7531,16 @@ a,
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
-.preset-grid.is-compact .preset { padding: 6px 7px; font-size: 12px; }
+.preset-grid.is-compact .preset {
+  display: grid;
+  gap: 1px;
+  height: auto;
+  min-height: 0;
+  padding: 6px 7px;
+  font-size: 12px;
+  white-space: normal;
+}
+.preset-grid.is-compact .preset small { color: var(--ink-3); }
 
 .new-plan-treatment,
 .new-plan-curve-direction { width: 100%; }
@@ -21954,4 +21963,10 @@ svg.add-item-preview {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.new-plan-guest-row .new-plan-short {
+  flex: 1 1 100%;
+  color: var(--ink-2);
+  font-size: 12px;
 }

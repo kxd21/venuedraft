@@ -1,3 +1,4 @@
+import { startingSeating } from './seating-options.js';
 import { UpdateProgressCard } from './UpdateProgressCard.js';
 import { ControlSurfaceOffer } from './ControlSurfaceOffer.js';
 import { pickControlContext } from '../../shell/control-surface.js';
@@ -9930,6 +9931,25 @@ export function App() {
               // the plan on screen, and the brief's has no seats in it.
               const kitId = options.applyKitId;
               void briefSaved.finally(() => applyShowKit(kitId, { quiet: true, assumeOpen: true }));
+            } else if (options.fillSeats) {
+              showStatus('Room ready. Adding the seats…', 4200);
+              const { style, seats } = options.fillSeats;
+              void briefSaved.finally(async () => {
+                const [model, library] = await Promise.all([api.planModel(), api.inventoryList('', null, null)]);
+                const start = model?.houseFocus && startingSeating(style, seats, model.houseFocus, library.items);
+                if (!start) {
+                  notify('Add a chair and a table to the gear library, then use Seating.');
+                  return;
+                }
+                const reply = await api.seatingApply(start.request as never, start.chair, start.table);
+                if (!reply.ok || !reply.doc) {
+                  notify(reply.reason ?? 'Could not add the seats');
+                  return;
+                }
+                setDoc(reply.doc as Doc);
+                setSetupCompleted((current) => ({ ...current, seating: true }));
+                showStatus(reply.note ?? 'Seats added', 5000);
+              });
             } else {
               // No kit: the room is empty and Setup is a real next step.
               openCreateDialog();

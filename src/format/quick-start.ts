@@ -1,41 +1,99 @@
 /**
- * Which room and ready-made layout suit a headcount?
+ * Which room and starting layout suit a headcount?
  *
- * Each step is a bundled layout at the size it was drawn for, and holds
- * exactly as many people as that layout seats. Fitting a layout to another
- * room only stretches the spacing, never the seat count, so sizing the room by
- * a rule of thumb gave 300 people an arena with 664 chairs.
+ * A bundled layout at the size it was drawn for, when one seats about that
+ * many people the way they asked for. Fitting a layout to another room only
+ * stretches the spacing, never the seat count, so when none is close the seats
+ * are worked out instead: a room that holds the number, and that many seats.
+ * Before, 200 for theater got a banquet for 120 and 500 for a banquet got an
+ * arena with 664 theater chairs.
  */
+
+import { UNITS_PER_FOOT, UNITS_PER_INCH } from './rv.js';
+import { rectangularRoom } from './room.js';
+import { createSeatingPlan, seatingCapacity, type SeatingPlan } from './seating-plan.js';
+import type { LayoutType } from './show-brief.js';
+
+export type QuickStartStyle = 'theatre' | 'schoolroom' | 'banquet';
 
 export interface QuickStartSuggestion {
   /** Room size in feet. */
   width: number;
   depth: number;
   ceilingFt: number;
-  kitId: string;
+  /** The bundled layout to apply. */
+  kitId?: string;
+  /** Or seats to work out, when no bundled layout is close. */
+  fill?: { style: QuickStartStyle; seats: number };
   label: string;
   /** Chairs the layout places. */
   seats: number;
+  /** What the seats are: "theater seats", "seats at rounds". */
+  kind: string;
 }
 
-export const QUICK_START_SIZES: readonly QuickStartSuggestion[] = [
-  { width: 30, depth: 18, ceilingFt: 10, kitId: 'bundled:boardroom-20', label: 'Boardroom', seats: 20 },
-  { width: 60, depth: 56, ceilingFt: 14, kitId: 'bundled:classroom-96', label: 'Classroom', seats: 96 },
-  { width: 60, depth: 40, ceilingFt: 18, kitId: 'bundled:banquet-120', label: 'Ballroom', seats: 120 },
-  { width: 90, depth: 70, ceilingFt: 20, kitId: 'bundled:general-session-300', label: 'General session', seats: 300 },
-  { width: 200, depth: 120, ceilingFt: 40, kitId: 'bundled:arena-floor', label: 'Concert floor', seats: 664 },
-  { width: 245, depth: 131, ceilingFt: 30, kitId: 'bundled:card-party', label: 'Large house', seats: 2234 },
+type Bundled = QuickStartSuggestion & { kitId: string; for: LayoutType[] };
+
+export const QUICK_START_SIZES: readonly Bundled[] = [
+  { width: 30, depth: 18, ceilingFt: 10, kitId: 'bundled:boardroom-20', label: 'Boardroom', seats: 20, kind: 'seats round one table', for: [] },
+  { width: 60, depth: 56, ceilingFt: 14, kitId: 'bundled:classroom-96', label: 'Classroom', seats: 96, kind: 'classroom seats', for: ['classroom'] },
+  { width: 60, depth: 40, ceilingFt: 18, kitId: 'bundled:banquet-120', label: 'Ballroom', seats: 120, kind: 'seats at rounds', for: ['banquet'] },
+  { width: 90, depth: 70, ceilingFt: 20, kitId: 'bundled:general-session-300', label: 'General session', seats: 300, kind: 'theater seats', for: ['theatre', 'general-session'] },
+  { width: 200, depth: 120, ceilingFt: 40, kitId: 'bundled:arena-floor', label: 'Concert floor', seats: 664, kind: 'theater seats', for: ['theatre', 'general-session'] },
+  { width: 245, depth: 131, ceilingFt: 30, kitId: 'bundled:card-party', label: 'Large house', seats: 2234, kind: 'theater seats', for: ['theatre', 'general-session'] },
 ];
 
-/** Map a guest target to a room and the ready-made layout that fills it. */
-export function suggestQuickStartForGuests(guests: number): QuickStartSuggestion {
+/** The most seats one layout can hold (see MAX_SEATS in the solver). */
+const MOST = 5000;
+
+const F = UNITS_PER_FOOT;
+
+/** Round 60s of 8, or three to a 6 ft classroom table: what the seating panel starts with. */
+export function quickStartPlan(style: QuickStartStyle, widthFt: number): SeatingPlan {
+  const plan = createSeatingPlan(style, { x: (widthFt * F) / 2, y: -6 * F });
+  const table = style === 'banquet' ? [60, 60] : [72, 18];
+  Object.assign(plan, {
+    chairWidth: 20.5 * UNITS_PER_INCH,
+    chairDepth: 23.5 * UNITS_PER_INCH,
+    tableWidth: table[0]! * UNITS_PER_INCH,
+    tableDepth: table[1]! * UNITS_PER_INCH,
+    tableDiameter: table[0]! * UNITS_PER_INCH,
+    tableShape: style === 'banquet' ? 'round' : 'long',
+    seatsPerTable: style === 'banquet' ? 8 : 3,
+    stagger: style === 'theatre',
+  });
+  plan.clearances = { ...plan.clearances, front: 8 * F, side: 4 * F, rear: 4 * F, centreAisle: 5 * F, perimeter: 0 };
+  return plan;
+}
+
+/** The smallest room, about 4 wide to 3 deep, that holds this many. */
+export function roomForSeats(style: QuickStartStyle, seats: number): { width: number; depth: number } {
+  const wanted = Math.min(MOST, seats);
+  let depth = Math.max(20, Math.floor(Math.sqrt((wanted * 6) / 1.35) / 5) * 5);
+  for (; depth < 600; depth += 5) {
+    const width = Math.ceil((depth * 1.35) / 5) * 5;
+    if (seatingCapacity(quickStartPlan(style, width), rectangularRoom(width * F, depth * F)) >= wanted) return { width, depth };
+  }
+  return { width: Math.ceil((depth * 1.35) / 5) * 5, depth };
+}
+
+/** Map a guest target, and how they will sit when that is known, to a room and what goes in it. */
+export function suggestQuickStartForGuests(guests: number, layout?: LayoutType): QuickStartSuggestion {
   const n = Math.max(1, Math.floor(Number.isFinite(guests) ? guests : 1));
-  const fit = QUICK_START_SIZES.find((size) => size.seats >= n);
+  const wanted = layout && layout !== 'trade-show' && layout !== 'custom' ? layout : null;
+  const near = (size: Bundled) => size.seats >= n && size.seats <= Math.max(20, n * 1.6);
+  const fit = QUICK_START_SIZES.find((size) => near(size) && (!wanted || size.for.includes(wanted)));
   if (fit) return fit;
-  // Past the largest layout, keep its floor area per person so there is room
-  // to add the seats it does not have.
-  const largest = QUICK_START_SIZES[QUICK_START_SIZES.length - 1]!;
-  const scale = Math.sqrt(n / largest.seats);
-  const round = (feet: number): number => Math.ceil((feet * scale) / 5) * 5;
-  return { ...largest, width: round(largest.width), depth: round(largest.depth) };
+  const style: QuickStartStyle = wanted === 'banquet' ? 'banquet' : wanted === 'classroom' ? 'schoolroom' : 'theatre';
+  const seats = Math.min(MOST, n);
+  const name = { theatre: 'Theater', schoolroom: 'Classroom', banquet: 'Banquet' }[style];
+  const room = roomForSeats(style, seats);
+  return {
+    ...room,
+    ceilingFt: seats <= 100 ? 12 : seats <= 400 ? 18 : 25,
+    fill: { style, seats },
+    label: `${name} for ${seats.toLocaleString('en-US')}`,
+    seats,
+    kind: { theatre: 'theater seats', schoolroom: 'classroom seats', banquet: 'seats at rounds' }[style],
+  };
 }

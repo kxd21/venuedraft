@@ -219,3 +219,41 @@ export function seatingDefaults(style: string, table?: { width: number; height: 
   if (TABLE_BLOCKS.has(style)) return { seatsPerTable: Math.max(1, Math.floor((long || 720) / 300)), seatSpacing, rowSpacing: 600 };
   return { seatsPerTable: 8, seatSpacing: style === 'perimeter' ? 240 : seatSpacing, rowSpacing: 360 };
 }
+
+/** What the seating panel would send for this style with nothing changed: for a new plan's first seats. */
+export function startingSeating(
+  style: string,
+  maxSeats: number,
+  focus: { x: number; y: number },
+  items: Array<SeatingCatalogItem & { width?: number | null; height?: number | null }>,
+): { request: Record<string, unknown>; chair: string; table?: string } | null {
+  const chair = pickPreferredSeatingName(filterSeatingAssets(items, 'chair').map((item) => item.name), PREFERRED_SEATING_CHAIRS);
+  const table = tableShapeFor(style) ? tableForStyle(style, '', filterSeatingAssets(items, 'table').map((item) => item.name)) : '';
+  if (!chair || (tableShapeFor(style) && !table)) return null;
+  const sized = items.find((item) => item.name === table);
+  const start = seatingDefaults(style, sized?.width && sized.height ? { width: sized.width, height: sized.height } : tableSizeFromName(table));
+  const ft = 120;
+  return {
+    chair,
+    table: table || undefined,
+    request: {
+      style,
+      focusX: focus.x,
+      focusY: focus.y,
+      chairName: chair,
+      tableName: table || undefined,
+      ...start,
+      front: 8 * ft,
+      side: 4 * ft,
+      wing: 4 * ft,
+      rear: 4 * ft,
+      frontWall: 0,
+      aisle: 4 * ft,
+      centreAisle: 5 * ft,
+      rowsPerBlock: 0,
+      stagger: staggersByDefault(style),
+      splay: 0,
+      maxSeats,
+    },
+  };
+}
