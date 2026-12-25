@@ -566,12 +566,13 @@ export function roomProblems(room: RoomModel): string[] {
   }
   if (roomArea(room) <= 0) problems.push('The outline encloses no floor.');
 
+  // Against the outline alone: the middle of a cut-out is never floor.
   for (const hole of room.holes) {
     const centre = roomPolygon(hole).reduce(
       (acc, p, _i, all) => ({ x: acc.x + p.x / all.length, y: acc.y + p.y / all.length }),
       { x: 0, y: 0 },
     );
-    if (!containsPoint(room, centre)) {
+    if (!containsPoint({ ...room, holes: [] }, centre)) {
       problems.push('A cut-out sits outside the room.');
       break;
     }

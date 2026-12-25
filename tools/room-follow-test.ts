@@ -29,6 +29,7 @@ import {
   offsetRoomWall,
   openPlanModel,
   planModelView,
+  removeRoomCorner,
   reshapeRoom,
 } from '../src/main/plan-model.js';
 
@@ -226,6 +227,36 @@ async function main(): Promise<void> {
     createRectangularRoom(s, 80 * F, 40 * F, 'imperial');
     check('a resized rectangle keeps its four walls', walls(s).length === 4, outline(s));
     check('and its dimensions', numbers(s).includes('80 ft  0 in') && !numbers(s).includes('60 ft  0 in'), numbers(s));
+  }
+
+  console.log('\nWhat a corner or a cut-out leaves behind');
+  {
+    const s = await legacyPlan();
+    dimensionTheRoom(s, 'imperial');
+    const before = [...walk(s.loaded.document)].map((n) => `${n.cls} ${n.points.map(at).join(' ')}`).sort();
+    const index = rightWall(s);
+    addRoomCorner(s, index, 'imperial');
+    removeRoomCorner(s, index + 1, 'imperial');
+    const now = [...walk(s.loaded.document)].map((n) => `${n.cls} ${n.points.map(at).join(' ')}`);
+    check('adding a corner and taking it out leaves no stray lines', now.length === before.length, now.filter((n) => !before.includes(n)));
+    const room = planModelView(s, 'imperial').room!;
+    reshapeRoom(s, 'difference', room.x + 20 * F, room.y + 15 * F, 10 * F, 5 * F, 'imperial');
+    check('a cut-out in the room is not called outside', !planModelView(s, 'imperial').room!.problems.some((p) => /outside/.test(p)), planModelView(s, 'imperial').room!.problems);
+  }
+
+  console.log('\nA door Room Viewer stored without its drawing');
+  {
+    const s = await legacyPlan();
+    const room = planModelView(s, 'imperial').room!;
+    const bare = doors(s)[1]!;
+    bare.children = [];
+    bare.slots = [];
+    const from = bare.points[0].y;
+    const top = room.wallDetails.findIndex((w) => w.startY === w.endY && w.startY > room.y + F);
+    check('its wall moves', offsetRoomWall(s, top, -6 * F, 'imperial').ok);
+    check('and it goes along', Math.abs(from - doors(s)[1]!.points[0].y - 6 * F) < 1, doors(s)[1]!.points);
+    offsetRoomWall(s, rightWall(s), -10 * F, 'imperial');
+    check('it stays clear of the corner', doors(s)[1]!.bounds.right <= room.x + 50 * F + 1, doors(s)[1]!.bounds);
   }
 
   console.log('\nA dimension and its number are one thing');

@@ -235,7 +235,7 @@ const joins = (node: RVNode, a: Point, b: Point): boolean =>
     (distance(node.points[0], b) <= EXACT && distance(node.points[1], a) <= EXACT));
 
 /** Every dimension VenueDraft drew for one wall, at whatever distance it was drawn. */
-function dimensionsOfWall(wall: WallSegment, loose: Loose, units: UnitSystem): WallDimension[] {
+function dimensionsOfWall(wall: WallSegment, loose: Loose, units: UnitSystem, taken: Set<RVNode> = new Set()): WallDimension[] {
   const out: WallDimension[] = [];
   if (wall.bulge) {
     for (const system of [units, units === 'metric' ? 'imperial' : 'metric'] as UnitSystem[]) {
@@ -268,10 +268,18 @@ function dimensionsOfWall(wall: WallSegment, loose: Loose, units: UnitSystem): W
     const a = add(wall.start, times(f.n, offset));
     const b = add(wall.end, times(f.n, offset));
     if (!joins(line, a, b)) continue;
-    const from = loose.lines.find((n) => n !== line && joins(n, wall.start, a));
-    const to = loose.lines.find((n) => n !== line && n !== from && joins(n, wall.end, b));
+    // Two walls in one line meet with a lead each in the very same place, so
+    // the one already given to the neighbour is a last resort.
+    const lead = (at: Point, end: Point, not?: RVNode): RVNode | undefined => {
+      const fits = loose.lines.filter((n) => n !== line && n !== not && joins(n, at, end));
+      return fits.find((n) => !taken.has(n)) ?? fits[0];
+    };
+    const from = lead(wall.start, a);
+    const to = lead(wall.end, b, from);
     const label = dimensionNumber(line, loose.labels);
-    if (from && to && label) out.push({ nodes: [line, from, to, label], main: line, label, offset, witness: [from, to] });
+    if (!from || !to || !label) continue;
+    taken.add(from).add(to);
+    out.push({ nodes: [line, from, to, label], main: line, label, offset, witness: [from, to] });
   }
   return out;
 }
@@ -317,8 +325,9 @@ function drawnCornerAngles(room: RoomModel, loose: Loose): RVNode[] {
  */
 export function clearRoomDimensions(doc: RVDocument, room: RoomModel, units: UnitSystem, only?: WallSegment, callout?: WallDimension['callout']): number {
   const loose = looseParts(doc);
+  const taken = new Set<RVNode>();
   const nodes = (only ? [only] : room.walls).flatMap((wall) =>
-    dimensionsOfWall(wall, loose, units)
+    dimensionsOfWall(wall, loose, units, taken)
       .filter((d) => !callout || d.callout === callout)
       .flatMap((d) => d.nodes),
   );
@@ -690,7 +699,8 @@ function followRoomDimensions(
   result: FollowResult,
 ): void {
   const loose = looseParts(doc);
-  const found = before.walls.map((wall) => ({ wall, drawn: dimensionsOfWall(wall, loose, units) }));
+  const taken = new Set<RVNode>();
+  const found = before.walls.map((wall) => ({ wall, drawn: dimensionsOfWall(wall, loose, units, taken) }));
   const angles = drawnCornerAngles(before, loose);
   const colorOf = (node: RVNode | undefined): number | undefined => node?.color;
 
@@ -779,7 +789,8 @@ function followRoomDimensions(
  */
 export function redimensionRoom(doc: RVDocument, before: RoomModel, after: RoomModel, units: UnitSystem): void {
   const loose = looseParts(doc);
-  const found = before.walls.map((wall) => ({ wall, drawn: dimensionsOfWall(wall, loose, units) }));
+  const taken = new Set<RVNode>();
+  const found = before.walls.map((wall) => ({ wall, drawn: dimensionsOfWall(wall, loose, units, taken) }));
   const nodes = [...found.flatMap(({ drawn }) => drawn.flatMap((d) => d.nodes)), ...drawnCornerAngles(before, loose)];
   if (!nodes.length) return;
   const color = nodes[0].color;
