@@ -83,6 +83,22 @@ export function textAnchor(x: number, y: number, footprints: Map<number, THREE.B
   return new THREE.Vector3(wx, top + 0.05, wzz);
 }
 
+/**
+ * A spot for new text, brought inside the walls. Clicking on a wall, or the
+ * floor past it, would put the label outside the room, where 3D leaves it off:
+ * it looked as if nothing had been added.
+ */
+export function insideRoom(at: THREE.Vector3, room: Room3D | null): THREE.Vector3 {
+  if (!room) return at;
+  const keep = (v: number, min: number, max: number): number => {
+    const edge = Math.min(120, (max - min) / 2);
+    return Math.min(Math.max(v, min + edge), max - edge);
+  };
+  const x = keep(planX(at.x), room.minX, room.maxX);
+  const y = keep(planY(at.z), room.minY, room.maxY);
+  return x === planX(at.x) && y === planY(at.z) ? at : new THREE.Vector3(x * M, at.y, worldZ(y));
+}
+
 /** Plan texts that sit inside the room, with their 3D spots. */
 export function roomTexts(texts: PlanText[], room: Room3D | null, footprints: Map<number, THREE.Box3>): Array<{ text: string; at: THREE.Vector3 }> {
   if (!room) return [];
@@ -227,8 +243,9 @@ export class TextTags {
   }
 
   /** Opens the typing box at a 3D spot. Returns false on a read-only plan. */
-  open(at: THREE.Vector3, done: () => void): boolean {
+  open(spot: THREE.Vector3, done: () => void): boolean {
     if (!this.host.addText) return false;
+    const at = insideRoom(spot, this.host.room());
     this.close();
     const el = document.createElement('form');
     el.className = 'seat-text-box';

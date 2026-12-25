@@ -5440,11 +5440,12 @@ export function App() {
               return;
             }
             setElevationKey(elev.key);
-            setElevationDraft(
+            const shown =
               elev.elevation != null && Number.isFinite(elev.elevation) && elev.elevation > 0
                 ? formatLength(elev.elevation, unitSystem)
-                : '',
-            );
+                : '';
+            elevationShownRef.current = shown;
+            setElevationDraft(shown);
           });
         } else {
           setElevationKey(null);
@@ -5537,6 +5538,8 @@ export function App() {
   const angleAbsoluteDraftRef = useRef(angleAbsoluteDraft);
   angleAbsoluteDraftRef.current = angleAbsoluteDraft;
   const elevationDraftRef = useRef(elevationDraft);
+  /** The height the plan has, as the field first showed it. */
+  const elevationShownRef = useRef('');
   elevationDraftRef.current = elevationDraft;
 
   const scrubCommitRaf = useRef(0);
@@ -5576,14 +5579,21 @@ export function App() {
   const commitElevation = useCallback(async () => {
     if (!elevationKey || !doc?.editable) return;
     const draft = elevationDraftRef.current;
+    // Enter sets the height and leaving the field comes after it; only a new
+    // height is a change to undo.
+    if (draft.trim() === elevationShownRef.current.trim()) return;
     const parsed = draft.trim() ? parseLength(draft, unitSystem) : null;
     if (draft.trim() && !(parsed != null && parsed >= 0)) {
       notify('Enter a valid height');
       return;
     }
+    const before = elevationShownRef.current;
+    elevationShownRef.current = draft;
     const reply = await api.setElevation(elevationKey, parsed);
-    if (!reply.ok) notify(reply.reason ?? 'Could not set height');
-    else {
+    if (!reply.ok) {
+      elevationShownRef.current = before;
+      notify(reply.reason ?? 'Could not set height');
+    } else {
       if (reply.doc) setDoc(reply.doc as Doc);
       showStatus(reply.note ?? 'Height set', 3000);
     }
@@ -11149,7 +11159,7 @@ export function App() {
                 label: 'Select / move',
                 shortcut: 'V',
                 icon: <IconPointer size={16} />,
-                active: isPressed(tool, SELECT),
+                active: !texting3d && isPressed(tool, SELECT),
                 onClick: () => {
                   enterMode('canvas');
                   setLastCommandId('tool.select');
@@ -13899,7 +13909,7 @@ export function App() {
                       label: 'Select / move',
                       shortcut: 'V',
                       icon: <IconPointer />,
-                      active: isPressed(tool, SELECT),
+                      active: !texting3d && isPressed(tool, SELECT),
                       disabled: !doc,
                       onClick: () => {
                         setLastCommandId('tool.select');
@@ -15787,7 +15797,6 @@ export function App() {
                                     elevationDraftRef.current = next;
                                     return next;
                                   });
-                                  queueScrubCommit(() => void commitElevation());
                                 }}
                                 onScrubEnd={() => endTransformScrub(() => void commitElevation())}
                               >
@@ -15806,6 +15815,10 @@ export function App() {
                                 onBlur={() => void commitElevation()}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') void commitElevation();
+                                  if (e.key === 'Escape') {
+                                    setElevationDraft(elevationShownRef.current);
+                                    elevationDraftRef.current = elevationShownRef.current;
+                                  }
                                 }}
                               />
                             </div>

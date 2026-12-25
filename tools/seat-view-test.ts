@@ -8,7 +8,7 @@ import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
 import { findSavedView, nextViewName, parseSavedViews } from '../src/format/saved-views.js';
 import { roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
-import { M, worldZ } from '../src/renderer/src/gear3d/frame.js';
+import { M, planX, planY, worldZ } from '../src/renderer/src/gear3d/frame.js';
 
 type P = [number, number];
 const sq = (x: number, z: number, s = 1): P[] => [
@@ -213,6 +213,10 @@ assert.equal(nextViewName(views), 'View 3');
     ['Table 1', 'A very long note about where the coat c…'],
   );
   assert.deepEqual(roomTexts([{ x: 1, y: 1, text: 'x' }], null, fp), []);
+  // Text typed on a wall, or past it, lands inside the room, where 3D shows it.
+  const past = insideRoom(new THREE.Vector3(6500 * m, 0, wz2(3000)), room);
+  assert.equal(roomTexts([{ x: planX(past.x), y: planY(past.z), text: 'Bar' }], room, fp).length, 1);
+  assert.ok(Math.abs(planY(past.z) - 3000) < 1e-6, 'only the side it was past moves');
 }
 
 // Tags in one spot: the nearest keeps its place, the next move up, the rest
