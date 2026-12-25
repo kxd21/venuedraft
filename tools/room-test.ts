@@ -84,6 +84,7 @@ check('an empty box is refused', parseLength('   ') === null);
 
 check('whole feet print without inches', formatLength(4800) === "40'");
 check('feet and inches print', formatLength(4800 + 60) === `40' 6"`);
+check('ten inches stay ten when whole inches are asked for', formatLength(30 * 120 + 100, 'imperial', { precision: 0 }) === `30' 10"`);
 check('inches alone print', formatLength(60) === '6"');
 check(
   'rounding carries into the next foot',

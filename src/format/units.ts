@@ -69,8 +69,10 @@ export function formatLength(units: number, system: UnitSystem = 'imperial', opt
     inches = rounded;
   }
 
-  const inchText = inches.toFixed(precision).replace(/\.?0+$/, '');
-  if (!inchText || inchText === '0') return `${sign}${feet}'`;
+  // `inches` is already rounded. Trimming zeros off its text cut 10 to 1 when
+  // whole inches were asked for.
+  const inchText = String(inches);
+  if (inches === 0) return `${sign}${feet}'`;
   if (feet === 0) return `${sign}${inchText}"`;
   return `${sign}${feet}' ${inchText}"`;
 }
