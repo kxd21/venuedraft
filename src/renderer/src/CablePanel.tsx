@@ -529,7 +529,7 @@ export function CablePanel(props: Props) {
                     <td className="c-label" />
                     <td className="c-len num">{formatFeet(run.lengthFt)}</td>
                     <td colSpan={5}>
-                      <button type="button" className="link-btn" onClick={() => props.onPickRun(run.id)}>
+                      <button type="button" className="cable-run-link" onClick={() => props.onPickRun(run.id)}>
                         {run.name}
                       </button>{' '}
                       <span className="cable-muted">drawn on the plan</span>

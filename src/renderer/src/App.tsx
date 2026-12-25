@@ -4629,7 +4629,8 @@ export function App() {
     const row = patchReport?.rows.find((r) => r.id === activePatchId);
     if (!row) return null;
     const ends = [...new Set([row.fromId, row.toId].filter((v): v is number => v != null))];
-    if (planView === 'top' ? selectedIds.length !== ends.length || !ends.every((id) => selectedIds.includes(id)) : selectedIds.length) return null;
+    // Nothing selected leaves the row as the only thing picked (a cable just added).
+    if (selectedIds.length && (planView !== 'top' || selectedIds.length !== ends.length || !ends.every((id) => selectedIds.includes(id)))) return null;
     return activePatchId;
   }, [cableMode, activePatchId, patchReport, planView, selectedIds]);
   const deletePatchCable = useCallback(
@@ -10940,7 +10941,7 @@ export function App() {
 
       <div
         className={`body${
-          railOpen && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
+          (railOpen || view === 'inventory') && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
         }${
           inspectorShown && !welcomeMode && !refineRoomOpen ? '' : ' is-inspector-hidden'
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
@@ -11326,7 +11327,7 @@ export function App() {
           </div>
         )}
         {view !== 'plan' && <div className="rs-bottom is-ask-only">{askBox}</div>}
-        <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
+        <aside className="rail" aria-hidden={!(railOpen || view === 'inventory') || refineRoomOpen}>
           {planDock && (
             <div className="panel-tabs-row">
               <div className="panel-tabs" role="tablist" aria-label="Library">

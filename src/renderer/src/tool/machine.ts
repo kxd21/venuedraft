@@ -740,7 +740,7 @@ export function banner(state: ToolState): Banner | null {
             ? 'Click where the cable starts'
             : count === 1
               ? 'Click the next bend or the end'
-              : `${Math.round(tool.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - tool.points[i]!.x, p.y - tool.points[i]!.y), 0) / 120)} ft · Enter or double-click to finish`,
+              : `${Math.round(tool.points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - tool.points[i]!.x, p.y - tool.points[i]!.y), 0) / 120)} ft · Enter finishes`,
         actions: tool.closing
           ? []
           : [
