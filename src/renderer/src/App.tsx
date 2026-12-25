@@ -9856,6 +9856,7 @@ export function App() {
         <PdfImportDialog
           units={unitSystem}
           canReplaceRoom={!!doc?.editable}
+          openPlanItems={doc?.scene.inventory.reduce((sum, row) => sum + row.count, 0) ?? 0}
           onClose={() => setPdfImportOpen(false)}
           onError={notify}
           onBuilt={(result) => {

@@ -6,8 +6,8 @@
  * ../../format/raster-room.ts (click-a-room on pictures) and
  * ../../format/pdf-foundation.ts (scale, outline, contents). This file is the
  * renderer's half: it renders pages with pdf.js, runs those readers, and then
- * builds the plan through the same window API a click uses, so every step is
- * on Undo and gets the usual round-trip checks.
+ * builds the plan through the same window API a click uses, so every step gets
+ * the usual round-trip checks. The whole build is one Undo.
  *
  * No model, no network: the same page and the same clicks always build the
  * same plan.
@@ -181,6 +181,8 @@ interface Reply {
 /** The slice of `window.groundplan` the builder uses. */
 export interface BuildTarget {
   newPlan(options: { name?: string; room?: { shape: 'rectangle'; width: number; depth: number }; autosave?: boolean }): Promise<NewPlanReply>;
+  /** Between true and false, every edit is one undo step. */
+  buildGroup?(open: boolean): Promise<{ ok: boolean }>;
   roomCreatePolygon(points: Array<{ x: number; y: number }>): Promise<Reply>;
   backgroundSet(background: PlanBackground | null): Promise<{ ok: boolean; reason?: string }>;
   draw(tool: 'line', x1: number, y1: number, x2: number, y2: number): Promise<Reply>;
@@ -246,7 +248,23 @@ function tableName(width: number, depth: number): string {
   return `Table ${wText} x ${d}"`;
 }
 
-/** Builds the plan. Each step is its own Undo, like the same clicks would be. */
+/** Whole inches: a drawing is read to a tenth or so, and 66' 7.7" is nobody's room. */
+const wholeInches = (units: number) => Math.round(units / UNITS_PER_INCH) * UNITS_PER_INCH;
+
+/** The room's corners a whole number of inches apart, about the same middle. */
+export function wholeInchRoom(room: PdfPoint[]): PdfPoint[] {
+  const along = (values: number[]) => {
+    const low = Math.min(...values);
+    const size = Math.max(...values) - low;
+    const from = low + (size - wholeInches(size)) / 2;
+    return values.map((v) => Math.round(from + wholeInches(v - low)));
+  };
+  const xs = along(room.map((p) => p.x));
+  const ys = along(room.map((p) => p.y));
+  return xs.map((x, i) => ({ x, y: ys[i]! }));
+}
+
+/** Builds the plan. The whole build is one Undo; a new plan opens first. */
 export async function buildFoundation(
   api: BuildTarget,
   f: PdfFoundation,
@@ -263,7 +281,7 @@ export async function buildFoundation(
   if (choices.newPlan) {
     const made: NewPlanReply = await api.newPlan({
         name: choices.name,
-        room: { shape: 'rectangle', width: Math.round(f.roomWidth), depth: Math.round(f.roomDepth) },
+        room: { shape: 'rectangle', width: wholeInches(f.roomWidth), depth: wholeInches(f.roomDepth) },
       autosave: true,
     });
     keep(made);
@@ -273,8 +291,24 @@ export async function buildFoundation(
     notes.push(`New plan “${choices.name}”.`);
   }
 
-  if (choices.room && (!choices.newPlan || !f.roomIsRectangle)) {
-    const reply = keep(await api.roomCreatePolygon(f.room.map((p) => ({ x: Math.round(p.x), y: Math.round(p.y) }))));
+  await api.buildGroup?.(true);
+  try {
+    await buildContents(api, f, choices, notes, keep);
+  } finally {
+    await api.buildGroup?.(false);
+  }
+  return { ok: true, doc, notes, newPlan: choices.newPlan };
+}
+
+async function buildContents(
+  api: BuildTarget,
+  f: PdfFoundation,
+  choices: BuildChoices,
+  notes: string[],
+  keep: (reply: Reply) => Reply,
+): Promise<void> {
+  if (choices.room && f.room && (!choices.newPlan || !f.roomIsRectangle)) {
+    const reply = keep(await api.roomCreatePolygon(wholeInchRoom(f.room)));
     if (!reply.ok) notes.push(`Walls: ${reply.reason ?? 'refused'}.`);
   }
   notes.push(`Room ${feetText(f.roomWidth)} × ${feetText(f.roomDepth)}.`);
@@ -324,6 +358,7 @@ export async function buildFoundation(
               seats: t.seats,
               // Seating starts its ring at −90°; turn it onto the drawn chairs.
               angle: t.chairAngle + 90,
+              bearings: t.chairAngles,
             })
           : await api.placeGear(table, Math.round(t.x), Math.round(t.y), { allowOverlap: true, nudge: false }),
       );
@@ -411,8 +446,6 @@ export async function buildFoundation(
     }
     if (f.screens.length) notes.push(`${f.screens.length} screen${f.screens.length === 1 ? '' : 's'}.`);
   }
-
-  return { ok: true, doc, notes, newPlan: choices.newPlan };
 }
 
 /** Plan units per foot, re-exported for the dialog's length fields. */

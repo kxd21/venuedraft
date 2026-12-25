@@ -282,8 +282,9 @@ export interface PlanModelUndoState {
  * Copies the model so an undo step can put it back.
  *
  * The background image is left out: it can be megabytes of data URL, it is
- * not changed by any edit that takes an undo step, and restoring an old copy
- * would make an image placed after that step vanish on undo.
+ * not changed by an ordinary edit, and restoring an old copy would make an
+ * image placed after that step vanish on undo. The one step that does change
+ * it, a build from a PDF, says so itself (see `restoreModelFromUndo`).
  */
 export function captureModelForUndo(): PlanModelUndoState {
   const background = state.companion?.background;
@@ -300,10 +301,16 @@ export function captureModelForUndo(): PlanModelUndoState {
 /**
  * Puts back a model copied by captureModelForUndo, keeping today's background
  * and the ids the Room App was given: an export is not undone. `doc` is the
- * plan as undo has put it back.
+ * plan as undo has put it back. `image` is the background to put back, for the
+ * step that placed one.
  */
-export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument): boolean {
-  const background = state.companion?.background;
+export function restoreModelFromUndo(
+  saved: PlanModelUndoState,
+  doc?: RVDocument,
+  image?: { background: PlanBackground | null },
+): boolean {
+  const today = state.companion?.background;
+  const background = image ? image.background ?? undefined : today;
   const showId = state.companion?.showId;
   const next = structuredClone(saved.state);
   next.exported = state.exported;
@@ -322,11 +329,12 @@ export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument
     if (records.size) putScreenRecords(next.companion, doc, records);
     next.exported = seen;
   }
+  if (image?.background && doc) next.companion ??= createCompanion(doc, 'imperial');
   if (next.companion) {
     if (background) next.companion.background = background;
     else delete next.companion.background;
   }
-  const changed = !sameModel(state, next);
+  const changed = !sameModel(state, next) || background !== today;
   state = next;
   pendingCeilingHeight = saved.pendingCeilingHeight;
   return changed;
@@ -616,17 +624,26 @@ export function scaleCompanionBackground(factor: number): PlanBackground | null 
   return next;
 }
 
-/** Sets or removes the raster underlay and persists it without dirtying the RV file. */
+/** The background picture under the open plan. */
+export function planBackground(): PlanBackground | null {
+  return state.companion?.background ?? null;
+}
+
+/**
+ * Sets or removes the raster underlay and persists it without dirtying the RV
+ * file. `write: false` leaves it for Save, when it is part of a larger edit.
+ */
 export async function updatePlanBackground(
   session: Session,
   value: unknown,
   units: UnitSystem,
+  write = true,
 ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> {
   const background = value == null ? null : parsePlanBackground(value);
   if (value != null && !background) return { ok: false, reason: 'that background image is invalid' };
   if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
   state.companion.background = background ?? undefined;
-  await persistSidecar(session);
+  if (write) await persistSidecar(session);
   return { ok: true, background };
 }
 

@@ -54,7 +54,8 @@ interface Snapshot {
 
 /** Lets the owner of side state (index.ts) ride along with every undo entry. */
 export interface SideStateHooks {
-  capture(): unknown;
+  /** `peer` is the state about to be restored: anything extra it carries is captured here too, so the step can be taken back. */
+  capture(peer?: unknown): unknown;
   restore(state: unknown): void;
 }
 
@@ -112,6 +113,8 @@ export class Session {
   private redoBeforeCheckpoint: Snapshot[] | null = null;
   /** Set by the app so side state is captured and restored with the archive. */
   sideState: SideStateHooks | null = null;
+  /** While a group is open, its first step: every later one folds into it. */
+  private group: { first: Snapshot | null } | null = null;
   /** The body as it was last written to disk, which is what "saved" means. */
   private savedBody!: Buffer;
   /** Hash of the complete file last read or written by this session. */
@@ -224,17 +227,46 @@ export class Session {
     if (this.redoBeforeCheckpoint) {
       throw new Error('an edit transaction is already active');
     }
+    this.foldGroup();
     this.redoBeforeCheckpoint = [...this.redoStack];
     this.undoStack.push(this.snapshot());
+    if (this.group && !this.group.first) this.group.first = this.undoStack.at(-1)!;
     this.trimHistory();
   }
 
-  private snapshot(): Snapshot {
+  private snapshot(peer?: unknown): Snapshot {
     return {
       body: this.body(),
       ...captureIds(this.loaded.document),
-      ...(this.sideState ? { side: this.sideState.capture() } : {}),
+      ...(this.sideState ? { side: this.sideState.capture(peer) } : {}),
     };
+  }
+
+  /**
+   * Makes every edit until `endGroup` one undo step: building a floor plan
+   * from a PDF is forty edits and one thing to take back.
+   */
+  beginGroup(): void {
+    this.endGroup();
+    this.group = { first: null };
+  }
+
+  /** Closes the group. `mark` adds to the side state its step puts back. */
+  endGroup(mark?: (side: unknown) => void): void {
+    if (!this.group) return;
+    this.foldGroup();
+    const first = this.group.first;
+    this.group = null;
+    if (first && this.undoStack.includes(first)) mark?.(first.side);
+  }
+
+  /** Drops the group's committed steps after its first; that one leads back past them all. */
+  private foldGroup(): void {
+    if (!this.group?.first) return;
+    const at = this.undoStack.indexOf(this.group.first);
+    // Rolled back: the next edit is the group's first.
+    if (at < 0) this.group.first = null;
+    else this.undoStack.length = at + 1;
   }
 
   /**
@@ -294,9 +326,10 @@ export class Session {
 
   undo(): boolean {
     if (this.redoBeforeCheckpoint) return false;
+    this.endGroup();
     const previous = this.undoStack.pop();
     if (!previous) return false;
-    this.redoStack.push(this.snapshot());
+    this.redoStack.push(this.snapshot(previous.side));
     this.restore(previous);
     this.trimHistory();
     return true;
@@ -304,9 +337,10 @@ export class Session {
 
   redo(): boolean {
     if (this.redoBeforeCheckpoint) return false;
+    this.endGroup();
     const next = this.redoStack.pop();
     if (!next) return false;
-    this.undoStack.push(this.snapshot());
+    this.undoStack.push(this.snapshot(next.side));
     this.restore(next);
     this.trimHistory();
     return true;

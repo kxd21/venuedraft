@@ -445,6 +445,7 @@ import {
   setPatchList,
   setPendingCeilingHeight,
   sightlineMarkers,
+  planBackground,
   updatePlanBackground,
   updateRoomMeta,
   type DrawTool,
@@ -479,7 +480,7 @@ import {
   type ObjectLinkFile,
   type ObjectLinkKind,
 } from './object-links.js';
-import { parseCompanion } from '../format/companion.js';
+import { parseCompanion, type PlanBackground } from '../format/companion.js';
 import {
   addPlansToFolder,
   clonePlanFolders,
@@ -1522,17 +1523,23 @@ interface UndoSideState {
   links: ObjectLinkFile;
   tableNumberLabelIds: number[];
   model: PlanModelUndoState;
+  /** Set only on a step that changed the background picture. */
+  image?: { background: PlanBackground | null };
 }
+
+/** Builds in progress (plan:build-group), with the background each plan started with. */
+const buildGroups = new WeakMap<Session, { background: PlanBackground | null }>();
 
 /** What the last undo, redo or rollback changed beside the drawing. */
 let sideRestored: { links: boolean; model: boolean } | null = null;
 
 const undoSideState: SideStateHooks = {
-  capture: (): UndoSideState => ({
+  capture: (peer): UndoSideState => ({
     dimensions: cloneDimensionAssociations(),
     links: snapshotObjectLinks(),
     tableNumberLabelIds: [...lastTableNumberLabelIds],
     model: captureModelForUndo(),
+    ...((peer as UndoSideState | undefined)?.image ? { image: { background: planBackground() } } : {}),
   }),
   restore: (raw) => {
     const saved = raw as UndoSideState;
@@ -1540,7 +1547,7 @@ const undoSideState: SideStateHooks = {
     const links = JSON.stringify(snapshotObjectLinks()) !== JSON.stringify(saved.links);
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
-    const model = restoreModelFromUndo(saved.model, session?.loaded.document);
+    const model = restoreModelFromUndo(saved.model, session?.loaded.document, saved.image);
     sideRestored = {
       links: links || !!sideRestored?.links,
       model: model || !!sideRestored?.model,
@@ -1562,9 +1569,13 @@ function persistRestoredSide(s: Session): void {
   if (!restored) return;
   if (restored.links) scheduleObjectLinkPersist();
   if (restored.model && !s.dirty) {
+    // Written with the drawing, so back at the saved drawing nothing waits.
+    if (session === s) planSidecarPending = false;
     void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
-      planSidecarPending = true;
-      if (session === s) schedulePlanRecovery(s);
+      if (session === s) {
+        planSidecarPending = true;
+        schedulePlanRecovery(s);
+      }
       console.error('[groundplan] could not save the room model after undo:', error);
     });
   }
@@ -2674,6 +2685,7 @@ const RESULT_CHANNELS = new Set([
   'plan:linked-set',
   'plan:sightline-markers',
   'plan:background-set',
+  'plan:build-group',
   'plan:fix-show',
   'file:duplicate-path',
   'file:new',
@@ -8741,9 +8753,37 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle('plan:model', () => (session ? planModelView(session, unitSystem()) : null), null);
 
+  // A build from a PDF is one thing to the person, so it is one Undo: walls,
+  // furniture and the page underneath come and go together.
+  handle('plan:build-group', async (_event, open: boolean) => {
+    if (!session) return { ok: false, reason: 'no plan is open' };
+    if (open) {
+      session.beginGroup();
+      buildGroups.set(session, { background: planBackground() });
+      return { ok: true };
+    }
+    const group = buildGroups.get(session);
+    buildGroups.delete(session);
+    const placed = !!group && planBackground() !== group.background;
+    session.endGroup((side) => {
+      if (placed) (side as UndoSideState).image = { background: group.background };
+    });
+    if (placed && !session.dirty) await saveSidecarNow(session, 'the background');
+    return { ok: true };
+  });
+
   handle('plan:background-set', async (_event, background: unknown) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     try {
+      if (buildGroups.has(session)) {
+        // Part of a build: it goes to disk with the drawing, on Save, and comes off with it.
+        const held = await updatePlanBackground(session, background, unitSystem(), false);
+        if (held.ok) {
+          planSidecarPending = true;
+          schedulePlanRecovery(session);
+        }
+        return held;
+      }
       const reply = await updatePlanBackground(session, background, unitSystem());
       if (reply.ok) {
         grantPath(companionPathFor(session.path));

@@ -213,6 +213,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
   'reached another way (a tool does this through another handler or the host)': [
     'command:list', // run_command list
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
+    'plan:build-group', // build_from_pdf (the window opens and closes it, so the build is one undo step)
     'plan:space-warnings', // plan_check (the same list), check_space (with detail)
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back

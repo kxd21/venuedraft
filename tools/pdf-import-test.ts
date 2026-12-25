@@ -429,6 +429,31 @@ async function main(): Promise<void> {
     const looks = facings.map((_, i) => ((90 - (turns.get(i + 1) ?? 0)) % 360 + 360) % 360);
     check('chairs from a picture face their table', looks.join() === facings.map((f) => (f + 360) % 360).join(), looks.join());
   }
+  // A crescent comes back with its open side, and a room in whole inches.
+  {
+    const asked: Array<Record<string, unknown>> = [];
+    const calls: string[] = [];
+    let corners: Array<{ x: number; y: number }> = [];
+    const api = {
+      buildGroup: async (open: boolean) => (calls.push(open ? 'open' : 'close'), { ok: true }),
+      roomCreatePolygon: async (points: typeof corners) => ((corners = points), calls.push('room'), { ok: true }),
+      addSeating: async (request: Record<string, unknown>) => {
+        asked.push(request);
+        if (asked.length === 2) throw new Error('stop');
+        return { ok: true };
+      },
+    };
+    const table = { x: 0, y: 0, diameter: 720, stockDiameterIn: 72, seats: 3, chairAngle: 0, chairAngles: [30, 90, 150] };
+    const f = {
+      ok: true, roomWidth: 7997, roomDepth: 5004, dividers: [], stages: [], screens: [], items: [], tables: [table, table],
+      room: [{ x: -3998.5, y: -2502 }, { x: 3998.5, y: -2502 }, { x: 3998.5, y: 2502 }, { x: -3998.5, y: 2502 }],
+    };
+    const failed = await buildFoundation(api as never, f as never, { newPlan: false, room: true, tables: true, chair: 'C', roundName: () => 'R' } as never)
+      .then(() => false, () => true);
+    check('a build is one group, closed even when a step throws', failed && calls.join() === 'open,room,close', calls.join());
+    check('the room is whole inches', corners[1]!.x - corners[0]!.x === 8000 && corners[2]!.y - corners[1]!.y === 5000, JSON.stringify(corners));
+    check('chairs keep the open side of a crescent', JSON.stringify(asked[0]?.bearings) === '[30,90,150]');
+  }
   check('1/4" = 1\' is 18 points a foot', parseScaleText('1/4" = 1\'') === 18);
   check('3/16" = 1\'-0" reads', parseScaleText('3/16" = 1\'-0"') === 13.5);
   check('1:48 is the same as 1/4" = 1\'', parseScaleText('1:48') === 18);

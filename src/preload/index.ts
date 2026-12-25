@@ -660,6 +660,8 @@ const api = {
    * and comes back as an `EditReply` with a refreshed document.
    */
   planModel: (): Promise<PlanModelView | null> => ipcRenderer.invoke('plan:model'),
+  /** Between true and false, every edit is one undo step (building from a PDF). */
+  buildGroup: (open: boolean): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('plan:build-group', open),
   backgroundSet: (
     background: PlanBackground | null,
   ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> =>

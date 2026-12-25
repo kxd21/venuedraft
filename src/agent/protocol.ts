@@ -740,7 +740,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Build a plan from a venue floor plan PDF, the same as File → Build Plan from PDF: walls from the room outline at true ' +
       'size, the PDF locked underneath, airwall lines, and the tables, chairs and stage drawn on it. Opens a new plan unless ' +
-      'intoOpenPlan is true. Call read_pdf_plan first to check what will be built.',
+      'intoOpenPlan is true. The whole build is one undo step. Call read_pdf_plan first to check what will be built.',
     inputSchema: {
       type: 'object',
       properties: {

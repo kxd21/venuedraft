@@ -30,6 +30,12 @@ export interface SeatingRequest {
   table?: string;
   /** Seats around a round table. */
   seats?: number;
+  /**
+   * Where each chair of a round sits, degrees counter-clockwise from +x. For a
+   * ring that is not even, such as a crescent open to the stage; `seats` and
+   * `angle` are then not used.
+   */
+  bearings?: number[];
   /** Rows and seats per row, for theatre and schoolroom. */
   rows?: number;
   perRow?: number;
@@ -72,7 +78,7 @@ export interface SeatingResult extends EditResult {
 /** How many chairs a request will place (before mutating the plan). */
 export function expectedSeatCount(request: SeatingRequest): number {
   if (request.kind === 'round') {
-    return Math.max(1, Math.min(24, request.seats ?? 10));
+    return Math.max(1, Math.min(24, request.bearings?.length || (request.seats ?? 10)));
   }
   const rowLengths = sanitizeRowLengths(request.rowLengths);
   if (rowLengths) return rowLengths.reduce((a, b) => a + b, 0);
@@ -129,7 +135,7 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
   };
 
   if (request.kind === 'round') {
-    const seats = Math.max(1, Math.min(24, request.seats ?? 10));
+    const seats = expectedSeatCount(request);
     if (!request.table) return { ok: false, reason: 'choose a table for a round' };
 
     const table = put(request.table, request.x, request.y, 0, request.tableSize);
@@ -142,7 +148,8 @@ export function addSeating(doc: RVDocument, index: DocumentIndex, request: Seati
     const turn = ((request.angle ?? 0) * Math.PI) / 180;
     for (let i = 0; i < seats; i++) {
       // Start at the top of the table and work clockwise.
-      const bearing = -Math.PI / 2 + turn + (i * 2 * Math.PI) / seats;
+      const own = request.bearings?.[i];
+      const bearing = own != null ? (own * Math.PI) / 180 : -Math.PI / 2 + turn + (i * 2 * Math.PI) / seats;
       const x = request.x + radius * Math.cos(bearing);
       const y = request.y + radius * Math.sin(bearing);
       // A chair drawn facing up must turn to face the centre.
