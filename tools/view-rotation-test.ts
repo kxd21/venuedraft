@@ -13,6 +13,7 @@ import {
   nudgeForView,
   readableDegrees,
   readsUpsideDown,
+  rulerAxes,
   screenToFrame,
   snapDegrees,
   visibleFrameBox,
@@ -120,6 +121,26 @@ check('twist ending at 30° stays', settleTwist(30) === 30);
   // The plan point under the first midpoint (400,300) was plan (0,0).
   const f = frameToScreen({ x: 0 * next.scale + next.offsetX, y: -0 * next.scale + next.offsetY }, pivot, next.rotation);
   check('the point under the fingers follows them', near(f.x, 450) && near(f.y, 300), JSON.stringify(f));
+}
+
+// Rulers read the true plan position at every quarter turn.
+{
+  const view = { scale: 0.4, offsetX: 310, offsetY: 520 };
+  const pivot = { x: 700, y: 430 };
+  for (const deg of [0, 90, 180, -90]) {
+    const axes = rulerAxes(view, pivot, deg)!;
+    const at = { x: 212, y: 377 };
+    const f = screenToFrame(at, pivot, deg);
+    const plan = { x: (f.x - view.offsetX) / view.scale, y: (view.offsetY - f.y) / view.scale };
+    const top = (axes.across.sign * (at.x - axes.across.zero)) / view.scale;
+    const left = (axes.down.sign * (at.y - axes.down.zero)) / view.scale;
+    check(
+      `rulers read the plan at ${deg}°`,
+      Math.abs(top - plan[axes.across.axis]) < 1e-6 && Math.abs(left - plan[axes.down.axis]) < 1e-6,
+      `${top},${left} for ${plan.x},${plan.y}`,
+    );
+  }
+  check('no rulers at an odd angle', rulerAxes(view, pivot, 30) === null);
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

@@ -11036,7 +11036,7 @@ export function App() {
         {view === 'plan' && doc && (
           <div className="rs-bottom">
           <div className="rs-view rs-bar" role="region" aria-label="View">
-            <div ref={setZoomSlot} className="rs-view-slot" />
+            {/* First, so Top, Front, Side and 3D stay under the pointer in every view. */}
             <div className="rs-view-modes" role="radiogroup" aria-label="Top, front, side, or 3D view">
               {(['top', 'front', 'side', '3d'] as const).map((id) => (
                 <button
@@ -11055,6 +11055,7 @@ export function App() {
                 </button>
               ))}
             </div>
+            <div ref={setZoomSlot} className="rs-view-slot" />
           </div>
           <EditorToolRail
             workspaces={[
