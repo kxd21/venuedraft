@@ -46,9 +46,17 @@ export const MIN_LAYOUT_WIDTH = 1280;
 export const MIN_LAYOUT_HEIGHT = 760;
 
 /**
+ * Narrowest the layout can be drawn at all. Two plans side by side on a laptop
+ * get about 720 pixels each, so there the page is drawn smaller to fit.
+ */
+export const NARROWEST_LAYOUT = 945;
+const SMALLEST_ZOOM = 0.75;
+
+/**
  * Zoom for a mode. Auto also respects the window: a small window on a big
  * screen keeps enough room for the toolbar instead of pushing Export off the
- * edge. A fixed size is taken as asked.
+ * edge. A fixed size is taken as asked, except in a window too narrow for the
+ * layout, which shrinks to fit whatever the mode.
  */
 export function uiZoomFor(
   mode: UiScaleMode,
@@ -57,7 +65,9 @@ export function uiZoomFor(
   windowWidth = Infinity,
   windowHeight = Infinity,
 ): number {
-  if (mode !== 'auto') return mode / 100;
+  const narrow = Math.max(SMALLEST_ZOOM, Math.floor((windowWidth / NARROWEST_LAYOUT) * 20 + 1e-6) / 20);
+  if (mode !== 'auto') return windowWidth < NARROWEST_LAYOUT ? Math.min(mode / 100, narrow) : mode / 100;
+  if (windowWidth < NARROWEST_LAYOUT) return Math.min(1, narrow);
   const display = autoUiScale(workWidth, workHeight);
   const room = Math.min(windowWidth / MIN_LAYOUT_WIDTH, windowHeight / MIN_LAYOUT_HEIGHT);
   const fit = Math.floor(room * 20) / 20;

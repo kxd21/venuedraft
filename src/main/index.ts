@@ -2620,7 +2620,7 @@ function applyUiScale(win: BrowserWindow): { mode: UiScaleMode; zoom: number; au
   const content = win.getContentBounds();
   const zoom = uiZoomFor(mode, width, height, content.width, content.height);
   if (Math.abs(win.webContents.getZoomFactor() - zoom) > 0.001) win.webContents.setZoomFactor(zoom);
-  if (process.platform === 'darwin' && planContexts.has(win.webContents.id)) win.setWindowButtonPosition(windowButtonPosition(zoom));
+  if (process.platform === 'darwin' && planContexts.has(win.webContents.id)) win.setWindowButtonPosition(windowButtonPosition(zoom, planTabWindows.has(win.webContents.id)));
   // The page can't tell its own zoom or full screen reliably, so it is told.
   const state = { mode, zoom, auto: autoUiScale(width, height), fullScreen: win.isFullScreen() };
   win.webContents.send('ui:scale-changed', state);
@@ -5522,18 +5522,21 @@ function disposeLivePlan(): void {
  * Where the Mac window buttons go: level with the middle of the step tiles,
  * which start beside them (12 px down, 52 px tall, room.css). The page zooms
  * with Interface size and the buttons (14 pt tall) do not, so the middle moves
- * with it.
+ * with it. With several plans open their row is on top instead (36 px tall).
  */
-function windowButtonPosition(zoom: number): { x: number; y: number } {
-  return { x: 18, y: Math.round(38 * zoom) - 7 };
+function windowButtonPosition(zoom: number, planTabs = false): { x: number; y: number } {
+  return { x: 18, y: Math.round((planTabs ? 30 : 38) * zoom) - 7 };
 }
+
+/** Windows showing the row of open plans, by webContents id. */
+const planTabWindows = new Set<number>();
 
 function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowConstructorOptions {
   return {
     width: bounds?.width ?? 1440,
     height: bounds?.height ?? 900,
     ...(bounds ? { x: bounds.x, y: bounds.y } : {}),
-    minWidth: 940,
+    minWidth: MIN_PLAN_WINDOW,
     minHeight: 600,
     backgroundColor: '#141414',
     title: 'VenueDraft',
@@ -5549,10 +5552,14 @@ function planWindowOptions(bounds?: Electron.Rectangle): Electron.BrowserWindowC
   };
 }
 
+/** Half of a 13" laptop's screen, so two plans fit side by side on one. */
+const MIN_PLAN_WINDOW = 700;
+
 /**
  * Splits the screen the anchor window is on: the anchor takes the left half and
- * the new window the right half. On a screen too narrow for two windows at
- * their minimum width the new one is offset over the anchor instead.
+ * the new window the right half. A half narrower than the layout is drawn a
+ * little smaller to fit (uiZoomFor). On a screen too narrow even for that the
+ * new window is offset over the anchor instead.
  */
 function besideBounds(anchor: BrowserWindow | null): { anchor?: Electron.Rectangle; beside: Electron.Rectangle } {
   const display = anchor && !anchor.isDestroyed()
@@ -5560,7 +5567,7 @@ function besideBounds(anchor: BrowserWindow | null): { anchor?: Electron.Rectang
     : screen.getPrimaryDisplay();
   const area = display.workArea;
   const half = Math.floor(area.width / 2);
-  if (half >= 940) {
+  if (half >= MIN_PLAN_WINDOW) {
     return {
       anchor: { x: area.x, y: area.y, width: half, height: area.height },
       beside: { x: area.x + half, y: area.y, width: area.width - half, height: area.height },
@@ -5596,10 +5603,31 @@ function openPlanWindowBeside(
     }
   }
   const bounds = besideBounds(anchor);
+  let restoreAnchor: (() => void) | null = null;
   if (anchor && !anchor.isDestroyed() && bounds.anchor) {
-    if (anchor.isFullScreen()) anchor.setFullScreen(false);
-    if (anchor.isMaximized()) anchor.unmaximize();
-    anchor.setBounds(bounds.anchor, true);
+    const half = bounds.anchor;
+    const maximized = anchor.isMaximized();
+    const before = anchor.getBounds();
+    // Only a window still on the half it was given goes back to its old size.
+    restoreAnchor = () => {
+      if (anchor.isDestroyed() || anchor.isMinimized() || anchor.isFullScreen()) return;
+      const now = anchor.getBounds();
+      if (Math.abs(now.x - half.x) > 12 || Math.abs(now.width - half.width) > 12) return;
+      if (maximized) anchor.maximize();
+      else anchor.setBounds(before, true);
+    };
+    const split = () => {
+      if (anchor.isDestroyed()) return;
+      if (anchor.isMaximized()) anchor.unmaximize();
+      anchor.setBounds(half, true);
+    };
+    if (anchor.isFullScreen()) {
+      // The Mac ignores a new size until it has finished leaving full screen.
+      anchor.once('leave-full-screen', split);
+      anchor.setFullScreen(false);
+    } else {
+      split();
+    }
   }
   const win = new BrowserWindow(planWindowOptions(bounds.beside));
   const ctx = freshPlanContext(win, false);
@@ -5634,6 +5662,8 @@ function openPlanWindowBeside(
     commandListeners.delete(contentsId);
     if (liveContext === ctx) disposeLivePlan();
     ctx.session = null;
+    planTabWindows.delete(contentsId);
+    restoreAnchor?.();
     settleBesideClose(contentsId, true);
   });
   hardenAndLoad(win);
@@ -5820,6 +5850,16 @@ function buildMenu(): void {
           label: 'New Plan Beside',
           accelerator: 'CmdOrCtrl+Alt+N',
           click: () => focusedPlanWindow()?.webContents.send('menu:new-beside'),
+        },
+        {
+          label: 'Next Plan Tab',
+          accelerator: 'Control+Tab',
+          click: () => focusedPlanWindow()?.webContents.send('menu:next-tab'),
+        },
+        {
+          label: 'Previous Plan Tab',
+          accelerator: 'Control+Shift+Tab',
+          click: () => focusedPlanWindow()?.webContents.send('menu:previous-tab'),
         },
         { type: 'separator' },
         {
@@ -6588,8 +6628,15 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     path?: string;
     name?: string;
     dirty?: boolean;
+    tabs?: boolean;
   }) => {
     if (!mainWindow) return;
+    const contentsId = mainWindow.webContents.id;
+    if (planTabWindows.has(contentsId) !== !!state?.tabs) {
+      if (state?.tabs) planTabWindows.add(contentsId);
+      else planTabWindows.delete(contentsId);
+      applyUiScale(mainWindow);
+    }
     const name = state?.name?.trim().slice(0, 240) || 'VenueDraft';
     mainWindow.setTitle(name === 'VenueDraft' ? name : `${name} — VenueDraft`);
     if (process.platform === 'darwin') {

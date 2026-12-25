@@ -28,6 +28,18 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.17',
+    date: '2026-12-25',
+    title: 'Plan tabs, and two plans side by side',
+    changes: [
+      { kind: 'new', text: 'Open a second plan and both show as tabs across the top. Control-Tab moves between them.' },
+      { kind: 'new', text: 'Side by side, in the tab row, puts two plans next to each other. The + by the plan name opens another.' },
+      { kind: 'improved', text: 'Two plans split the screen on a laptop too. Close the second and the first goes back to its size.' },
+      { kind: 'fixed', text: 'Escape cancels the question about unsaved changes.' },
+      { kind: 'fixed', text: 'The Ask button no longer runs off the edge of a narrow window.' },
+    ],
+  },
+  {
     version: '1.4.16',
     date: '2026-12-24',
     title: 'Present in the Room App',

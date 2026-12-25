@@ -81,6 +81,22 @@ export const COMMAND_CATALOG: CommandDef[] = [
     keywords: ['side by side', 'split', 'window', 'new window', 'two plans'],
   },
   {
+    id: 'plan.next-tab',
+    title: 'Next plan tab',
+    section: 'Plan',
+    shortcut: '⌃Tab',
+    keywords: ['tab', 'tabs', 'switch plan', 'open plans', 'cycle'],
+    when: (c) => c.hasDoc,
+  },
+  {
+    id: 'plan.previous-tab',
+    title: 'Previous plan tab',
+    section: 'Plan',
+    shortcut: '⌃⇧Tab',
+    keywords: ['tab', 'tabs', 'switch plan', 'open plans', 'cycle'],
+    when: (c) => c.hasDoc,
+  },
+  {
     id: 'window.next',
     title: 'Switch to the other plan window',
     section: 'Plan',
@@ -979,6 +995,7 @@ export function localizeShortcutHint(hint: string, platform: string): string {
     .replaceAll('⇧⌘', 'Ctrl+Shift+')
     .replaceAll('⌘', 'Ctrl+')
     .replaceAll('⇧', 'Shift+')
+    .replaceAll('⌃', 'Ctrl+')
     .replaceAll('⌥', 'Alt+')
     .replaceAll('⌫', 'Backspace');
 }

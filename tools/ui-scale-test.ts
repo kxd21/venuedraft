@@ -22,7 +22,14 @@ check('mode parsing', parseUiScaleMode('auto') === 'auto' && parseUiScaleMode('1
 
 check('a small window on a big screen keeps room for the toolbar', uiZoomFor('auto', 2560, 1400, 1440, 872) < 1.3 && uiZoomFor('auto', 2560, 1400, 1440, 872) >= 1, String(uiZoomFor('auto', 2560, 1400, 1440, 872)));
 check('a full-screen window on a big screen gets the display size', uiZoomFor('auto', 2560, 1400, 2560, 1400) === 1.3);
-check('Auto never shrinks a small window below 100%', uiZoomFor('auto', 1440, 875, 900, 600) === 1);
+check('Auto never shrinks a window the layout fits below 100%', uiZoomFor('auto', 1440, 875, 945, 600) === 1);
+for (const [name, width] of [['13"', 1440], ['14"', 1512], ['16"', 1728]] as const) {
+  for (const mode of ['auto', 100, 125] as const) {
+    const zoom = uiZoomFor(mode, width, 900, width / 2, 900);
+    check(`half of a ${name} laptop screen still holds the whole layout (${mode})`, width / 2 / zoom >= 940 && zoom >= 0.75, `${zoom}`);
+  }
+}
+check('a fixed size stays as asked in a normal window', uiZoomFor(125, 1440, 900, 1200, 900) === 1.25);
 
 if (failed) {
   console.log(`${failed} failed`);
