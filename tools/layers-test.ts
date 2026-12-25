@@ -53,6 +53,13 @@ console.log('\nthe gear a live event actually carries files itself correctly');
   const expected: Array<[string, string]> = [
     // Video — the ones that used to fall through to seating.
     ['PTZ Camera', 'video'],
+    // Named by maker or model alone.
+    ['d&b audiotechnik V8', 'audio'],
+    ['QSC K8.2', 'audio'],
+    ['Robe BMFL Spot', 'lighting'],
+    ['Barco RLM-W14', 'video'],
+    ["Tripod 6'x6'", 'video'],
+    ['Glass Top Table', 'seating'],
     ['Video Camera', 'video'],
     ['Confidence Monitor', 'video'],
     ['DSM', 'video'],

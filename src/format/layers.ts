@@ -129,13 +129,31 @@ const CATEGORY_LAYER: Partial<Record<ReturnType<typeof classify>['category'], st
   lift: 'rigging',
   drape: 'drape',
   'drape-upright': 'drape',
+  ladder: 'staging',
 };
+
+/**
+ * Gear known by maker or model alone: "d&b audiotechnik V8" says neither
+ * "speaker" nor anything the drawing classifier reads, and it used to land on
+ * Seating, so hiding the chairs hid it. Asked last, before the furniture guess.
+ */
+const MODEL_LAYER: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(cyberlight|cyber \([fsr]v|(sky-|focusing )?cyc|scoop|astera|colorsource|bmfl|follow ?spot|studio color|bordelight)\b/i, 'lighting'],
+  [/\b(tripod \d|cradle \d|barco|sanyo|dlp|lcd|projection|overhead|35 ?mm|atem|aquilon|analog way|pixelhue|ki pro|limitimer|media server|svhs|beta 1800|scan converter|3-gun)/i, 'video'],
+  [/\b(outlet|ups|breakered|edison|socko ?pex|battery backup)\b/i, 'power'],
+  [/\b(d&b|audiotechnik|l-acoustics|meyer sound|qsc|rcf|behringer|digico|shure|sennheiser|jbl|yamaha|clear-com|freespeak|headset|axient|microphone|sm ?5[78]|boom stand|piano|audio)\b/i, 'audio'],
+  [/\b(carpet|dance floor)\b/i, 'staging'],
+  [/\bcross base\b/i, 'drape'],
+  [/\b(bottle|glass|plate|platter|pewter|chafer|crock|coffee|napkin|fork|spoon|knife|tongs|ladle|punch bowl|salad bowl|soup bowl|airpot|samovar|jockey box|beer keg|grill|griddle|sheet pan)\b/i, 'catering'],
+];
 
 export function suggestLayer(name: string): string {
   // A perimeter or lighting pipe is flown rigging, not pipe and drape.
   if (isFlownPipe(name)) return 'rigging';
   // "FOH Drape" and "Tech Drape (FOH)" are drape: FOH only says where they stand.
   if (/\b(tech(nical)?|foh)\b.*\bdrape\b|\bdrape\b.*\bfoh\b/i.test(name)) return 'drape';
+  // A bar of lights is not a bar.
+  if (/\b(leko|led|light(ing)?|par|cyc|strip)\s*bar\b/i.test(name)) return 'lighting';
   const byId = new Map(DEFAULT_LAYERS.map((layer) => [layer.id, layer]));
   for (const id of MATCH_PRECEDENCE) {
     if (byId.get(id)?.match?.test(name)) return id;
@@ -152,6 +170,7 @@ export function suggestLayer(name: string): string {
   // used to land on Seating, so hiding the chairs hid the lights and speakers.
   const byCategory = CATEGORY_LAYER[category];
   if (byCategory) return byCategory;
+  for (const [pattern, id] of MODEL_LAYER) if (pattern.test(name)) return id;
   // Anything still unmatched in an event plan is furniture more often than it
   // is anything else. A guess, and labelled as one: the layer is editable.
   return 'seating';

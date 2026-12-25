@@ -56,6 +56,14 @@ export function distanceToSegment(
   return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
 }
 
+/** The four corners of a strip along a line, `reach` to each side. */
+export function bandBetween(a: { x: number; y: number }, b: { x: number; y: number }, reach: number): number[] {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const nx = (-(b.y - a.y) / length) * reach;
+  const ny = ((b.x - a.x) / length) * reach;
+  return [a.x + nx, a.y + ny, b.x + nx, b.y + ny, b.x - nx, b.y - ny, a.x - nx, a.y - ny];
+}
+
 /** Even-odd polygon containment so filled equipment can be selected inside its outline. */
 export function pointInPolygon(x: number, y: number, pts: number[]): boolean {
   if (pts.length < 6) return false;

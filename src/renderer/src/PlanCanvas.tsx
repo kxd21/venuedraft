@@ -22,6 +22,7 @@ import {
 import {
   collectJointItems,
   drapePivot,
+  joinedJoints,
   snapDrapeJoints,
   snapSwing,
   turnAbout,
@@ -44,13 +45,16 @@ import {
   frameCorners,
   handlePoints,
   hitHandle,
+  heldShift,
+  pulledSide,
+  resizedPoint,
   resizeFrom,
   rotateFrom,
   HANDLE_HALF,
   type HandleId,
   type TransformFrame,
 } from './transform-handles.js';
-import { distanceToSegment, hitTest, hitTestCandidates } from './plan-hit.js';
+import { bandBetween, distanceToSegment, hitTest, hitTestCandidates } from './plan-hit.js';
 import { findJoinedEnds, stretchedPoints, wallBodyUnder, type JoinedEnd, type JoinPrimitive } from './wall-joins.js';
 import {
   frameToScreen,
@@ -143,6 +147,8 @@ interface Props {
   onSpot?: (spot: { x: number; y: number; span: number }) => void;
   /** What the bars and panels over the plan cover; fits and jumps use the clear part. */
   insets?: ViewInsets;
+  /** Where the selected lights point: a dashed line from each to its spot. */
+  aimLines?: ReadonlyArray<{ id: number; x: number; y: number }>;
   /** Where the zoom and turn buttons go; over the plan without one. */
   zoomSlot?: HTMLElement | null;
   /** Zoom by `factor` each time `n` changes (deck Zoom In / Zoom Out buttons). */
@@ -226,9 +232,18 @@ interface Props {
     angleDegrees: number | null;
     canResize: boolean;
     canRotate: boolean;
+    /** Width and height are of the box square to the plan, not a turned rectangle. */
+    squareToPlan?: boolean;
+    /** Corner drags keep the proportions (Properties says Locked); Shift lets go. */
+    keepProportions?: boolean;
   } | null;
-  /** Commit an absolute size from a handle drag, in logical units. */
-  onResizeTo?: (nodeId: number, width: number, height: number) => void;
+  /**
+   * Commit an absolute size from a handle drag, in logical units. `hold` is the
+   * side that was pulled: the side across from it stays put.
+   */
+  onResizeTo?: (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number, pin?: { x: number; y: number }) => void;
+  /** A box select. The caller keeps table sets whole; `exact` (Alt) takes just what was caught. */
+  onBoxSelect?: (ids: number[], crossing: boolean, exact: boolean) => void;
   /** Commits a grip turn, in degrees clockwise on screen. */
   onRotateBy?: (nodeId: number, degrees: number, pivot?: { x: number; y: number }) => void;
   editable: boolean;
@@ -275,6 +290,11 @@ interface Props {
    * modes are exclusive by construction.
    */
   pointerMode: PointerSpec;
+  /**
+   * The drawing of the item in hand, about the point it is placed at, and how
+   * far it is turned (degrees clockwise). Shown under the pointer.
+   */
+  stampOutline?: { parts: Array<{ type: string; pts: number[]; owner?: string }>; turn: number } | null;
   /** The start point of a half-made span, for the rubber band. */
   spanFrom?: PlanPoint | null;
   /** Corners already clicked for a multi-point room outline. */
@@ -323,6 +343,9 @@ const SCREEN_PIXELS_PER_POINT = 1.7;
 function pointsToScreenPixels(points: number): number {
   return Math.max(0.9, points * SCREEN_PIXELS_PER_POINT);
 }
+
+/** Stands in for the id of the item in hand, which has none yet. */
+const STAMP_ID = -1;
 
 interface PreparedPrimitive extends Bounds {
   primitive: ScenePrimitive;
@@ -515,6 +538,7 @@ export function PlanCanvas({
   spot,
   onSpot,
   insets = NO_INSETS,
+  aimLines,
   zoomSlot,
   zoomRequest,
   focusRequest,
@@ -538,6 +562,8 @@ export function PlanCanvas({
   clientToPlanRef,
   transformTarget = null,
   onResizeTo,
+  onBoxSelect,
+  stampOutline,
   onRotateBy,
   editable,
   onCursor,
@@ -745,6 +771,8 @@ export function PlanCanvas({
     width: number;
     height: number;
     rotateBy: number;
+    /** Alt: growing both ways from the middle. */
+    fromCentre?: boolean;
     /** A joined drape section swings about its joint rather than its middle. */
     pivot?: JointPoint;
     /** That section's other joint, which can click onto a joint it swings past. */
@@ -755,6 +783,9 @@ export function PlanCanvas({
     width: number;
     height: number;
     rotateBy: number;
+    /** How far the middle moves while the far side is held. */
+    dx?: number;
+    dy?: number;
     pivot?: JointPoint;
     /** The joint the free end has clicked onto, while it holds. */
     caught?: JointPoint | null;
@@ -880,6 +911,16 @@ export function PlanCanvas({
     [preparedAll, hiddenObjectIds],
   );
 
+  /**
+   * Painting order. Filled surfaces (stage decks) go down first, as they do on
+   * the printed sheet, so a deck never paints over a label or a lectern that
+   * happens to come before it in the file.
+   */
+  const paintOrder = useMemo(() => {
+    const surfaces = prepared.filter((item) => item.style.fill);
+    return surfaces.length ? [...surfaces, ...prepared.filter((item) => !item.style.fill)] : prepared;
+  }, [prepared]);
+
   /** What can be clicked: drawn objects minus the ones locked one by one. */
   // Small text draws at a readable minimum, so its box grows with it. Stepped
   // so a zoom does not rebuild this on every frame.
@@ -998,6 +1039,53 @@ export function PlanCanvas({
       ),
     [prepared, visibleLayers],
   );
+  /**
+   * `pickable` plus the body of every drape section. Drape is drawn as a thin
+   * open zigzag, so a click between its strokes used to fall through to the
+   * floor and start a selection box.
+   */
+  const pickTargets = useMemo(() => {
+    const reach = Math.min(1, Math.max(0.5, 6 / labelScale / UNITS_PER_FOOT)) * UNITS_PER_FOOT;
+    const bodies: typeof pickable = [];
+    const done = new Set<number>();
+    for (const item of pickable) {
+      const id = item.primitive.selectId;
+      if (done.has(id)) continue;
+      const drape = jointItems.get(id);
+      if (drape?.family !== 'drape' || drape.joints.length !== 2) continue;
+      done.add(id);
+      const pts = bandBetween(drape.joints[0]!, drape.joints[1]!, reach);
+      const xs = pts.filter((_, i) => i % 2 === 0);
+      const ys = pts.filter((_, i) => i % 2 === 1);
+      bodies.push({
+        ...item,
+        primitive: { ...item.primitive, type: 'polygon', pts },
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      });
+    }
+    return bodies.length ? [...pickable, ...bodies] : pickable;
+  }, [pickable, jointItems, labelScale]);
+  /** The item in hand as it will be drawn, turned, about its placing point. */
+  const stampParts = useMemo(
+    () =>
+      stampOutline?.parts.map((part) => {
+        const pts = part.pts.slice();
+        for (let i = 0; i + 1 < pts.length; i += 2) {
+          const at = turnAbout({ x: pts[i]!, y: pts[i + 1]! }, { x: 0, y: 0 }, -stampOutline.turn);
+          pts[i] = at.x;
+          pts[i + 1] = at.y;
+        }
+        return { ...part, pts };
+      }) ?? null,
+    [stampOutline],
+  );
+  const stampJoints = useMemo(
+    () => (stampParts ? collectJointItems(stampParts.map((part) => ({ ...part, selectId: STAMP_ID }))).get(STAMP_ID) ?? null : null),
+    [stampParts],
+  );
 
   /** Round tables use a circular selection ring instead of a square AABB. */
   const roundSelectionIds = useMemo(() => {
@@ -1037,7 +1125,8 @@ export function PlanCanvas({
       cy: (b.minY + b.maxY) / 2,
       width: transformTarget.width,
       height: transformTarget.height,
-      angle: transformTarget.angleDegrees ?? 0,
+      angle: transformTarget.squareToPlan ? 0 : transformTarget.angleDegrees ?? 0,
+      facing: transformTarget.angleDegrees ?? 0,
     };
   }, [editable, transformTarget, selection, objectBounds]);
 
@@ -1613,10 +1702,33 @@ export function PlanCanvas({
       else stretchByPrimitive.set(end.primitiveId, [end]);
     }
 
+    // The item itself grows or turns with its handles, not only the frame.
+    const reshape =
+      transformPreview && transformFrame && selection.length === 1 && selection[0] === transformRef.current?.nodeId
+        ? (pts: number[]) => {
+            const turn = transformPreview.handle === 'rotate';
+            const about = transformPreview.pivot ?? { x: transformFrame.cx, y: transformFrame.cy };
+            const out = pts.slice();
+            for (let i = 0; i + 1 < pts.length; i += 2) {
+              const at = turn
+                ? turnAbout({ x: pts[i]!, y: pts[i + 1]! }, about, transformPreview.rotateBy)
+                : resizedPoint(
+                    transformFrame,
+                    { ...transformPreview, dx: transformPreview.dx ?? 0, dy: transformPreview.dy ?? 0 },
+                    pts[i]!,
+                    pts[i + 1]!,
+                  );
+              out[i] = at.x;
+              out[i + 1] = at.y;
+            }
+            return out;
+          }
+        : null;
+
     // 'base' draws everything that sits still into the cached picture;
     // 'live' draws the selected, dragged, stretched and hovered items over it.
     const drawPrimitives = (ctx: CanvasRenderingContext2D, pass: 'base' | 'live') => {
-      for (const item of prepared) {
+      for (const item of paintOrder) {
         const stretch = nudge ? stretchByPrimitive.get(item.primitive.id) : undefined;
         const selectId = item.primitive.selectId;
         const isSelected = selectionSet.has(selectId);
@@ -1625,7 +1737,9 @@ export function PlanCanvas({
         if (pass === 'base' ? live : !live && (hover == null || selectId !== hover)) continue;
         const p = stretch
           ? { ...item.primitive, pts: stretchedPoints(item.primitive.pts, stretch, nudge!.dx, nudge!.dy) }
-          : item.primitive;
+          : isSelected && reshape && item.primitive.type !== 'text'
+            ? { ...item.primitive, pts: reshape(item.primitive.pts) }
+            : item.primitive;
         if (!visibleLayers.has(p.discipline)) continue;
         const isIsolatedOut = focusSet != null && !focusSet.has(p.selectId);
         const ox = (isSelected || isFollowing) && nudge ? nudge.dx : 0;
@@ -1844,6 +1958,31 @@ export function PlanCanvas({
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
     if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view);
+    if (aimLines?.length) {
+      ctx.save();
+      ctx.strokeStyle = '#4d94ff';
+      ctx.lineWidth = 1.4;
+      for (const aim of aimLines) {
+        const from = objectBounds.get(aim.id);
+        if (!from) continue;
+        const ax = tx(aim.x);
+        const ay = ty(aim.y);
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(tx((from.minX + from.maxX) / 2 + (nudge?.dx ?? 0)), ty((from.minY + from.maxY) / 2 + (nudge?.dy ?? 0)));
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(ax, ay, 6, 0, Math.PI * 2);
+        ctx.moveTo(ax - 10, ay);
+        ctx.lineTo(ax + 10, ay);
+        ctx.moveTo(ax, ay - 10);
+        ctx.lineTo(ax, ay + 10);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // One editable object in select mode gets the real transform frame; every
     // other case keeps the plain highlight.
@@ -2087,6 +2226,28 @@ export function PlanCanvas({
       drawPointSnap(ctx, pointSnap, view);
     }
 
+    if (stampParts && pointer && pointerMode.mode === 'stamp' && !moveRef.current) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(22,135,248,0.9)';
+      ctx.fillStyle = 'rgba(22,135,248,0.08)';
+      ctx.lineWidth = 1.5;
+      for (const { type, pts } of stampParts) {
+        if (pts.length < 4) continue;
+        const px = (i: number) => (pts[i]! + pointer.x) * view.scale + view.offsetX;
+        const py = (i: number) => screenY(view, pts[i + 1]! + pointer.y);
+        ctx.beginPath();
+        ctx.moveTo(px(0), py(0));
+        if (type === 'bezier' && pts.length >= 8) ctx.bezierCurveTo(px(2), py(2), px(4), py(4), px(6), py(6));
+        else for (let i = 2; i + 1 < pts.length; i += 2) ctx.lineTo(px(i), py(i));
+        if (type === 'polygon') {
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // One rubber band, chosen by the tool rather than by testing three cells:
     // a draw tool previews its own shape, a measure or dimension previews the
     // measurement, and a line wants no dimension text because it is drawing.
@@ -2174,6 +2335,8 @@ export function PlanCanvas({
     levelLabels,
     scene,
     prepared,
+    paintOrder,
+    aimLines,
     objectBounds,
     view,
     size,
@@ -2198,6 +2361,7 @@ export function PlanCanvas({
     floorArea,
     pointerMode,
     pointer,
+    stampParts,
     pointPreview,
     directPaths,
     marquee,
@@ -2336,6 +2500,17 @@ export function PlanCanvas({
    * Shared by the press and by the release of a drag-to-draw, so both ends of
    * a dragged shape snap exactly as two clicks would.
    */
+  /** Where the item in hand lands: a drape or truss section clicks onto a run's open end. */
+  const stampPoint = (point: { x: number; y: number }, keys: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    const free = keys.altKey || keys.metaKey || keys.ctrlKey;
+    const joint =
+      stampJoints && !free && objectSnap
+        ? snapDrapeJoints(new Map([...jointItems, [STAMP_ID, stampJoints]]), [STAMP_ID], { dx: point.x, dy: point.y }, view.scale)
+        : null;
+    if (joint) return { x: joint.dx, y: joint.dy };
+    return pointerMode.snap === 'grid' ? snapPlanPoint(point, snapStep, units, { shift: keys.shiftKey, alt: keys.altKey }) : point;
+  };
+
   const resolveToolPoint = (
     e: React.PointerEvent<HTMLCanvasElement>,
     from: PlanPoint | null | undefined,
@@ -2345,7 +2520,7 @@ export function PlanCanvas({
     // grid snapping changes the coordinate. This lets a dimension follow the
     // object that was clicked instead of becoming a detached drawing line.
     const nodeId = pointerMode.associate
-      ? (hitTest(pickable, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
+      ? (hitTest(pickTargets, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
       : undefined;
     // A wall corner, line end or object corner within reach wins over the
     // grid, the way an endpoint snap does in any CAD tool. Stamps are left
@@ -2357,6 +2532,8 @@ export function PlanCanvas({
         : null;
     const coordinate = caught
       ? caught
+      : pointerMode.mode === 'stamp'
+      ? stampPoint(point, e)
       : pointerMode.snap === 'grid'
         ? snapPlanPoint(point, snapStep, units, { shift: e.shiftKey, alt: e.altKey })
         : point;
@@ -2608,7 +2785,7 @@ export function PlanCanvas({
     if (scene) {
       const { x, y } = toPlan(e);
       const tolerance = 8 / view.scale;
-      const candidates = hitTestCandidates(pickable, visibleLayers, x, y, tolerance, lockedLayers, focusSet);
+      const candidates = hitTestCandidates(pickTargets, visibleLayers, x, y, tolerance, lockedLayers, focusSet);
 
       if (candidates.length >= 2) {
         onStackCandidates?.(candidates.map((c) => ({ id: c.id, name: c.name })));
@@ -2729,6 +2906,15 @@ export function PlanCanvas({
     onStackCandidates?.([]);
   }, [onStackCandidates]);
 
+  // Something in the stack was deleted, hidden or replaced since the pointer
+  // last moved: the list would name an item that is no longer there.
+  useEffect(() => {
+    const listed = [...peekStack, ...(stackPeekItems ?? [])];
+    if (!listed.length) return;
+    const here = new Set(prepared.map((item) => item.primitive.selectId));
+    if (listed.some((item) => !here.has(item.id))) clearStackPeek();
+  }, [prepared, peekStack, stackPeekItems, clearStackPeek]);
+
   const peekCardItems = useMemo(() => {
     if (peekStack.length < 2) return [];
     const byId = new Map((stackPeekItems ?? []).map((item) => [item.id, item]));
@@ -2766,6 +2952,8 @@ export function PlanCanvas({
           : snapToFeaturePoint(plan, objectBounds, snapFeatures, view.scale);
       setPointSnap(caught);
       setPointer(caught ?? plan);
+    } else if (stampParts && pointerMode.mode === 'stamp') {
+      setPointer(stampPoint(plan, e));
     } else if (pointSnap) {
       setPointSnap(null);
     }
@@ -2781,6 +2969,7 @@ export function PlanCanvas({
             ? (Math.atan2(plan.y - pivot.y, plan.x - pivot.x) * 180) / Math.PI
             : angleAt(transforming.frame, plan.x, plan.y),
           e.shiftKey,
+          e.altKey || !!pivot,
         );
         let caught: JointPoint | null = null;
         if (pivot && transforming.free && objectSnap && !e.metaKey && !e.ctrlKey) {
@@ -2798,13 +2987,17 @@ export function PlanCanvas({
           plan.x - transforming.startX,
           plan.y - transforming.startY,
           {
-            lockAspect: e.shiftKey,
-            snapStep: editSnapStep(snapStep, units, { shift: false, alt: e.altKey }),
+            lockAspect:
+              transforming.handle.length === 2 && transformTarget?.keepProportions ? !e.shiftKey : e.shiftKey,
+            snapStep: editSnapStep(snapStep, units, { shift: false, alt: e.metaKey || e.ctrlKey }),
+            fromCentre: e.altKey,
           },
         );
         transforming.width = size.width;
         transforming.height = size.height;
-        setTransformPreview({ handle: transforming.handle, ...size, rotateBy: 0 });
+        transforming.fromCentre = e.altKey;
+        const held = e.altKey ? { dx: 0, dy: 0 } : heldShift(transforming.frame, transforming.handle, size);
+        setTransformPreview({ handle: transforming.handle, ...size, ...held, rotateBy: 0 });
       }
       return;
     }
@@ -2934,7 +3127,7 @@ export function PlanCanvas({
           const point = hoverPointRef.current;
           if (!point) return;
           const candidates = hitTestCandidates(
-            pickable,
+            pickTargets,
             visibleLayers,
             point.x,
             point.y,
@@ -3165,7 +3358,17 @@ export function PlanCanvas({
         Math.abs(drag.width - drag.frame.width) >= 1 ||
         Math.abs(drag.height - drag.frame.height) >= 1
       ) {
-        onResizeTo?.(drag.nodeId, drag.width, drag.height);
+        const side = drag.fromCentre ? undefined : pulledSide(drag.handle);
+        const turn = (drag.frame.angle * Math.PI) / 180;
+        // The end joined to the next drape or truss stays on its joint.
+        const pin =
+          side &&
+          joinedJoints(jointItems, drag.nodeId).find((j) => {
+            const x = j.x - drag.frame.cx;
+            const y = j.y - drag.frame.cy;
+            return (x * Math.cos(turn) + y * Math.sin(turn)) * side.x + (-x * Math.sin(turn) + y * Math.cos(turn)) * side.y < 0;
+          });
+        onResizeTo?.(drag.nodeId, drag.width, drag.height, side, turn, pin);
       }
       return;
     }
@@ -3219,7 +3422,8 @@ export function PlanCanvas({
           // right-to-left is a crossing window.
           if (crossing ? intersects : enclosed) caught.add(id);
         }
-        onSelect([...caught]);
+        if (onBoxSelect && caught.size) onBoxSelect([...caught], crossing, e.altKey);
+        else onSelect([...caught]);
       } else if (lockedPressRef.current) {
         onLockedClick?.(lockedPressRef.current);
       }
@@ -3260,8 +3464,8 @@ export function PlanCanvas({
           planY: at.y,
           clientX: e.clientX,
           clientY: e.clientY,
-          nodeId: hitTest(pickable, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet),
-          stack: hitTestCandidates(pickable, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet)
+          nodeId: hitTest(pickTargets, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet),
+          stack: hitTestCandidates(pickTargets, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet)
             .slice(0, 12)
             .map((candidate) => ({ id: candidate.id, name: candidate.name })),
         });
@@ -3400,6 +3604,7 @@ export function PlanCanvas({
         const related = e.relatedTarget;
         if (related instanceof Node && e.currentTarget.contains(related)) return;
         scheduleCursor(null);
+        if (pointerMode.mode === 'stamp') setPointer(null);
         setHover(null);
         clearStackPeek();
         setPointSnap(null);
@@ -4335,6 +4540,8 @@ function drawTransformFrame(
     width: number;
     height: number;
     rotateBy: number;
+    dx?: number;
+    dy?: number;
     pivot?: { x: number; y: number };
     caught?: { x: number; y: number } | null;
   } | null,
@@ -4350,11 +4557,12 @@ function drawTransformFrame(
       ? turnAbout({ x: frame.cx, y: frame.cy }, preview.pivot, preview.rotateBy)
       : { x: frame.cx, y: frame.cy };
   const live: TransformFrame = {
-    cx: centre.x + (nudge?.dx ?? 0),
-    cy: centre.y + (nudge?.dy ?? 0),
+    cx: centre.x + (nudge?.dx ?? 0) + (preview?.dx ?? 0),
+    cy: centre.y + (nudge?.dy ?? 0) + (preview?.dy ?? 0),
     width: preview && preview.handle !== 'rotate' ? preview.width : frame.width,
     height: preview && preview.handle !== 'rotate' ? preview.height : frame.height,
     angle: frame.angle + (preview?.rotateBy ?? 0),
+    facing: (frame.facing ?? frame.angle) + (preview?.rotateBy ?? 0),
   };
 
   const corners = frameCorners(live, view);
@@ -4414,7 +4622,7 @@ function drawTransformFrame(
     const label =
       preview.handle === 'rotate'
         ? // Plan degrees run counterclockwise; read it out clockwise, as Properties does.
-          `${(((((-live.angle + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
+          `${(((((-live.facing! + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
         : `${formatLength(live.width, units)} × ${formatLength(live.height, units)}`;
     ctx.font = '600 11px -apple-system, "Segoe UI", system-ui, sans-serif';
     const textWidth = ctx.measureText(label).width;

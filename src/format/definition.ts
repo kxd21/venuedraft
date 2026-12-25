@@ -237,6 +237,9 @@ export const normaliseName = (text: string): string =>
 const IN = UNITS_PER_INCH;
 const FT = UNITS_PER_FOOT;
 
+/** Truss and lights that stand on their own base. */
+const FLOOR_TRUSS = /\b(?:light(?:ing)?|truss)\s+(?:tree|totem|tower)\b|\btotem\b/i;
+
 /**
  * Standing heights and sightline behaviour by kind of item.
  *
@@ -274,6 +277,9 @@ const INFERENCE: Array<{
   { test: /\bcocktail\b|\bhigh ?top\b|\bbar table\b/i, category: 'table', height: 42 * IN, obstruction: 'partial', seats: 4 },
   { test: /\bround\b/i, category: 'table', height: 30 * IN, obstruction: 'partial' },
   { test: /\b(banquet|rect(angle)?|table|schoolroom|classroom)\b/i, category: 'table', height: 30 * IN, obstruction: 'partial' },
+  // A light tree or a truss totem stands on its own base. Only the word
+  // "truss" was read, which hung a 14 ft tree at 16 ft.
+  { test: FLOOR_TRUSS, category: 'lighting', height: 10 * FT, obstruction: 'partial' },
   { test: /\btruss\b/i, category: 'rigging', elevation: 16 * FT, height: 12 * IN, obstruction: 'none' },
   { test: /\b(leko|par|moving light|wash|fixture|light)\b/i, category: 'lighting', elevation: 12 * FT, height: 18 * IN, obstruction: 'none' },
   { test: /\bspeaker\b|\bsub\b|\bline array\b/i, category: 'audio', height: 4 * FT, obstruction: 'partial' },
@@ -398,6 +404,12 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     const hung = spec.category === 'drape' ? drapeHungAt(name) : null;
     if (hung) spec.height = hung * FT;
     else if (tall && Number(tall[1]) > 0) spec.height = Math.min(Number(tall[1]), spec.category === 'drape' ? 30 : Infinity) * FT;
+  }
+
+  // "Box Truss Light Tree 14'" is 14 ft tall.
+  if (FLOOR_TRUSS.test(name) && spec.category === 'lighting') {
+    const tall = [...name.matchAll(/(\d+(?:\.\d+)?)\s*(?:'(?!')|’|′|ft\b)/gi)].map((m) => Number(m[1])).find((n) => n >= 3 && n <= 40);
+    if (tall) spec.height = tall * FT;
   }
 
   const seats = inferSeats(name);

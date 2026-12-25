@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import type { ScenePrimitive } from '../src/format/scene.js';
-import { hitTest, hitTestCandidates, type HitTestItem } from '../src/renderer/src/plan-hit.js';
+import { bandBetween, hitTest, hitTestCandidates, type HitTestItem } from '../src/renderer/src/plan-hit.js';
 
 function rectPts(minX: number, minY: number, maxX: number, maxY: number): number[] {
   return [minX, minY, maxX, minY, maxX, maxY, minX, maxY];
@@ -100,6 +100,14 @@ const row = [leftSeat, leftBack, rightSeat, rightBack].map(itemFrom);
   const id = hitTest([table, chair], visible, 290, 290, 40);
   assert.equal(id, 11, `chair should win over table fill, got ${id}`);
   console.log('ok chair preferred over overlapping table');
+}
+
+{
+  // A drape is a thin zigzag; its body between the uprights can be clicked too.
+  const body = itemFrom(furniturePoly(20, bandBetween({ x: 0, y: 0 }, { x: 1200, y: 0 }, 60), 'Pipe and Drape'));
+  assert.equal(hitTest([body], visible, 600, 40, 8), 20);
+  assert.equal(hitTest([body], visible, 600, 140, 8), null);
+  console.log('ok a drape is picked between its strokes, not beside it');
 }
 
 console.log('plan-hit-test passed');

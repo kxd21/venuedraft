@@ -7,12 +7,16 @@
 
 import {
   activatePane,
+  allGroups,
+  DOCK_SIDES,
   attachedLayersGroup,
   canDropPane,
   columnsFit,
   defaultPanelLayout,
   inspectorWidthFor,
   isDefaultPanelLayout,
+  isLayersOpen,
+  putLayersAway,
   isLayersVisible,
   loadPanelLayout,
   movePane,
@@ -132,6 +136,12 @@ check('broken JSON loads the default', isDefaultPanelLayout(loadPanelLayout({ ge
 
 // Reset.
 const reset = resetPanelLayout(above);
+for (const side of DOCK_SIDES) {
+  const docked = activatePane(movePane(base, 'layers', sideTarget({ col: 0, row: 0 }, side)), 'properties');
+  const away = putLayersAway(docked);
+  check(`Layers docked ${side} can be put away`, isLayersOpen(docked) && !isLayersOpen(away) && allGroups(away).length === 1);
+  check(`and opened again after ${side}`, isLayersOpen(showPane(away, 'layers')));
+}
 check('reset goes back to one group', isDefaultPanelLayout(reset));
 check('reset keeps the front panel of the first group', reset.columns[0][0].active === 'room');
 

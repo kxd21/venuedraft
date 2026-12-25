@@ -221,7 +221,9 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:space-warnings', // plan_check (the same list), check_space (with detail)
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back
-    'plan:chairs-of-tables', // move_objects / duplicate_objects withChairs
+    'plan:chairs-of-tables', // move_objects / duplicate_objects / delete_objects withChairs
+    'plan:placement-outline', // the picture under the pointer while placing
+    'plan:complete-sets', // box select only; an assistant names ids, and tables bring their chairs
     'ui:scale', // set_view interfaceSize (the renderer calls it)
     'plan:pull-sheet-export', // export_plan pull-sheet (host writes the file, no dialog)
     'plan:pull-sheet-pdf', // export_plan pull-sheet-pdf (ctx.pullSheetPdf, no dialog)
@@ -244,7 +246,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'edit:clipboard-status', // paste_objects reports what was pasted
     'edit:point-move', // set_room_outline
     'edit:point-kind', // set_room_outline
-    'edit:repeat-across', // array_grid
     'edit:dimension-props', // add_dimension
     'export:dxf', // export_plan dxf (host dxf())
     'export:svg', // export_plan svg

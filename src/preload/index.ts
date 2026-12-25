@@ -55,8 +55,10 @@ export interface PlaceMoveOverlapOptions {
   mirrorAt?: { x: number; y: number };
   /** Move only: neighbouring wall corners that follow, so corners stay joined. */
   stretch?: Array<{ nodeId: number; selectId: number; pointIndex: number; x: number; y: number }>;
-  /** Move / rotate: tables bring the chairs set around them. */
+  /** Move, rotate, duplicate and delete: tables bring the chairs set around them. */
   withChairs?: boolean;
+  /** Flip only: mirror each item where it stands instead of the selection as one picture. */
+  each?: boolean;
   /** Rotate only: unturned items the 3D view shows facing opposite to their drawing. */
   shownBack?: number[];
 }
@@ -455,18 +457,14 @@ const api = {
     b?: number,
     options?: PlaceMoveOverlapOptions,
   ): Promise<EditReply> => ipcRenderer.invoke('edit:batch', kind, ids, a, b, options),
-  repeatAcross: (
-    nodeId: number,
-    count: number,
-    direction?: 'right' | 'left' | 'down' | 'up',
-  ): Promise<EditReply> => ipcRenderer.invoke('edit:repeat-across', nodeId, count, direction ?? 'right'),
   arrayGrid: (
     nodeId: number,
     columns: number,
     rows: number,
     gapX?: number | null,
     gapY?: number | null,
-  ): Promise<EditReply> => ipcRenderer.invoke('edit:array-grid', nodeId, columns, rows, gapX, gapY),
+    direction?: 'left' | 'right' | 'up' | 'down',
+  ): Promise<EditReply> => ipcRenderer.invoke('edit:array-grid', nodeId, columns, rows, gapX, gapY, direction),
   setbackFromWall: (
     ids: number[],
     distance: number,
@@ -594,10 +592,20 @@ const api = {
     options?: PlaceMoveOverlapOptions,
   ): Promise<EditReply & { method?: string }> =>
     ipcRenderer.invoke('plan:place-gear', description, x, y, options),
+  /** What an item would draw, about the point it is placed at. */
+  placementOutline: (
+    what: 'gear' | 'inventory',
+    key: string,
+  ): Promise<Array<{ type: string; pts: number[]; owner?: string }>> => ipcRenderer.invoke('plan:placement-outline', what, key),
   rotate: (nodeId: number, degrees: number): Promise<EditReply> =>
     ipcRenderer.invoke('plan:rotate', nodeId, degrees),
-  resize: (nodeId: number, width: number, height: number): Promise<EditReply> =>
-    ipcRenderer.invoke('plan:resize', nodeId, width, height),
+  /** `hold` is the side that was pulled, in the item's own axes: the side across from it stays put. */
+  resize: (
+    nodeId: number,
+    width: number,
+    height: number,
+    options?: { hold?: { x: number; y: number }; angle?: number; pin?: { x: number; y: number }; withChairs?: boolean },
+  ): Promise<EditReply> => ipcRenderer.invoke('plan:resize', nodeId, width, height, options),
   addLabel: (text: string, x: number, y: number, color?: number): Promise<EditReply> =>
     ipcRenderer.invoke('plan:add-label', text, x, y, color),
   addDimension: (
@@ -1086,6 +1094,8 @@ const api = {
 
   /** Chairs that travel with the selected tables (move and turn bring them). */
   chairsOfTables: (ids: number[]): Promise<number[]> => ipcRenderer.invoke('plan:chairs-of-tables', ids),
+  /** What a box select takes: tables with their chairs, whole or not at all. */
+  completeSets: (ids: number[], crossing: boolean): Promise<number[]> => ipcRenderer.invoke('plan:complete-sets', ids, crossing),
   checkClearance: (ids?: number[]): Promise<Array<{ id: number; name: string; overlaps: string[]; blocksExit: string | null }>> =>
     ipcRenderer.invoke('plan:check-clearance', ids),
 
@@ -1123,7 +1133,7 @@ const api = {
   /** Where lights are pointed (plan units; z above the floor). */
   aims: (): Promise<Array<{ id: number; x: number; y: number; z: number }>> => ipcRenderer.invoke('plan:aims'),
   cableRises: (): Promise<Array<{ id: number; z: number[] }>> => ipcRenderer.invoke('plan:cable-rises'),
-  setAim: (ids: number[], target: { x: number; y: number; z: number } | null): Promise<EditReply & { note?: string }> =>
+  setAim: (ids: number[], target: { x: number; y: number; z?: number | null } | null): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:set-aim', ids, target),
 
   selectionElevation: (
