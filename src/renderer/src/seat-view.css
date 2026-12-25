@@ -119,8 +119,8 @@
 .seat-where {
   display: flex;
   flex-direction: column;
-  min-width: 130px;
-  max-width: 220px;
+  /* One width, so the arrows stay put from seat to seat. */
+  width: 210px;
   padding: 0 4px;
   line-height: 1.25;
   text-align: center;

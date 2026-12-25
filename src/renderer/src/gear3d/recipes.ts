@@ -126,7 +126,7 @@ export function gearKind(name: string): GearKind {
 
 /** True when the kind looks the same however it is turned about y. */
 export function isRound(kind: GearKind, w: number, d: number): boolean {
-  return kind === 'table-round' || kind === 'stanchion' || (kind === 'generic' && Math.abs(w - d) < 0.02);
+  return ((kind === 'table-round' || kind === 'stanchion') && Math.abs(w - d) < 0.05 * Math.max(w, d)) || (kind === 'generic' && Math.abs(w - d) < 0.02);
 }
 
 /** Builds the model for one item. Returns false when nothing should be drawn. */
@@ -384,6 +384,11 @@ function highbackStool(k: Kit, w: number, d: number, name: string): void {
 /** Linen to the floor, as most event rounds are dressed. Cocktail rounds stand at 42″. */
 function roundTable(k: Kit, w: number, d: number, name: string): void {
   const r = Math.min(w, d) / 2;
+  if (Math.abs(w - d) > 0.05 * Math.max(w, d)) {
+    // Stretched on the plan: an oval of that size.
+    k.group({ scale: [w / 2 / r, 1, d / 2 / r] }, (k) => roundTable(k, 2 * r, 2 * r, name));
+    return;
+  }
   const cocktail = /cocktail|hi[- ]?top|highboy|high[- ]?boy|bistro/i.test(name) || r < 0.4;
   const top = cocktail ? 42 * IN : 30 * IN;
   if (cocktail) {

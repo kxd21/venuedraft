@@ -85,7 +85,8 @@ import { draftRoomApp, finishRoomApp, openPlanInRoomApp, type RoomAppPlan } from
 import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
-import { readRoom } from './gear3d/placement.js';
+import { readRoom, type Room3D } from './gear3d/placement.js';
+import { hasElevationFront } from './elevation-profiles.js';
 import { audienceSide } from './show-side.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 /** Bytes for the main process, which takes only plain values in an answer to an assistant. */
@@ -4794,9 +4795,10 @@ export function App() {
   const elevationView = planView === 'front' || planView === 'side';
   const elevationScene = elevationView ? doc?.scene : undefined;
   /** Front looks from the audience, whichever side of the page they sit on. */
-  const elevationSide = useMemo(() => (elevationScene ? audienceSide(readRoom(elevationScene)) : 'bottom'), [elevationScene]);
+  const elevationRoom = useMemo(() => (elevationScene ? readRoom(elevationScene) : null), [elevationScene]);
+  const elevationSide = elevationRoom ? audienceSide(elevationRoom) : 'bottom';
   /** The standing things on the plan, one box per object, for the Front and Side views. */
-  const elevationItemsFor = (scene: Scene): ElevationItem[] => {
+  const elevationItemsFor = (scene: Scene, room: Room3D = readRoom(scene)): ElevationItem[] => {
     const byOwner = new Map<number, ElevationItem>();
     const bounds = new Map<number, [number, number, number, number]>();
     // Outlines of turned items, to read a chair's front from its turn.
@@ -4859,6 +4861,11 @@ export function App() {
     for (const [id, item] of byOwner) {
       const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
       if (front != null) item.facing = front;
+    }
+    // Screens and lecterns face where 3D shows them facing.
+    for (const it of room.items) {
+      const item = byOwner.get(it.id);
+      if (item && hasElevationFront(it.name)) item.facing = it.facing;
     }
     return [...byOwner.values()];
   };
@@ -8776,7 +8783,7 @@ export function App() {
           showStatus(
             levelLabels
               ? 'Labels turn with the plan when the view turns'
-              : 'Labels stay as drawn when the view turns',
+              : 'Labels stay level when the view turns',
             2500,
           );
           toggleLevelLabels();
@@ -12462,6 +12469,7 @@ export function App() {
                 <Suspense fallback={<div className="plan-3d" aria-busy="true" />}>
                   <Plan3DView
                     zoomSlot={zoomSlot}
+                    planName={doc.name}
                     insets={canvasInsets}
                     spot={viewSpot}
                     fitToken={fitToken}
@@ -12580,7 +12588,7 @@ export function App() {
                     name: item.name,
                     view: item.view,
                   }))}
-                  items={elevationItemsFor(doc.scene)}
+                  items={elevationItemsFor(doc.scene, elevationRoom ?? undefined)}
                 />
               ) : (
               <PlanCanvas

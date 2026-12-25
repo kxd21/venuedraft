@@ -94,7 +94,10 @@ function ProfileView({ profile, name, units, label }: { profile: Profile; name: 
   const pad = span * 0.16;
   // Elevations are drawn y-up; SVG is y-down, so flip about the floor.
   const y = (v: number) => -v;
-  const vb = `${minX - pad} ${-top - pad} ${maxX - minX + pad * 2} ${top + pad * 2}`;
+  const height = formatLength(profile.height, units);
+  // Room for the whole height at the right, however long it reads.
+  const heightRoom = Math.max(pad, pad * 0.6 + height.length * span * 0.045);
+  const vb = `${minX - pad} ${-top - pad} ${maxX - minX + pad + heightRoom} ${top + pad * 2}`;
   return (
     <svg viewBox={vb} aria-label={`${label} view of ${name}`}>
       <line x1={minX - pad * 0.6} y1={0} x2={maxX + pad * 0.6} y2={0} className="item-view-floor" vectorEffect="non-scaling-stroke" />
@@ -133,7 +136,7 @@ function ProfileView({ profile, name, units, label }: { profile: Profile; name: 
         );
       })}
       <text x={maxX + pad * 0.5} y={-top / 2} className="item-view-dim" fontSize={span * 0.075} textAnchor="start">
-        {formatLength(profile.height, units)}
+        {height}
       </text>
     </svg>
   );

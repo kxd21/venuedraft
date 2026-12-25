@@ -121,7 +121,7 @@ export function SeatViewHud({ state, act, views, editing }: Props) {
               <strong>
                 Seat {state.seat} of {state.seats}
               </strong>
-              <span>{state.ratings && state.seatRating ? state.seatRating : state.seatName}</span>
+              <span title={state.ratings && state.seatRating ? state.seatRating : state.seatName}>{state.ratings && state.seatRating ? state.seatRating : state.seatName}</span>
             </div>
             <button type="button" className="seat-icon-btn" title="Next seat (])" aria-label="Next seat" onClick={() => act.step(1)}>
               <Chevron dir="right" />

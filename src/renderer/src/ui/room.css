@@ -2404,3 +2404,41 @@
 :is(.app, :root)[data-theme]:not(#vd) .pdf-import-field input[type='range'] {
   accent-color: var(--rm-ink);
 }
+
+/* ------------------------------------------------- 3D bars, December 2026 */
+
+/* Rows of the Share menu are two lines tall, not one button high. */
+:is(.app, :root)[data-theme]:not(#vd) .seat-bar button.seat-menu-item.is-action {
+  height: auto;
+  min-height: 32px;
+  flex: none;
+}
+
+/* The Keys card opens beside the side panel, under the bar (over it, from a seat). */
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .seat-keys {
+  top: calc(max(var(--in-t, 0px), 12px) + var(--own-t, 0px) + 8px);
+  right: calc(var(--in-r, 0px) + 14px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-seated .seat-keys {
+  top: auto;
+  bottom: calc(max(var(--in-b, 0px), 12px) + var(--own-b, 0px) + 14px);
+}
+
+/* Array and the floor picker stand over the 3D bars, not on them. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d) .selection-repeat-hud {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 52px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d-edit.is-on) .selection-repeat-hud {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 102px);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d-edit.is-on) :is(.floors-stack, .floors-panel) {
+  bottom: calc(max(var(--in-b, 0px), 12px) + 102px);
+}
+
+/* 3D has no rulers but a bar of its own at the top. */
+.app[data-theme]:not(#vd) .stage:has(.plan-3d) :is(.recovered-plan-banner, .dimension-warning-banner) {
+  top: calc(max(var(--in-t, 0px), 12px) + var(--own-t, 0px) + 8px);
+}

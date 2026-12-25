@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, estimatedCeiling, frontOnRight, hasElevationFront, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
 import { displayStand } from '../../format/display-stand.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { snapDragDelta } from './snap.js';
@@ -48,7 +48,7 @@ export interface ElevationItem {
   elevation?: number;
   /** Multi-floor plans: height of the item's floor above the lowest datum. */
   floorBase?: number;
-  /** Plan direction of a chair's front (radians), from its saved turn. */
+  /** Plan direction of the front (radians): a chair's from its saved turn, a screen's or lectern's as 3D shows it. */
   facing?: number;
 }
 
@@ -286,7 +286,10 @@ export function placeItems(
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;
     // Chairs and steps show face-on or edge-on depending on their saved turn.
-    const seat = (category === 'chair' || category === 'stairs') && item.facing != null ? chairElevation(item.facing, planView) : null;
+    // So do screens and lecterns; those face the audience when nothing says otherwise.
+    const turned = category === 'chair' || category === 'stairs' ? item.facing : hasElevationFront(item.name) ? (item.facing ?? -Math.PI / 2) : null;
+    const seen = turned != null ? chairElevation(turned, planView) : null;
+    const seat = seen && seen.view === 'side' && frontOnRight(item.name) ? { ...seen, mirror: !seen.mirror } : seen;
     const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given), held, ...(category === 'drape' ? { joined: drapeJoins(item, drapes, planView) } : {}) });
     const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
@@ -348,7 +351,7 @@ function lowestPoint(profile: Profile): number {
   return Number.isFinite(low) && low > 1 * FT ? low : 0;
 }
 
-function sectionFor(placed: Placed[], room: ElevationRoom | null | undefined, planView: 'front' | 'side', floors?: FloorsInfo): Section {
+function sectionFor(placed: Placed[], items: ElevationItem[], room: ElevationRoom | null | undefined, planView: 'front' | 'side', floors?: FloorsInfo): Section {
   const axis = elevationAxis(planView);
   let lo = Infinity;
   let hi = -Infinity;
@@ -365,7 +368,7 @@ function sectionFor(placed: Placed[], room: ElevationRoom | null | undefined, pl
     end = 40 * FT;
   }
   const known = !!room?.ceiling && room.ceiling > 0;
-  let ceiling = known ? room!.ceiling! : Math.max(12 * FT, Math.ceil((tallest + 2 * FT) / FT) * FT);
+  let ceiling = known ? room!.ceiling! : Math.max(estimatedCeiling(items.map((it) => ({ name: it.name, set: it.elevation }))), Math.ceil((tallest + 2 * FT) / FT) * FT);
   let low = 0;
   if (floors && floors.floors.length > 1) {
     // The section's roof is over the top floor.
@@ -573,7 +576,7 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
     const trim = ceilingGuess > 0 ? Math.min(16 * FT, ceilingGuess - 2 * FT) : 16 * FT;
     const multi = floors && floors.floors.length > 1 ? floors : undefined;
     let placed = placeItems(items, planView, new Set(selectedIds), trim, multi);
-    const section = sectionFor(placed, room, planView, multi);
+    const section = sectionFor(placed, items, room, planView, multi);
     // Flown truss belongs under the ceiling we ended up with.
     const fitTrim = Math.min(16 * FT, section.ceiling - 2 * FT);
     if (fitTrim < trim && placed.some((p) => p.profile.category === 'truss')) {

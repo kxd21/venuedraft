@@ -28,6 +28,8 @@ export interface TextHost {
   request: () => void;
   /** Bars and distance labels already on the picture, which tags keep clear of. */
   taken?: () => TagBox[];
+  /** Seated: something solid stands between the eye and the spot. */
+  hidden?: (at: THREE.Vector3) => boolean;
 }
 
 /** Tags are drawn this far apart, and moved up at most this many rows. */
@@ -97,7 +99,9 @@ export function roomTexts(texts: PlanText[], room: Room3D | null, footprints: Ma
 
 export class TextTags {
   private host: TextHost;
-  private tags: Array<{ el: HTMLDivElement; at: THREE.Vector3 }> = [];
+  private tags: Array<{ el: HTMLDivElement; at: THREE.Vector3; behind?: boolean }> = [];
+  /** Where the eye was when `behind` was last worked out. */
+  private eye = new THREE.Vector3(NaN, 0, 0);
   private box: { el: HTMLFormElement; input: HTMLInputElement; at: THREE.Vector3 } | null = null;
   private key = '';
 
@@ -127,7 +131,57 @@ export class TextTags {
       this.host.layer.appendChild(el);
       this.tags.push({ el, at: t.at });
     }
+    this.eye.x = NaN;
     this.host.request();
+  }
+
+  /** Sat down, got up, or the room was rebuilt: look again at what hides what. */
+  recheck(): void {
+    this.eye.x = NaN;
+  }
+
+  /** Draws the tags on show onto a picture; `k` is picture pixels per screen pixel. */
+  paint(g: CanvasRenderingContext2D, view: DOMRect, k: number): void {
+    for (const { el } of this.tags) {
+      const words = el.firstElementChild as HTMLElement;
+      if (el.style.visibility === 'hidden') continue;
+      const box = el.getBoundingClientRect();
+      const x = (box.left - view.left) * k;
+      const y = (box.top - view.top) * k;
+      const w = box.width * k;
+      const h = box.height * k;
+      const cx = x + w / 2;
+      if (el.classList.contains('is-dot')) {
+        g.beginPath();
+        g.arc(cx, y + h - 3.5 * k, 3.5 * k, 0, 2 * Math.PI);
+        g.fillStyle = '#fff';
+        g.fill();
+        g.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+        g.lineWidth = k * 0.75;
+        g.stroke();
+        continue;
+      }
+      const up = parseFloat(el.style.getPropertyValue('--up')) || 0;
+      if (up) {
+        g.fillStyle = 'rgba(0, 0, 0, 0.45)';
+        g.fillRect(cx - k, y + h, 2 * k, up * k);
+        g.fillStyle = '#fff';
+        g.fillRect(cx - k / 2, y + h, k, up * k);
+      }
+      const cs = getComputedStyle(words);
+      g.beginPath();
+      g.roundRect(x, y, w, h, (parseFloat(cs.borderTopLeftRadius) || 4) * k);
+      g.fillStyle = cs.backgroundColor;
+      g.fill();
+      g.strokeStyle = cs.borderTopColor;
+      g.lineWidth = k;
+      g.stroke();
+      g.fillStyle = cs.color;
+      g.font = `${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`;
+      g.textBaseline = 'middle';
+      g.textAlign = 'center';
+      g.fillText(words.textContent ?? '', cx, y + h / 2, w - 6 * k);
+    }
   }
 
   /** Puts the tags on their spots. Call after each render. */
@@ -138,10 +192,14 @@ export class TextTags {
     const v = new THREE.Vector3();
     const shown: Array<{ el: HTMLElement; far: number; box: TagBox }> = [];
     // All sizes are read before anything is written, so this stays one layout.
+    if (this.host.hidden && !(this.eye.distanceToSquared(camera.position) < 1e-4)) {
+      this.eye.copy(camera.position);
+      for (const t of this.tags) t.behind = this.host.hidden(t.at);
+    }
     for (const t of this.tags) {
       v.copy(t.at).project(camera);
       const far = camera.position.distanceTo(t.at);
-      if (v.z > 1 || v.z < -1 || far > FAR) {
+      if (v.z > 1 || v.z < -1 || far > FAR || t.behind) {
         t.el.style.visibility = 'hidden';
         continue;
       }

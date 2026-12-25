@@ -34,9 +34,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { displayStand, USUAL_UNDERSIDE, type DisplayStand } from '../../format/display-stand.js';
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, restsOnTable } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, estimatedCeiling, restsOnTable } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { behindDrape, ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { behindDrape, ledTowerColumns, readRoom, segmentsOf, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize, type RecipeInput } from './gear3d/recipes.js';
@@ -72,6 +72,8 @@ const OWN_BAR = 50;
 const NARROW = 640;
 
 interface Props {
+  /** The plan's file name, for what is saved from here. */
+  planName?: string;
   /** The bar at the top already has Turn, Arrange, Duplicate and Delete. */
   selectionBar?: boolean;
   /** Gear is being placed: its own message leads, so the Edit bar steps aside. */
@@ -353,8 +355,13 @@ export function buildScene(
   const pick: THREE.Object3D[] = [];
   const footprints = new Map<number, THREE.Box3>();
 
-  const tallest = room.items.reduce((h, it) => Math.max(h, heightFromName(it.name) ?? 0), 0);
-  const ceiling = ceilingUnits > 0 ? ceilingUnits * M : Math.max(18 * FT, tallest + 6 * FT);
+  const ceiling =
+    (ceilingUnits > 0
+      ? ceilingUnits
+      : estimatedCeiling([
+          ...room.items.map((it) => ({ name: it.name, set: setHeights?.has(it.id) ? setHeights.get(it.id)! - (floors?.base.get(it.id) ?? 0) : undefined })),
+          ...room.drapes.flatMap((run) => run.sectionNames.map((name) => ({ name }))),
+        ])) * M;
   const trim = Math.min(16 * FT, ceiling - 2 * FT);
   // Multi-floor plans: each item stands on its floor (metres above the lowest datum).
   const baseOf = (id: number): number => (floors?.base.get(id) ?? 0) * M;
@@ -520,9 +527,15 @@ export function buildScene(
 
   // Loose drawing (leader lines, chandelier circles, soffit outlines) stays
   // on the floor as thin lines, like the 2D plan.
-  if (room.floorLines.length > 0) {
+  const drawn = room.floorLines.filter(({ id }) => id == null || (!hidden?.has(id) && (!floors || (floors.base.get(id) ?? 0) <= floors.upTo + 1)));
+  if (drawn.length > 0) {
     const pts: number[] = [];
-    for (const [a, b] of room.floorLines) pts.push(a[0] * M, 0.004, worldZ(a[1]), b[0] * M, 0.004, worldZ(b[1]));
+    for (const line of drawn) {
+      const [a, b] = line;
+      // On its own floor.
+      const y = (line.id == null ? 0 : (floors?.base.get(line.id) ?? 0) * M) + 0.004;
+      pts.push(a[0] * M, y, worldZ(a[1]), b[0] * M, y, worldZ(b[1]));
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const mat = new THREE.LineBasicMaterial({ color: paper ? '#3a3a3a' : '#e6e6e6', transparent: true, opacity: 0.55 });
@@ -2254,7 +2267,22 @@ export function Plan3DView(props: Props) {
         continue;
       }
       const box = editRef.current?.boxOf(id) ?? st.built.footprints.get(id);
-      if (!box) continue;
+      if (!box) {
+        // A drawn line or shape has no body: its line lights up instead.
+        for (const prim of planScene.primitives) {
+          if ((prim.selectId || prim.nodeId) !== id || prim.type === 'text' || hiddenIds?.has(id)) continue;
+          const y = floorBaseOf(id) * M + 0.02;
+          for (const [a, b] of segmentsOf(prim)) {
+            const glow = cableStroke([new THREE.Vector3(worldX(a[0]), y, worldZ(a[1])), new THREE.Vector3(worldX(b[0]), y, worldZ(b[1]))], accent, 3, { overlay: true });
+            if (!glow) continue;
+            glow.renderOrder = 10;
+            st.built.scene.add(glow);
+            glow.updateMatrixWorld(true);
+            st.selection.push(glow);
+          }
+        }
+        continue;
+      }
       const helper = new THREE.Box3Helper(box.clone().expandByScalar(0.03), new THREE.Color(accent));
       (helper.material as THREE.LineBasicMaterial).depthTest = false;
       helper.renderOrder = 10;
@@ -2388,7 +2416,7 @@ export function Plan3DView(props: Props) {
     const view: SavedView = { id: newViewId(), name: name?.trim() || nextViewName(list), ...seat.capturePose() };
     return (await writeViews([...list, view])) ? view : null;
   };
-  const planName = () => (planScene.title || 'Plan').replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+  const planName = () => (props.planName || planScene.title || 'Plan').replace(/\.[^.]+$/, '').replace(/^VD\./, '');
   const shareFailed = (error: unknown) => {
     const seat = stateRef.current?.seat;
     seat?.say(error instanceof Error ? error.message : String(error));

@@ -82,6 +82,8 @@ export interface Placement {
   rot?: [number, number, number];
   /** Shorthand for a turn about y, degrees. */
   ry?: number;
+  /** Stretch along x, y, z (a round table pulled to an oval). */
+  scale?: [number, number, number];
   mat?: MaterialName;
 }
 
@@ -91,7 +93,7 @@ function placementMatrix(p: Placement = {}): THREE.Matrix4 {
   const at = p.at ?? [0, 0, 0];
   const rot = p.rot ?? [0, p.ry ?? 0, 0];
   const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(rot[0] * DEG, rot[1] * DEG, rot[2] * DEG, 'YXZ'));
-  return new THREE.Matrix4().compose(new THREE.Vector3(at[0], at[1], at[2]), q, new THREE.Vector3(1, 1, 1));
+  return new THREE.Matrix4().compose(new THREE.Vector3(at[0], at[1], at[2]), q, new THREE.Vector3(...(p.scale ?? [1, 1, 1])));
 }
 
 export class Kit {

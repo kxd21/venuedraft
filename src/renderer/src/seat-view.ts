@@ -434,7 +434,10 @@ export class SeatView {
       texts: () => host.labels?.() ?? [],
       addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
       request: host.request,
-      taken: () => [...this.barBoxes(), ...this.labelBoxes],
+      // A picture or a video has no bars on it.
+      taken: () => [...(this.onFrame ? [] : this.barBoxes()), ...this.labelBoxes],
+      // From a seat, a wall of screens hides what is written behind it.
+      hidden: (at) => this.seated && this.blocked(at),
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -984,6 +987,7 @@ export class SeatView {
     if (!g || !rect.width) return;
     g.drawImage(src, 0, 0, out.width, out.height);
     const k = out.width / rect.width;
+    this.tags.paint(g, rect, k);
     for (const l of this.labels) {
       if (l.el.style.display === 'none') continue;
       const r = l.el.getBoundingClientRect();
@@ -1285,6 +1289,13 @@ export class SeatView {
     this.placeLabels();
     this.tags.place();
     this.onFrame?.();
+  }
+
+  private blocked(at: THREE.Vector3): boolean {
+    const eye = this.host.camera.position;
+    const away = eye.distanceTo(at);
+    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - 0.4));
+    return ray.intersectObjects([...this.host.pick(), ...this.host.surfaces()], false).length > 0;
   }
 
   /** Every bar and panel over the view: a tag behind one could not be read. */
@@ -1926,6 +1937,7 @@ export class SeatView {
   private noticeTimer = 0;
 
   private set(patch: Partial<SeatState>): void {
+    if (patch.mode) this.tags?.recheck();
     this.state = { ...this.state, ...patch };
     // Outside seat view a hint answers one click, so it leaves on its own.
     if (patch.hint !== undefined) {
