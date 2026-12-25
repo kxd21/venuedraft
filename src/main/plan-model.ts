@@ -106,6 +106,7 @@ import {
 import { applyRoom } from '../format/room-render.js';
 import {
   audienceLimits,
+  houseFocus,
   createSeatingPlan,
   type HouseMark,
   solveOptimum,
@@ -780,6 +781,8 @@ export interface PlanModelView {
   seatingBanks: Array<{ id: string; label: string; ids: number[]; chairs: number; tables: number }>;
   /** Chairs and tables on the floor being edited that Replace layout takes away. */
   seatingToReplace: { chairs: number; tables: number };
+  /** Where the audience looks on this floor: beyond the wall the stage is at. */
+  houseFocus: { x: number; y: number } | null;
   /** The template on the plan, by what is left of it: what the next one takes away. */
   kit: { name: string; stages: number; gear: number; notes: number; cables: number } | null;
   /**
@@ -972,6 +975,11 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
       .map((bank) => ({ id: bank.id, label: bank.label, ids: [...bank.ids], ...seatingCounts(items, bank.ids) }))
       .filter((bank) => bank.chairs || bank.tables),
     seatingToReplace: seatingCounts(items, seatingToReplace(session, items)),
+    houseFocus: (() => {
+      const area = seatingRoom(session);
+      const bounds = area && roomBounds(area);
+      return bounds ? houseFocus(houseMarks(session), bounds) : null;
+    })(),
     kit: (() => {
       const kit = kitOnPlan(session);
       return kit && { name: kit.name, stages: kit.ids.stage.length, gear: kit.ids.gear.length, notes: kit.ids.note.length, cables: kit.cables.length };

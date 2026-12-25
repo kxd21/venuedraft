@@ -364,6 +364,27 @@ export function audienceLimits(
   return out.filter((area) => area.width > 0 && area.height > 0);
 }
 
+/**
+ * Where the audience looks: a point beyond the wall the stage stands at. With
+ * no stage, or one out on the floor, the front is the bottom of the page.
+ */
+export function houseFocus(marks: HouseMark[], room: { minX: number; minY: number; maxX: number; maxY: number }): Point {
+  const beyond = 6 * FT;
+  const midX = (room.minX + room.maxX) / 2;
+  const midY = (room.minY + room.maxY) / 2;
+  const front = { x: midX, y: room.minY - beyond };
+  const show = marks.filter((m) => m.kind === 'show').sort((a, b) => b.width * b.depth - a.width * a.depth)[0];
+  if (!show) return front;
+  const walls = [
+    { gap: show.y - show.depth / 2 - room.minY, reach: room.maxY - room.minY, focus: front },
+    { gap: room.maxY - show.y - show.depth / 2, reach: room.maxY - room.minY, focus: { x: midX, y: room.maxY + beyond } },
+    { gap: show.x - show.width / 2 - room.minX, reach: room.maxX - room.minX, focus: { x: room.minX - beyond, y: midY } },
+    { gap: room.maxX - show.x - show.width / 2, reach: room.maxX - room.minX, focus: { x: room.maxX + beyond, y: midY } },
+  ];
+  const best = walls.reduce((a, b) => (b.gap < a.gap - 1 * FT ? b : a));
+  return best.gap < best.reach / 4 ? best.focus : front;
+}
+
 /** Styles set with separate tables that people sit round. */
 const ROUND_STYLES = new Set<SeatingStyle>(['banquet', 'cabaret', 'crescent']);
 
@@ -963,7 +984,7 @@ function roundSet(plan: SeatingPlan, acc: Accumulator): TableSet {
   const diameter = plan.tableDiameter ?? 60 * UNITS_PER_INCH;
   const seats = Math.max(1, Math.min(24, plan.seatsPerTable ?? 8));
   const radius = diameter / 2 + CHAIR_REACH;
-  const arc = plan.style === 'crescent' || plan.crescent ? Math.PI * 1.2 : plan.style === 'cabaret' ? Math.PI * 1.4 : 2 * Math.PI;
+  const arc = plan.style === 'cabaret' ? Math.PI * 1.4 : plan.style === 'crescent' || plan.crescent ? Math.PI * 1.2 : 2 * Math.PI;
   const open = arc < 2 * Math.PI;
   const wanted = open ? Math.max(1, Math.round((seats * arc) / (2 * Math.PI))) : seats;
   // Chairs meet at their inner corners first, so that is the ring to share out.

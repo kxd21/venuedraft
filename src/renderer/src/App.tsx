@@ -10135,7 +10135,6 @@ export function App() {
                     notify(persisted.failed);
                   }
                 }}
-                onSeatingStatus={setSeatingClearances}
                 onSeatingApplied={() =>
                   setSetupCompleted((current) => ({ ...current, seating: true }))
                 }
@@ -16577,7 +16576,7 @@ export function App() {
         )}
         {view === 'plan' && seatingClearances && (
           <>
-            <span className="num" title="Clearances from the last seating preview or place">
+            <span className="num" title="The clearances the seating on the plan was laid out with">
               Aisles: center {formatLength(seatingClearances.centreAisle, unitSystem)}, sides{' '}
               {formatLength(seatingClearances.side, unitSystem)}, wings{' '}
               {formatLength(seatingClearances.wing, unitSystem)}, front{' '}
