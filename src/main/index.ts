@@ -208,6 +208,7 @@ import {
 import { doorFacingTurn, nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap } from '../format/wall-snap.js';
 import { arrayGrid } from '../format/array-grid.js';
 import { deriveRoom } from '../format/room.js';
+import { withDimensionParts } from '../format/room-follow.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
 import type { OverlapCandidate } from '../format/overlap.js';
@@ -1227,6 +1228,11 @@ function expandLinkedIds(ids: number[]): number[] {
     }
   }
   return [...out];
+}
+
+/** What moves or goes with these items: grouped and stacked pieces, and a dimension's number with its line. */
+function expandPartners(s: Session, ids: number[]): number[] {
+  return withDimensionParts(s.loaded.document, expandLinkedIds(ids));
 }
 
 /**
@@ -6908,7 +6914,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       }
       dx = resolved.dx;
       dy = resolved.dy;
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const partners = expandPartners(s, [nodeId]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, dx, dy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -6937,7 +6943,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const moveDx = resolved.dx;
       const moveDy = resolved.dy;
       // Keep stack / stage partners with a solo nudge from older callers.
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const partners = expandPartners(s, [nodeId]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, moveDx, moveDy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -6954,7 +6960,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return deleteNode(s.loaded.document, s.index, node);
+      const parts = withDimensionParts(s.loaded.document, [nodeId]).filter((id) => id !== nodeId);
+      const deleted = deleteNode(s.loaded.document, s.index, node);
+      for (const id of deleted.ok ? parts : []) {
+        const live = indexDocument(s.loaded.document);
+        const part = live.byId.get(id);
+        if (part) deleteNode(s.loaded.document, live, part);
+      }
+      return deleted;
     }),
   );
 
@@ -8621,7 +8634,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) => {
       let registered = false;
       const reply = applyEdit((s) => {
-        const created = createDimension(s.loaded.document, s.index, x1, y1, x2, y2, undefined, {
+        const created = createDimension(s.loaded.document, s.index, x1, y1, x2, y2, unitSystem(), {
           color: defaultColor('measurements'),
         });
         if (created.ok && created.created) {
@@ -8632,6 +8645,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             created.created,
             { x: x1, y: y1, nodeId: startNodeId },
             { x: x2, y: y2, nodeId: endNodeId },
+            unitSystem(),
           );
         }
         return created;
@@ -10261,8 +10275,10 @@ function seedSeatingTemplate(
           options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? chairsOfTables(s, ids) : [];
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
-            ? expandLinkedIds([...ids, ...withChairs])
-            : ids;
+            ? expandPartners(s, [...ids, ...withChairs])
+            : kind === 'recolor'
+              ? withDimensionParts(s.loaded.document, ids)
+              : ids;
 
         let moveDx = a;
         let moveDy = b;

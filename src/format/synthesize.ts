@@ -165,11 +165,11 @@ function rectCarriesAngle(doc: RVDocument): boolean {
  * else on a rectangle, so borrowing across classes would write one class's
  * field into another's slot.
  */
-function borrowStyle(doc: RVDocument, cls: string): Buffer | null {
-  for (const node of walk(doc)) {
+function borrowStyle(doc: RVDocument, cls: string, from?: RVNode): Buffer | null {
+  for (const node of from ? [from] : walk(doc)) {
     if (node.cls !== cls) continue;
     if (node.fields.pointsAt == null) continue;
-    const from = node.span.bodyAt + SEG_STYLE_FROM;
+    const start = node.span.bodyAt + SEG_STYLE_FROM;
     const to = node.span.bodyAt + SEG_POINTS;
     const body = node.headerOverride;
     if (body) {
@@ -177,7 +177,7 @@ function borrowStyle(doc: RVDocument, cls: string): Buffer | null {
       return Buffer.from(body.subarray(SEG_STYLE_FROM, SEG_POINTS));
     }
     if (to > doc.source.length) continue;
-    return Buffer.from(doc.source.subarray(from, to));
+    return Buffer.from(doc.source.subarray(start, to));
   }
   return null;
 }
@@ -342,6 +342,8 @@ export interface SegmentSpec {
    * from holds the pen and brush Room Viewer drew it with.
    */
   styleFrom?: RVDocument;
+  /** An object of this document whose pen the new one takes: the wall it stands in for. */
+  styleNode?: RVNode;
 }
 
 export interface SynthesisResult {
@@ -384,7 +386,7 @@ export function createSegment(doc: RVDocument, spec: SegmentSpec): SynthesisResu
     }
   }
 
-  const style = borrowStyle(doc, spec.cls) ?? (spec.styleFrom ? borrowStyle(spec.styleFrom, spec.cls) : null);
+  const style = (spec.styleNode ? borrowStyle(doc, spec.cls, spec.styleNode) : null) ?? borrowStyle(doc, spec.cls) ?? (spec.styleFrom ? borrowStyle(spec.styleFrom, spec.cls) : null);
   // An arc's rect is the box of the curve it draws, which is the last four of
   // its eight points; the leading four are the same curve in its authored frame
   // and reach three times as far.

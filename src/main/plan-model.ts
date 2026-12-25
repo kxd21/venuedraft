@@ -42,7 +42,6 @@ import {
   arcDimension,
   diameterDimension,
   dimensionCorners,
-  dimensionRoom as dimensionRoomDrawings,
   radiusDimension,
   type DimensionDrawing,
 } from '../format/dimension.js';
@@ -103,7 +102,15 @@ import {
   offsetWall,
   type RoomEditResult,
 } from '../format/room-edit.js';
-import { applyRoom } from '../format/room-render.js';
+import { applyRoom, findDrawnRoom } from '../format/room-render.js';
+import {
+  clearRoomDimensions,
+  followRoom,
+  keepRectangleIds,
+  keepWallIds,
+  redimensionRoom,
+  wallDimension,
+} from '../format/room-follow.js';
 import {
   audienceLimits,
   createSeatingPlan,
@@ -573,12 +580,31 @@ function persistSeatingSpine(
   state.companion.seating = spine;
 }
 
+/**
+ * The room the drawing shows.
+ *
+ * The saved outline carries more than the lines do (exact arcs, the ceiling),
+ * so it is used whenever its walls are really the ones on the plan. When they
+ * are not, because the walls were changed in Room Viewer or by hand, the
+ * drawing wins: editing the saved copy would draw a second room.
+ */
+function roomOnPlan(doc: RVDocument): { room: RoomModel; derived?: ReturnType<typeof deriveRoom>['source'] } | null {
+  const saved = state.companion?.rooms[0];
+  if (saved && saved.walls.length >= 3) {
+    if (state.derived && state.freshness !== 'stale') return { room: saved };
+    const drawn = findDrawnRoom(doc, saved);
+    if (!drawn.missing.length || (!drawn.strays.length && state.freshness !== 'stale')) return { room: saved };
+  }
+  const derived = deriveRoom(doc);
+  if (derived.room.walls.length < 3) return saved && state.freshness !== 'stale' ? { room: saved } : null;
+  if (saved && !derived.closed && state.freshness !== 'stale') return { room: saved };
+  if (saved?.ceilingHeight && !derived.room.ceilingHeight) derived.room.ceilingHeight = saved.ceilingHeight;
+  return { room: derived.room, derived: derived.source };
+}
+
 /** The current room, from the companion or derived from the drawing. */
 function currentRoom(doc: RVDocument): RoomModel | null {
-  const saved = state.companion?.rooms[0];
-  if (saved && saved.walls.length >= 3 && state.freshness !== 'stale') return saved;
-  const derived = deriveRoom(doc);
-  return derived.room.walls.length >= 3 ? derived.room : null;
+  return roomOnPlan(doc)?.room ?? null;
 }
 
 function setRoom(doc: RVDocument, room: RoomModel, units: UnitSystem): void {
@@ -1066,15 +1092,11 @@ export function resolvePlanRoom(doc: RVDocument): {
   source: RoomSummary['source'];
   derivedDetail?: ReturnType<typeof deriveRoom>['source'];
 } {
-  const saved = state.companion?.rooms[0];
-  const usingSaved = !!saved && saved.walls.length >= 3 && state.freshness !== 'stale';
-  if (usingSaved) {
-    return {
-      room: saved!,
-      source: state.derived ? state.derivedSource : 'companion',
-    };
+  const found = roomOnPlan(doc);
+  if (found && !found.derived) {
+    return { room: found.room, source: state.derived ? state.derivedSource : 'companion' };
   }
-  const derived = deriveRoom(doc);
+  const derived = found?.derived ? { room: found.room, source: found.derived } : deriveRoom(doc);
   return {
     room: derived.room,
     source: derived.source,
@@ -1107,33 +1129,46 @@ export interface ModelEdit {
   note?: string;
 }
 
-/** Replaces the authored room while preserving conflict reporting and undo. */
+/** Puts a changed room on the plan, with everything that hangs on its walls. */
+function drawRoom(
+  session: Session,
+  previous: RoomModel | null,
+  next: RoomModel,
+  units: UnitSystem,
+  outlineOnly: boolean,
+): ModelEdit {
+  const doc = session.loaded.document;
+  const drawn = applyRoom(doc, next, previous ?? undefined);
+  if (!drawn.ok) return { ok: false, reason: drawn.reason };
+  if (previous && outlineOnly) redimensionRoom(doc, previous, next, units);
+  else if (previous) followRoom(doc, previous, next, units);
+  state.rendered = next;
+  setRoom(doc, next, units);
+  return { ok: true, created: drawn.createdIds };
+}
+
+/** Replaces the authored room, taking out the walls it had. */
 function replaceAuthoredRoom(session: Session, room: RoomModel, units: UnitSystem): ModelEdit {
   const doc = session.loaded.document;
-  // Prefer the companion's last render; if missing (opened plan, no sidecar),
-  // fall back to the derived current room so Redraw replaces walls instead of stacking.
-  const previous = state.rendered ?? currentRoom(doc) ?? undefined;
+  const previous = currentRoom(doc);
   // Keep ceiling / name across redraws unless the new room already sets them.
-  const next: RoomModel = takePendingCeiling({
+  let next: RoomModel = takePendingCeiling({
     ...room,
     name: room.name || previous?.name || 'Room',
     ceilingHeight: room.ceilingHeight ?? previous?.ceilingHeight,
   });
-  const drawn = applyRoom(doc, next, previous);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = next;
-  setRoom(doc, next, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  // A rectangle made bigger or smaller is still the same four walls.
+  const resized = previous ? keepRectangleIds(previous, next) : next;
+  const outlineOnly = resized === next;
+  next = resized;
+  const lost = previous && !state.derived ? findDrawnRoom(doc, previous).missing.length : 0;
+  const drawn = drawRoom(session, previous, next, units, outlineOnly);
+  if (drawn.ok && lost > 0) {
+    drawn.note = `${lost} wall${lost === 1 ? '' : 's'} from the previous room could not be found and ${
+      lost === 1 ? 'was' : 'were'
+    } left alone.`;
+  }
+  return drawn;
 }
 
 /** Draws a rectangular room, replacing whatever this drew before. */
@@ -1148,7 +1183,8 @@ export function createRectangularRoom(
     return { ok: false, reason: 'that is larger than any room this format can hold' };
   }
 
-  const bounds = state.rendered ? roomBounds(state.rendered) : null;
+  const here = currentRoom(session.loaded.document);
+  const bounds = here ? roomBounds(here) : null;
   const origin = bounds ? { x: bounds.minX, y: bounds.minY } : { x: 0, y: 0 };
   const room = rectangularRoom(width, height, state.rendered?.name ?? planName(session.loaded.document) ?? 'Room', origin);
 
@@ -1162,7 +1198,8 @@ export function createCircularRoom(session: Session, diameter: number, units: Un
     return { ok: false, reason: 'that is larger than any room this format can hold' };
   }
 
-  const bounds = state.rendered ? roomBounds(state.rendered) : null;
+  const here = currentRoom(session.loaded.document);
+  const bounds = here ? roomBounds(here) : null;
   const origin = bounds ? { x: bounds.minX, y: bounds.minY } : { x: 0, y: 0 };
   const room = circularRoom(diameter, state.rendered?.name ?? planName(session.loaded.document) ?? 'Room', origin);
   return replaceAuthoredRoom(session, room, units);
@@ -1266,6 +1303,14 @@ export function createPolygonalRoom(session: Session, input: Point[], units: Uni
   return replaceAuthoredRoom(session, room, units);
 }
 
+/**
+ * Applies a change to the walls the plan already has.
+ *
+ * `current` is the outline the change was worked out from, so its walls carry
+ * the ids the new outline kept. Refused when the drawing holds walls that are
+ * not in that outline and lacks ones that are: moving a wall that cannot be
+ * found would draw a second one beside it and save both.
+ */
 function commitRoomEdit(
   session: Session,
   current: RoomModel,
@@ -1273,21 +1318,18 @@ function commitRoomEdit(
   units: UnitSystem,
 ): ModelEdit {
   if (!edited.ok || !edited.room) return { ok: false, reason: edited.reason };
-  const doc = session.loaded.document;
-  const drawn = applyRoom(doc, edited.room, state.rendered ?? current);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-  state.rendered = edited.room;
-  setRoom(doc, edited.room, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  const drawn = findDrawnRoom(session.loaded.document, current);
+  const lost = drawn.missing.filter((wall) => current.walls.includes(wall)).length;
+  if (lost && (drawn.strays.length || (state.derived && state.derivedSource === 'extent'))) {
+    return {
+      ok: false,
+      reason:
+        state.derived && state.derivedSource === 'extent'
+          ? 'This plan has no closed wall outline to edit. Use Redraw the outline first, then change its walls'
+          : 'The walls on this plan do not match its saved outline, so nothing was changed. Use Redraw the outline to set them again',
+    };
+  }
+  return drawRoom(session, current, edited.room, units, false);
 }
 
 /** Moves one outline corner and stretches its adjoining plot lines. */
@@ -1348,13 +1390,16 @@ export function reshapeRoom(
 
   const combined = combineRooms(room, rectRoom(x, y, width, height), op);
   if (!combined.ok || !combined.room) return { ok: false, reason: combined.reason };
-
-  const drawn = applyRoom(doc, combined.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = combined.room;
-  setRoom(doc, combined.room, units);
-  return { ok: true, created: drawn.createdIds };
+  if (Math.abs(roomArea(combined.room) - roomArea(room)) < 1) {
+    return {
+      ok: false,
+      reason:
+        op === 'union'
+          ? 'That area is already part of the room'
+          : 'That rectangle is outside the room, so there is nothing to cut',
+    };
+  }
+  return commitRoomEdit(session, room, { ok: true, room: keepWallIds(room, combined.room) }, units);
 }
 
 /** How a wall curve is measured when authoring from the Room panel. */
@@ -1392,23 +1437,7 @@ export function curveRoomWall(
       }
     }
   }
-  if (!curved.ok || !curved.room) return { ok: false, reason: curved.reason };
-
-  const drawn = applyRoom(doc, curved.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = curved.room;
-  setRoom(doc, curved.room, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  return commitRoomEdit(session, room, curved, units);
 }
 
 /**
@@ -1445,23 +1474,7 @@ export function curveRoomWallThrough(
       : through;
 
   const curved = fitWallThroughPoint(room, wallIndex, clamped);
-  if (!curved.ok || !curved.room) return { ok: false, reason: curved.reason };
-
-  const drawn = applyRoom(doc, curved.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = curved.room;
-  setRoom(doc, curved.room, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  return commitRoomEdit(session, room, curved, units);
 }
 
 /** Sets one wall's length, keeping its start corner fixed. */
@@ -1471,14 +1484,7 @@ export function lengthenRoomWall(session: Session, wallIndex: number, length: nu
   if (!room) return { ok: false, reason: 'there is no room to change yet' };
 
   const next = setWallLength(room, wallIndex, length);
-  if (!next.ok || !next.room) return { ok: false, reason: next.reason };
-
-  const drawn = applyRoom(doc, next.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = next.room;
-  setRoom(doc, next.room, units);
-  return { ok: true, created: drawn.createdIds };
+  return commitRoomEdit(session, room, next, units);
 }
 
 /**
@@ -1496,14 +1502,7 @@ export function offsetRoomWall(
   if (!room) return { ok: false, reason: 'there is no room to change yet' };
 
   const next = offsetWall(room, wallIndex, distance);
-  if (!next.ok || !next.room) return { ok: false, reason: next.reason };
-
-  const drawn = applyRoom(doc, next.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = next.room;
-  setRoom(doc, next.room, units);
-  return { ok: true, created: drawn.createdIds };
+  return commitRoomEdit(session, room, next, units);
 }
 
 /** Dimensions every wall of the room. */
@@ -1516,7 +1515,9 @@ export function dimensionTheRoom(
   const room = currentRoom(doc);
   if (!room) return { ok: false, reason: 'there is no room outline to dimension' };
 
-  const drawings = [...dimensionRoomDrawings(room, units)];
+  const drawings = room.walls
+    .map((wall) => wallDimension(doc, wall, units))
+    .filter((drawing): drawing is DimensionDrawing => !!drawing);
 
   /*
    * Corner angles, for a room that is not square.
@@ -1529,6 +1530,10 @@ export function dimensionTheRoom(
   if (options.corners) drawings.push(...dimensionCorners(room));
 
   if (!drawings.length) return { ok: false, reason: 'this room has no walls to dimension' };
+
+  // The set replaces the one already there. Pressed twice it used to print the
+  // new numbers over the old.
+  clearRoomDimensions(doc, room, units);
 
   const drawn = renderDimensions(doc, drawings, defaultColor('measurements'));
   if (!drawn.ok) return { ok: false, reason: drawn.reason, created: drawn.created };
@@ -1582,9 +1587,10 @@ export function dimensionOneWall(
         : kind === 'diameter'
           ? diameterDimension(wall, units)
           : arcDimension(wall, units);
+    if (drawing) clearRoomDimensions(doc, room, units, wall, kind);
   } else {
-    const straight = dimensionRoomDrawings({ ...room, walls: [wall] }, units);
-    drawing = straight[0] ?? null;
+    drawing = wallDimension(doc, wall, units);
+    if (drawing) clearRoomDimensions(doc, room, units, wall);
   }
 
   if (!drawing) return { ok: false, reason: 'that wall could not be dimensioned' };
