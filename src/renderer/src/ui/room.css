@@ -1711,6 +1711,15 @@
   box-shadow: inset 0 0 0 1px var(--rm-line), inset 0 1px 0 var(--rm-edge), var(--rm-shadow);
 }
 
+/* The guide stays off what a step sends you to: the text and selection bar, and any dialog. */
+:is(.app, :root)[data-theme]:not(#vd):has(.rs-options-row .rs-context) .gp-guide {
+  top: var(--rm-under-options);
+}
+
+:is(.app, :root)[data-theme]:not(#vd):has([aria-modal='true']) :is(.gp-guide, .gp-guide-spotlight) {
+  visibility: hidden;
+}
+
 :is(.app, :root)[data-theme]:not(#vd) .gp-guide :is(section, li, button, .gp-guide-step) {
   border-radius: var(--rm-r);
 }

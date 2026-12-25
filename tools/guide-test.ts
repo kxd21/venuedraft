@@ -15,6 +15,7 @@ import {
   QUICK_DRAW_STEPS,
   TOOL_TOUR,
   firstOpenStep,
+  guideDrawn,
   type GuideContext,
 } from "../src/renderer/src/guide/guide-content.js";
 import {
@@ -98,10 +99,30 @@ check(
   QUICK_DRAW_STEPS[firstOpenStep(QUICK_DRAW_STEPS, withRoom, new Set())]!.id ===
     "airwalls",
 );
+const drew = (cls: string, revision: number): GuideContext => ({
+  ...withRoom,
+  revision,
+  drawn: guideDrawn([{ nodeId: 9, cls }]),
+});
 const airwalls = QUICK_DRAW_STEPS.find((s) => s.id === "airwalls")!;
 check(
   "drawing a line ticks the airwall step",
-  airwalls.done!({ ...withRoom, revision: 4 }, withRoom),
+  airwalls.done!(drew("RVSegmentLine", 4), withRoom),
+);
+check(
+  "another line does not tick doors, sections named, fixtures or dimensions",
+  ["doors", "labels", "fixtures", "dimensions"].every(
+    (id) =>
+      !QUICK_DRAW_STEPS.find((s) => s.id === id)!.done!(
+        drew("RVSegmentLine", 4),
+        withRoom,
+      ),
+  ),
+);
+check(
+  "a dimension's own number is not a section name",
+  guideDrawn([{ nodeId: 1, cls: "RVLabel", text: "70 ft 0 in" }]).labels === 0 &&
+    guideDrawn([{ nodeId: 1, cls: "RVLabel", text: "A" }]).labels === 1,
 );
 check(
   "arriving does not tick the airwall step",

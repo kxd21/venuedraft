@@ -4,6 +4,7 @@ import { platformText, type CommandId } from '../commands.js';
 import { IconCheck, IconClose, IconSearch } from '../icons.js';
 import {
   MORE_TOOLS,
+  PLAN_STEPS,
   QUICK_DRAW_STEPS,
   TOOL_TOUR,
   firstOpenStep,
@@ -33,16 +34,41 @@ interface Props {
   onConnectAi?: () => void;
 }
 
-const DONE_KEY = 'groundplan.guide.quickDraw.done';
+/** Ticks by plan path: one plan's finished walkthrough says nothing about the next. */
+const DONE_KEY = 'groundplan.guide.quickDraw.doneByPlan';
+const PLANS_KEPT = 30;
 export const GUIDE_SEEN_KEY = 'groundplan.guide.seen';
 
-function readDone(): Set<string> {
+function readAll(): Record<string, string[]> {
   try {
-    const raw = localStorage.getItem(DONE_KEY);
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    return (JSON.parse(localStorage.getItem(DONE_KEY) ?? '{}') as Record<string, string[]> | null) ?? {};
   } catch {
-    return new Set();
+    return {};
   }
+}
+
+function readDone(plan: string): Set<string> {
+  const saved = readAll()[plan];
+  return new Set(Array.isArray(saved) ? saved : []);
+}
+
+function writeDone(plan: string, done: Set<string>): void {
+  try {
+    const all = readAll();
+    delete all[plan];
+    if (done.size) all[plan] = [...done];
+    localStorage.setItem(DONE_KEY, JSON.stringify(Object.fromEntries(Object.entries(all).slice(-PLANS_KEPT))));
+  } catch {
+    /* storage unavailable: ticks last until the window closes */
+  }
+}
+
+function focusGearSearch(tries = 10): void {
+  const field = document.querySelector<HTMLInputElement>('.inventory-palette-search input');
+  if (field && field.offsetParent) {
+    field.focus();
+    field.select();
+  } else if (tries > 0) window.setTimeout(() => focusGearSearch(tries - 1), 50);
 }
 
 /** Ring drawn over the control a step is talking about. */
@@ -98,8 +124,19 @@ function Spotlight({ selector }: { selector: string | null }) {
  */
 export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCommand, notify, platform = 'darwin', onConnectAi }: Props) {
   const keys = (text: string) => platformText(text, platform);
-  const [done, setDone] = useState<Set<string>>(readDone);
-  const [stepIndex, setStepIndex] = useState(() => firstOpenStep(QUICK_DRAW_STEPS, context, readDone()));
+  const plan = context.planPath ?? '';
+  const [done, setDone] = useState<Set<string>>(() => readDone(plan));
+  const [stepIndex, setStepIndex] = useState(() => firstOpenStep(QUICK_DRAW_STEPS, context, done));
+  const [shownPlan, setShownPlan] = useState(plan);
+  if (shownPlan !== plan) {
+    // Another plan: its own ticks, from its own first open step.
+    const its = readDone(plan);
+    setShownPlan(plan);
+    setDone(its);
+    setStepIndex(firstOpenStep(QUICK_DRAW_STEPS, context, its));
+  }
+  const isStepDone = (s: { id: string; done?: (ctx: GuideContext, start: GuideContext) => boolean }) =>
+    done.has(s.id) || (PLAN_STEPS.has(s.id) && !!s.done?.(context, context));
   const [spot, setSpot] = useState<string | null>(null);
   const [toolQuery, setToolQuery] = useState('');
   const assistant = useSyncExternalStore(subscribeDrawAssistant, activeDrawAssistant);
@@ -121,22 +158,18 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
   // Arriving on a step records the editor state it is measured against.
   useEffect(() => {
     stepStart.current = context;
-    // Only on step change: `context` here is the value at arrival.
-  }, [stepIndex]);
+    // Only on step or plan change: `context` here is the value at arrival.
+  }, [stepIndex, plan]);
 
   const markDone = useCallback((id: string) => {
     setDone((prev) => {
       if (prev.has(id)) return prev;
       const next = new Set(prev);
       next.add(id);
-      try {
-        localStorage.setItem(DONE_KEY, JSON.stringify([...next]));
-      } catch {
-        /* ignore */
-      }
+      writeDone(plan, next);
       return next;
     });
-  }, []);
+  }, [plan]);
 
   // Tick the current step as soon as the editor shows it happened, then move
   // on after a beat so the tick is seen.
@@ -171,6 +204,8 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
       if (!action) return;
       if (action.kind === 'command') {
         onRunCommand(action.id);
+        // "Search door" is what comes next, so typing must land in the search.
+        if (action.id === 'insert.open') focusGearSearch();
         return;
       }
       let el = document.querySelector(action.selector);
@@ -189,7 +224,7 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
 
   if (!open) return null;
 
-  const doneCount = QUICK_DRAW_STEPS.filter((s) => done.has(s.id)).length;
+  const doneCount = QUICK_DRAW_STEPS.filter(isStepDone).length;
 
   return (
     <>
@@ -244,7 +279,7 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
             <ol className="gp-guide-steps">
               {QUICK_DRAW_STEPS.map((s, i) => {
                 const current = i === stepIndex;
-                const isDone = done.has(s.id);
+                const isDone = isStepDone(s);
                 return (
                   <li key={s.id} className={`${current ? 'is-current' : ''}${isDone ? ' is-done' : ''}`}>
                     <button
@@ -308,11 +343,7 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
                   onClick={() => {
                     setDone(new Set());
                     setStepIndex(0);
-                    try {
-                      localStorage.removeItem(DONE_KEY);
-                    } catch {
-                      /* ignore */
-                    }
+                    writeDone(plan, new Set());
                   }}
                 >
                   Start over
