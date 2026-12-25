@@ -1693,6 +1693,8 @@
   position: sticky;
   right: 0;
   z-index: 1;
+  /* What slides under Done does not show again past it. */
+  box-shadow: 10px 0 0 var(--rm-glass-solid), -10px 0 8px var(--rm-glass-solid);
 }
 
 .app .rs-context > .ribbon-quickbar[data-more~='right']:has(.room-layout-toolbar) {

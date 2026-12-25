@@ -3263,7 +3263,8 @@ export function PlanCanvas({
             focusSet,
           );
           setHover(candidates[0]?.id ?? null);
-          if (!candidates.length && onUnlockLayer && lockedLayers?.size && pointerMode.mode === 'select') {
+          // Editing walls, the card would sit on the wall being pushed.
+          if (!candidates.length && onUnlockLayer && lockedLayers?.size && pointerMode.mode === 'select' && !wallEdit?.editable) {
             const under = hitTestCandidates(
               prepared,
               visibleLayers,
