@@ -10,7 +10,8 @@
  * card of the keys, for a quick look in the middle of a meeting.
  */
 import { useEffect, useRef, useState } from 'react';
-import { GRADE_COLORS, type DistanceKinds, type SeatState } from './seat-view.js';
+import type { DistanceKinds, SeatState } from './seat-view.js';
+import { GRADE_COLORS } from './seat-ratings.js';
 import type { SavedView } from '../../format/saved-views.js';
 import './seat-view.css';
 import { keepInside } from './menu-place.js';

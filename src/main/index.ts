@@ -460,7 +460,6 @@ import {
   planPatchReport,
   setPatchList,
   setPendingCeilingHeight,
-  sightlineMarkers,
   planBackgroundNow,
   updatePlanBackground,
   updateRoomMeta,
@@ -2813,7 +2812,6 @@ const RESULT_CHANNELS = new Set([
   'plan:chairs-of-tables',
   'plan:check-clearance',
   'plan:linked-set',
-  'plan:sightline-markers',
   'plan:background-set',
   'plan:build-group',
   'plan:fix-show',
@@ -10342,7 +10340,6 @@ function seedSeatingTemplate(
     });
   });
 
-  handle('plan:sightline-markers', () => (session ? sightlineMarkers(session) : []), []);
 
   handle('plan:stage-clear', () => {
     return applyEdit((s) => {

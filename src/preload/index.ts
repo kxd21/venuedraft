@@ -1170,10 +1170,6 @@ const api = {
   ): Promise<Array<{ id: number; name: string; elevation: number; kind: string }>> =>
     ipcRenderer.invoke('plan:linked-set', ids),
 
-  sightlineMarkers: (): Promise<
-    Array<{ x: number; y: number; verdict: string }>
-  > => ipcRenderer.invoke('plan:sightline-markers'),
-
   allocation: (
     owned: Array<{ name: string; quantity: number }>,
   ): Promise<{ lines: AllocationLine[]; summary: AllocationSummaryView } | null> =>

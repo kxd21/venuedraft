@@ -282,7 +282,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:space-tables', // fill_seating / array_grid
     'plan:place-av-pair', // place_projector / place_items
     'plan:selection-elevation', // get_object elevationFt
-    'plan:sightline-markers', // calculate_projection sight-line warnings
     'plan:identity-set', // set_show_info
     'show:get', // set_show_info / get_report brief
     'plan:model', // get_plan

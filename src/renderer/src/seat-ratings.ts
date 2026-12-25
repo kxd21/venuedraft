@@ -16,6 +16,15 @@
 
 export type SeatGrade = 0 | 1 | 2;
 export const GRADE_NAMES = ['Good', 'Fair', 'Poor'] as const;
+/** Good, fair, poor. */
+export const GRADE_COLORS = ['#30a46c', '#ffcc00', '#e5484d'] as const;
+
+/** What each grade means, for a legend. */
+export const GRADE_HINTS = [
+  'Clear view, near enough and not far to the side',
+  'Over 6 picture heights away, over 45° to the side, very close, or partly blocked',
+  'Over 8 picture heights away, over 60° to the side, or blocked',
+] as const;
 
 export interface Sight {
   /** What is being looked at ("Screen", "Stage"). */

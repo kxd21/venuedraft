@@ -1,4 +1,5 @@
 import { startingSeating } from './seating-options.js';
+import type { PlanSeatRating } from './plan-seat-ratings.js';
 import { UpdateProgressCard } from './UpdateProgressCard.js';
 import { ControlSurfaceOffer } from './ControlSurfaceOffer.js';
 import { pickControlContext } from '../../shell/control-surface.js';
@@ -1265,9 +1266,8 @@ export function App() {
   const [elevationKey, setElevationKey] = useState<string | null>(null);
   /** The height box when several items are picked: one height for the lot. */
   const [manyHeightDraft, setManyHeightDraft] = useState('');
-  const [sightlineMarkers, setSightlineMarkers] = useState<
-    Array<{ x: number; y: number; verdict: string }>
-  >([]);
+  /** The seats graded, as Rate seats grades them in 3D; null when Sightlines is off. */
+  const [sightlineMarkers, setSightlineMarkers] = useState<PlanSeatRating[] | null>(null);
   const [setupCompleted, setSetupCompleted] = useState({
     stage: false,
     insert: false,
@@ -5195,6 +5195,31 @@ export function App() {
     [doc, roomCeilingHeight, hidden3dIds, multiFloor, floorsInfo],
   );
 
+  /** Every seat's grade, from the room the 3D view draws and by its rules. */
+  const gradeSeats = useCallback(async (): Promise<PlanSeatRating[]> => {
+    if (!roomAppPlan) return [];
+    const [{ ratePlanSeats }, heights] = await Promise.all([import('./plan-seat-ratings.js'), api.elevationOverrides()]);
+    return ratePlanSeats({ ...roomAppPlan, elevations: new Map(heights.map((row) => [row.id, row.elevation] as const)) });
+  }, [roomAppPlan]);
+  useEffect(() => {
+    if (!showSightlineMarkers || planView !== 'top') {
+      setSightlineMarkers(null);
+      return;
+    }
+    let live = true;
+    // Judging a full house takes a moment: once per edit, not once per step of a drag.
+    const timer = window.setTimeout(() => {
+      void gradeSeats().then(
+        (seats) => live && setSightlineMarkers(seats.filter((seat) => !otherFloorSet.has(seat.id))),
+        () => live && setSightlineMarkers(null),
+      );
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [showSightlineMarkers, planView, gradeSeats, otherFloorSet]);
+
   /** Sends the show to the Room App; the first time, the window asks about its pixels. */
   const openInRoomApp = async () => {
     if (!roomAppPlan || openingRoomApp.current) return;
@@ -7686,17 +7711,10 @@ export function App() {
           : null,
       );
     });
-    if (!showSightlineMarkers) {
-      setSightlineMarkers([]);
-    } else {
-      void api.sightlineMarkers().then((markers) => {
-        if (!cancelled) setSightlineMarkers(Array.isArray(markers) ? markers : []);
-      });
-    }
     return () => {
       cancelled = true;
     };
-  }, [doc?.revision, doc?.path, view, showSightlineMarkers]);
+  }, [doc?.revision, doc?.path, view]);
   const singleIsAnnotation = !!selection && /dimension|text|label/i.test(selection.cls);
   const canTransformSelection = selectedIds.length > 1 || (!!selection && !singleIsAnnotation);
   const canResizeSelection =
@@ -10765,6 +10783,7 @@ export function App() {
                   setSelection(null);
                 }}
                 showSightlineMarkers={showSightlineMarkers}
+                gradeSeats={gradeSeats}
                 onShowSightlineMarkersChange={(next) => {
                   setShowSightlineMarkers(next);
                   void api

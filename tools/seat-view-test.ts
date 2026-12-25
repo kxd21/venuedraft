@@ -140,6 +140,13 @@ assert.equal(nextViewName(views), 'View 3');
   assert.equal(behind.reasons[0], 'The guest in front blocks part of the screen');
   assert.equal(rateSeats({ ...crowded, heads: false }).get(2)!.grade, 0);
   assert.equal(rateSeats(crowded).get(4)!.grade, 0, 'the front guest sees fine');
+  // The seat upstairs, the screen a floor below: nobody sees through the floor.
+  const upstairs = { ...input, footprints: new Map([...fp, [2, box(0, 30, 1.5, 1.5, 20, 23)]]) };
+  const slab = { y: 20 * FTM, rect: { minX: -50 * FTM, maxX: 50 * FTM, minZ: -100 * FTM, maxZ: 10 * FTM } };
+  assert.equal(rateSeats({ ...upstairs, floors: [slab] }).get(2)!.reasons[0], 'The floor blocks the screen');
+  // A balcony ends short of the stage, so its seats look over the edge.
+  const balcony = { ...slab, rect: { ...slab.rect, maxZ: -29 * FTM } };
+  assert.equal(rateSeats({ ...upstairs, floors: [balcony] }).get(2)!.grade < 2, true);
 }
 
 // Table and seat: a numbered round table, chairs counted clockwise from the stage side.

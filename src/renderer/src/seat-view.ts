@@ -43,8 +43,8 @@ import { TextTags, type TagBox } from './seat-text.js';
 import type { Item3D, Room3D } from './gear3d/placement.js';
 import { seatControl } from './seat-control.js';
 import type { SavedPin, SavedView } from '../../format/saved-views.js';
-import { GRADE_NAMES, ratingLine, type SeatRating } from './seat-ratings.js';
-import { rateSeats, screenTargets } from './seat-sightlines.js';
+import { GRADE_COLORS, GRADE_NAMES, ratingLine, type SeatRating } from './seat-ratings.js';
+import { rateSeats, screenTargets, type RateSeatsInput } from './seat-sightlines.js';
 import { seatReportHtml, type ReportSeat } from './seat-report.js';
 
 /** Plan units (tenths of an inch) to metres. */
@@ -117,6 +117,8 @@ export interface SeatHost {
   /** Walls and other surfaces a measurement can start or end on. */
   surfaces: () => THREE.Object3D[];
   footprints: () => Map<number, THREE.Box3>;
+  /** The building's floors, for ratings: nobody sees through one. */
+  floors: () => RateSeatsInput['floors'];
   room: () => Room3D | null;
   units: () => UnitSystem;
   /** The kept measurements changed (to remember them with the plan). */
@@ -348,8 +350,6 @@ export const SEAT_START: SeatState = {
   notice: '',
 };
 
-/** Seat rating colours: good, fair, poor. */
-export const GRADE_COLORS = ['#30a46c', '#ffcc00', RED] as const;
 
 
 function ease(t: number): number {
@@ -1012,7 +1012,7 @@ export class SeatView {
     if (!this.seats.length) this.collectSeats();
     const room = this.host.room();
     let rated = this.rated;
-    if (!rated.size && room) rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick() });
+    if (!rated.size && room) rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick(), floors: this.host.floors() });
     return this.seats.map((seat, i) => ({
       id: seat.id,
       n: i + 1,
@@ -1092,7 +1092,7 @@ export class SeatView {
     if (!this.seats.length) this.collectSeats();
     const room = this.host.room();
     if (!room || !this.host.scene()) return;
-    this.rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick() });
+    this.rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick(), floors: this.host.floors() });
     if (!this.rated.size) {
       // Nothing is colored, so the button must not look on.
       this.set({

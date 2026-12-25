@@ -32,7 +32,6 @@ import {
   summariseSightlines,
   type Screen,
   type SightlineSummary,
-  type SightlineVerdict,
 } from '../format/av.js';
 import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
@@ -2965,37 +2964,6 @@ export function placeProjection(
     primary: projector.created,
     note: `Placed ${request.projectorName} ${feet} ft from ${screen.name} (lens to screen)`,
   };
-}
-
-export interface SightlineMarker {
-  x: number;
-  y: number;
-  verdict: SightlineVerdict;
-}
-
-/** Seat markers for canvas tint from the current sightline check. */
-export function sightlineMarkers(session: Session): SightlineMarker[] {
-  const items = placedItems(session.loaded.document);
-  const screens = screensFromItems(items);
-  if (!screens.length) return [];
-  const screen = screens[0]!;
-  const seats = items
-    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
-    .map((item, index) => ({
-      x: item.x,
-      y: item.y,
-      rotation: item.rotation,
-      row: 0,
-      seat: index,
-      section: 0,
-    }));
-  if (!seats.length) return [];
-  const views = checkSightlines(seats, screen, items);
-  return views.map((view) => ({
-    x: view.seat.x,
-    y: view.seat.y,
-    verdict: view.verdict,
-  }));
 }
 
 // ---------------------------------------------------------------------------

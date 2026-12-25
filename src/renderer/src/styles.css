@@ -1280,6 +1280,34 @@ button:disabled {
 }
 
 /* Floating controls sit over the sheet, aligned to the same 12px inset. */
+/* Sightlines on: how many seats have a good, fair and poor view. */
+.sight-legend {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  margin-inline: auto;
+  display: flex;
+  gap: 14px;
+  padding: 7px 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.sight-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sight-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
 .zoom-cluster {
   position: absolute;
   right: 12px;

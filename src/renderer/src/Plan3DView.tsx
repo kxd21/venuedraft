@@ -1078,7 +1078,7 @@ function sightlineCheck(
 ): { seats: number[]; blocker?: string } | null {
   let base = baselines.get(built);
   if (!base) {
-    base = rateSeats({ room, footprints: built.footprints, pick: built.pick });
+    base = rateSeats({ room, footprints: built.footprints, pick: built.pick, floors: built.walk.floors });
     baselines.set(built, base);
   }
   if (!base.size) return null;
@@ -1120,7 +1120,7 @@ function sightlineCheck(
   }
   if (!only.length) return { seats: [] };
   const moved = new Map<number, Moved>(ids.map((id) => [id, move]));
-  const now = rateSeats({ room, footprints: built.footprints, pick: built.pick, moved, only });
+  const now = rateSeats({ room, footprints: built.footprints, pick: built.pick, moved, only, floors: built.walk.floors });
   // Only what the moved gear itself does counts: a seat that rates worse for
   // some other reason (a head in front) is not this move's fault.
   const names = room.items
@@ -1974,6 +1974,7 @@ export function Plan3DView(props: Props) {
         pick: () => stateRef.current?.built?.pick ?? [],
         surfaces: () => stateRef.current?.built?.walls.map((w) => w.mesh) ?? [],
         footprints: () => stateRef.current?.built?.footprints ?? new Map(),
+        floors: () => stateRef.current?.built?.walk.floors,
         room: () => stateRef.current?.room ?? null,
         units: () => liveRef.current.units,
         onPins: (pins) => {
