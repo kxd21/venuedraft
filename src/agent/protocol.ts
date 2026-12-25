@@ -1811,7 +1811,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'The Gear tab\'s gear list document (a show\'s pull list by department, with packages and prep ticks). ' +
       'action "status" shows departments and rows with ids; "new" starts a list; "open" {path} opens a saved ' +
       'list (.json); "import" {path} reads a pull sheet PDF into a list; "restore" brings back the last removed ' +
-      'row; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
+      'row; "undo" and "redo" step back and forward through the edits to the list; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
       '{department, description, quantity, parentId for a package piece}; "update" {itemId, quantity, description, ' +
       'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan (problems first, each with ' +
       'its reason: extra on plan, count differs, missing on plan; hangs × boxes count, so "Kiva II array x8" is 8 ' +
@@ -1824,7 +1824,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'compare', 'match', 'link', 'save', 'export-csv'],
+          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'undo', 'redo', 'compare', 'match', 'link', 'save', 'export-csv'],
         },
         listIndex: num('Which list in the document (default 0)'),
         department: str('Department name or id, for add'),

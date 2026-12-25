@@ -170,6 +170,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'edit.delete': 'delete_objects',
   'edit.group': 'group_objects',
   'edit.ungroup': 'ungroup_objects',
+  'edit.cut': 'delete_objects',
   'edit.copy': 'copy_objects',
   'edit.paste': 'paste_objects',
   'edit.rotate-cw': 'rotate_objects',

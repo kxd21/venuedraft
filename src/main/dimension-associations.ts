@@ -311,9 +311,7 @@ export function registerDimensionAssociation(
   const line = createdNodes.find((node) => node.cls === 'RVDimensionLine');
   const label = createdNodes.find((node) => node.cls === 'RVLabel');
   if (!line || !label) return false;
-  const text = formatDistance(
-    Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y),
-  );
+  const text = label.labels.at(-1) ?? formatDistance(Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y));
   file.entries.push({
     id: randomUUID(),
     lineId: line.id,
@@ -383,7 +381,9 @@ export function updateAssociativeDimensions(
 
     const geometry = setDimensionGeometry(doc, line, start.x, start.y, end.x, end.y);
     if (!geometry.ok) continue;
-    const text = formatDistance(Math.hypot(end.x - start.x, end.y - start.y));
+    // Keep the units the dimension was written in.
+    const metric = /\d\s*m{1,2}$|\d\s*cm$/i.test(binding.last.text.trim());
+    const text = formatDistance(Math.hypot(end.x - start.x, end.y - start.y), metric ? 'metric' : 'imperial');
     const labelOrigin = originOf(label);
     moveNode(
       doc,

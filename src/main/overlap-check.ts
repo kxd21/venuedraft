@@ -25,6 +25,8 @@ import type { Scene } from '../format/scene.js';
 import { objectLinkPairKey, type ObjectLinkKind } from './object-links.js';
 
 export interface PlaceMoveOverlapOptions {
+  /** Recolor only: a drag through a color picker counts as one undo step. */
+  joinSteps?: boolean;
   allowOverlap?: boolean;
   nudge?: boolean;
   /**

@@ -162,7 +162,8 @@ export function hitTestCandidates(
 
     // Body interiors always count. Outline picks use the capped halo so a
     // zoomed-out banquet row does not select the chair next door.
-    if (distance > 0 && distance > edgeTolerance) continue;
+    // A dimension is only a hairline and never packed tight, so it gets all of it.
+    if (distance > 0 && distance > (p.cls === 'RVDimensionLine' ? tolerance : edgeTolerance)) continue;
 
     const name = p.owner || p.text || `Object ${p.selectId}`;
     const prev = best.get(p.selectId);

@@ -1033,6 +1033,9 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   <option value="manual" data-description="Only when I check myself">Manual only</option>
                 </Select>
               </div>
+              <div className="settings-actions-row">
+                <button type="button" onClick={() => void api.checkAppUpdate()}>Check now</button>
+              </div>
             </div>
             <div className="settings-slider-stack">
               <div data-setting-id="catalog-limit" className="settings-slider-row">

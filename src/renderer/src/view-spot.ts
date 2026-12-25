@@ -17,6 +17,33 @@ export interface ViewSpot {
   whole: boolean;
   /** The fit it belongs to. Opening a plan, or asking for a fit, starts over. */
   fit: number;
+  /** Kept from the last time this plan was open: go there instead of fitting. */
+  restore?: boolean;
+}
+
+const SPOTS = 'groundplan:plan-views';
+const SPOTS_KEPT = 60;
+
+/** Where a plan was last looked at, for opening it there when "Zoom to fit on open" is off. */
+export function savedSpot(path: string): ViewSpot | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(SPOTS) ?? '[]') as Array<[string, number, number, number]>;
+    const found = all.find((entry) => entry[0] === path);
+    if (!found || !found.slice(1).every((n) => Number.isFinite(n)) || !(found[3] > 0)) return null;
+    return { x: found[1], y: found[2], span: found[3], whole: false, fit: 0, restore: true };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSpot(path: string, spot: { x: number; y: number; span: number }): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(SPOTS) ?? '[]') as Array<[string, number, number, number]>;
+    const rest = all.filter((entry) => entry[0] !== path);
+    localStorage.setItem(SPOTS, JSON.stringify([[path, spot.x, spot.y, spot.span], ...rest].slice(0, SPOTS_KEPT)));
+  } catch {
+    // A full or blocked store only means the plan opens fitted.
+  }
 }
 
 export interface SpotBounds {

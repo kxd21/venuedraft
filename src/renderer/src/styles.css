@@ -16166,9 +16166,14 @@ a,
   font-size: 12px;
 }
 
-.app[data-theme='dark'] .canvas-inline-text-editor {
+/* The words are drawn in the sheet's colors, so the box follows the sheet, not the theme. */
+.app .canvas-wrap.is-dark-sheet .canvas-inline-text-editor {
   background: rgba(26, 26, 26, .96);
   box-shadow: 0 7px 22px rgba(0, 0, 0, .48);
+}
+
+.app .canvas-wrap.is-paper .canvas-inline-text-editor {
+  background: rgba(255, 255, 255, .96);
 }
 
 @media (max-width: 1180px) {

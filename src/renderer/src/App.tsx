@@ -8,9 +8,10 @@ import { WhatsNewBanner } from './WhatsNewBanner.js';
 import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
 import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
 import { PlanTabs } from './shell/PlanTabs.js';
-import { NO_INSETS, SHELL_EDGE, SHELL_LEFT, shellInsets } from './shell/insets.js';
+import { NO_INSETS, SHELL_EDGE, SHELL_DRAW_COMPACT, SHELL_GAP, SHELL_LEFT, shellInsets } from './shell/insets.js';
 import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
+import { changesPlan, controlUsesKey, isTypingTarget, openModal } from './shortcut-target.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
 import './update-progress.css';
@@ -26,6 +27,7 @@ import {
   useSyncExternalStore,
   type FocusEvent as ReactFocusEvent,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type DragEvent as ReactDragEvent,
@@ -265,6 +267,8 @@ import type { CustomRoomPrefs } from './custom-room.js';
 import type { GearList, GearTotals } from '../../gear/model.js';
 import type { GroundplanApi } from '../../preload/index.js';
 import type { ViewSpot } from './view-spot.js';
+import { savedSpot, saveSpot } from './view-spot.js';
+import { dimensionLabels } from '../../format/dimension-pairs.js';
 import { formatViewAngle, normalizeDegrees, nudgeForView, settleTwist } from './view-rotation.js';
 import { Select } from './ui/Select.js';
 import { FileRow, REVEAL_LABEL } from './ui/FileRow.js';
@@ -477,6 +481,7 @@ export interface Doc {
   editable: boolean;
   dirty: boolean;
   canUndo: boolean;
+  undoSteps: number;
   canRedo: boolean;
   revision: number;
   /** True until a crash-journal version is deliberately saved. */
@@ -628,6 +633,14 @@ function hexToColorRef(hex: string): number | null {
 }
 
 installFieldUndoTracking();
+
+/** A new dimension is one thing to select: its line. The text follows the line. */
+function withoutDimensionTexts(created: number[], doc: Doc): number[] {
+  if (created.length < 2) return created;
+  const texts = dimensionLabels(doc.scene.primitives);
+  const made = new Set(created);
+  return created.filter((id) => !made.has(texts.get(id) ?? -1));
+}
 
 export function App() {
   const [doc, setDoc] = useState<Doc | null>(null);
@@ -940,7 +953,8 @@ export function App() {
   const [showGrid, setShowGrid] = useState(true);
   const [planBackground, setPlanBackground] = useState<PlanBackground | null>(null);
   const [objectSnap, setObjectSnap] = useState(true);
-  const [autoFitOnOpen, setAutoFitOnOpen] = useState(true);
+  // Mirrored here because a plan passed at launch opens before settings arrive.
+  const [autoFitOnOpen, setAutoFitOnOpen] = useState(() => localStorage.getItem('groundplan:auto-fit') !== 'false');
   const [wheelPrimary, setWheelPrimary] = useState<'pan' | 'zoom'>('pan');
   const [wheelInvertZoom, setWheelInvertZoom] = useState(false);
   /** Settings → Default colours → Measurements, for the live Measure readout. */
@@ -1094,8 +1108,19 @@ export function App() {
   }, [showTooltips, clearHoverTip, controlNeedsHoverTip]);
 
   const handleAppPointerOver = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => showHoverTipFor(event.target),
-    [showHoverTipFor],
+    (event: ReactPointerEvent<HTMLElement>) => {
+      showHoverTipFor(event.target);
+      // Off means off: the browser's own tip would still show the title of a
+      // button, so it moves to where only a screen reader finds it.
+      if (showTooltips || !(event.target instanceof Element)) return;
+      const control = event.target.closest('button[title], [role="button"][title], [role="tab"][title]');
+      const title = control?.getAttribute('title');
+      if (!control || !title) return;
+      if (!control.hasAttribute('aria-label') && !control.textContent?.trim()) control.setAttribute('aria-label', title);
+      control.setAttribute('data-native-title', title);
+      control.removeAttribute('title');
+    },
+    [showHoverTipFor, showTooltips],
   );
 
   const handleAppPointerOut = useCallback(
@@ -1868,8 +1893,9 @@ export function App() {
     setBackgroundOpen(false);
     // A newly opened plan starts the right way up.
     turnView(0);
-    viewSpot.current = null;
-    if (autoFitOnOpen) setFitToken((t) => t + 1);
+    // With "Zoom to fit on open" off, a plan opens where it was last looked at.
+    viewSpot.current = autoFitOnOpen ? null : savedSpot(result.path);
+    setFitToken((t) => t + 1);
 
     // Where the plan lands. A tab you already had open keeps the mode you left
     // it in; anything else follows what the document actually is. This is the
@@ -2109,11 +2135,12 @@ export function App() {
             nudgeStep?: number;
             fineNudgeStep?: number;
           };
-          colors?: { measurements?: string };
+          colors?: { measurements?: string; text?: string };
         };
         setMeasureColor(
           /^#[0-9a-f]{6}$/i.test(s.colors?.measurements ?? '') ? s.colors!.measurements : undefined,
         );
+        setAnnotationColor(/^#[0-9a-f]{6}$/i.test(s.colors?.text ?? '') ? s.colors!.text! : '#242424');
         setPrintScale(s.print.scale);
         setPrintPaper(s.print.paper);
         setPrintLandscape(s.print.landscape);
@@ -2129,6 +2156,7 @@ export function App() {
         setObjectSnap(s.drawing.objectSnap !== false);
         setPaperChoice(s.drawing.sheet === 'paper' ? true : s.drawing.sheet === 'dark' ? false : null);
         setAutoFitOnOpen(s.drawing.autoFitOnOpen !== false);
+        localStorage.setItem('groundplan:auto-fit', String(s.drawing.autoFitOnOpen !== false));
         setWheelPrimary(s.drawing.wheelPrimary === 'zoom' ? 'zoom' : 'pan');
         setWheelInvertZoom(s.drawing.wheelInvertZoom === true);
         setOpenPropertiesOnSelect(s.drawing.openPropertiesOnSelect !== false);
@@ -2838,7 +2866,7 @@ export function App() {
         setDoc(result.doc as Doc);
         setError(null);
         if (result.created?.length) {
-          setSelectedIds(result.created);
+          setSelectedIds(withoutDimensionTexts(result.created, result.doc as Doc));
           setSelection(null);
           if (effect.do === 'placeInventory' || effect.do === 'placeGear') {
             void attachPlacedToParent(result.created);
@@ -2858,7 +2886,9 @@ export function App() {
             setSetupCompleted((current) => ({ ...current, seating: true }));
           }
           showStatus(
-            keepPlacing ? `${result.status} · drag it to adjust, or click to place another` : result.status,
+            effect.do === 'placeLabel' && effect.text === 'Text'
+              ? 'Type the words. Enter finishes, Esc cancels.'
+              : keepPlacing ? `${result.status} · drag it to adjust, or click to place another` : result.status,
           );
         }
       } else if (result.reason) {
@@ -3396,13 +3426,12 @@ export function App() {
   }, []);
 
   const toggleSnap = useCallback(() => {
-    setSnapStep((current) => {
-      const next = current ? 0 : lastSnapStepRef.current || FOOT;
-      if (current > 0) lastSnapStepRef.current = current;
-      void api.settingsPatch({ drawing: { snapStep: next } }).catch(() => undefined);
-      return next;
-    });
-  }, []);
+    const next = snapStep ? 0 : lastSnapStepRef.current || FOOT;
+    if (snapStep > 0) lastSnapStepRef.current = snapStep;
+    setSnapStep(next);
+    void api.settingsPatch({ drawing: { snapStep: next } }).catch(() => undefined);
+    showStatus(next ? `Grid snap on, ${formatLength(next, unitSystem)}` : 'Grid snap off');
+  }, [showStatus, snapStep, unitSystem]);
 
   const setDrawingUnits = useCallback((next: 'imperial' | 'metric') => {
     setUnitSystem(next);
@@ -3471,7 +3500,41 @@ export function App() {
     [notify, showStatus],
   );
 
+  const [gearUndone, setGearUndone] = useState(0);
+  /** Undo and redo on the gear list page: they step the list, never the plan behind it. */
+  const stepGear = useCallback(
+    async (step: 'undo' | 'redo') => {
+      const reply = await (step === 'undo' ? api.gearUndo() : api.gearRedo());
+      if (reply.ok && reply.gear) {
+        setGear(reply.gear);
+        setGearUndone((n) => n + 1);
+      } else showStatus(step === 'undo' ? 'Nothing to undo in this gear list' : 'Nothing to redo in this gear list', 2500);
+    },
+    [showStatus],
+  );
+
   // --- editing ------------------------------------------------------------
+
+  /** Raised to write the Properties fields again from the plan, after a value was refused or changed nothing. */
+  const [draftsAsked, setDraftsAsked] = useState(0);
+  const refreshDrafts = useCallback(() => setDraftsAsked((n) => n + 1), []);
+  /** Escape in a Properties field puts back the real value and leaves the field, without saving what was typed. */
+  const droppingDraftRef = useRef(false);
+  const draftEscape = {
+    onKeyDownCapture: (event: ReactKeyboardEvent<HTMLElement>) => {
+      const field = event.target as HTMLElement;
+      if (event.key !== 'Escape' || !field.dataset.draft) return;
+      event.preventDefault();
+      event.stopPropagation();
+      droppingDraftRef.current = true;
+      field.blur();
+      droppingDraftRef.current = false;
+      refreshDrafts();
+    },
+    onBlurCapture: (event: ReactFocusEvent<HTMLElement>) => {
+      if (droppingDraftRef.current) event.stopPropagation();
+    },
+  };
 
   const applied = useCallback(
     (reply: { ok: boolean; reason?: string; doc?: Doc; created?: number[] }) => {
@@ -3479,17 +3542,21 @@ export function App() {
         setDoc(reply.doc);
         setError(null);
         if (reply.created?.length) {
-          setSelectedIds(reply.created);
+          setSelectedIds(withoutDimensionTexts(reply.created, reply.doc));
           setSelection(null);
         }
       } else if (reply.reason) {
         notify(reply.reason);
+        refreshDrafts();
       }
     },
-    [notify],
+    [notify, refreshDrafts],
   );
 
-  const startTextEditing = useCallback((nodeId: number) => {
+  /** What the open text edit started from: its undo step count, and whether the label is new. */
+  const textEditRef = useRef({ from: 0, saves: 0, placed: false });
+
+  const startTextEditing = useCallback((nodeId: number, placed = false) => {
     const primitive = doc?.scene.primitives.find(
       (candidate) => candidate.type === 'text' && candidate.nodeId === nodeId,
     );
@@ -3504,6 +3571,7 @@ export function App() {
       setTextRotationDraft(String(Math.round(primitive.textStyle.angleDegrees * 10) / 10));
     }
     setTextEditingId(nodeId);
+    textEditRef.current = { from: doc.undoSteps, saves: 0, placed };
     enterMode('inspect');
     setInspectorTab('properties');
     dispatchTool({ type: 'pick', choice: SELECT });
@@ -3514,7 +3582,7 @@ export function App() {
     const id = typeNextRef.current;
     if (id == null || !doc?.scene.primitives.some((p) => p.type === 'text' && p.nodeId === id)) return;
     typeNextRef.current = null;
-    startTextEditing(id);
+    startTextEditing(id, true);
   }, [doc, startTextEditing]);
 
   const commitTextEditing = useCallback(async (close = true): Promise<boolean> => {
@@ -3530,6 +3598,7 @@ export function App() {
       const reply = await api.relabel(nodeId, labelDraft);
       applied(reply as { ok: boolean; reason?: string; doc?: Doc });
       if (!reply.ok) return false;
+      textEditRef.current.saves++;
     }
     if (close) {
       setTextEditingId(null);
@@ -3555,6 +3624,23 @@ export function App() {
     setTextEditingOriginal(null);
     if (nodeId != null && original != null) {
       setLabelDraft(original);
+      const { from, saves, placed } = textEditRef.current;
+      // Typing saves as it goes. Canceling takes those saves back, and with
+      // them a label that was only just put down, as if it never happened.
+      if (doc && doc.undoSteps === from + saves) {
+        let next: Doc | null = null;
+        for (let left = saves + (placed ? 1 : 0); left > 0; left--) next = ((await api.undo()) as Doc | null) ?? next;
+        if (next) setDoc(next);
+        if (placed) setSelectedIds([]);
+        showStatus(placed ? 'Text canceled' : 'Text edit canceled');
+        return;
+      }
+      if (placed) {
+        applied((await api.batch('delete', [nodeId])) as { ok: boolean; reason?: string; doc?: Doc });
+        setSelectedIds([]);
+        showStatus('Text canceled');
+        return;
+      }
       const saved = doc?.scene.primitives.find(
         (candidate) => candidate.type === 'text' && candidate.nodeId === nodeId,
       )?.text ?? '';
@@ -3565,7 +3651,7 @@ export function App() {
       }
     }
     showStatus('Text edit canceled');
-  }, [applied, doc?.scene.primitives, showStatus, textEditingId, textEditingOriginal]);
+  }, [applied, doc, showStatus, textEditingId, textEditingOriginal]);
 
   const applyTextStyle = useCallback(async (patch: Partial<typeof textStyleDraft>) => {
     const nodeId = textEditingId ?? (selection?.cls === 'RVLabel' ? selection.nodeId : null);
@@ -3614,7 +3700,7 @@ export function App() {
     if (reply.cancelled) return;
     if (reply.ok) {
       showStatus(
-        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements, plus the schedule`,
+        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${dxfIncludeSchedule ? ', plus the schedule' : ''}`,
         4200,
       );
     } else if (reply.reason) notify(reply.reason);
@@ -3716,10 +3802,7 @@ export function App() {
 
   const selectAll = useCallback(() => {
     const focused = document.activeElement as HTMLElement | null;
-    if (
-      focused &&
-      (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA' || focused.isContentEditable)
-    ) {
+    if (isTypingTarget(focused)) {
       (focused as HTMLInputElement).select?.();
       return;
     }
@@ -4033,6 +4116,12 @@ export function App() {
     [selectedIds, applied],
   );
 
+  /** The Nudge buttons move the way their arrow points on screen, like the arrow keys. */
+  const nudgeOnScreen = (x: number, y: number) => {
+    const by = nudgeForView({ x: x * nudgeStep, y: y * nudgeStep }, viewRotation);
+    void moveSelection(by.x, -by.y || 0);
+  };
+
   const deleteSelection = useCallback(async () => {
     if (!selectedIds.length) return;
     if (bulkDeleteWarning > 0 && selectedIds.length >= bulkDeleteWarning) {
@@ -4076,6 +4165,18 @@ export function App() {
     setPlanClipboard({ count, sourceName });
     showStatus(`Copied ${count} item${count === 1 ? '' : 's'} from ${sourceName}`);
   }, [doc?.name, notify, selectedIds, showStatus]);
+
+  const cutPlanSelection = useCallback(async () => {
+    if (!selectedIds.length || !doc?.editable) return;
+    const reply = await api.copyPlanObjects(selectedIds);
+    // Never delete what did not reach the clipboard.
+    if (!reply.ok) {
+      if (reply.reason) notify(reply.reason);
+      return;
+    }
+    setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? doc.name });
+    await deleteSelection();
+  }, [deleteSelection, doc?.editable, doc?.name, notify, selectedIds]);
 
   const pastePlanSelection = useCallback(async () => {
     if (!doc?.editable) return;
@@ -5173,7 +5274,7 @@ export function App() {
       }
       setColorDraft(hex);
       applied(
-        (await api.batch('recolor', selectedIds, color)) as {
+        (await api.batch('recolor', selectedIds, color, 0, { joinSteps: true })) as {
           ok: boolean;
           reason?: string;
           doc?: Doc;
@@ -5188,9 +5289,9 @@ export function App() {
     if (next) {
       // Keep the selection: ids survive undo and redo, so the thing just moved
       // stays selected (as in Figma or Vectorworks) and can be nudged again.
-      // Ids the plan no longer has are dropped by the effect below.
+      // Ids the plan no longer has are dropped by the effect below, and the
+      // panel stays up while its details reload, so nothing jumps.
       setDoc(next);
-      setSelection(null);
     }
   }, []);
 
@@ -5236,9 +5337,9 @@ export function App() {
     if (next) {
       // Keep the selection: ids survive undo and redo, so the thing just moved
       // stays selected (as in Figma or Vectorworks) and can be nudged again.
-      // Ids the plan no longer has are dropped by the effect below.
+      // Ids the plan no longer has are dropped by the effect below, and the
+      // panel stays up while its details reload, so nothing jumps.
       setDoc(next);
-      setSelection(null);
     }
   }, []);
 
@@ -5320,8 +5421,8 @@ export function App() {
 
   /** True while Transform scrub labels are dragging — don't clobber drafts from selectionInfo. */
   const transformScrubbingRef = useRef(false);
-  /** True while a Properties text/number field is focused — keep mid-edit drafts. */
-  const propertiesEditingRef = useRef(false);
+  /** The item the Properties fields hold right now, and the units they are written in. */
+  const draftsForRef = useRef<{ id: number | null; units: string }>({ id: null, units: '' });
 
   useEffect(() => {
     if (selectedId == null) {
@@ -5335,44 +5436,38 @@ export function App() {
       .then((info) => {
         if (!live || wanted !== selectedId) return;
         setSelection(info as Selection | null);
-        // While scrubbing Transform fields or typing in Properties, keep live drafts.
-        // selection still updates so the canvas can reflect commits.
-        if (transformScrubbingRef.current || propertiesEditingRef.current) return;
+        // The fields always follow the selected item. The two exceptions are a
+        // label being dragged, and the one field someone is part way through
+        // typing in for this same item. Holding every field back whenever
+        // anything in the panel had focus left them showing an earlier item for
+        // good: a focused button that goes away never reports losing focus.
+        if (transformScrubbingRef.current) return;
+        const same = draftsForRef.current.id === wanted && draftsForRef.current.units === unitSystem;
+        const field = document.activeElement as HTMLElement | null;
+        const typingIn = same && fieldHasUncommittedTyping(field) ? (field?.dataset.draft ?? null) : null;
+        draftsForRef.current = { id: wanted, units: unitSystem };
+        const keep = <T,>(name: string, next: T) => (current: T): T => (typingIn === name ? current : next);
         // Typography changes refresh the document while the inline editor may
         // still hold uncommitted wording. Never replace that live draft with
         // the last saved text just because Bold/Size/Color was clicked.
-        if (textEditingId !== wanted) setLabelDraft(info?.text ?? info?.name ?? '');
-        setSizeDraft(
-          info
-            ? {
-                width: formatLength(info.widthUnits, unitSystem),
-                height: formatLength(info.heightUnits, unitSystem),
-              }
-            : { width: '', height: '' },
-        );
-        setPositionDraft(
-          info
-            ? {
-                x: formatLength(info.x, unitSystem),
-                y: formatLength(info.y, unitSystem),
-              }
-            : { x: '', y: '' },
-        );
+        if (textEditingId !== wanted) setLabelDraft(keep('label', info?.text ?? info?.name ?? ''));
+        setSizeDraft((current) => ({
+          width: typingIn === 'width' ? current.width : info ? formatLength(info.widthUnits, unitSystem) : '',
+          height: typingIn === 'height' ? current.height : info ? formatLength(info.heightUnits, unitSystem) : '',
+        }));
+        setPositionDraft((current) => ({
+          x: typingIn === 'x' ? current.x : info ? formatLength(info.x, unitSystem) : '',
+          y: typingIn === 'y' ? current.y : info ? formatLength(info.y, unitSystem) : '',
+        }));
         setAngleAbsoluteDraft(
-          info?.angleDegrees != null && Number.isFinite(info.angleDegrees)
-            ? String(info.angleDegrees)
-            : '',
+          keep(
+            'angle',
+            info?.angleDegrees != null && Number.isFinite(info.angleDegrees) ? String(info.angleDegrees) : '',
+          ),
         );
         if (info && /shape/i.test(info.cls) && info.name) {
           void api.selectionElevation(info.nodeId).then((elev) => {
-            if (
-              !live ||
-              wanted !== selectedId ||
-              transformScrubbingRef.current ||
-              propertiesEditingRef.current
-            ) {
-              return;
-            }
+            if (!live || wanted !== selectedId || transformScrubbingRef.current) return;
             if (!elev) {
               setElevationKey(null);
               setElevationDraft('');
@@ -5380,9 +5475,12 @@ export function App() {
             }
             setElevationKey(elev.key);
             setElevationDraft(
-              elev.elevation != null && Number.isFinite(elev.elevation) && elev.elevation > 0
-                ? formatLength(elev.elevation, unitSystem)
-                : '',
+              keep(
+                'elevation',
+                elev.elevation != null && Number.isFinite(elev.elevation) && elev.elevation > 0
+                  ? formatLength(elev.elevation, unitSystem)
+                  : '',
+              ),
             );
           });
         } else {
@@ -5397,8 +5495,8 @@ export function App() {
         }
         const dim = (info as Selection | null)?.dimension;
         if (dim) {
-          setDimLengthDraft(formatLength(dim.length, unitSystem));
-          setDimAngleDraft(String(Math.round(dim.angleDegrees * 10) / 10));
+          setDimLengthDraft(keep('dim-length', formatLength(dim.length, unitSystem)));
+          setDimAngleDraft(keep('dim-angle', String(Math.round(dim.angleDegrees * 10) / 10)));
           setDimScaleDraft('');
         } else {
           setDimLengthDraft('');
@@ -5410,7 +5508,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [selectedId, doc, unitSystem, textEditingId]);
+  }, [selectedId, doc, unitSystem, textEditingId, draftsAsked]);
 
   // Banquet stamps deliberately select the linked table-and-chairs set. That
   // is a multi-selection, so `selectedId` is null even though there is exactly
@@ -5434,7 +5532,9 @@ export function App() {
         }
         let best: number | undefined;
         for (const [n, hits] of tally) if (best == null || hits > tally.get(best)!) best = n;
-        if (best != null && !propertiesEditingRef.current) setTableSeatsDraft(String(best));
+        const typingSeats = fieldHasUncommittedTyping(document.activeElement) &&
+          (document.activeElement as HTMLElement | null)?.dataset.draft === 'table-seats';
+        if (best != null && !typingSeats) setTableSeatsDraft(String(best));
       })
       .catch(() => undefined);
     return () => {
@@ -5518,15 +5618,18 @@ export function App() {
     const parsed = draft.trim() ? parseLength(draft, unitSystem) : null;
     if (draft.trim() && !(parsed != null && parsed >= 0)) {
       notify('Enter a valid height');
+      refreshDrafts();
       return;
     }
     const reply = await api.setElevation(elevationKey, parsed);
-    if (!reply.ok) notify(reply.reason ?? 'Could not set height');
-    else {
+    if (!reply.ok) {
+      notify(reply.reason ?? 'Could not set height');
+      refreshDrafts();
+    } else {
       if (reply.doc) setDoc(reply.doc as Doc);
       showStatus(reply.note ?? 'Height saved', 3000);
     }
-  }, [elevationKey, doc?.editable, unitSystem, notify, showStatus]);
+  }, [elevationKey, doc?.editable, unitSystem, notify, refreshDrafts, showStatus]);
 
   /**
    * Commit a size from a drag on the canvas transform handles.
@@ -5566,6 +5669,7 @@ export function App() {
     let height = parseLength(draft.height, unitSystem);
     if (width == null || height == null || width <= 0 || height <= 0) {
       notify(unitSystem === 'metric' ? 'Enter a positive width and height (for example 1.2m).' : 'Enter a positive width and height (for example 4\' or 4\' 6").');
+      refreshDrafts();
       return;
     }
     if (sizeAspectLocked && selection.widthUnits > 0 && selection.heightUnits > 0) {
@@ -5581,9 +5685,12 @@ export function App() {
         else width = height * ratio;
       }
     }
-    if (Math.abs(width - selection.widthUnits) < 1 && Math.abs(height - selection.heightUnits) < 1) return;
+    if (Math.abs(width - selection.widthUnits) < 1 && Math.abs(height - selection.heightUnits) < 1) {
+      refreshDrafts();
+      return;
+    }
     applied((await api.resize(selection.nodeId, width, height)) as { ok: boolean; reason?: string; doc?: Doc });
-  }, [selection, selectedId, doc?.editable, sizeAspectLocked, unitSystem, notify, applied]);
+  }, [selection, selectedId, doc?.editable, sizeAspectLocked, unitSystem, notify, applied, refreshDrafts]);
 
   const commitSelectionPosition = useCallback(async () => {
     if (!selection || selectedId == null || selection.nodeId !== selectedId || !doc?.editable) return;
@@ -5592,16 +5699,20 @@ export function App() {
     const y = parseLength(draft.y, unitSystem);
     if (x == null || y == null) {
       notify(unitSystem === 'metric' ? 'Enter X and Y as lengths (for example 3.6m).' : 'Enter X and Y as lengths (for example 12\' 6").');
+      refreshDrafts();
       return;
     }
-    if (Math.abs(x - selection.x) < 0.5 && Math.abs(y - selection.y) < 0.5) return;
+    if (Math.abs(x - selection.x) < 0.5 && Math.abs(y - selection.y) < 0.5) {
+      refreshDrafts();
+      return;
+    }
     // Absolute placement rather than a delta computed here. `selection` is a
     // cached snapshot, so subtracting from it puts the object in the wrong
     // place whenever it moved between the read and the commit — a scrub, a
     // nudge, or a partner in a linked stack. The main process owns the live
     // bounds and does the arithmetic there, in one undoable step.
     applied((await api.moveTo(selection.nodeId, x, y)) as { ok: boolean; reason?: string; doc?: Doc });
-  }, [selection, selectedId, doc?.editable, unitSystem, notify, applied]);
+  }, [selection, selectedId, doc?.editable, unitSystem, notify, applied, refreshDrafts]);
 
   const commitSelectionAngle = useCallback(async () => {
     if (!selection || selectedId == null || selection.nodeId !== selectedId || !doc?.editable) return;
@@ -5612,14 +5723,18 @@ export function App() {
     const target = Number(angleAbsoluteDraftRef.current);
     if (!Number.isFinite(target) || Math.abs(target) > 3600) {
       notify('Enter a rotation between −3600° and 3600°');
+      refreshDrafts();
       return;
     }
     let delta = target - selection.angleDegrees;
     while (delta > 180) delta -= 360;
     while (delta < -180) delta += 360;
-    if (Math.abs(delta) < 0.05) return;
+    if (Math.abs(delta) < 0.05) {
+      refreshDrafts();
+      return;
+    }
     applied((await api.batch('rotate', [selection.nodeId], delta)) as { ok: boolean; reason?: string; doc?: Doc });
-  }, [selection, selectedId, doc?.editable, notify, applied]);
+  }, [selection, selectedId, doc?.editable, notify, applied, refreshDrafts]);
 
   const moveSelectionPoint = useCallback(
     async (pathNodeId: number, pointIndex: number, x: number, y: number): Promise<boolean> => {
@@ -5692,6 +5807,8 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A list, menu or panel that used this key keeps it.
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         if (shortcutsOpen) {
           e.preventDefault();
@@ -5752,24 +5869,30 @@ export function App() {
         // continues below after the INPUT check — one layer per press.
       }
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      ) {
+      const undoKey = (e.metaKey || e.ctrlKey) && !e.altKey && /^[zy]$/i.test(e.key);
+      const wantsRedo = e.shiftKey || e.key.toLowerCase() === 'y';
+      const modal = openModal();
+      if (target && isTypingTarget(target)) {
         // Cmd+Z in a field whose value is already committed undoes the plan
         // (see field-undo.ts). Mid-typing, the field keeps its own text undo.
         if (
-          (e.metaKey || e.ctrlKey) &&
-          e.key.toLowerCase() === 'z' &&
-          view === 'plan' &&
+          undoKey &&
+          (view === 'plan' || view === 'gear') &&
           textEditingId == null &&
           !fieldHasUncommittedTyping(target) &&
-          !document.querySelector('[role="dialog"][aria-modal="true"]')
+          !modal
         ) {
           e.preventDefault();
           target.blur();
-          void (e.shiftKey ? redo() : undo());
+          runCommandRef.current(wantsRedo ? 'edit.redo' : 'edit.undo');
         }
+        return;
+      }
+      if (controlUsesKey(target, e.key)) return;
+      if (modal) {
+        // An open dialog has the keyboard: nothing here may reach the plan
+        // behind it. Select all would also paint the whole window blue.
+        if ((e.metaKey || e.ctrlKey) && /^[agdxyz]$/i.test(e.key)) e.preventDefault();
         return;
       }
       if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
@@ -5799,11 +5922,31 @@ export function App() {
         return;
       }
       // Editing shortcuts apply only to the visible Plan workspace. This avoids
-      // changing a document hidden behind Gear or Inventory.
-      if (view !== 'plan') return;
-      if (mod && e.key.toLowerCase() === 'z') {
+      // changing a document hidden behind Gear or Inventory. A gear list has
+      // its own undo.
+      if (undoKey && view === 'gear') {
         e.preventDefault();
-        void (e.shiftKey ? redo() : undo());
+        runCommandRef.current(wantsRedo ? 'edit.redo' : 'edit.undo');
+        return;
+      }
+      if (view !== 'plan') return;
+      // Ask AI open beside the plan: what is typed there is meant for it, even
+      // before an AI app is connected and there is a box to type in.
+      if (target?.closest('.ask-ai') && !mod) return;
+      // Presenting shows the plan to someone: no key may change it.
+      if (chrome === 'present' && changesPlan(e)) {
+        e.preventDefault();
+        if (e.key === 'Delete' || e.key === 'Backspace') showStatus('Presenting. Press Esc to go back and edit.', 2500);
+        return;
+      }
+      if (undoKey) {
+        e.preventDefault();
+        void (wantsRedo ? redo() : undo());
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'x' && doc?.editable && selectedIds.length) {
+        e.preventDefault();
+        void cutPlanSelection();
         return;
       }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'd' && doc?.editable && selectedIds.length) {
@@ -5942,6 +6085,11 @@ export function App() {
           cancelPlacement();
           return;
         }
+        if (textEditingId != null) {
+          e.preventDefault();
+          void commitTextEditingRef.current(true);
+          return;
+        }
         // (1) Cancel in-progress gesture or put the tool down to Select.
         const currentTool = toolRef.current.tool;
         const partialGesture =
@@ -5958,6 +6106,7 @@ export function App() {
           e.preventDefault();
           if (workspace.overlays.includes('wall-edit') && workspace.overlays.length === 1) {
             setWallPickIndex(null);
+            showStatus('Wall edit off', 1500);
           }
           if (workspace.mode === 'room-layout') setWallPickIndex(null);
           dispatchWorkspace({ type: 'escape' });
@@ -6210,21 +6359,22 @@ export function App() {
     viewRotation,
     announceTurn,
     textEditingId,
+    chrome,
+    cutPlanSelection,
   ]);
 
   useEffect(() => {
-    const isTextTarget = (target: EventTarget | null): boolean => {
-      const element = target as HTMLElement | null;
-      return !!element &&
-        (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable);
-    };
+    // Text picked out in a dialog or a field, and anything typed into, copies as text.
+    const elsewhere = (target: EventTarget | null): boolean =>
+      isTypingTarget(target as HTMLElement | null) || isTypingTarget(document.activeElement as HTMLElement | null) || !!openModal() ||
+      !!(target as HTMLElement | null)?.closest?.('.ask-ai');
     const onCopy = (event: ClipboardEvent) => {
-      if (view !== 'plan' || !selectedIds.length || isTextTarget(event.target)) return;
+      if (view !== 'plan' || !selectedIds.length || elsewhere(event.target)) return;
       event.preventDefault();
       void copyPlanSelection();
     };
     const onPaste = (event: ClipboardEvent) => {
-      if (view !== 'plan' || !doc?.editable || isTextTarget(event.target)) return;
+      if (view !== 'plan' || chrome === 'present' || !doc?.editable || elsewhere(event.target)) return;
       // Do not gate on renderer planClipboard — after a tab switch the main
       // clipboard is already valid while status IPC may still be in flight.
       event.preventDefault();
@@ -6236,7 +6386,7 @@ export function App() {
       document.removeEventListener('copy', onCopy);
       document.removeEventListener('paste', onPaste);
     };
-  }, [copyPlanSelection, doc?.editable, pastePlanSelection, selectedIds.length, view]);
+  }, [chrome, copyPlanSelection, doc?.editable, pastePlanSelection, selectedIds.length, view]);
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -8237,13 +8387,18 @@ export function App() {
   /** One plan needs no tab row: its name is in the bar already. */
   const tabsShown = view === 'plan' && !!doc && planTabs.length > 1 && chrome !== 'present';
   const cableDockShown = cableMode && planDock && chrome === 'normal' && !seatFullBleed;
+  /** The Draw panel sits where Settings puts it: left like the others, right, or floating over the plan. */
+  const drawSide = toolDockOpen && !railOpen && !createDialogOpen ? toolDockSide : 'left';
+  const drawWidth = toolDockCompact ? SHELL_DRAW_COMPACT : SHELL_LEFT;
   const insets = useMemo(
     () =>
       shellInsets({
         dock: cableDockShown ? cableDockHeight : 0,
         tabs: tabsShown,
         clear: chrome === 'present' || (!planDock && !refineRoomOpen),
-        leftOpen: leftShown && chrome === 'normal',
+        leftOpen: leftShown && drawSide === 'left' && chrome === 'normal',
+        leftWidth: toolDockOpen && !railOpen && !createDialogOpen ? drawWidth : SHELL_LEFT,
+        besideRight: leftShown && drawSide === 'right' && chrome === 'normal' ? drawWidth : 0,
         // Whatever sits on the right now: the block, or a wider panel over it.
         rightWidth:
           chrome !== 'normal'
@@ -8252,7 +8407,7 @@ export function App() {
               ? 360
               : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
       }),
-    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
+    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, drawSide, drawWidth, toolDockOpen, railOpen, createDialogOpen, inspectorShown, rightWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
   );
   const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
   /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
@@ -8333,8 +8488,11 @@ export function App() {
       keepStep.current = false;
       return;
     }
-    if (picked) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
-    else if (!paneByHand.current) setWorkTab('step');
+    if (picked) {
+      if (openPropertiesOnSelect) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
+    } else if (!paneByHand.current) setWorkTab('step');
+    // Turning the setting on is not picking something.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [picked, pickedKey]);
   // The Properties tool asks for the panels by name.
   useEffect(() => {
@@ -8722,7 +8880,7 @@ export function App() {
           showStatus(
             levelLabels
               ? 'Labels turn with the plan when the view turns'
-              : 'Labels stay as drawn when the view turns',
+              : 'Labels stay level when the view turns',
             2500,
           );
           toggleLevelLabels();
@@ -8911,10 +9069,16 @@ export function App() {
           setGuideSeen(true);
           return;
         case 'edit.undo':
-          void undo();
+          // The plan is out of sight on the other pages, so it is left alone there.
+          if (view === 'gear') void stepGear('undo');
+          else if (view === 'plan') void undo();
           return;
         case 'edit.redo':
-          void redo();
+          if (view === 'gear') void stepGear('redo');
+          else if (view === 'plan') void redo();
+          return;
+        case 'edit.cut':
+          void cutPlanSelection();
           return;
         case 'edit.select-all':
           selectAll();
@@ -9715,6 +9879,26 @@ export function App() {
   useEffect(() => {
     return api.onMenu((command, arg) => {
       const mapped = MENU_TO_COMMAND[command];
+      if (mapped?.startsWith('edit.')) {
+        // The Edit menu follows the same rules as the keys: a field keeps its
+        // own text editing, a dialog has the keyboard, and only the page in
+        // view changes.
+        const field = document.activeElement as HTMLElement | null;
+        if (isTypingTarget(field)) {
+          if (mapped === 'edit.cut' || mapped === 'edit.delete') return;
+          if ((mapped === 'edit.undo' || mapped === 'edit.redo') && fieldHasUncommittedTyping(field)) {
+            document.execCommand(mapped === 'edit.undo' ? 'undo' : 'redo');
+            return;
+          }
+        }
+        const steps = mapped === 'edit.undo' || mapped === 'edit.redo';
+        if (openModal() && !(mapped === 'edit.select-all' && isTypingTarget(field))) return;
+        if (view !== 'plan' && !(view === 'gear' && steps) && !(mapped === 'edit.select-all' && isTypingTarget(field))) return;
+        if (chrome === 'present') {
+          showStatus('Presenting. Press Esc to go back and edit.', 2500);
+          return;
+        }
+      }
       if (mapped) {
         runCommand(mapped);
         return;
@@ -9722,7 +9906,7 @@ export function App() {
       if (command === 'menu:open-path' && arg) void openAnyPath(arg);
       else if (command === 'menu:insert-leaf' && arg) armInsertLeaf(arg);
     });
-  }, [runCommand, openAnyPath, armInsertLeaf]);
+  }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus]);
 
   return (
     <div
@@ -10655,10 +10839,11 @@ export function App() {
                   <IconRotateRight />
                 </button>
                 {selectedIds.length === 1 && selection && canTransformSelection && selection.angleDegrees != null && (
-                  <div className="object-tools-angle" data-tooltip="Type an angle and press Enter, or drag the ° sign">
+                  <div className="object-tools-angle" {...draftEscape} data-tooltip="Type an angle and press Enter, or drag the ° sign">
                     <input
                       className="num"
                       value={angleAbsoluteDraft}
+                      data-draft="angle"
                       onChange={(event) => setAngleAbsoluteDraft(event.target.value)}
                       disabled={!doc?.editable}
                       onBlur={() => void commitSelectionAngle()}
@@ -10938,7 +11123,7 @@ export function App() {
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
           refineRoomOpen ? ' is-refine-open' : ''
         }${planDock ? ' is-plan-dock' : ''}${planDock && !dockOpen ? ' is-dock-closed' : ''}${
-          planDock && leftShown ? ' is-left-open' : ''
+          planDock && leftShown ? ` is-left-open${drawSide !== 'left' ? ' is-draw-apart' : ''}` : ''
         }${planDock && inspectorShown ? ' is-right-open' : ''}${stackColumns ? ' is-columns-stacked' : ''}`}
         style={
           planDock
@@ -12189,6 +12374,7 @@ export function App() {
                 onActiveIndex={setGearIndex}
                 query={gearQuery}
                 onApplied={(next) => setGear(next as typeof gear)}
+                undone={gearUndone}
                 onError={notify}
                 onStatus={showStatus}
                 canPlace={!!doc?.editable}
@@ -12567,6 +12753,7 @@ export function App() {
               sightlineMarkers={sightlineMarkers}
               fitToken={fitToken}
               spot={viewSpot}
+              onSpot={(at) => saveSpot(doc.path, at)}
               zoomRequest={zoomRequest}
               focusRequest={focusRequest}
               viewRotation={viewRotation}
@@ -13487,6 +13674,7 @@ export function App() {
             !tool.tool.closing &&
             tool.tool.points.length === 2 && (
               <ArcEntry
+                onCancel={() => dispatchTool({ type: 'escape' })}
                 key={`${tool.epoch}:${tool.tool.points[0]!.x},${tool.tool.points[0]!.y}:${tool.tool.points[1]!.x},${tool.tool.points[1]!.y}`}
                 start={tool.tool.points[0]!}
                 end={tool.tool.points[1]!}
@@ -13800,6 +13988,7 @@ export function App() {
         {toolDockOpen && doc && (
               <PlanToolDock
                 docked
+                offsetRight={SHELL_EDGE + (inspectorShown ? rightWidth + SHELL_GAP : 0)}
                 compact={toolDockCompact}
                 groupLabels={['Navigate', 'Draw', 'Systems', 'Measure']}
                 foreground={colorDraft}
@@ -14189,14 +14378,7 @@ export function App() {
                 <>
               <div
                 className={`section selected-item-section${selectedIds.length ? ' has-selection' : ''}`}
-                onFocusCapture={() => {
-                  propertiesEditingRef.current = true;
-                }}
-                onBlurCapture={(event) => {
-                  const next = event.relatedTarget;
-                  if (next instanceof Node && event.currentTarget.contains(next)) return;
-                  propertiesEditingRef.current = false;
-                }}
+                {...draftEscape}
               >
                 <InspectorSection
                   title={
@@ -14351,6 +14533,7 @@ export function App() {
                           min={0}
                           max={24}
                           value={tableSeatsDraft}
+                          data-draft="table-seats"
                           disabled={!doc.editable}
                           onChange={(e) => setTableSeatsDraft(e.target.value)}
                           onKeyDown={(e) => {
@@ -14922,13 +15105,13 @@ export function App() {
                       <span className="tool-label">Nudge</span>
                       <div className="layer-nudge-control" aria-label="Move selected group">
                         <span />
-                        <button type="button" onClick={() => void moveSelection(0, -nudgeStep)} disabled={!doc.editable} aria-label="Move up">↑</button>
+                        <button type="button" onClick={() => nudgeOnScreen(0, -1)} disabled={!doc.editable} aria-label="Move up">↑</button>
                         <span />
-                        <button type="button" onClick={() => void moveSelection(-nudgeStep, 0)} disabled={!doc.editable} aria-label="Move left">←</button>
+                        <button type="button" onClick={() => nudgeOnScreen(-1, 0)} disabled={!doc.editable} aria-label="Move left">←</button>
                         <strong>{formatLength(nudgeStep, unitSystem)}</strong>
-                        <button type="button" onClick={() => void moveSelection(nudgeStep, 0)} disabled={!doc.editable} aria-label="Move right">→</button>
+                        <button type="button" onClick={() => nudgeOnScreen(1, 0)} disabled={!doc.editable} aria-label="Move right">→</button>
                         <span />
-                        <button type="button" onClick={() => void moveSelection(0, nudgeStep)} disabled={!doc.editable} aria-label="Move down">↓</button>
+                        <button type="button" onClick={() => nudgeOnScreen(0, 1)} disabled={!doc.editable} aria-label="Move down">↓</button>
                         <span />
                       </div>
                       <p className="hint">Arrow keys nudge · Shift fine · Alt 1′</p>
@@ -15204,6 +15387,7 @@ export function App() {
                             <label htmlFor="dim-length">Length</label>
                             <input
                               id="dim-length"
+                              data-draft="dim-length"
                               value={dimLengthDraft}
                               disabled={!doc.editable}
                               onChange={(e) => setDimLengthDraft(e.target.value)}
@@ -15213,6 +15397,7 @@ export function App() {
                             <label htmlFor="dim-angle">Angle °</label>
                             <input
                               id="dim-angle"
+                              data-draft="dim-angle"
                               value={dimAngleDraft}
                               disabled={!doc.editable}
                               onChange={(e) => setDimAngleDraft(e.target.value)}
@@ -15286,6 +15471,7 @@ export function App() {
                         {selection.cls === 'RVLabel' ? (
                           <textarea
                             id="label-text"
+                            data-draft="label"
                             rows={3}
                             value={labelDraft}
                             onChange={(e) => setLabelDraft(e.target.value)}
@@ -15317,6 +15503,7 @@ export function App() {
                         ) : (
                           <input
                             id="label-text"
+                            data-draft="label"
                             type="text"
                             value={labelDraft}
                             onChange={(e) => setLabelDraft(e.target.value)}
@@ -15571,6 +15758,7 @@ export function App() {
                             <div className="size-row">
                               <input
                                 id="pos-x"
+                                data-draft="x"
                                 className="num"
                                 value={positionDraft.x}
                                 onChange={(event) =>
@@ -15587,6 +15775,7 @@ export function App() {
                               <input
                                 className="num"
                                 value={positionDraft.y}
+                                data-draft="y"
                                 onChange={(event) =>
                                   setPositionDraft((current) => ({ ...current, y: event.target.value }))
                                 }
@@ -15665,6 +15854,7 @@ export function App() {
                             <div className="size-row">
                               <input
                                 id="size-w"
+                                data-draft="width"
                                 className="num"
                                 value={sizeDraft.width}
                                 onChange={(event) =>
@@ -15681,6 +15871,7 @@ export function App() {
                               <input
                                 className="num"
                                 value={sizeDraft.height}
+                                data-draft="height"
                                 onChange={(event) =>
                                   setSizeDraft((current) => ({ ...current, height: event.target.value }))
                                 }
@@ -15724,6 +15915,7 @@ export function App() {
                             <div className="size-row">
                               <input
                                 id="elev-height"
+                                data-draft="elevation"
                                 className="num"
                                 value={elevationDraft}
                                 onChange={(event) => setElevationDraft(event.target.value)}

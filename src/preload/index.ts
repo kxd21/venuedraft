@@ -42,6 +42,8 @@ export interface OverlapHit {
 }
 
 export interface PlaceMoveOverlapOptions {
+  /** Recolor only: a drag through a color picker counts as one undo step. */
+  joinSteps?: boolean;
   allowOverlap?: boolean;
   nudge?: boolean;
   /**
@@ -1353,6 +1355,8 @@ const api = {
     gear?: GearState;
     restoredId?: string;
   }> => ipcRenderer.invoke('gear:restore-last'),
+  gearUndo: (): Promise<{ ok: boolean; reason?: string; gear?: GearState }> => ipcRenderer.invoke('gear:undo'),
+  gearRedo: (): Promise<{ ok: boolean; reason?: string; gear?: GearState }> => ipcRenderer.invoke('gear:redo'),
   gearAdd: (
     listIndex: number,
     departmentId: string,
@@ -1392,6 +1396,8 @@ const api = {
       'menu:save-as',
       'menu:print',
       'menu:undo',
+      'menu:cut',
+      'menu:delete',
       'menu:redo',
       'menu:insert',
       'menu:insert-leaf',

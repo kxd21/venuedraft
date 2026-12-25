@@ -2050,6 +2050,10 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             }
             case 'restore':
               return show((await ctx.invoke('gear:restore-last')) as never);
+            case 'undo':
+              return show((await ctx.invoke('gear:undo')) as never);
+            case 'redo':
+              return show((await ctx.invoke('gear:redo')) as never);
             case 'link': {
               const reply = (await ctx.invoke('show:link-current', listIndex)) as { ok?: boolean; reason?: string } | null;
               return reply?.ok === false ? { ok: false, reason: reply.reason ?? 'refused' } : { ok: true, result: { ok: true, linked: true } };

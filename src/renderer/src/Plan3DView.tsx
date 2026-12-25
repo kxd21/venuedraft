@@ -47,6 +47,7 @@ import { IconFit, IconMinus, IconPlus, IconRotateViewLeft } from './icons.js';
 import { WALK_START, WalkView, type WalkState } from './walk-view.js';
 import { MAX_SAVED_VIEWS, newViewId, nextViewName, type SavedView } from '../../format/saved-views.js';
 import { seatControl } from './seat-control.js';
+import { isTypingTarget, openModal } from './shortcut-target.js';
 import { attachPlanEdit, toggleKey, type Hanger, type PlanEdit } from './plan3d-edit.js';
 import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { snapPlanPoint } from './snap.js';
@@ -1394,6 +1395,12 @@ export function Plan3DView(props: Props) {
   };
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // The 3D view has keys of its own (measure, distances, help). Left on the
+  // button that opened it, the keyboard still drove the plan underneath.
+  useEffect(() => {
+    if (openModal() || isTypingTarget(document.activeElement as HTMLElement | null)) return;
+    canvasRef.current?.focus({ preventScroll: true });
+  }, [props.lookOnly]);
   const [wallMode, setWallMode] = useState<WallMode>('auto');
   const stateRef = useRef<{
     renderer: THREE.WebGLRenderer;

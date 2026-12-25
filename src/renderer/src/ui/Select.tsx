@@ -87,6 +87,10 @@ const reducedMotion = () =>
 
 let pickerSeq = 0;
 
+/** The keys of the open list. Listening from the start puts it ahead of any dialog's own keys. */
+let openList: ((event: KeyboardEvent) => void) | null = null;
+if (typeof window !== 'undefined') window.addEventListener('keydown', (event) => openList?.(event), true);
+
 export const Select = forwardRef<HTMLSelectElement, SelectProps>(function Select(
   { optionIcon, menuWidth, className, onMouseDown, onKeyDown, children, ...rest },
   forwarded,
@@ -324,8 +328,10 @@ function PickerList({
   const onKeyRef = useRef<(event: KeyboardEvent) => void>(() => {});
   useEffect(() => {
     const handler = (event: KeyboardEvent) => onKeyRef.current(event);
-    window.addEventListener('keydown', handler, true);
-    return () => window.removeEventListener('keydown', handler, true);
+    openList = handler;
+    return () => {
+      if (openList === handler) openList = null;
+    };
   }, []);
   useEffect(() => {
     const id = options[active] ? `${listId}-${active}` : '';
@@ -368,7 +374,9 @@ function PickerList({
 
   onKeyRef.current = (event: KeyboardEvent) => {
     if (event.isComposing) return;
-    event.stopPropagation();
+    // Nothing else may read this key: Escape used to close the list and the
+    // dialog around it in one press.
+    event.stopImmediatePropagation();
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();

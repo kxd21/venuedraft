@@ -18,6 +18,7 @@ interface Props {
   end: { x: number; y: number };
   units: UnitSystem;
   onPlace: (bulge: number) => void;
+  onCancel: () => void;
 }
 
 const METHODS: Array<[CurveEntry, string]> = [
@@ -36,7 +37,7 @@ function sideWords(start: Props['start'], end: Props['end']): { right: string; l
   return dy > 0 ? { right: 'right', left: 'left' } : { right: 'left', left: 'right' };
 }
 
-export default function ArcEntry({ start, end, units, onPlace }: Props) {
+export default function ArcEntry({ start, end, units, onPlace, onCancel }: Props) {
   const [method, setMethod] = useState<CurveEntry>('radius');
   const [text, setText] = useState('');
   const [side, setSide] = useState<1 | -1>(1);
@@ -63,6 +64,12 @@ export default function ArcEntry({ start, end, units, onPlace }: Props) {
       onSubmit={(event) => {
         event.preventDefault();
         place();
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onCancel();
       }}
     >
       <span className="arc-entry-chord">Chord {formatLength(chord, units)}</span>
