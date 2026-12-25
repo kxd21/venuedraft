@@ -241,6 +241,19 @@ async function main(): Promise<void> {
     check('nothing else gains a partner', withDimensionParts(doc, [door.id]).length === 1);
   }
 
+  console.log('\nHow a room dimension is drawn');
+  {
+    const s = await legacyPlan();
+    check('the room is dimensioned', dimensionTheRoom(s, 'imperial').ok);
+    s.refresh();
+    const drawn = s.scene.primitives.filter((p) => p.type === 'dimension');
+    // Two drawn by hand and one for each wall carry arrowheads; the two leads of each wall do not.
+    check('only the measuring lines carry arrowheads', drawn.filter((p) => !p.witness).length === 6 && drawn.filter((p) => p.witness).length === 8, drawn.map((p) => [p.pts, p.witness]));
+    const out = Math.max(...doors(s).map((d) => d.bounds.right));
+    const line = Math.max(...drawn.filter((p) => !p.witness && p.pts[0] === p.pts[2] && p.pts[0]! !== 36 * F).map((p) => p.pts[0]!));
+    check('the dimension stands clear of the doors', line > out, { line, out });
+  }
+
   console.log(`\n${passed}/${passed + failed} checks passed`);
   if (failed) process.exit(1);
 }

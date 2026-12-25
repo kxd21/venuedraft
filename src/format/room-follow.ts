@@ -160,6 +160,34 @@ function setNumber(doc: RVDocument, label: RVNode, by: Point, before: number, af
 // The dimensions "Dimension the room" draws
 // ---------------------------------------------------------------------------
 
+/** How far the doors of a wall stand out past it. */
+function doorReach(doc: RVDocument, wall: WallSegment): number {
+  const length = distance(wall.start, wall.end);
+  if (length < 1) return 0;
+  const u = { x: (wall.end.x - wall.start.x) / length, y: (wall.end.y - wall.start.y) / length };
+  const out = { x: u.y, y: -u.x };
+  let reach = 0;
+  for (const node of walk(doc)) {
+    if (node.cls !== 'RVShape' || !node.labels.some((name) => /\bdoors?\b/i.test(name))) continue;
+    const b = node.bounds;
+    const corners = [
+      { x: b.left, y: b.top },
+      { x: b.right, y: b.top },
+      { x: b.right, y: b.bottom },
+      { x: b.left, y: b.bottom },
+    ].map((p) => sub(p, wall.start));
+    const away = corners.map((p) => dot(p, out));
+    const near = Math.min(...away);
+    const far = Math.max(...away);
+    const along = dot({ x: (corners[0]!.x + corners[2]!.x) / 2, y: (corners[0]!.y + corners[2]!.y) / 2 }, u);
+    // In this wall: it touches the line and lies along it.
+    if (along < 0 || along > length || near > 6 * TOUCH || far <= 0 || far > 10 * UNITS_PER_FOOT) continue;
+    if (near < -10 * UNITS_PER_FOOT) continue;
+    reach = Math.max(reach, far);
+  }
+  return reach;
+}
+
 /** Room for the number between the line and the wall, whichever way the wall runs. */
 export function roomDimensionOffset(doc: RVDocument, wall: WallSegment, units: UnitSystem): number {
   const f = frame(wall.start, wall.end);
@@ -174,7 +202,7 @@ export function roomDimensionOffset(doc: RVDocument, wall: WallSegment, units: U
   const box = labelHalfBox(formatDistance(f.length, units), height);
   // The number is written level, so beside an upright wall it needs half its
   // width, and beside a level one only half its height.
-  const needs = box.halfWidth * Math.abs(f.n.x) + box.halfHeight * Math.abs(f.n.y) + 60;
+  const needs = box.halfWidth * Math.abs(f.n.x) + box.halfHeight * Math.abs(f.n.y) + 60 + doorReach(doc, wall);
   return Math.max(2 * UNITS_PER_FOOT, Math.ceil(needs / 10) * 10);
 }
 

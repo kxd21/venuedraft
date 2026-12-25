@@ -1750,7 +1750,7 @@ export function PlanCanvas({
             // here only: the file has no arrow of its own to change, so this
             // costs nothing on save.
             const n = p.pts.length;
-            if (n >= 4) {
+            if (n >= 4 && !p.witness) {
               const head = dimensionArrowPx(scale);
               drawArrowhead(ctx, tx(p.pts[0] + ox), ty(p.pts[1] + oy), tx(p.pts[2] + ox), ty(p.pts[3] + oy), head);
               drawArrowhead(
