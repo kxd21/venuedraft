@@ -80,6 +80,9 @@ const open = shellInsets({ clear: false, leftOpen: true, rightWidth: 340, dock: 
 const area = clearArea(1440, 900, open);
 assert.ok(area.x >= 300 && area.x + area.width <= 1440 - 340 && area.y + area.height <= 900 - 200);
 assert.equal(clearArea(300, 200, open).width, 300, 'too small to split: use the whole view');
+const small = clearArea(1028, 540, open);
+assert.ok(small.y === open.top && small.y + small.height <= 540 - open.bottom, 'the patch list on a small window leaves the plan under the bars');
+assert.equal(clearArea(1028, 480, open).y, open.top, 'too tight for the patch list: the top bars still keep their place');
 
 // The rulers frame that clear part: under the bars, beside the panels, never behind them.
 const rulers = rulerFrame(1440, 900, open);

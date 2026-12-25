@@ -748,6 +748,13 @@ export const COMMAND_CATALOG: CommandDef[] = [
    * distribute, flip, reorder and auto-dimension were all in that gap.
    */
   {
+    id: 'edit.cut',
+    title: 'Cut selection',
+    section: 'Edit',
+    shortcut: '⌘X',
+    when: (c) => c.hasDoc && c.editable && c.workspace === 'plan',
+  },
+  {
     id: 'edit.copy',
     title: 'Copy selection',
     section: 'Edit',
@@ -997,10 +1004,13 @@ export const EXTRA_SHORTCUTS: Array<{
   title: string;
   section: CommandDef['section'];
 }> = [
-  { keys: ['S'], title: 'Toggle snap', section: 'Tool' },
+  { keys: ['A'], title: 'Edit points of the selected item', section: 'Tool' },
   { keys: ['Arrow keys'], title: 'Nudge selection', section: 'Edit' },
-  { keys: ['⌘C'], title: 'Copy items between plan tabs', section: 'Edit' },
-  { keys: ['⌘V'], title: 'Paste copied plan items', section: 'Edit' },
+  { keys: ['⇧Arrow keys'], title: 'Nudge a little', section: 'Edit' },
+  { keys: ['Delete'], title: 'Delete selected items', section: 'Edit' },
+  { keys: ['⌘Y'], title: 'Redo', section: 'Edit' },
+  { keys: ['⌘I'], title: 'Browse the Insert list', section: 'Workspace' },
+  { keys: ['⌘,'], title: 'Settings', section: 'Workspace' },
 ];
 
 export function localizeShortcutHint(hint: string, platform: string): string {

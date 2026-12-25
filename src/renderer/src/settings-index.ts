@@ -102,7 +102,7 @@ export const SETTINGS_ENTRIES: SettingsEntry[] = [
   { id: 'wheel-invert', page: 'mouse', label: 'Invert zoom direction', hint: 'Scroll up zooms out. Pinch and Ctrl/⌘ + wheel still zoom.', terms: 'reverse natural scroll zoom' },
 
   // Plan → Snap and nudge / Selection and markers
-  { id: 'grid-snap', page: 'snap', label: 'Grid snap', hint: 'The step that drawing and dragging snap to. Off draws freely.', terms: 'snap grid step increment' },
+  { id: 'grid-snap', page: 'snap', label: 'Grid snap', hint: 'The step that drawing and dragging snap to. Off still lands on whole inches; hold Alt to draw freely.', terms: 'snap grid step increment' },
   { id: 'nudge', page: 'snap', label: 'Arrow-key nudge', hint: 'How far one arrow-key press moves the selection.', terms: 'arrow keys move nudge keyboard' },
   { id: 'fine-nudge', page: 'snap', label: 'Shift + arrow nudge', hint: 'How far Shift + arrow moves the selection, for fine positioning.', terms: 'fine small arrow shift nudge' },
   { id: 'bulk-delete', page: 'selection', label: 'Warn before bulk delete', hint: 'Ask before deleting this many items or more at once. 0 turns the warning off.', terms: 'delete warning confirm safety' },

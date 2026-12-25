@@ -778,6 +778,43 @@
   max-height: none;
 }
 
+/* With Draw on the right or floating, nothing is open on the left. */
+:is(.app, :root)[data-theme]:not(#vd) .body.is-draw-apart > .rail {
+  display: none;
+}
+
+/* The Draw panel goes where Settings puts it, in the size picked there. */
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .plan-tool-dock.is-tight {
+  width: 172px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .plan-tool-dock-group {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .plan-tool-dock-group > button {
+  display: grid;
+  grid-template-columns: 1fr;
+  padding: 4px;
+  place-items: center;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .dock-titlebar-sub,
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .plan-tool-colour-copy {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .plan-tool-dock.sits-floating {
+  z-index: 17;
+  bottom: auto;
+  height: min(560px, calc(100% - 24px));
+}
+
+.plan-tool-dock.sits-floating .plan-tool-dock-drag {
+  cursor: move;
+  touch-action: none;
+}
+
 :is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .inspector {
   position: absolute;
   z-index: 15;
@@ -1023,6 +1060,15 @@
   color: var(--rm-ink-3);
   font-size: 12px;
   pointer-events: none;
+}
+
+/* On a sheet of the other shade the line is written for the sheet, not the app. */
+.app[data-theme='light']:not(#vd):has(.is-dark-sheet) > .statusbar span:not(button span) {
+  color: #b4b4b4;
+}
+
+.app[data-theme='dark']:not(#vd):has(:is(.canvas-wrap, .elevation-canvas).is-paper) > .statusbar span:not(button span) {
+  color: #55575e;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .statusbar :is(button, [title]) {
@@ -1292,7 +1338,7 @@
 
 /* --in-* is how much the bars and panels cover on each side (App.tsx), so a
    message or a small bar always lands in the part of the plan you can see. */
-:is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud, .selection-repeat-hud, .table-quick-hud, .toast) {
+:is(.app, :root)[data-theme]:not(#vd) :is(.arming, .arc-entry, .room-outline-banner, .place-on-banner, .wall-edit-hud, .selection-repeat-hud, .table-quick-hud, .toast) {
   left: calc(50% + (var(--in-l, 0px) - var(--in-r, 0px)) / 2);
   max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 40px);
   border: 0;
@@ -1305,6 +1351,16 @@
 :is(.app, :root)[data-theme]:not(#vd) :is(.arming, .room-outline-banner, .place-on-banner, .wall-edit-hud) {
   /* 3D has no rulers but a bar of its own, which Plan3DView measures. */
   top: calc(max(var(--in-t, 0px) + var(--rm-ruler), max(var(--in-t, 0px), 12px) + var(--own-t, 0px)) + 8px);
+}
+
+/* Where to type a curve's size, under the message that asks for it. */
+:is(.app, :root)[data-theme]:not(#vd) .arc-entry {
+  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 60px);
+}
+
+/* A dialog holds the focus until something in it is picked: no ring round the whole of it. */
+:is(.app, :root)[data-theme]:not(#vd) [role='dialog'][tabindex='-1']:focus-visible {
+  outline: none;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
@@ -1608,6 +1664,27 @@
 
 .app [data-more~='right'] {
   --more-r: 32px;
+}
+
+/* A bar that is its own glass keeps that glass to the edge: masked, the sheet
+   behind showed through, a black smear on a dark sheet. Its buttons fade under
+   a glow of the same glass instead. */
+.app .rs-bar[data-more] {
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.app .rs-bar[data-more~='left']::before,
+.app .rs-bar[data-more~='right']::after {
+  content: '';
+  position: sticky;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  width: 0;
+  flex: none;
+  box-shadow: 0 0 10px 14px var(--rm-glass-solid);
+  pointer-events: none;
 }
 
 /* ----------------------------------------------------------- small windows */

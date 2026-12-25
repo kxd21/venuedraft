@@ -609,6 +609,11 @@ export function measureNode(node: RVNode): { width: number; height: number } {
  * A round table or a traced speaker outline has no meaningful own rectangle, so
  * this returns null and callers keep the axis-aligned box.
  */
+/** A rectangle drawn with the Rectangle tool: free geometry with corners of its own. */
+export function isDrawnRect(node: RVNode): boolean {
+  return node.cls === 'RVSegmentRect' && node.points.length === 4;
+}
+
 export function orientedExtent(
   node: RVNode,
 ): { width: number; height: number; angleRadians: number } | null {
@@ -974,7 +979,7 @@ export function turnDrawingRound(doc: RVDocument, node: RVNode): EditResult {
 export function resizeNode(doc: RVDocument, node: RVNode, scaleX: number, scaleY: number): EditResult {
   if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return { ok: false, reason: 'invalid scale' };
   if (scaleX <= 0.01 || scaleY <= 0.01 || scaleX > 100 || scaleY > 100) {
-    return { ok: false, reason: 'scale is out of range' };
+    return { ok: false, reason: 'that size is too big or too small: one change can make an item up to 100 times larger or smaller' };
   }
   if (scaleX === 1 && scaleY === 1) return { ok: true };
 
@@ -1010,7 +1015,15 @@ export function resizeNode(doc: RVDocument, node: RVNode, scaleX: number, scaleY
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
 
-  if (!transformGeometry(doc, node, (x, y) => [cx + (x - cx) * scaleX, cy + (y - cy) * scaleY])) {
+  // A turned rectangle grows along its own sides, or it would lean over.
+  const turn = isDrawnRect(node) ? (orientedExtent(node)?.angleRadians ?? 0) : 0;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  if (!transformGeometry(doc, node, (x, y) => {
+    const lx = ((x - cx) * cos + (y - cy) * sin) * scaleX;
+    const ly = ((y - cy) * cos - (x - cx) * sin) * scaleY;
+    return [cx + lx * cos - ly * sin, cy + lx * sin + ly * cos];
+  })) {
     return { ok: false, reason: 'this item has no geometry to resize' };
   }
   const after = localBounds(node)!;

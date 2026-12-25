@@ -172,6 +172,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'edit.delete': 'delete_objects',
   'edit.group': 'group_objects',
   'edit.ungroup': 'ungroup_objects',
+  'edit.cut': 'delete_objects',
   'edit.copy': 'copy_objects',
   'edit.paste': 'paste_objects',
   'edit.rotate-cw': 'rotate_objects',
@@ -214,6 +215,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
 export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
   'reached another way (a tool does this through another handler or the host)': [
     'command:list', // run_command list
+    'gear:export-pdf', // gear_list export-pdf (ctx.gearListPdf, no dialog)
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
     'plan:build-group', // build_from_pdf (the window opens and closes it, so the build is one undo step)
     'plan:space-warnings', // plan_check (the same list), check_space (with detail)

@@ -3836,6 +3836,20 @@ button.text-action.is-danger:hover:not(:disabled) {
   align-items: center;
 }
 
+/* W over W and D over D: the lock sits in the corner and takes no column. */
+.transform-labels:has(> .transform-lock) {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.transform-labels > .transform-lock {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+}
+
 .transform-lock {
   flex: 0 0 auto;
   min-width: 0;
@@ -16166,9 +16180,14 @@ a,
   font-size: 12px;
 }
 
-.app[data-theme='dark'] .canvas-inline-text-editor {
+/* The words are drawn in the sheet's colors, so the box follows the sheet, not the theme. */
+.app .canvas-wrap.is-dark-sheet .canvas-inline-text-editor {
   background: rgba(26, 26, 26, .96);
   box-shadow: 0 7px 22px rgba(0, 0, 0, .48);
+}
+
+.app .canvas-wrap.is-paper .canvas-inline-text-editor {
+  background: rgba(255, 255, 255, .96);
 }
 
 @media (max-width: 1180px) {
@@ -19740,7 +19759,7 @@ a,
 .plan-context-menu button:hover:not(:disabled) kbd,
 .plan-context-menu button:focus kbd,
 .plan-context-menu button.is-open kbd {
-  color: rgba(255, 255, 255, 0.85);
+  color: inherit;
 }
 
 .plan-context-chevron {

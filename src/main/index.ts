@@ -7,6 +7,7 @@
  * draw list it turns into.
  */
 
+import { dimensionLabels } from '../format/dimension-pairs.js';
 import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
@@ -161,6 +162,7 @@ import {
   nodeCentre,
   resizeNode,
   measureNode,
+  isDrawnRect,
   orientedExtent,
   setPoints,
   flipNode,
@@ -217,6 +219,7 @@ import { agentCallSteps, noteAgentCall } from './agent-calls.js';
 import { likelyGear, type BlockSize, type SheetGear } from '../gear/likely-blocks.js';
 import {
   decideOverlap,
+  hungOnTrusses,
   supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
@@ -262,7 +265,9 @@ import {
   updateGearItem,
   removeGearItem,
   restoreGearItem,
+  BLANK_GEAR_TITLE,
   createBlankGearList,
+  gearListHtml,
   cloneGearItem,
   type GearList,
   type GearTotals,
@@ -746,7 +751,9 @@ const requireGrantedDirectory = (path: unknown): string => {
 };
 
 async function enforceFileSize(path: string, maximum: number): Promise<void> {
-  const info = await stat(path);
+  const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new Error(`“${basename(path)}” was not found. It may have been moved, renamed or deleted.`) : error;
+  });
   if (!info.isFile()) throw new Error('the selected path is not a file');
   if (info.size > maximum) {
     throw new Error(`the selected file is too large (${Math.ceil(info.size / 1024 / 1024)} MB)`);
@@ -782,6 +789,8 @@ export interface OpenResult {
   editable: boolean;
   dirty: boolean;
   canUndo: boolean;
+  /** Undo steps held, so an editor that is canceled can take back exactly its own. */
+  undoSteps: number;
   canRedo: boolean;
   revision: number;
   recovered: boolean;
@@ -1065,12 +1074,9 @@ function persistRecentTimes(): void {
  * delivers an `open-file` event, handled separately below.
  */
 function pathFromArgv(argv: string[]): string | null {
-  for (const arg of argv.slice(1)) {
-    if (arg.startsWith('-')) continue;
-    if (!OPENABLE_EXTENSIONS.includes(extname(arg).toLowerCase())) continue;
-    if (existsSync(arg)) return arg;
-  }
-  return null;
+  const plans = argv.slice(1).filter((arg) => !arg.startsWith('-') && OPENABLE_EXTENSIONS.includes(extname(arg).toLowerCase()));
+  // A plan that is gone is still opened, so the window says it was not found.
+  return plans.find((arg) => existsSync(arg)) ?? plans[0] ?? null;
 }
 
 /**
@@ -1235,6 +1241,23 @@ function expandLinkedIds(ids: number[]): number[] {
  * set around the table that sit nearer to it than to any other table. Chairs
  * already in `ids` are left as they are.
  */
+/**
+ * The centre Properties shows and `edit:move-to` takes. A dimension line keeps
+ * no box in the file, so its middle comes from its two ends.
+ */
+function reportedCentre(node: RVNode): { x: number; y: number } {
+  const [a, b] = node.points;
+  if (node.cls === 'RVDimensionLine' && a && b) return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  return { x: (node.bounds.left + node.bounds.right) / 2, y: (node.bounds.top + node.bounds.bottom) / 2 };
+}
+
+/** The texts of the dimension lines among these ids: they go where the line goes. */
+function textsOfDimensions(s: Session, ids: number[]): number[] {
+  const picked = new Set(ids);
+  if (!ids.some((id) => s.index.byId.get(id)?.cls === 'RVDimensionLine')) return [];
+  return [...dimensionLabels(s.scene.primitives)].filter(([, line]) => picked.has(line)).map(([label]) => label);
+}
+
 function chairsOfTables(s: Session, ids: number[]): number[] {
   const picked = new Set(ids);
   const tables = [...s.index.byId.values()].filter((n) => isTableNode(n));
@@ -1276,6 +1299,23 @@ function chairsOfTables(s: Session, ids: number[]): number[] {
     }
   }
   return [...out];
+}
+
+/** What goes where these go without being picked: chairs round a table, lights hung on a truss. */
+function carriedWith(s: Session, ids: number[]): number[] {
+  const trusses = new Set(ids.filter((id) => {
+    const node = s.index.byId.get(id);
+    return !!node && /truss/i.test(shapeCatalogueName(node));
+  }));
+  const chairs = chairsOfTables(s, ids);
+  if (!trusses.size) return chairs;
+  const items = placedItems(s.loaded.document).flatMap((item) => {
+    const node = s.index.byId.get(item.nodeId);
+    const box = node ? worldAabb(node) : null;
+    return box ? [{ ...box, id: item.nodeId, name: item.name, elevation: item.elevation, top: item.top }] : [];
+  });
+  const picked = new Set(ids);
+  return [...chairs, ...hungOnTrusses(trusses, items).filter((id) => !picked.has(id))];
 }
 
 type EditRunResult = {
@@ -1636,7 +1676,7 @@ function copyPlanObjects(ids: number[]) {
   // move the source objects after Copy must not silently change what Paste
   // will insert into another show.
   const source = loadBuffer(s.file(), s.path).document;
-  const nodes = snapshotPlanSelection(s.loaded.document, s.index, ids, source);
+  const nodes = snapshotPlanSelection(s.loaded.document, s.index, [...new Set([...ids, ...textsOfDimensions(s, ids)])], source);
   if (!nodes.length) return { ok: false, reason: 'none of the selected items can be copied' };
 
   planObjectClipboard = {
@@ -1956,6 +1996,34 @@ export interface GearItemPatch {
   quantity?: number;
   description?: string;
   remove?: boolean;
+}
+
+/**
+ * Undo for the open gear list: whole copies of its lists, newest last. Keyed
+ * by the open document, so opening another list starts clean.
+ */
+const gearHistory = new WeakMap<object, { undo: GearList[][]; redo: GearList[][] }>();
+
+/** Keeps the lists as they were before an edit that went through. */
+function rememberGear(before: GearList[]): void {
+  if (!gear) return;
+  const history = gearHistory.get(gear) ?? { undo: [], redo: [] };
+  history.undo.push(before);
+  if (history.undo.length > 100) history.undo.shift();
+  history.redo = [];
+  gearHistory.set(gear, history);
+}
+
+function stepGearHistory(step: 'undo' | 'redo'): { ok: boolean; reason?: string; gear?: GearState } {
+  const history = gear ? gearHistory.get(gear) : undefined;
+  const lists = history?.[step].pop();
+  if (!gear || !history || !lists) return { ok: false, reason: `nothing to ${step}` };
+  history[step === 'undo' ? 'redo' : 'undo'].push(structuredClone(gear.lists));
+  gear.lists = lists;
+  gear.dirty = true;
+  lastRemovedGear = null;
+  scheduleGearRecovery();
+  return { ok: true, gear: gearState() ?? undefined };
 }
 
 function gearState(): GearState | null {
@@ -2377,6 +2445,7 @@ function describe(s: Session): OpenResult {
     editable: s.editable,
     dirty: s.dirty || planSidecarPending,
     canUndo: s.canUndo(),
+    undoSteps: s.undoSteps,
     canRedo: s.canRedo(),
     revision: s.revision,
     recovered: s.recovered,
@@ -2593,6 +2662,8 @@ const RESULT_CHANNELS = new Set([
   'gear:new',
   'gear:update',
   'gear:restore-last',
+  'gear:undo',
+  'gear:redo',
   'gear:add',
   'gear:duplicate',
   'gear:add-department',
@@ -3008,6 +3079,12 @@ const agentToolDispatch = createAgentDispatcher({
     const input = pullSheetInput(session, { inventory: inventory.items, company: await rememberCompany(company) });
     await printHtmlToPdf(pullSheetHtml(input), path, { footer: pullSheetFooter(input.header) });
     return { ok: true, path: grantPath(path), lines: input.rows.length };
+  },
+  gearListPdf: async (path, listIndex) => {
+    const list = gear?.lists[listIndex];
+    if (!list) throw new Error('no gear list is open');
+    await printHtmlToPdf(gearListHtml(list, new Date().toLocaleDateString('en-US')), path);
+    return grantPath(path);
   },
   savePlanAs: async (path) => {
     if (!PLAN_EXTENSIONS.includes(extname(path).toLowerCase())) {
@@ -3508,6 +3585,10 @@ function applyEdit(
      * saved when the drawing is unchanged.
      */
     sidecarOnly?: boolean;
+    /** A value typed in again: when the drawing comes out the same, take no undo step. */
+    skipUnchanged?: boolean;
+    /** Steps with the same name close together count as one, such as a drag through a color picker. */
+    joinSteps?: string;
   },
 ): EditRunResult & { doc?: OpenResult } {
   const s = session;
@@ -3543,6 +3624,12 @@ function applyEdit(
       return result;
     }
 
+    if (options?.skipUnchanged && s.sameAsCheckpoint()) {
+      s.rollback();
+      persistRestoredSide(s);
+      return { ok: true, text: result.text, doc: describe(s) };
+    }
+
     const associatedUpdates = updateAssociativeDimensions(
       s.loaded.document,
       s.index,
@@ -3562,6 +3649,7 @@ function applyEdit(
     }
 
     s.refresh(options?.sidecarOnly && associatedUpdates === 0 ? { bodyChanged: false } : undefined);
+    if (options?.joinSteps) s.joinStep(options.joinSteps);
     if (associatedUpdates > 0) persistDimensionAssociations(s.path);
     schedulePlanRecovery(s);
     return {
@@ -3946,6 +4034,11 @@ async function saveGearDocumentCore(saveAs: boolean): Promise<SaveGearResult> {
     }
   }
 
+  // A list nobody named takes the name it is saved under.
+  if (!source && state.lists.length === 1 && state.lists[0]?.title === BLANK_GEAR_TITLE) {
+    const name = basename(target).slice(0, -GEAR_EXTENSION.length).trim();
+    if (name) state.lists[0].title = name;
+  }
   const listsAtSave = structuredClone(state.lists);
   try {
     await saveGearFile(target, listsAtSave);
@@ -5882,12 +5975,12 @@ function insertMenuFromTree(nodes: Array<InsertBranch | InsertLeaf>): MenuItemCo
   return nodes.map((node) => {
     if (isInsertLeaf(node)) {
       return {
-        label: node.label,
+        label: node.label.replaceAll('&', '&&'),
         click: () => focusedPlanWindow()?.webContents.send('menu:insert-leaf', node.id),
       };
     }
     return {
-      label: node.label,
+      label: node.label.replaceAll('&', '&&'),
       submenu: insertMenuFromTree(node.children),
     };
   });
@@ -6082,14 +6175,41 @@ function buildMenu(): void {
        */
       label: '&Edit',
       submenu: [
-        { label: 'Undo', click: () => focusedPlanWindow()?.webContents.send('menu:undo') },
-        { label: 'Redo', click: () => focusedPlanWindow()?.webContents.send('menu:redo') },
+        // Elsewhere than on a Mac a shortcut can be shown without being taken.
+        {
+          label: 'Undo',
+          ...(isMac ? {} : { accelerator: 'Ctrl+Z', registerAccelerator: false }),
+          click: () => focusedPlanWindow()?.webContents.send('menu:undo'),
+        },
+        {
+          label: 'Redo',
+          ...(isMac ? {} : { accelerator: 'Ctrl+Shift+Z', registerAccelerator: false }),
+          click: () => focusedPlanWindow()?.webContents.send('menu:redo'),
+        },
         { type: 'separator' },
-        { role: 'cut' },
+        // The built-in Cut and Delete only know text fields. The page is told
+        // as well, and cuts or deletes the plan selection when no field has focus.
+        {
+          label: 'Cut',
+          accelerator: 'CmdOrCtrl+X',
+          registerAccelerator: false,
+          click: () => {
+            const contents = focusedPlanWindow()?.webContents;
+            contents?.cut();
+            contents?.send('menu:cut');
+          },
+        },
         { role: 'copy' },
         { role: 'paste' },
         ...(isMac ? [{ role: 'pasteAndMatchStyle' as const }] : []),
-        { role: 'delete' },
+        {
+          label: 'Delete',
+          click: () => {
+            const contents = focusedPlanWindow()?.webContents;
+            contents?.delete();
+            contents?.send('menu:delete');
+          },
+        },
         { type: 'separator' },
         {
           label: 'Group',
@@ -6177,7 +6297,7 @@ function buildMenu(): void {
         },
         { type: 'separator' },
         {
-          label: 'Panels & Tools',
+          label: 'Panels && Tools',
           submenu: [
             { label: 'Files', click: () => focusedPlanWindow()?.webContents.send('menu:mode-browse') },
             { label: 'Add Gear', click: () => focusedPlanWindow()?.webContents.send('menu:mode-place') },
@@ -7064,8 +7184,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      const centreX = (node.bounds.left + node.bounds.right) / 2;
-      const centreY = (node.bounds.top + node.bounds.bottom) / 2;
+      const { x: centreX, y: centreY } = reportedCentre(node);
       // A null axis is "leave this one alone", so X and Y can be committed
       // independently as the user tabs between the two fields.
       let dx = x == null ? 0 : x - centreX;
@@ -7082,7 +7201,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       }
       dx = resolved.dx;
       dy = resolved.dy;
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const partners = expandLinkedIds([nodeId, ...textsOfDimensions(s, [nodeId])]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, dx, dy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -7111,7 +7230,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const moveDx = resolved.dx;
       const moveDy = resolved.dy;
       // Keep stack / stage partners with a solo nudge from older callers.
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const partners = expandLinkedIds([nodeId, ...textsOfDimensions(s, [nodeId])]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, moveDx, moveDy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -7154,7 +7273,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
       return renameNode(s.loaded.document, node, text);
-    }),
+    }, { skipUnchanged: true }),
   );
 
   handle('edit:text-style', (_event, nodeId: number, patch: LabelStylePatch) =>
@@ -8104,15 +8223,30 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return grantPath(result.filePath);
   });
 
+  handle('gear:export-pdf', async (_event, listIndex: number) => {
+    const list = gear?.lists[listIndex];
+    if (!list) return null;
+    const result = await showSaveDialogHere({
+      title: 'Save gear list as PDF',
+      defaultPath: `${list.title.replace(/[\\/:*?"<>|]/g, '-')}.pdf`,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    await printHtmlToPdf(gearListHtml(list, new Date().toLocaleDateString('en-US')), result.filePath);
+    return grantPath(result.filePath);
+  });
+
   handle('gear:update', (_event, listIndex: number, itemId: string, patch: GearItemPatch) => {
     const list = gear?.lists[listIndex];
     if (!list || !gear) return { ok: false, reason: 'no gear list is open' };
     if (!patch || typeof itemId !== 'string') return { ok: false, reason: 'invalid gear edit' };
 
+    const before = structuredClone(gear.lists);
     if (patch.remove) {
       const removed = removeGearItem(list, itemId);
       if (!removed.ok) return { ok: false, reason: removed.reason };
       if (!removed.changed || !removed.value) return { ok: false, reason: 'the gear row was not removed' };
+      rememberGear(before);
       lastRemovedGear = { listId: list.id, listIndex, removed: removed.value };
       gear.dirty = true;
       scheduleGearRecovery();
@@ -8126,6 +8260,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     });
     if (!updated.ok) return { ok: false, reason: updated.reason };
     if (updated.changed) {
+      rememberGear(before);
       gear.dirty = true;
       lastRemovedGear = null;
       scheduleGearRecovery();
@@ -8140,14 +8275,19 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       lastRemovedGear = null;
       return { ok: false, reason: 'the deleted row belongs to a different gear list' };
     }
+    const before = structuredClone(gear.lists);
     const restored = restoreGearItem(list, lastRemovedGear.removed);
     if (!restored.ok) return { ok: false, reason: restored.reason };
     if (!restored.changed || !restored.value) return { ok: false, reason: 'the gear row was not restored' };
+    rememberGear(before);
     lastRemovedGear = null;
     gear.dirty = true;
     scheduleGearRecovery();
     return { ok: true, gear: gearState(), restoredId: restored.value.id };
   });
+
+  handle('gear:undo', () => stepGearHistory('undo'));
+  handle('gear:redo', () => stepGearHistory('redo'));
 
   handle(
     'gear:add',
@@ -8164,6 +8304,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const department = list.departments.find((d) => d.id === departmentId);
       if (!department) return { ok: false, reason: 'department no longer exists' };
 
+      const before = structuredClone(gear.lists);
       const qty = Number.isInteger(quantity) && quantity >= 0 ? quantity : 1;
       const item = {
         id: nextId(),
@@ -8178,6 +8319,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       } else {
         department.items.push(item);
       }
+      rememberGear(before);
 
       list.revision = (Number.isSafeInteger(list.revision) ? list.revision! : 0) + 1;
       gear.dirty = true;
@@ -8192,6 +8334,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (!list || !gear) return { ok: false, reason: 'no gear list is open' };
     const located = locateGearItem(list, itemId);
     if (!located) return { ok: false, reason: 'item no longer exists' };
+    rememberGear(structuredClone(gear.lists));
     const copy = cloneGearItem(located.item, `${located.item.description} (copy)`);
     located.siblings.splice(located.index + 1, 0, copy);
     list.revision = (Number.isSafeInteger(list.revision) ? list.revision! : 0) + 1;
@@ -8209,6 +8352,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (list.departments.some((d) => normaliseName(d.name) === normaliseName(trimmed))) {
       return { ok: false, reason: 'that department already exists' };
     }
+    rememberGear(structuredClone(gear.lists));
     const department = { id: nextId('dept'), name: trimmed, items: [] };
     list.departments.push(department);
     list.revision = (Number.isSafeInteger(list.revision) ? list.revision! : 0) + 1;
@@ -8421,13 +8565,13 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // for 2x. `resizeNode` scales on the object's own axes to match.
       // (`repeat-across` deliberately keeps the axis-aligned box — it spaces
       // copies along world directions, where the footprint is what matters.)
-      const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
+      const own = node.cls === 'RVShape' || isDrawnRect(node) ? orientedExtent(node) : null;
       const current = own ?? measureNode(node);
       if (current.width <= 0 || current.height <= 0) {
         return { ok: false, reason: 'this item has no size to change' };
       }
       return resizeNode(s.loaded.document, node, width / current.width, height / current.height);
-    }),
+    }, { skipUnchanged: true }),
   );
 
   handle('plan:add-seating', async (_event, request: SeatingRequest & {
@@ -8795,7 +8939,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) => {
       let registered = false;
       const reply = applyEdit((s) => {
-        const created = createDimension(s.loaded.document, s.index, x1, y1, x2, y2, undefined, {
+        const created = createDimension(s.loaded.document, s.index, x1, y1, x2, y2, unitSystem(), {
           color: defaultColor('measurements'),
         });
         if (created.ok && created.created) {
@@ -10089,7 +10233,7 @@ function seedSeatingTemplate(
 
   /** Chairs that follow the selected tables when they move or turn (for live previews). */
   handle('plan:chairs-of-tables', (_event, ids: number[]) =>
-    session && Array.isArray(ids) ? chairsOfTables(session, ids.map(Number).filter(Number.isFinite)) : [],
+    session && Array.isArray(ids) ? carriedWith(session, ids.map(Number).filter(Number.isFinite)) : [],
   );
 
   /** Items that overlap other gear or block a door's clear space (all items, or just these ids). */
@@ -10465,10 +10609,10 @@ function seedSeatingTemplate(
         // move / rotate / delete / duplicate. rotate-each and orient spin only
         // the ids you picked (straighten a bank of chairs without orbiting).
         const withChairs =
-          options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? chairsOfTables(s, ids) : [];
+          options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? carriedWith(s, ids) : [];
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
-            ? expandLinkedIds([...ids, ...withChairs])
+            ? expandLinkedIds([...ids, ...withChairs, ...textsOfDimensions(s, ids)])
             : ids;
 
         let moveDx = a;
@@ -10581,7 +10725,9 @@ function seedSeatingTemplate(
               // Absolute facing in degrees clockwise on screen — spin each
               // piece in place to that angle.
               const target = clockwiseToPlanRadians(a);
-              const current = shapeFacing(node) ?? 0;
+              // A drawn rectangle keeps no facing, but its corners show it.
+              const drawn = isDrawnRect(node) ? orientedExtent(node) : null;
+              const current = shapeFacing(node) ?? drawn?.angleRadians ?? 0;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
               while (delta < -Math.PI) delta += Math.PI * 2;
@@ -10676,7 +10822,10 @@ function seedSeatingTemplate(
           copies: [...newByOld].map(([from, to]) => ({ from, to })),
           text: moveText,
         };
-      }, { skipRoundTripVerify });
+      }, {
+        skipRoundTripVerify,
+        joinSteps: kind === 'recolor' && options?.joinSteps ? `recolor ${ids.join(' ')}` : undefined,
+      });
     },
   );
 
@@ -10920,7 +11069,7 @@ function seedSeatingTemplate(
     // box, and `node.angle` is a running total of turns applied rather than an
     // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
     // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
-    const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
+    const own = node.cls === 'RVShape' || isDrawnRect(node) ? orientedExtent(node) : null;
     /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
     const normalise = (degrees: number): number => {
       const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
@@ -10959,8 +11108,7 @@ function seedSeatingTemplate(
         (node.cls === 'RVLabel' && node.fields.textAt != null) || node.fields.nameAt != null,
       widthUnits: own?.width ?? measured.width,
       heightUnits: own?.height ?? measured.height,
-      x: (node.bounds.left + node.bounds.right) / 2,
-      y: (node.bounds.top + node.bounds.bottom) / 2,
+      ...reportedCentre(node),
       angleDegrees: facing,
       chairsAround,
       textStyle:
@@ -11110,7 +11258,7 @@ function seedSeatingTemplate(
         const next = node.points.map((point) => ({ ...point }));
         next[pointIndex] = { x: x - offsetX, y: y - offsetY };
         return setPoints(s.loaded.document, node, next);
-      }),
+      }, { skipUnchanged: true }),
   );
 
   handle(
@@ -11930,7 +12078,9 @@ function seedSeatingTemplate(
     });
     agentAskedAt = Date.now();
     const link = typeof appId === 'string' ? askLink(appId, message) : null;
-    if (link && !e2eAutomationEnabled()) {
+    // With no app on this computer to take the link, opening it does nothing and
+    // says nothing, so the request is copied instead.
+    if (link && !e2eAutomationEnabled() && app.getApplicationNameForProtocol(link)) {
       try {
         await shell.openExternal(link);
         return { ok: true, how: 'opened', message };

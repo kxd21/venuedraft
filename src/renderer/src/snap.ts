@@ -213,6 +213,18 @@ export function editSnapStep(snapStep: number, units: UnitSystem, keys: SnapKeys
   return keys.shift ? fine : coarse;
 }
 
+/**
+ * Step for where drawn points and dragged items land.
+ *
+ * The grid the user picked, whole: five feet means five feet. With the grid
+ * off it is still 1″ (or 1 cm), so nothing lands on a crumb of an inch. Shift
+ * and Alt work as in `editSnapStep`, which stays the rule for sizes.
+ */
+export function gridSnapStep(snapStep: number, units: UnitSystem, keys: SnapKeys): number {
+  const edit = editSnapStep(snapStep, units, keys);
+  return keys.alt || keys.shift || !(snapStep > 0) ? edit : Math.max(edit, snapStep);
+}
+
 export function snapScalar(value: number, step: number): number {
   if (!(step > 0)) return value;
   return Math.round(value / step) * step;
@@ -224,7 +236,7 @@ export function snapPlanPoint(
   units: UnitSystem,
   keys: SnapKeys,
 ): { x: number; y: number } {
-  const step = editSnapStep(snapStep, units, keys);
+  const step = gridSnapStep(snapStep, units, keys);
   if (!(step > 0)) return point;
   return { x: snapScalar(point.x, step), y: snapScalar(point.y, step) };
 }
@@ -418,7 +430,7 @@ export function applySnap(
     }
   }
 
-  const gridStep = editSnapStep(snapStep, units, keys);
+  const gridStep = gridSnapStep(snapStep, units, keys);
 
   if (bestX) {
     dx += bestX.shift;

@@ -26,6 +26,8 @@ interface Props {
    * close the same way, and it can afford to label its tools.
    */
   docked?: boolean;
+  /** Docked on the right: how far in, so it stands beside the panel already there. */
+  offsetRight?: number;
   groups: PlanDockTool[][];
   /** Short scan labels for the groups above. Hidden by the compact floating shelf. */
   groupLabels?: string[];
@@ -61,6 +63,7 @@ interface DragState {
 export default function PlanToolDock({
   compact,
   docked = false,
+  offsetRight = 0,
   groups,
   groupLabels = [],
   foreground,
@@ -117,6 +120,8 @@ export default function PlanToolDock({
 
   const beginDrag = (event: PointerEvent<HTMLElement>) => {
     if (event.button !== 0 || (event.target as Element).closest('button')) return;
+    // Docked beside the plan it is dragged only once it floats.
+    if (docked && side !== 'floating') return;
     const dock = dockRef.current;
     const parent = dock?.parentElement;
     if (!dock || !parent) return;
@@ -163,19 +168,24 @@ export default function PlanToolDock({
     }
     const parentBounds = parent.getBoundingClientRect();
     const dockBounds = dock.getBoundingClientRect();
+    // A floating panel stays where it is let go; Settings docks it again.
+    if (docked) return;
     const centre = dockBounds.left + dockBounds.width / 2 - parentBounds.left;
     if (centre < 72) onSide('left');
     else if (centre > parentBounds.width - 72) onSide('right');
   };
 
-  const style =
-    !docked && side === 'floating'
-      ? ({ left: `${position.x}px`, top: `${position.y}px` } satisfies CSSProperties)
-      : undefined;
+  const style: CSSProperties | undefined =
+    side === 'floating'
+      ? docked
+        ? // A spot saved in a bigger window still leaves the panel in reach.
+          { left: `clamp(0px, ${position.x}px, calc(100% - 190px))`, top: `clamp(0px, ${position.y}px, calc(100% - 180px))` }
+        : { left: `${position.x}px`, top: `${position.y}px` }
+      : docked && side === 'right'
+        ? { left: 'auto', right: `${offsetRight}px` }
+        : undefined;
 
-  // Docked, the panel is as wide as every other one in the dock, so hiding the
-  // tool names to save room would be saving room that is already there.
-  const showLabels = docked || !compact;
+  const showLabels = !compact;
 
   const customizeButton = (
     <button
@@ -194,11 +204,19 @@ export default function PlanToolDock({
   return (
     <aside
       ref={dockRef}
-      className={`plan-tool-dock ${docked ? 'is-docked' : `is-${side}`}${compact && !docked ? ' is-compact' : ''}`}
+      className={`plan-tool-dock ${docked ? `is-docked sits-${side}${compact ? ' is-tight' : ''}` : `is-${side}${compact ? ' is-compact' : ''}`}`}
       style={style}
       aria-label="Plan tools"
     >
       {docked ? (
+        <div
+          className="plan-tool-dock-drag"
+          onPointerDown={beginDrag}
+          onPointerMove={moveDrag}
+          onPointerUp={endDrag}
+          onPointerCancel={endDrag}
+          title={side === 'floating' ? 'Drag to move' : undefined}
+        >
         <DockTitlebar
           title="All tools"
           sub={
@@ -210,6 +228,7 @@ export default function PlanToolDock({
           onClose={onClose}
           closeLabel="Close Draw tools"
         />
+        </div>
       ) : (
       <header
         className="plan-tool-dock-head"
@@ -274,7 +293,7 @@ export default function PlanToolDock({
             const groupLabel = groupLabels[groupIndex];
             return (
               <Fragment key={item.id}>
-                {docked && groupLabel && groupIndex !== previousGroupIndex ? (
+                {docked && !compact && groupLabel && groupIndex !== previousGroupIndex ? (
                   <div className="plan-tool-group-label">{groupLabel}</div>
                 ) : null}
                 <button

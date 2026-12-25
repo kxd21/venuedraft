@@ -234,6 +234,31 @@ export class Session {
     this.trimHistory();
   }
 
+  /** Whether the edit in progress left the drawing exactly as its checkpoint found it. */
+  sameAsCheckpoint(): boolean {
+    const before = this.undoStack.at(-1);
+    this.cachedBody = null;
+    return !!before && this.body().equals(before.body);
+  }
+
+  private joined: { name: string; at: number; step: Snapshot } | null = null;
+
+  /**
+   * Folds the step just taken into the one before it when both carry the same
+   * name and came within two seconds, so one drag through a color picker is
+   * one undo.
+   */
+  joinStep(name: string, now = Date.now()): void {
+    const last = this.joined;
+    if (last && last.name === name && now - last.at < 2000 && this.undoStack.at(-2) === last.step) {
+      this.undoStack.pop();
+      last.at = now;
+      return;
+    }
+    const step = this.undoStack.at(-1);
+    this.joined = step ? { name, at: now, step } : null;
+  }
+
   private snapshot(peer?: unknown): Snapshot {
     return {
       body: this.body(),
@@ -299,6 +324,11 @@ export class Session {
     this.dirtyFlag = null;
     if (this.sideState && snapshot.side !== undefined) this.sideState.restore(snapshot.side);
     this.revision++;
+  }
+
+  /** How many undo steps are on the stack. */
+  get undoSteps(): number {
+    return this.undoStack.length;
   }
 
   canUndo(): boolean {
