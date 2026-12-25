@@ -725,7 +725,7 @@ export function banner(state: ToolState): Banner | null {
             ? 'Click where the curve starts'
             : count === 1
               ? 'Click where the curve ends'
-              : 'Move to bow the curve and click, or type its radius, bow or length',
+              : 'Click to set the bow, or type a size below',
         actions: tool.closing
           ? []
           : [...(count ? [{ id: 'undo-point' as const, label: 'Undo point' }] : []), { id: 'done', label: 'Done' }],

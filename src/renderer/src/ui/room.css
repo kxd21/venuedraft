@@ -680,6 +680,26 @@
   border: 0;
 }
 
+/* A rule right across between groups; the short one is for the narrow rail. */
+.app[data-theme]:not(#vd) .editor-rail-pop .editor-rail-group:not(.is-first) {
+  align-self: stretch;
+  width: auto;
+  height: 1px;
+  margin: 6px 12px;
+  padding: 0;
+  background: var(--rm-line);
+}
+
+.app[data-theme]:not(#vd) .editor-rail-pop .editor-rail-group > span {
+  display: none;
+}
+
+/* The open tool list reaches down over the messages' spot, so they go to the top. */
+.app[data-theme]:not(#vd):has(.editor-rail-pop) .stage.stage.stage .toast {
+  top: calc(var(--in-t, 0px) + var(--rm-ruler) + 8px);
+  bottom: auto;
+}
+
 :is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop button {
   width: 100%;
   height: 38px;
@@ -694,6 +714,8 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop .editor-workspace-split {
   display: flex;
+  height: 38px;
+  min-height: 38px;
   background: none;
 }
 
@@ -1363,6 +1385,14 @@
   top: calc(var(--in-t, 0px) + var(--rm-ruler) + 60px);
 }
 
+:is(.app, :root)[data-theme]:not(#vd) .arc-entry > .vd-select[aria-label='Size the curve by'] {
+  min-width: 112px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .arc-entry > .vd-select[aria-label='Bow direction'] {
+  min-width: 104px;
+}
+
 /* A dialog holds the focus until something in it is picked: no ring round the whole of it. */
 :is(.app, :root)[data-theme]:not(#vd) [role='dialog'][tabindex='-1']:focus-visible {
   outline: none;
@@ -1652,6 +1682,21 @@
 
 :is(.rs-options, .rs-steps, .rs-view, .rs-view-slot, .rs-view-modes, .editor-tool-actions, .zoom-cluster) > * {
   flex-shrink: 0;
+}
+
+/* Done stays in reach however little room the wall tools have. */
+:is(.app, :root)[data-theme]:not(#vd) .rs-context .room-layout-toolbar {
+  min-width: max-content;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-context .room-layout-toolbar > button.primary {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+}
+
+.app .rs-context > .ribbon-quickbar[data-more~='right']:has(.room-layout-toolbar) {
+  --more-r: 0px;
 }
 
 /* The end with more to see fades out. */
@@ -2129,23 +2174,32 @@
   color: var(--rm-ink);
 }
 
-/* Placing: the name on one line, however little room there is. */
+/* Placing: one slim row, so the top wall and its dimension stay in sight. The
+   button drops to a second row before the name gets too short to read. */
 :is(.app, :root)[data-theme]:not(#vd) .arming.is-placing {
   width: max-content;
   flex-wrap: wrap;
+  gap: 2px 12px;
+  padding-block: 4px;
 }
 
-/* The buttons drop to a second row before the name gets too short to read. */
 :is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message {
-  flex: 1 1 210px;
+  display: flex;
+  flex: 0 1 auto;
+  align-items: baseline;
+  gap: 10px;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message > :is(strong, small) {
-  display: block;
+  min-width: 0;
   margin: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .arming.is-placing .tool-state-message > small {
+  flex: none;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .arming.is-placing button {

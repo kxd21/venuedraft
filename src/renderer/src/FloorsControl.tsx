@@ -154,7 +154,7 @@ export function FloorsControl(props: FloorsControlProps) {
             ) : (
               <>
                 <p role="status">Editing {active.name} · Page Up / Page Down to switch</p>
-                <p>Heights are from the main floor. Items on other floors are dimmed; walls and drawn lines show on every floor.</p>
+                <p>Heights are from the main floor. Items and drawn shapes on other floors are dimmed; walls, labels and dimensions show on every floor.</p>
               </>
             )}
           </header>

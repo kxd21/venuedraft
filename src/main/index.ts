@@ -1470,7 +1470,7 @@ function settlePlacedOverlap(
       // of a chair it straddled a wall that was no longer open.
       const decision = decideOverlap(subject, others, placeAt, { subjectName });
       if (!decision.ok && !result.text) {
-        return { ...result, text: `set in the wall. ${decision.overlaps[0]?.name ?? 'Something'} stands in its way` };
+        return { ...result, text: `set in the wall. ${decision.overlaps[0]?.name.replace(/\s+\d.*$/, '') || 'Something'} stands in its way` };
       }
       continue;
     }

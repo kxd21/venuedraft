@@ -1034,8 +1034,8 @@ export function doorOutline(
   const d = Math.max(depth, 1);
   const hw = w / 2;
   const hh = d / 2;
-  // ~6″ jamb thickness, clamped so a tiny door still draws.
-  const jamb = Math.min(Math.max(w * 0.08, 40), Math.min(w, d) * 0.25);
+  // ~6″ jamb thickness, clamped so a tiny door still draws. An opening is all jamb.
+  const jamb = swing.leaves === 0 ? d : Math.min(Math.max(w * 0.08, 40), Math.min(w, d) * 0.25);
   const wallY = hh;
   const roomDir = swing.out ? -1 : 1;
   // jamb thickness used below; openY was only for the old tip placement.

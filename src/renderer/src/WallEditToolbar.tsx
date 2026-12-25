@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type KeyboardEvent } from 'react';
 
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import type { WallEditGesture } from './wall-edit.js';
@@ -25,6 +25,12 @@ interface Props {
   onSetLength: (length: number) => void;
   onRoundCorner: (radius: number) => void;
   onDone: () => void;
+}
+
+/** Typing stays in the box. Undo and redo go on to the app, which takes back the wall once the length is entered. */
+function keepTyping(e: KeyboardEvent): void {
+  if ((e.metaKey || e.ctrlKey) && /^[zy]$/i.test(e.key)) return;
+  e.stopPropagation();
 }
 
 /**
@@ -152,7 +158,7 @@ export default function WallEditToolbar({
               onChange={(e) => setLengthText(e.target.value)}
               onBlur={commitLength}
               onKeyDown={(e) => {
-                e.stopPropagation();
+                keepTyping(e);
                 if (e.key === 'Enter') commitLength();
                 if (e.key === 'Escape' && wallLength != null) setLengthText(formatLength(wallLength, units));
               }}
@@ -227,7 +233,7 @@ export default function WallEditToolbar({
               disabled={!editable || !hasWall || curved}
               onChange={(e) => setRadiusText(e.target.value)}
               onKeyDown={(e) => {
-                e.stopPropagation();
+                keepTyping(e);
                 if (e.key === 'Enter' && radius != null && radius > 0) onRoundCorner(radius);
               }}
             />

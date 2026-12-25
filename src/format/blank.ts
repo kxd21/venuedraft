@@ -14,7 +14,7 @@
 
 import CFB from 'cfb';
 
-import { dimensionRoom } from './dimension.js';
+import { wallDimension } from './room-follow.js';
 import { renderDimensions } from './dimension-render.js';
 import { buildNewRoom, type NewRoomSpec } from './new-room.js';
 import { createPlanDocument, setRoomRect, verifyPlanShape, wallExtent } from './plan-skeleton.js';
@@ -152,7 +152,7 @@ export function createBlankPlan(options: BlankPlanOptions = {}): BlankPlanResult
     if (options.autoDimensions) {
       const dimensions = renderDimensions(
         doc,
-        dimensionRoom(authoredRoom, options.autoDimensions),
+        authoredRoom.walls.flatMap((wall) => wallDimension(doc, wall, options.autoDimensions!) ?? []),
         options.dimensionColor,
       );
       if (!dimensions.ok) return { ok: false, reason: dimensions.reason };

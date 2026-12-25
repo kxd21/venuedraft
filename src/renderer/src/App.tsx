@@ -2289,8 +2289,12 @@ export function App() {
 
   // --- gear lists ---------------------------------------------------------
 
+  /** Messages share one spot at the bottom of the plan, so only the most pressing is drawn. */
+  const messageAbove = !!(error || saveConflict || lockedNotice || inventoryUndoNotice);
+  const errorAt = useRef(0);
   const notify = useCallback((message: string) => {
     if (!message) return;
+    errorAt.current = Date.now();
     if (errorTimer.current != null) window.clearTimeout(errorTimer.current);
     setError(plainError(message));
     errorTimer.current = window.setTimeout(() => {
@@ -2302,6 +2306,9 @@ export function App() {
   const showStatus = useCallback((message: string, duration = 3000) => {
     if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
     setStatus(message);
+    // One message at a time: the next thing done replaces an earlier refusal,
+    // but not one that belongs to this same step.
+    if (Date.now() - errorAt.current > 1200) setError(null);
     statusTimer.current = window.setTimeout(() => {
       setStatus(null);
       statusTimer.current = null;
@@ -2875,16 +2882,6 @@ export function App() {
         typeNextRef.current = result.created?.[0] ?? null;
       }
       if (effect.do === 'createRoom' && result.ok) {
-        // New Plan already asked where the file should live. Finishing its
-        // promised custom outline should persist it there immediately instead
-        // of leaving the brand-new file as the empty sheet first written.
-        const persisted = await persistNewRoomOutlineIfNeeded();
-        if (persisted.doc) {
-          result.doc = persisted.doc;
-          result.status = `${result.status ?? 'Created custom room'}${persisted.statusSuffix ?? ''}`;
-        } else if (persisted.failed) {
-          notify(persisted.failed);
-        }
         if (customRoomPrefs?.autoDimensions) {
           try {
             const dimmed = await api.roomDimension();
@@ -2895,6 +2892,16 @@ export function App() {
           } catch {
             /* dimension is a convenience — the room itself already exists */
           }
+        }
+        // New Plan already asked where the file should live. Finishing its
+        // promised custom outline should persist it there immediately instead
+        // of leaving the brand-new file as the empty sheet first written.
+        const persisted = await persistNewRoomOutlineIfNeeded();
+        if (persisted.doc) {
+          result.doc = persisted.doc;
+          result.status = `${result.status ?? 'Created custom room'}${persisted.statusSuffix ?? ''}`;
+        } else if (persisted.failed) {
+          notify(persisted.failed);
         }
         setCustomRoomPrefs(null);
         setAwaitingRoomOutline(false);
@@ -5704,6 +5711,14 @@ export function App() {
       live = false;
     };
   }, [doc, doc?.revision, selectedIds]);
+
+  // Several selected: the swatch shows the color they are, not the last one that was picked alone.
+  useEffect(() => {
+    if (!doc || selectedIds.length < 2) return;
+    const wanted = new Set(selectedIds);
+    const first = doc.scene.primitives.find((p) => wanted.has(p.selectId));
+    if (first) setColorDraft(colorRefToHex(first.color));
+  }, [doc, selectedIds]);
 
   /** True while Transform scrub labels are dragging — don't clobber drafts from selectionInfo. */
   const transformScrubbingRef = useRef(false);
@@ -14178,9 +14193,9 @@ export function App() {
             />
           )}
           <div className="sr-only" role="status" aria-live="polite">{modeAnnouncement}</div>
-          {busy && <div className="toast" role="status">{busyMessage ?? 'Working…'}</div>}
-          {status && <div className="toast toast-ok" role="status">{status}</div>}
-          {lockedNotice && (
+          {busy && !messageAbove && <div className="toast" role="status">{busyMessage ?? 'Working…'}</div>}
+          {status && !busy && !messageAbove && <div className="toast toast-ok" role="status">{status}</div>}
+          {lockedNotice && !error && !saveConflict && (
             <div className="toast toast-ok toast-action" role="status">
               <span>
                 {lockedNotice.itemLocked && !lockedLayers.has(lockedNotice.layer)
@@ -14193,7 +14208,7 @@ export function App() {
               <button onClick={() => setLockedNotice(null)}>Dismiss</button>
             </div>
           )}
-          {inventoryUndoNotice && (
+          {inventoryUndoNotice && !error && !saveConflict && !lockedNotice && (
             <div className="toast toast-ok toast-action" role="status">
               <span>{inventoryUndoNotice}</span>
               <button className="btn-outline" onClick={() => void restoreInventoryItem()}>
@@ -14202,7 +14217,7 @@ export function App() {
               <button onClick={() => setInventoryUndoNotice(null)}>Dismiss</button>
             </div>
           )}
-          {saveConflict && (
+          {saveConflict && !error && (
             <div className="toast toast-error toast-action" role="alert">
               <IconWarning />
               <span>{saveConflict}</span>
