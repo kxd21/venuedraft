@@ -258,6 +258,11 @@ console.log('\nediting corners\n');
     'and extending the end',
     lengthened.ok && Math.abs(lengthened.room!.walls[0].end.x - room.walls[0].start.x - 50 * F) < 1e-6,
   );
+  check(
+    'and a rectangle stays one',
+    lengthened.room!.walls.every((w) => w.start.x === w.end.x || w.start.y === w.end.y),
+    JSON.stringify(lengthened.room!.walls.map((w) => [w.start, w.end])),
+  );
   check('a curved wall refuses length edits', !setWallLength(bowed.room!, 0, 50 * F).ok);
 
   const byRadius = setWallRadius(room, 0, 30 * F);

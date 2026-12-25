@@ -586,7 +586,9 @@ export function measureNode(node: RVNode): { width: number; height: number } {
   }
   const geometry = node.children.find((child) => child.cls === 'RVGeometry');
   const box = localBounds(geometry ?? node);
-  if (box && box.maxX > box.minX && box.maxY > box.minY) {
+  // A level or upright line has no thickness and is still measured: its stored
+  // rect can be the one of whatever it was copied from.
+  if (box && (box.maxX > box.minX || box.maxY > box.minY)) {
     return { width: box.maxX - box.minX, height: box.maxY - box.minY };
   }
   // Nothing measurable. A catalogue shape keeps its outline behind a shared

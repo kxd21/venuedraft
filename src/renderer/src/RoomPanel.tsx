@@ -1749,7 +1749,7 @@ export default function RoomPanel({
                 <div className="room-edit-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Wall length</strong>
-                    <small>Keeps the start corner fixed and moves the far end.</small>
+                    <small>Keeps the start corner fixed. Square corners stay square.</small>
                   </div>
                   <div className="field-row is-single">
                     <LengthField

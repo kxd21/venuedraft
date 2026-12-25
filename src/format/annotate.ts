@@ -20,6 +20,7 @@ import {
   moveNode,
   recolorNode,
   relabelNode,
+  setPoints,
   type DocumentIndex,
   type EditResult,
 } from './edit.js';
@@ -126,22 +127,12 @@ export function setDimensionGeometry(
   if (node.cls !== 'RVDimensionLine' || node.fields.pointsAt == null) {
     return { ok: false, reason: 'the dimension line has no writable geometry' };
   }
-  const header =
-    node.headerOverride ??
-    (node.headerOverride = Buffer.from(doc.source.subarray(node.span.bodyAt, node.span.headerEnd)));
-  const at = node.fields.pointsAt - node.span.bodyAt;
-  if (at < 0 || at + 32 > header.length) {
-    return { ok: false, reason: 'the dimension line has no writable geometry' };
-  }
-  header.writeDoubleLE(x1, at);
-  header.writeDoubleLE(y1, at + 8);
-  header.writeDoubleLE(x2, at + 16);
-  header.writeDoubleLE(y2, at + 24);
-  node.points = [
+  // Its stored rect goes with it: a copied line kept the template's, and every
+  // later reader took the new dimension for the old one's size.
+  return setPoints(doc, node, [
     { x: x1, y: y1 },
     { x: x2, y: y2 },
-  ];
-  return { ok: true };
+  ]);
 }
 
 /** Sets a dimension's length and angle from its start point. */

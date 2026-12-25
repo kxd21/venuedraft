@@ -432,6 +432,10 @@ export function offsetWall(room: RoomModel, index: number, distance: number): Ro
 /**
  * Sets a wall's chord length, keeping its start corner fixed.
  *
+ * Where the next wall meets it square and the one after runs back alongside,
+ * that next wall slides over whole, so a rectangle given a new width is still
+ * a rectangle. Anywhere else only the far corner moves.
+ *
  * Curved walls must be straightened first — changing the chord under a bulge
  * silently changes the arc in a way that is hard to explain in the UI.
  */
@@ -447,10 +451,24 @@ export function setWallLength(room: RoomModel, index: number, length: number): R
   if (current < 1e-6) return { ok: false, reason: 'that wall has no direction to extend' };
 
   const endCorner = (index + 1) % room.walls.length;
-  return moveCorner(room, endCorner, {
-    x: target.start.x + (dx / current) * length,
-    y: target.start.y + (dy / current) * length,
-  });
+  const u = { x: dx / current, y: dy / current };
+  const moved = moveCorner(room, endCorner, { x: target.start.x + u.x * length, y: target.start.y + u.y * length });
+  const side = room.walls[endCorner];
+  const after = room.walls[(index + 2) % room.walls.length];
+  if (!moved.ok || room.walls.length < 4 || side.bulge || after.bulge) return moved;
+  const run = (w: WallSegment) => ({ x: w.end.x - w.start.x, y: w.end.y - w.start.y });
+  const s = run(side);
+  const a = run(after);
+  const sideLength = Math.hypot(s.x, s.y);
+  const afterLength = Math.hypot(a.x, a.y);
+  if (sideLength < 1 || afterLength < 1) return moved;
+  if (Math.abs(s.x * u.x + s.y * u.y) > sideLength * 0.002) return moved;
+  const back = a.x * u.x + a.y * u.y;
+  if (Math.abs(Math.abs(back) - afterLength) > afterLength * 0.00001) return moved;
+  const by = length - current;
+  // The wall after starts `by` further along; it must still run the same way.
+  if ((back - by) * back <= 0) return moved;
+  return moveCorner(moved.room!, (index + 2) % room.walls.length, { x: side.end.x + u.x * by, y: side.end.y + u.y * by });
 }
 
 /** Bows a straight wall into an arc, or straightens one. */

@@ -15853,10 +15853,11 @@ export function App() {
                         <dd>{selection.kindWord ?? itemKind(selection.cls)}</dd>
                       </div>
                       <div>
-                        <dt>Size</dt>
+                        <dt>{selection.cls === 'RVDimensionLine' ? 'Length' : 'Size'}</dt>
                         <dd className="num">
-                          {formatLength(selection.widthUnits, unitSystem)} ×{' '}
-                          {formatLength(selection.heightUnits, unitSystem)}
+                          {selection.cls === 'RVDimensionLine'
+                            ? formatLength(Math.hypot(selection.widthUnits, selection.heightUnits), unitSystem)
+                            : `${formatLength(selection.widthUnits, unitSystem)} × ${formatLength(selection.heightUnits, unitSystem)}`}
                         </dd>
                       </div>
                       <div>

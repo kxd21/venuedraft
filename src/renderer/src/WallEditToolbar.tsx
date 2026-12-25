@@ -147,7 +147,7 @@ export default function WallEditToolbar({
               title={
                 curved
                   ? 'Length along the curve. Straighten the wall to type a length'
-                  : 'Wall length. The first corner stays where it is'
+                  : 'Wall length. The first corner stays where it is and square corners stay square'
               }
               onChange={(e) => setLengthText(e.target.value)}
               onBlur={commitLength}
