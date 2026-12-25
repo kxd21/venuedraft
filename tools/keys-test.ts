@@ -24,7 +24,8 @@ import { hungOnTrusses } from '../src/main/overlap-check.js';
 import { createBlankGearList, gearListHtml } from '../src/gear/model.js';
 import { saveGearFile } from '../src/gear/store.js';
 import { Session } from '../src/main/session.js';
-import { changesPlan, controlUsesKey, isTypingTarget } from '../src/renderer/src/shortcut-target.js';
+import { COMMAND_IDS } from '../src/shell/command-ids.js';
+import { changesPlan, commandChangesPlan, controlUsesKey, isTypingTarget } from '../src/renderer/src/shortcut-target.js';
 import { gridSnapStep, snapPlanPoint } from '../src/renderer/src/snap.js';
 
 let pass = 0;
@@ -44,6 +45,11 @@ const key = (k: string, ctrlKey = false) => ({ key: k, ctrlKey, metaKey: false, 
 ok('Delete waits while presenting', changesPlan(key('Delete')));
 ok('Ctrl+Z waits while presenting', changesPlan(key('z', true)));
 ok('Fit does not', !changesPlan(key('f')));
+// Presenting is look-only by every route: only these commands of the whole list may touch the plan's own tools.
+const waits = COMMAND_IDS.filter(commandChangesPlan);
+ok('Every edit command waits while presenting', COMMAND_IDS.filter((id) => id.startsWith('edit.') && id !== 'edit.copy').every((id) => waits.includes(id)));
+ok('So do adding a floor, building and fixing', ['floors.add', 'floors.add-stairs', 'stage.build', 'led.build', 'seating.planner', 'wall.push', 'plan.fix-show', 'plan.dimension-room'].every((id) => (waits as string[]).includes(id)));
+ok('Looking does not', !['view.fit', 'view.3d', 'view.present', 'plan.save', 'plan.print', 'floors.up', 'isolation.exit', 'tool.measure'].some((id) => (waits as string[]).includes(id)));
 
 console.log('\nalign, with y growing up the screen');
 {

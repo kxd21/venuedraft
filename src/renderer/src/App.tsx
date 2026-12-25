@@ -12,7 +12,7 @@ import { PlanTabs } from './shell/PlanTabs.js';
 import { NO_INSETS, SHELL_EDGE, SHELL_DRAW_COMPACT, SHELL_GAP, SHELL_LEFT, shellInsets } from './shell/insets.js';
 import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
-import { changesPlan, controlUsesKey, isTypingTarget, openModal } from './shortcut-target.js';
+import { changesPlan, commandChangesPlan, controlUsesKey, isTypingTarget, openModal } from './shortcut-target.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
 import './update-progress.css';
@@ -666,8 +666,24 @@ function withoutDimensionTexts(created: number[], doc: Doc): number[] {
   return created.filter((id) => !made.has(texts.get(id) ?? -1));
 }
 
+/** Right-click rows that open editing tools or are only for planning, left out while presenting. */
+const PRESENT_HIDES = new Set(['ask-ai', 'copy', 'properties', 'snap', 'layer', 'select-all']);
+const PRESENTING = 'Presenting. Press Esc to go back and edit.';
+
 export function App() {
-  const [doc, setDoc] = useState<Doc | null>(null);
+  const [openDoc, setDoc] = useState<Doc | null>(null);
+  /**
+   * How much chrome surrounds the plan. `hidden` (Tab) drops the side panels
+   * and the tool rail; `present` (F) also drops the toolbar and status bar so a
+   * client sees only the drawing. Esc or the same key brings everything back.
+   */
+  const [chrome, setChrome] = useState<'normal' | 'hidden' | 'present'>('normal');
+  // Presenting is for looking: for as long as it lasts, everything that asks
+  // whether the plan can be changed is told no. Saving asks `openDoc`.
+  const doc = useMemo(
+    () => (openDoc && chrome === 'present' ? { ...openDoc, editable: false, canUndo: false, canRedo: false } : openDoc),
+    [openDoc, chrome],
+  );
   const [planTabs, setPlanTabs] = useState<PlanTab[]>([]);
   const planTabPaths = useRef(new Set<string>());
   planTabPaths.current = new Set(planTabs.map((tab) => tab.path));
@@ -1363,12 +1379,6 @@ export function App() {
    * while a stamp is armed, and every further copy lands already turned, so a
    * row of angled pieces is click, click, click instead of place-then-rotate.
    */
-  /**
-   * How much chrome surrounds the plan. `hidden` (Tab) drops the side panels
-   * and the tool rail; `present` (F) also drops the toolbar and status bar so a
-   * client sees only the drawing. Esc or the same key brings everything back.
-   */
-  const [chrome, setChrome] = useState<'normal' | 'hidden' | 'present'>('normal');
   /** The right-hand Properties + Layers panel, shown beside the library. */
   const [rightPanel, setRightPanelState] = useState(() => localStorage.getItem('groundplan.rightPanel') !== '0');
   const setRightPanel = useCallback((next: boolean) => {
@@ -1801,7 +1811,7 @@ export function App() {
         path: doc.path,
         name: doc.name,
         dirty: doc.dirty || textEditDirty,
-        editable: doc.editable,
+        editable: openDoc?.editable ?? doc.editable,
       };
       const found = current.findIndex((tab) => tab.path === doc.path);
       const withActive =
@@ -1812,7 +1822,7 @@ export function App() {
         tab.path === doc.path ? tab : tab.dirty ? { ...tab, dirty: false } : tab,
       );
     });
-  }, [doc, textEditDirty]);
+  }, [doc, openDoc?.editable, textEditDirty]);
 
   // The internal clipboard belongs to the main process so it can cross plan
   // sessions. Re-read its status whenever a different tab becomes active;
@@ -3891,6 +3901,8 @@ export function App() {
     [notify, showStatus],
   );
 
+  /** What can be picked now: items on the active floor, and in Show only this just those. Null is everything. */
+  const pickableIds = useRef<number[] | null>(null);
   const selectAll = useCallback(() => {
     const focused = document.activeElement as HTMLElement | null;
     if (isTypingTarget(focused)) {
@@ -3901,7 +3913,9 @@ export function App() {
     // Layers are production layers (p.discipline), not the file's geometry
     // buckets (p.layer): filtering on p.layer matched only 'annotation', so
     // Select All picked up the notes and nothing else. Locked and hidden
-    // things stay out, the same as a rubber band.
+    // things stay out, the same as a rubber band, and so do dimmed ones: other
+    // floors, and the rest of the plan in Show only this.
+    const pickable = pickableIds.current && new Set(pickableIds.current);
     setSelectedIds([
       ...new Set(
         doc.scene.primitives
@@ -3910,7 +3924,8 @@ export function App() {
               visible.has(p.discipline) &&
               !lockedLayers.has(p.discipline) &&
               !lockedObjectIds.has(p.selectId) &&
-              !hiddenObjectIds.has(p.selectId),
+              !hiddenObjectIds.has(p.selectId) &&
+              (!pickable || pickable.has(p.selectId)),
           )
           .map((p) => p.selectId),
       ),
@@ -3923,13 +3938,14 @@ export function App() {
   const hidden3dIds = useMemo(() => {
     if (!doc) return undefined;
     const ids = new Set<number>();
+    const only = isolationFocusIds && new Set(isolationFocusIds);
     for (const p of doc.scene.primitives) {
-      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId)) continue;
+      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId) && (!only || only.has(p.selectId))) continue;
       ids.add(p.selectId);
       ids.add(p.nodeId);
     }
     return ids.size ? ids : undefined;
-  }, [doc, visible, hiddenObjectIds]);
+  }, [doc, visible, hiddenObjectIds, isolationFocusIds]);
 
   const sheetDraft = sheetText.path && sheetText.path === doc?.path ? sheetText : undefined;
   const printSubtitle = sheetDraft?.sheetNote ?? showBrief?.sheetNote ?? printDefaults.subtitle;
@@ -5096,6 +5112,7 @@ export function App() {
     const base = isolationFocusIds ?? [...new Set(doc.scene.primitives.map((p) => p.selectId || p.nodeId))];
     return base.filter((id) => !otherFloorSet.has(id));
   }, [otherFloorSet, isolationFocusIds, doc]);
+  pickableIds.current = floorFocusIds;
   const floorBase = useMemo(() => floorBases(floorsInfo), [floorsInfo]);
   const elevationView = planView === 'front' || planView === 'side';
   const elevationScene = elevationView ? doc?.scene : undefined;
@@ -5652,7 +5669,7 @@ export function App() {
   const savedPaths = useRef(new Set<string>());
   const save = useCallback(
     async (saveAs: boolean) => {
-      if (!doc?.editable) {
+      if (!doc || !openDoc?.editable) {
         setError('This file is open read-only, so it cannot be saved.');
         window.setTimeout(() => setError(null), 4200);
         return;
@@ -5682,7 +5699,7 @@ export function App() {
         notify(reply.reason);
       }
     },
-    [commitTextEditing, doc, notify, showStatus],
+    [commitTextEditing, doc, openDoc?.editable, notify, showStatus],
   );
 
   useEffect(() => {
@@ -6242,7 +6259,7 @@ export function App() {
       // Presenting shows the plan to someone: no key may change it.
       if (chrome === 'present' && changesPlan(e)) {
         e.preventDefault();
-        if (e.key === 'Delete' || e.key === 'Backspace') showStatus('Presenting. Press Esc to go back and edit.', 2500);
+        if (e.key === 'Delete' || e.key === 'Backspace') showStatus(PRESENTING, 2500);
         return;
       }
       if (undoKey) {
@@ -6939,7 +6956,8 @@ export function App() {
         target === document.body ||
         target.tagName === 'CANVAS' ||
         !!target.closest('.plan-canvas-host');
-      if (e.key === 'Escape' && chrome !== 'normal') {
+      // An open menu takes the first Esc.
+      if (e.key === 'Escape' && chrome !== 'normal' && !document.querySelector('.plan-context-menu')) {
         e.preventDefault();
         e.stopImmediatePropagation();
         setChrome('normal');
@@ -6965,6 +6983,11 @@ export function App() {
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [doc, view, chrome]);
+
+  // The boxes round selected items are for editing, not for a client.
+  useEffect(() => {
+    if (chrome === 'present') setSelectedIds([]);
+  }, [chrome]);
 
   useEffect(() => {
     if (!doc || view !== 'plan') setChrome('normal');
@@ -9083,6 +9106,10 @@ export function App() {
 
   const runCommand = useCallback(
     (id: CommandId) => {
+      if (chrome === 'present' && view === 'plan' && commandChangesPlan(id)) {
+        showStatus(PRESENTING, 2500);
+        return;
+      }
       if (id !== 'palette.open') setLastCommandId(id);
       switch (id) {
         case 'palette.open':
@@ -9684,6 +9711,10 @@ export function App() {
       }
       try {
         runCommand(id);
+        if (chrome === 'present' && view === 'plan' && commandChangesPlan(id)) {
+          api.replyCommandRun({ requestId, ok: false, id, reason: 'The plan is being presented, so commands do not change it. Leave Present first (set_view present false).' });
+          return;
+        }
         api.replyCommandRun({ requestId, ok: true, id });
       } catch (error) {
         api.replyCommandRun({
@@ -9694,7 +9725,7 @@ export function App() {
         });
       }
     });
-  }, [runCommand]);
+  }, [runCommand, chrome, view]);
 
   // The user's own AI assistant asked to read or build from a PDF floor plan.
   // The page has to be drawn to be read, so the window does it and answers.
@@ -10242,17 +10273,16 @@ export function App() {
         const steps = mapped === 'edit.undo' || mapped === 'edit.redo';
         if (openModal() && !(mapped === 'edit.select-all' && isTypingTarget(field))) return;
         if (view !== 'plan' && !(view === 'gear' && steps) && !(mapped === 'edit.select-all' && isTypingTarget(field))) return;
-        if (chrome === 'present') {
-          showStatus('Presenting. Press Esc to go back and edit.', 2500);
-          return;
-        }
       }
       if (mapped) {
         runCommand(mapped);
         return;
       }
       if (command === 'menu:open-path' && arg) void openAnyPath(arg);
-      else if (command === 'menu:insert-leaf' && arg) armInsertLeaf(arg);
+      else if (command === 'menu:insert-leaf' && arg) {
+        if (chrome === 'present') showStatus(PRESENTING, 2500);
+        else armInsertLeaf(arg);
+      }
     });
   }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus]);
 
@@ -17152,7 +17182,14 @@ export function App() {
             at={contextMenu.at}
             onClose={closeContextMenu}
             label={contextMenu.kind === 'layer' ? 'Layer actions' : 'Plan actions'}
-            items={contextMenu.kind === 'layer' ? layerMenuItems(contextMenu.layerId) : planMenuItems(contextMenu)}
+            items={
+              contextMenu.kind === 'layer'
+                ? layerMenuItems(contextMenu.layerId)
+                : chrome === 'present'
+                  ? // Only what looks at the plan; the rest would be a page of gray rows in front of a client.
+                    planMenuItems(contextMenu).filter((entry) => !('label' in entry && entry.disabled) && !PRESENT_HIDES.has(entry.id))
+                  : planMenuItems(contextMenu)
+            }
           />
         )}
         {paneMenu && (
