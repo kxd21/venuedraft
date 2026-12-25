@@ -24,7 +24,10 @@ import { Select } from './ui/Select.js';
 
 interface BriefProps {
   brief: ShowBrief | null;
-  busy?: boolean;
+  /*
+   * Fields stay live while a save runs. Turning them off for that moment took
+   * the focus out of the field just clicked, and the typing went to the plan.
+   */
   editable: boolean;
   onSave: (patch: Partial<ShowBrief>) => void | Promise<void>;
   /** Opened by the review card when it points at a group. */
@@ -156,7 +159,6 @@ function Toggle({
 
 export function ShowBriefCard({
   brief,
-  busy,
   editable,
   onSave,
   openGroup = null,
@@ -228,18 +230,18 @@ export function ShowBriefCard({
                 <div className="brief-group-body">
                   {group.id === 'basic' ? (
                     <>
-                      <Field id="brief-name" label="Show name" value={text('name')} disabled={!editable || busy}
+                      <Field id="brief-name" label="Show name" value={text('name')} disabled={!editable}
                         placeholder="e.g. Spring Kickoff" onCommit={(v) => set({ name: v })} />
-                      <Field id="brief-client" label="Client" value={text('client')} disabled={!editable || busy}
+                      <Field id="brief-client" label="Client" value={text('client')} disabled={!editable}
                         onCommit={(v) => set({ client: v })} />
-                      <Field id="brief-job" label="Job number" value={text('jobNumber')} disabled={!editable || busy}
+                      <Field id="brief-job" label="Job number" value={text('jobNumber')} disabled={!editable}
                         onCommit={(v) => set({ jobNumber: v })} />
                       <div className="brief-field">
                         <label htmlFor="brief-status">Status</label>
                         <Select
                           id="brief-status"
                           value={brief?.status ?? 'planning'}
-                          disabled={!editable || busy}
+                          disabled={!editable}
                           onChange={(event) => set({ status: event.target.value as ShowBrief['status'] })}
                         >
                           {SHOW_STATUSES.map((s) => (
@@ -249,14 +251,14 @@ export function ShowBriefCard({
                       </div>
                       <div className="brief-pair">
                         <Field id="brief-start" label="Event start" type="date" value={text('eventStart')}
-                          disabled={!editable || busy} onCommit={(v) => set({ eventStart: v })} />
+                          disabled={!editable} onCommit={(v) => set({ eventStart: v })} />
                         <Field id="brief-end" label="Event end" type="date" value={text('eventEnd')}
-                          disabled={!editable || busy} onCommit={(v) => set({ eventEnd: v })} />
+                          disabled={!editable} onCommit={(v) => set({ eventEnd: v })} />
                       </div>
                       <div className="brief-pair">
-                        <Field id="brief-loadin" label="Load-in" value={text('loadIn')} disabled={!editable || busy}
+                        <Field id="brief-loadin" label="Load-in" value={text('loadIn')} disabled={!editable}
                           placeholder="12 Sep, 06:00" onCommit={(v) => set({ loadIn: v })} />
-                        <Field id="brief-loadout" label="Load-out" value={text('loadOut')} disabled={!editable || busy}
+                        <Field id="brief-loadout" label="Load-out" value={text('loadOut')} disabled={!editable}
                           placeholder="16 Sep, 23:00" onCommit={(v) => set({ loadOut: v })} />
                       </div>
                     </>
@@ -264,21 +266,21 @@ export function ShowBriefCard({
 
                   {group.id === 'venue' ? (
                     <>
-                      <Field id="brief-venue" label="Venue" value={text('venue')} disabled={!editable || busy}
+                      <Field id="brief-venue" label="Venue" value={text('venue')} disabled={!editable}
                         placeholder="e.g. Marriott Marquis" onCommit={(v) => set({ venue: v })} />
-                      <Field id="brief-room" label="Room name" value={text('roomName')} disabled={!editable || busy}
+                      <Field id="brief-room" label="Room name" value={text('roomName')} disabled={!editable}
                         placeholder="Grand Ballroom East" hint="Prints on the title block with the venue."
                         onCommit={(v) => set({ roomName: v })} />
-                      <Field id="brief-address" label="Address" value={text('address')} disabled={!editable || busy}
+                      <Field id="brief-address" label="Address" value={text('address')} disabled={!editable}
                         onCommit={(v) => set({ address: v })} />
                       <div className="brief-pair">
                         <Field id="brief-venue-contact" label="Venue contact" value={text('venueContact')}
-                          disabled={!editable || busy} onCommit={(v) => set({ venueContact: v })} />
+                          disabled={!editable} onCommit={(v) => set({ venueContact: v })} />
                         <Field id="brief-prod-contact" label="Production contact" value={text('productionContact')}
-                          disabled={!editable || busy} onCommit={(v) => set({ productionContact: v })} />
+                          disabled={!editable} onCommit={(v) => set({ productionContact: v })} />
                       </div>
                       <Field id="brief-access" label="Loading and access" value={text('accessNotes')}
-                        disabled={!editable || busy} placeholder="Dock 3, 12ft clearance"
+                        disabled={!editable} placeholder="Dock 3, 12ft clearance"
                         onCommit={(v) => set({ accessNotes: v })} />
                     </>
                   ) : null}
@@ -286,7 +288,7 @@ export function ShowBriefCard({
                   {group.id === 'layout' ? (
                     <>
                       <Field id="brief-attendance" label="Target attendance" type="number" value={num('targetAttendance')}
-                        disabled={!editable || busy} placeholder="850"
+                        disabled={!editable} placeholder="850"
                         hint="The number the finished plan is checked against."
                         onCommit={commitNumber('targetAttendance')} />
                       <div className="brief-field">
@@ -294,7 +296,7 @@ export function ShowBriefCard({
                         <Select
                           id="brief-layout"
                           value={brief?.layoutType ?? ''}
-                          disabled={!editable || busy}
+                          disabled={!editable}
                           onChange={(event) =>
                             set({ layoutType: (event.target.value || '') as ShowBrief['layoutType'] })
                           }
@@ -306,21 +308,21 @@ export function ShowBriefCard({
                         </Select>
                       </div>
                       <Toggle id="brief-stage" label="A stage is required" value={brief?.stageRequired}
-                        disabled={!editable || busy} onChange={(v) => set({ stageRequired: v })} />
+                        disabled={!editable} onChange={(v) => set({ stageRequired: v })} />
                       {brief?.stageRequired ? (
                         <div className="brief-triple">
                           <Field id="brief-stage-w" label="Width ft" type="number" value={num('stageWidthFt')}
-                            disabled={!editable || busy} onCommit={commitNumber('stageWidthFt')} />
+                            disabled={!editable} onCommit={commitNumber('stageWidthFt')} />
                           <Field id="brief-stage-d" label="Depth ft" type="number" value={num('stageDepthFt')}
-                            disabled={!editable || busy} onCommit={commitNumber('stageDepthFt')} />
+                            disabled={!editable} onCommit={commitNumber('stageDepthFt')} />
                           <Field id="brief-stage-h" label="Height in" type="number" value={num('stageHeightIn')}
-                            disabled={!editable || busy} onCommit={commitNumber('stageHeightIn')} />
+                            disabled={!editable} onCommit={commitNumber('stageHeightIn')} />
                         </div>
                       ) : null}
                       <Toggle id="brief-screens" label="Screens or A/V are required" value={brief?.screensRequired}
-                        disabled={!editable || busy} onChange={(v) => set({ screensRequired: v })} />
+                        disabled={!editable} onChange={(v) => set({ screensRequired: v })} />
                       <Toggle id="brief-tables" label="Tables are required" value={brief?.tablesRequired}
-                        disabled={!editable || busy} onChange={(v) => set({ tablesRequired: v })} />
+                        disabled={!editable} onChange={(v) => set({ tablesRequired: v })} />
                     </>
                   ) : null}
 
@@ -328,21 +330,21 @@ export function ShowBriefCard({
                     <>
                       <div className="brief-pair">
                         <Field id="brief-aisle" label="Min aisle (in)" type="number" value={num('minAisleIn')}
-                          disabled={!editable || busy} placeholder="44" onCommit={commitNumber('minAisleIn')} />
+                          disabled={!editable} placeholder="44" onCommit={commitNumber('minAisleIn')} />
                         <Field id="brief-accessible" label="Accessible seats" type="number" value={num('accessibleSeats')}
-                          disabled={!editable || busy} placeholder="12" onCommit={commitNumber('accessibleSeats')} />
+                          disabled={!editable} placeholder="12" onCommit={commitNumber('accessibleSeats')} />
                       </div>
                       <Toggle id="brief-rigging" label="Rigging is allowed" value={brief?.riggingAllowed}
-                        disabled={!editable || busy} onChange={(v) => set({ riggingAllowed: v })} />
+                        disabled={!editable} onChange={(v) => set({ riggingAllowed: v })} />
                       <Field id="brief-rigging-notes" label="Rigging notes" value={text('riggingNotes')}
-                        disabled={!editable || busy} onCommit={(v) => set({ riggingNotes: v })} />
-                      <Field id="brief-power" label="Power" value={text('powerNotes')} disabled={!editable || busy}
+                        disabled={!editable} onCommit={(v) => set({ riggingNotes: v })} />
+                      <Field id="brief-power" label="Power" value={text('powerNotes')} disabled={!editable}
                         placeholder="400A three phase, stage left" onCommit={(v) => set({ powerNotes: v })} />
                       <Field id="brief-egress" label="Exits and egress" value={text('egressNotes')}
-                        disabled={!editable || busy} placeholder="Four exits, none blocked by seating"
+                        disabled={!editable} placeholder="Four exits, none blocked by seating"
                         onCommit={(v) => set({ egressNotes: v })} />
                       <Field id="brief-notes" label="Production notes" value={text('productionNotes')}
-                        disabled={!editable || busy} onCommit={(v) => set({ productionNotes: v })} />
+                        disabled={!editable} onCommit={(v) => set({ productionNotes: v })} />
                     </>
                   ) : null}
                 </div>

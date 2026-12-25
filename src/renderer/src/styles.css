@@ -14564,7 +14564,7 @@ a,
 
 .space-calculator-header {
   min-height: 60px;
-  grid-template-columns: 34px minmax(0, 1fr) 30px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   gap: 9px;
   padding: 9px 11px;
   background: var(--rm-glass-solid);
@@ -19957,6 +19957,11 @@ a,
   padding-inline: 8px 4px;
   font-family: inherit;
   font-size: 12px;
+}
+/* The space kept before the calendar button cut the year off. */
+.brief-pair input[type='date']::-webkit-calendar-picker-indicator {
+  margin-inline-start: 0;
+  padding: 0;
 }
 .brief-triple { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
 

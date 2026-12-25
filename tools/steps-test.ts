@@ -26,7 +26,7 @@ function pressAll(over: Partial<StepFacts> = {}): Set<string> {
   const did = new Set<string>();
   const note = (name: string) => (arg?: string) => void did.add(arg ? `${name}:${arg}` : name);
   const act: StepActions = {
-    command: note('command'), hint: () => undefined, room: note('room'), roomPanel: note('roomPanel'), background: note('background'),
+    command: note('command'), closeCalculator: note('closeCalculator'), hint: () => undefined, room: note('room'), roomPanel: note('roomPanel'), background: note('background'),
     gearPanel: note('gearPanel'), setup: note('setup'), files: note('files'), cable: note('cable'), askToFix: note('askToFix'),
     switchPlan: note('switchPlan'), view: note('view'), sitInSeat: note('sitInSeat'),
   };
@@ -60,6 +60,13 @@ for (const need of [
 ]) assert.ok(did.has(need), `nothing in the steps does ${need}`);
 assert.ok(!did.has('command:floors.add'), 'Floors opens the floor list; it never adds a floor by itself');
 assert.ok(pressAll({ floors: 2, floorName: 'Lower' }).has('command:floors.manage'), 'and with two floors');
+
+{
+  const did: string[] = [];
+  const act = new Proxy({}, { get: (_t, name) => (arg?: string) => void did.push(arg ?? String(name)) }) as StepActions;
+  stepContent('check', facts, { ...state, calculator: true }, act).options.find((o) => o.id === 'calculator')!.run();
+  assert.deepEqual(did.filter((x) => /calc/i.test(x)), ['closeCalculator'], 'Calculators puts away the calculator it opened');
+}
 
 // A locked plan can be read and sent out, never changed.
 const locked = pressAll({ editable: false });

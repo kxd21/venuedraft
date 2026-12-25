@@ -3820,7 +3820,6 @@ export function App() {
    * and left blank.
    */
   const [showBrief, setShowBrief] = useState<ShowBrief | null>(null);
-  const [briefBusy, setBriefBusy] = useState(false);
   useEffect(() => {
     showBriefRef.current = showBrief;
   }, [showBrief]);
@@ -3859,21 +3858,16 @@ export function App() {
        * one (or null) — the main process is the authority on whether a session
        * is open, and it refuses cleanly when there is not.
        */
-      setBriefBusy(true);
-      try {
-        const reply = await api.showBriefSet(patch);
-        if (!reply.ok) {
-          notify(reply.reason ?? 'The show details could not be saved');
-          return;
-        }
-        if (reply.doc) setDoc(reply.doc as Doc);
-        if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
-        // The trailer moved too, so the title-block fields the app caches are
-        // stale until the document round-trips.
-        if (!options.quiet) showStatus('Show details saved');
-      } finally {
-        setBriefBusy(false);
+      const reply = await api.showBriefSet(patch);
+      if (!reply.ok) {
+        notify(reply.reason ?? 'The show details could not be saved');
+        return;
       }
+      if (reply.doc) setDoc(reply.doc as Doc);
+      if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
+      // The trailer moved too, so the title-block fields the app caches are
+      // stale until the document round-trips.
+      if (!options.quiet) showStatus('Show details saved');
     },
     [doc, notify, showStatus],
   );
@@ -8788,6 +8782,8 @@ export function App() {
       setActivePatchId(null);
     }
     paneByHand.current = false;
+    // The calculators sit over the step's block, so they go with the old step.
+    closeOverlay('calculator');
     setStep(next);
     setWorkTab('step');
     setRightPanel(true);
@@ -8800,6 +8796,10 @@ export function App() {
     }
     // The tile you are on folds its block away, and brings it back.
     if (view === 'plan' && next === step && workTab === 'step' && inspectorShown && (next !== 'cables' || cableMode)) {
+      if (calculatorOpen) {
+        closeOverlay('calculator');
+        return;
+      }
       setRightPanel(false);
       if (workspace.mode === 'inspect') runCommand('mode.none');
       return;
@@ -8926,6 +8926,7 @@ export function App() {
     },
     {
       command: (id) => runCommand(id),
+      closeCalculator: () => closeOverlay('calculator'),
       hint,
       room: startRoom,
       roomPanel: () => setInspectorTab('room'),
@@ -11094,7 +11095,9 @@ export function App() {
                 aria-pressed={inspectorShown}
                 data-tooltip={inspectorShown ? 'Hide the side panel' : 'Show the side panel'}
                 onClick={() => {
-                  if (inspectorShown) {
+                  if (calculatorOpen) {
+                    closeOverlay('calculator');
+                  } else if (inspectorShown) {
                     setRightPanel(false);
                     if (workspace.mode === 'inspect') runCommand('mode.none');
                   } else {
@@ -14473,7 +14476,6 @@ export function App() {
           }}
           allocationSummary={allocationSummary}
           brief={showBrief}
-          briefBusy={briefBusy}
           onSaveBrief={(patch) => void saveShowBrief(patch)}
           onOpenGear={() => runCommand('workspace.gear')}
           hasScreens={screenCount > 0}

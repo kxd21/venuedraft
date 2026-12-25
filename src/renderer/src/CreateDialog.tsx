@@ -97,7 +97,6 @@ interface Props {
   onExportHangPlot?: () => void;
   allocationSummary?: { short: number; ok: number; untracked: number } | null;
   brief?: ShowBrief | null;
-  briefBusy?: boolean;
   onSaveBrief?: (patch: Partial<ShowBrief>) => void | Promise<void>;
   hasScreens?: boolean;
   stageSize?: { widthFt: number; depthFt: number; heightIn?: number } | null;
@@ -155,7 +154,6 @@ export default function CreateDialog({
   onExportHangPlot,
   allocationSummary,
   brief = null,
-  briefBusy,
   onSaveBrief,
   hasScreens,
   stageSize,
@@ -221,7 +219,6 @@ export default function CreateDialog({
           roomSizeText={roomSizeText}
           completed={completed}
           brief={brief}
-          briefBusy={briefBusy}
           onSaveBrief={onSaveBrief}
           hasScreens={hasScreens}
           stageSize={stageSize}
