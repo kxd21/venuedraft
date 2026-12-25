@@ -70,7 +70,9 @@ export interface Dimensions {
  * `20.5" x 8'`, `6' x 30"`, `16' x 14.5'`, and a single measurement like
  * `65" Samsung Standard TV` or `12' Ladder`, which becomes a square.
  */
-export function parseDimensions(description: string): Dimensions {
+export function parseDimensions(text: string): Dimensions {
+  // The app's own names write feet and inches with real prime marks: 6′ × 18″.
+  const description = text.replace(/[′’‘]/g, "'").replace(/[″”“]/g, '"');
   const value = (n: string, unit: string) =>
     unit === '"' ? Number(n) * UNITS_PER_INCH : Number(n) * UNITS_PER_FOOT;
 

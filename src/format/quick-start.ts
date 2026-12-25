@@ -10,7 +10,7 @@
  */
 
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from './rv.js';
-import { rectangularRoom } from './room.js';
+import { rectangularRoom, roomBounds, type RoomModel } from './room.js';
 import { createSeatingPlan, seatingCapacity, type SeatingPlan } from './seating-plan.js';
 import type { LayoutType } from './show-brief.js';
 
@@ -77,14 +77,19 @@ export function roomForSeats(style: QuickStartStyle, seats: number): { width: nu
   return { width: Math.ceil((depth * 1.35) / 5) * 5, depth };
 }
 
+const KIND: Record<QuickStartStyle, string> = { theatre: 'theater seats', schoolroom: 'classroom seats', banquet: 'seats at rounds' };
+const near = (size: Bundled, n: number) => size.seats >= n && size.seats <= Math.max(20, n * 1.6);
+const seatedLayout = (layout?: LayoutType) => (layout && layout !== 'trade-show' && layout !== 'custom' ? layout : null);
+const styleOf = (wanted: LayoutType | null): QuickStartStyle =>
+  wanted === 'banquet' ? 'banquet' : wanted === 'classroom' ? 'schoolroom' : 'theatre';
+
 /** Map a guest target, and how they will sit when that is known, to a room and what goes in it. */
 export function suggestQuickStartForGuests(guests: number, layout?: LayoutType): QuickStartSuggestion {
   const n = Math.max(1, Math.floor(Number.isFinite(guests) ? guests : 1));
-  const wanted = layout && layout !== 'trade-show' && layout !== 'custom' ? layout : null;
-  const near = (size: Bundled) => size.seats >= n && size.seats <= Math.max(20, n * 1.6);
-  const fit = QUICK_START_SIZES.find((size) => near(size) && (!wanted || size.for.includes(wanted)));
+  const wanted = seatedLayout(layout);
+  const fit = QUICK_START_SIZES.find((size) => near(size, n) && (!wanted || size.for.includes(wanted)));
   if (fit) return fit;
-  const style: QuickStartStyle = wanted === 'banquet' ? 'banquet' : wanted === 'classroom' ? 'schoolroom' : 'theatre';
+  const style = styleOf(wanted);
   const seats = Math.min(MOST, n);
   const name = { theatre: 'Theater', schoolroom: 'Classroom', banquet: 'Banquet' }[style];
   const room = roomForSeats(style, seats);
@@ -94,6 +99,32 @@ export function suggestQuickStartForGuests(guests: number, layout?: LayoutType):
     fill: { style, seats },
     label: `${name} for ${seats.toLocaleString('en-US')}`,
     seats,
-    kind: { theatre: 'theater seats', schoolroom: 'classroom seats', banquet: 'seats at rounds' }[style],
+    kind: KIND[style],
   };
+}
+
+/**
+ * What goes in a common room somebody picked themselves, once they have also
+ * said how people will sit. Its own bundled layout when that is the kind they
+ * asked for, about as big; otherwise the seats are worked out for the room.
+ * Null leaves the room's own layout alone.
+ */
+export function seatsForPickedRoom(
+  kitId: string,
+  room: RoomModel,
+  guests: number,
+  layout?: LayoutType,
+): { style: QuickStartStyle; seats: number; short: boolean; kind: string } | null {
+  const wanted = seatedLayout(layout);
+  const size = QUICK_START_SIZES.find((one) => one.kitId === kitId);
+  if (!wanted || !size) return null;
+  const n = guests > 0 ? Math.min(MOST, Math.floor(guests)) : size.seats;
+  if (size.for.includes(wanted) && (guests > 0 ? near(size, n) : true)) return null;
+  const style = styleOf(wanted);
+  const box = roomBounds(room);
+  if (!box) return null;
+  const plan = quickStartPlan(style, (box.maxX - box.minX) / F);
+  plan.focus = { x: (box.minX + box.maxX) / 2, y: box.minY - 6 * F };
+  const holds = seatingCapacity(plan, room);
+  return { style, seats: Math.min(n, holds), short: holds < n, kind: KIND[style] };
 }
