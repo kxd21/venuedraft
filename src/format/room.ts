@@ -61,9 +61,14 @@ const JOIN_TOLERANCE = 1;
 const ARC_TOLERANCE = 0.1;
 
 let counter = 0;
+/**
+ * Different every time the app starts: a room saved beside a plan brings its
+ * ids back, and a counter alone would hand the same ones out again.
+ */
+const RUN = Math.floor(Math.random() * 36 ** 5).toString(36);
 function nextId(prefix: string): string {
   counter += 1;
-  return `${prefix}-${counter.toString(36)}`;
+  return `${prefix}-${RUN}-${counter.toString(36)}`;
 }
 
 export function wall(start: Point, end: Point, bulge = 0): WallSegment {

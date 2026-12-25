@@ -13,7 +13,7 @@
  * mid-edit and does not parse yet.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
 import type { PlanModelView, SeatingPreview } from '../../main/plan-model.js';
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
@@ -70,6 +70,8 @@ interface Props {
   onWallEditChange?: (session: WallEditSession | null) => void;
   /** External wall pick from the canvas. */
   wallPickIndex?: number | null;
+  /** The panel picked a wall, so the bar above the plan speaks about it too. */
+  onPickWall?: (index: number) => void;
   /** Ribbon “Edit walls” mode — keeps One wall editing armed. */
   editWallsMode?: boolean;
   /** Room layout workspace focus: walls vs whole-room reshape. */
@@ -199,6 +201,15 @@ function LengthField({
   );
 }
 
+/** Enter in a box does what the button beside it does. */
+function enterApplies(e: KeyboardEvent<HTMLElement>): void {
+  if (e.key !== 'Enter' || !(e.target instanceof HTMLInputElement)) return;
+  const button = e.currentTarget.querySelector<HTMLButtonElement>('button[data-enter]');
+  if (!button || button.disabled) return;
+  e.preventDefault();
+  button.click();
+}
+
 export default function RoomPanel({
   mode = 'room',
   doc,
@@ -213,6 +224,7 @@ export default function RoomPanel({
   onSeatingApplied,
   onWallEditChange,
   wallPickIndex = null,
+  onPickWall,
   editWallsMode = false,
   workspaceFocus,
   preferredWallAction,
@@ -257,7 +269,9 @@ export default function RoomPanel({
     async (
       what: string,
       call: () => Promise<{ ok: boolean; reason?: string; note?: string; doc?: unknown; created?: number[] }>,
-      selectCreated = true,
+      // Selecting redrawn walls would turn the wall bar into the general one,
+      // so an outline edit leaves the selection alone.
+      selectCreated = false,
     ) => {
       setBusy(true);
       try {
@@ -350,7 +364,10 @@ export default function RoomPanel({
   const [curveMajor, setCurveMajor] = useState(false);
   const selectedWall = room?.wallDetails?.[editCorner];
   const selectedWallCurved = Boolean(selectedWall?.curved);
-  const selectedWallChord = selectedWall?.length ?? 0;
+  // Corner to corner. `length` runs along the arc, which is longer.
+  const selectedWallChord = selectedWall
+    ? Math.hypot(selectedWall.endX - selectedWall.startX, selectedWall.endY - selectedWall.startY)
+    : 0;
   const curveAngleValue = Number(curveAngleText);
   const curveValueReady =
     curveMethod === 'angle'
@@ -400,97 +417,78 @@ export default function RoomPanel({
   // 245ft hall one click silently resizes it to 40ft. Seeding once per plan
   // makes the control describe the room it will act on, and leaves whatever
   // the user types alone after that.
-  const [sizeSeeded, setSizeSeeded] = useState(false);
+  //
+  // They follow the room: pushing a wall, undoing or redrawing changes it, and
+  // a stale size here would put the old room back on the next Redraw. What is
+  // typed stays until the room itself changes.
+  const roomSizeKey = room && room.width > 0 && room.height > 0 ? `${doc.path}:${room.width}:${room.height}` : '';
   useEffect(() => {
-    setSizeSeeded(false);
-  }, [doc.path]);
-  useEffect(() => {
-    if (!room || sizeSeeded || room.width <= 0 || room.height <= 0) return;
+    if (!room || !roomSizeKey) return;
     width.setText(formatLength(room.width, units));
     depth.setText(formatLength(room.height, units));
-    setSizeSeeded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room, units, sizeSeeded]);
+  }, [roomSizeKey]);
 
-  const [shapeSeeded, setShapeSeeded] = useState(false);
+  const roomShapeKey = room ? `${doc.path}:${room.shape}` : '';
   useEffect(() => {
-    setShapeSeeded(false);
-  }, [doc.path]);
-  useEffect(() => {
-    if (!room || shapeSeeded) return;
+    if (!room || !roomShapeKey || drawingRoomOutline) return;
     setRoomShape(room.shape);
-    if (room.shape === 'custom') setOutlineMode('walls');
-    setShapeSeeded(true);
-  }, [room, shapeSeeded]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [roomShapeKey]);
 
-  // Seed reshape origin from the room once per open plan, so "Add area"
-  // starts beside the current outline rather than at the origin.
-  const [reshapeSeeded, setReshapeSeeded] = useState(false);
+  // "Add area" starts beside the outline rather than at the origin, wherever
+  // the outline is now.
+  const roomEdgeKey = room ? `${doc.path}:${room.x + room.width}:${room.y}` : '';
   useEffect(() => {
-    setReshapeSeeded(false);
-  }, [doc.path]);
-  useEffect(() => {
-    if (!room || reshapeSeeded) return;
+    if (!room || !roomEdgeKey) return;
     reshapeX.setText(formatLength(room.x + room.width, units));
     reshapeY.setText(formatLength(room.y, units));
-    setReshapeSeeded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [room, units, reshapeSeeded]);
+  }, [roomEdgeKey]);
 
-  // Seed wall fields when the selected corner changes — not on every geometry
-  // mutation, so typed radius/length aren't wiped mid-edit.
+  // The wall fields describe the picked wall: they are filled in when another
+  // wall is picked and again whenever that wall changes shape, and are left
+  // alone otherwise so a number being typed is not wiped.
+  const pickedWall = room?.wallDetails?.[editCorner];
+  const wallGeometryEpoch = pickedWall
+    ? `${editCorner}:${pickedWall.length}:${pickedWall.radius}:${pickedWall.startX}:${pickedWall.startY}`
+    : '';
+  const seededCorner = useRef(-1);
   useEffect(() => {
     const detail = room?.wallDetails?.[editCorner];
-    if (!detail) return;
+    if (!wallGeometryEpoch || !detail) return;
+    const newlyPicked = seededCorner.current !== editCorner;
+    seededCorner.current = editCorner;
     cornerX.setText(detail.startXText);
     cornerY.setText(detail.startYText);
     wallLengthField.setText(detail.lengthText);
     if (detail.curved && detail.radius > 0) {
       curveRadius.setText(detail.radiusText);
-      setCurveMethod('radius');
-    } else if (detail.length > 0) {
-      // Half-chord is a usable starting radius for a gentle bay.
+      if (newlyPicked) setCurveMethod('radius');
+    } else if (newlyPicked && detail.length > 0) {
+      // Half the wall is a usable starting radius for a gentle bay.
       curveRadius.setText(formatLength(detail.length / 2, units));
       curveSagitta.setText(formatLength(detail.length * 0.12, units));
       curveArcLength.setText(formatLength(detail.length * 1.15, units));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editCorner]);
-
-  // After a successful wall edit, refresh fields from the new geometry once.
-  const wallGeometryEpoch = room?.wallDetails?.[editCorner]
-    ? `${editCorner}:${room.wallDetails[editCorner].length}:${room.wallDetails[editCorner].radius}:${room.wallDetails[editCorner].startX}:${room.wallDetails[editCorner].startY}`
-    : '';
-  const lastWallSeedEpoch = useRef('');
-  useEffect(() => {
-    if (!wallGeometryEpoch || wallGeometryEpoch === lastWallSeedEpoch.current) return;
-    // First paint for a corner is handled by editCorner effect; skip until an edit lands.
-    if (!lastWallSeedEpoch.current) {
-      lastWallSeedEpoch.current = wallGeometryEpoch;
-      return;
-    }
-    lastWallSeedEpoch.current = wallGeometryEpoch;
-    const detail = room?.wallDetails?.[editCorner];
-    if (!detail) return;
-    cornerX.setText(detail.startXText);
-    cornerY.setText(detail.startYText);
-    wallLengthField.setText(detail.lengthText);
-    if (detail.curved && detail.radius > 0) {
-      curveRadius.setText(detail.radiusText);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [wallGeometryEpoch]);
 
-  useEffect(() => {
-    lastWallSeedEpoch.current = '';
-  }, [editCorner]);
+  // The picker here and the bar above the plan speak about the same wall.
+  const pickWall = useCallback(
+    (index: number) => {
+      setEditCorner(index);
+      onPickWall?.(index);
+    },
+    [onPickWall],
+  );
 
   // After reshape, wall count can shrink — keep the picker on a real wall.
   useEffect(() => {
     const count = room?.wallDetails?.length ?? 0;
     if (count === 0) return;
-    if (editCorner >= count) setEditCorner(0);
-  }, [room?.wallDetails, editCorner]);
+    if (editCorner >= count) pickWall(0);
+  }, [room?.wallDetails, editCorner, pickWall]);
 
   // Canvas picks a wall — sync the inspector picker.
   useEffect(() => {
@@ -534,6 +532,7 @@ export default function RoomPanel({
       })),
       selected: editCorner,
       gesture,
+      cornerMarked: wallAction === 'move' || wallAction === 'round' || wallAction === 'corners',
       editable,
     });
     return () => onWallEditChange(null);
@@ -1165,6 +1164,7 @@ export default function RoomPanel({
           </div>
         )}
 
+        <div onKeyDown={enterApplies}>
         <div className="field room-shape-select">
           <label htmlFor="room-shape">Shape</label>
           <Select
@@ -1235,6 +1235,7 @@ export default function RoomPanel({
             </button>
           ) : (
             <button
+              data-enter
               onClick={() =>
                 void (async () => {
                   const spec = buildRoomSpec();
@@ -1273,6 +1274,7 @@ export default function RoomPanel({
             Dimension
           </button>
         </div>
+        </div>
       </div>
 
       {room && (
@@ -1306,13 +1308,13 @@ export default function RoomPanel({
           </div>
 
           {outlineMode === 'reshape' ? (
-            <div className="room-outline-pane" role="tabpanel">
+            <div className="room-outline-pane" role="tabpanel" onKeyDown={enterApplies}>
               <p className="hint">
                 {canReshapeRect
                   ? 'Add a rectangular bay or cut a rectangular opening from the room.'
                   : room.curved > 0
                     ? 'Straighten curved walls first, then add or cut.'
-                    : 'Needs a rectangular (axis-aligned) room. Use Freeform above for angled shapes.'}
+                    : 'Needs a room whose walls all run straight across or straight up. Use Draw custom above for angled shapes.'}
               </p>
               <div className="seg tabs seat-kinds" role="tablist" aria-label="Reshape operation">
                 <button
@@ -1348,6 +1350,7 @@ export default function RoomPanel({
               <div className="actions-row">
                 <button
                   type="button"
+                  data-enter
                   onClick={() =>
                     void run(reshapeOp === 'union' ? 'Area added' : 'Cut-out applied', () =>
                       api.roomReshape(
@@ -1383,7 +1386,7 @@ export default function RoomPanel({
                   disabled={!editable || !(room.wallDetails?.length)}
                   onClick={() => {
                     const n = room.wallDetails?.length ?? 0;
-                    if (n) setEditCorner((editCorner - 1 + n) % n);
+                    if (n) pickWall((editCorner - 1 + n) % n);
                   }}
                 >
                   ‹
@@ -1392,7 +1395,7 @@ export default function RoomPanel({
                   id="outline-line"
                   aria-label="Wall"
                   value={editCorner}
-                  onChange={(e) => setEditCorner(Number(e.target.value))}
+                  onChange={(e) => pickWall(Number(e.target.value))}
                   disabled={!editable || !(room.wallDetails?.length)}
                 >
                   {(room.wallDetails ?? []).map((wall) => (
@@ -1408,7 +1411,7 @@ export default function RoomPanel({
                   disabled={!editable || !(room.wallDetails?.length)}
                   onClick={() => {
                     const n = room.wallDetails?.length ?? 0;
-                    if (n) setEditCorner((editCorner + 1) % n);
+                    if (n) pickWall((editCorner + 1) % n);
                   }}
                 >
                   ›
@@ -1447,7 +1450,7 @@ export default function RoomPanel({
               </div>
 
               {wallAction === 'push' && (
-                <div className="room-edit-card">
+                <div className="room-edit-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Push or pull wall {editCorner + 1}</strong>
                     <small>Positive moves it out and grows the room. Negative moves it in. You can also drag its handle on the plan.</small>
@@ -1463,6 +1466,7 @@ export default function RoomPanel({
                     <button
                       type="button"
                       className="primary"
+                      data-enter
                       disabled={!editable || !wallPush.valid || selectedWallCurved || !(wallPush.value !== 0)}
                       onClick={() =>
                         void run('Wall moved', () => api.roomWallOffset(editCorner, wallPush.value!))
@@ -1478,12 +1482,14 @@ export default function RoomPanel({
               )}
 
               {wallAction === 'curve' && (
-                <div className="room-edit-card is-prominent room-curve-card">
+                <div className="room-edit-card is-prominent room-curve-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Curve this wall</strong>
                     <small>
                       {selectedWall
-                        ? `Wall ${editCorner + 1} · chord ${selectedWall.lengthText}${selectedWallCurved ? ` · now R ${selectedWall.radiusText}` : ''}`
+                        ? selectedWallCurved
+                          ? `Wall ${editCorner + 1} · ${formatLength(selectedWallChord, units)} corner to corner · ${selectedWall.lengthText} along the curve · radius ${selectedWall.radiusText}`
+                          : `Wall ${editCorner + 1} · ${selectedWall.lengthText} corner to corner`
                         : 'Bend the whole wall into a circular arc.'}
                     </small>
                   </div>
@@ -1494,7 +1500,7 @@ export default function RoomPanel({
                         ['radius', 'Radius'],
                         ['sagitta', 'Bow'],
                         ['angle', 'Angle'],
-                        ['arc-length', 'Arc len'],
+                        ['arc-length', 'Length'],
                       ] as const
                     ).map(([id, label]) => (
                       <button
@@ -1507,7 +1513,7 @@ export default function RoomPanel({
                           id === 'radius'
                             ? 'Arc radius to both ends'
                             : id === 'sagitta'
-                              ? 'How far the wall bows off the chord'
+                              ? 'How far the middle of the wall moves'
                               : id === 'angle'
                                 ? 'Included angle of the arc'
                                 : 'Finished wall length along the curve'
@@ -1557,21 +1563,21 @@ export default function RoomPanel({
                         disabled={!editable}
                         onClick={() => curveRadius.setText(formatLength(selectedWallChord / 2, units))}
                       >
-                        ½ chord
+                        ½ width
                       </button>
                       <button
                         type="button"
                         disabled={!editable}
                         onClick={() => curveRadius.setText(formatLength(selectedWallChord, units))}
                       >
-                        = chord
+                        = width
                       </button>
                       <button
                         type="button"
                         disabled={!editable}
                         onClick={() => curveRadius.setText(formatLength(selectedWallChord * 1.5, units))}
                       >
-                        1.5× chord
+                        1.5× width
                       </button>
                     </div>
                   )}
@@ -1586,7 +1592,7 @@ export default function RoomPanel({
                         disabled={!editable}
                       >
                         <strong>Into room</strong>
-                        <small>Gains floor</small>
+                        <small>Less floor</small>
                       </button>
                       <button
                         type="button"
@@ -1595,7 +1601,7 @@ export default function RoomPanel({
                         disabled={!editable}
                       >
                         <strong>Out of room</strong>
-                        <small>Bay / bulge</small>
+                        <small>More floor</small>
                       </button>
                     </div>
                   </div>
@@ -1628,7 +1634,7 @@ export default function RoomPanel({
                     {curveMethod === 'radius'
                       ? `Radius ${curveRadius.text || '…'} · ${curveOutward ? 'outward' : 'inward'}${curveMajor ? ' · major arc' : ''}`
                       : curveMethod === 'sagitta'
-                        ? `Bow ${curveSagitta.text || '…'} off the chord · ${curveOutward ? 'outward' : 'inward'}`
+                        ? `Bow ${curveSagitta.text || '…'} at the middle · ${curveOutward ? 'outward' : 'inward'}`
                         : curveMethod === 'angle'
                           ? `${curveAngleText || '…'}° included · ${curveOutward ? 'outward' : 'inward'}`
                           : `Arc length ${curveArcLength.text || '…'} · ${curveOutward ? 'outward' : 'inward'}`}
@@ -1638,6 +1644,7 @@ export default function RoomPanel({
                     <button
                       type="button"
                       className="primary"
+                      data-enter
                       onClick={() => {
                         if (curveValue == null || !(curveValue > 0)) return;
                         void run('Wall curved', () =>
@@ -1665,7 +1672,7 @@ export default function RoomPanel({
               )}
 
               {wallAction === 'length' && (
-                <div className="room-edit-card">
+                <div className="room-edit-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Wall length</strong>
                     <small>Keeps the start corner fixed and moves the far end.</small>
@@ -1683,6 +1690,7 @@ export default function RoomPanel({
                     <button
                       type="button"
                       className="primary"
+                      data-enter
                       onClick={() =>
                         void run('Wall length set', () => api.roomWallLength(editCorner, wallLengthField.value!))
                       }
@@ -1708,10 +1716,10 @@ export default function RoomPanel({
               )}
 
               {wallAction === 'move' && (
-                <div className="room-edit-card">
+                <div className="room-edit-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Move corner {editCorner + 1}</strong>
-                    <small>The start of this wall. Both walls that meet here will stretch.</small>
+                    <small>The square marked on the plan. Both walls that meet here stretch.</small>
                   </div>
                   <div className="field-row">
                     <LengthField id="corner-x" label="X" field={cornerX} units={units} disabled={!editable} />
@@ -1721,6 +1729,7 @@ export default function RoomPanel({
                     <button
                       type="button"
                       className="primary"
+                      data-enter
                       onClick={() => void run('Corner moved', () =>
                         api.roomCornerMove(editCorner, cornerX.value!, cornerY.value!),
                       )}
@@ -1734,10 +1743,10 @@ export default function RoomPanel({
               )}
 
               {wallAction === 'round' && (
-                <div className="room-edit-card">
+                <div className="room-edit-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Round corner {editCorner + 1}</strong>
-                    <small>Trims the sharp corner into a smooth arc of this radius.</small>
+                    <small>The square marked on the plan. It becomes a smooth arc of this radius.</small>
                   </div>
                   <div className="field-row is-single">
                     <LengthField id="corner-radius" label="Corner radius" field={cornerRadius} units={units} disabled={!editable} />
@@ -1746,6 +1755,7 @@ export default function RoomPanel({
                     <button
                       type="button"
                       className="primary"
+                      data-enter
                       onClick={() => void run('Corner rounded', () =>
                         api.roomCornerRound(editCorner, cornerRadius.value!),
                       )}
@@ -1777,15 +1787,23 @@ export default function RoomPanel({
               )}
 
               {wallAction === 'corners' && (
-                <div className="room-edit-card">
+                <div className="room-edit-card" onKeyDown={enterApplies}>
                   <div className="room-edit-card-title">
                     <strong>Add or remove a corner</strong>
-                    <small>Split this wall in half, or remove corner {editCorner + 1}.</small>
+                    <small>
+                      Split wall {editCorner + 1} in half, or remove corner {editCorner + 1}, the square
+                      marked on the plan.
+                    </small>
                   </div>
                   <div className="actions-row room-edit-actions">
                     <button
                       type="button"
-                      onClick={() => void run('Corner added', () => api.roomCornerAdd(editCorner))}
+                      onClick={() => void (async () => {
+                        const at = editCorner;
+                        // The new corner starts the second half, so pick that
+                        // half: Remove corner then takes the same one out.
+                        if (await run('Corner added', () => api.roomCornerAdd(at))) pickWall(at + 1);
+                      })()}
                       disabled={!editable || selectedWallCurved}
                       title={
                         selectedWallCurved
@@ -1807,7 +1825,7 @@ export default function RoomPanel({
                       }
                     >
                       <IconTrash size={13} />
-                      Remove corner
+                      Remove corner {editCorner + 1}
                     </button>
                   </div>
                 </div>
@@ -2753,6 +2771,7 @@ export default function RoomPanel({
                   stageDepth.value!,
                   stageHeight.value!,
                 ),
+                true,
               )
             }
             disabled={!editable || !stageWidth.positive || !stageDepth.positive}

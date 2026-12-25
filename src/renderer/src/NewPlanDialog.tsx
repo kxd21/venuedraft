@@ -1153,7 +1153,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                                       }))
                                     }
                                   >
-                                    ½ chord
+                                    ½ wall
                                   </button>
                                   <button
                                     type="button"
@@ -1164,7 +1164,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                                       }))
                                     }
                                   >
-                                    = chord
+                                    = wall
                                   </button>
                                   <button
                                     type="button"
@@ -1186,11 +1186,11 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                               <div className="seg tabs new-plan-curve-direction" role="radiogroup" aria-label="Curve direction">
                                 <button type="button" className={curveOutward ? 'active' : ''} onClick={() => setCurveOutward(true)}>
                                   <strong>Out of room</strong>
-                                  <small>Bay / bulge</small>
+                                  <small>Adds floor</small>
                                 </button>
                                 <button type="button" className={!curveOutward ? 'active' : ''} onClick={() => setCurveOutward(false)}>
                                   <strong>Into room</strong>
-                                  <small>Gains floor</small>
+                                  <small>Takes floor</small>
                                 </button>
                               </div>
                             </div>

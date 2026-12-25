@@ -3708,7 +3708,22 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (!sized.ok) return { ok: false, reason: `size: ${sized.reason ?? 'refused'}` };
             steps.push('size');
           }
-          if (finite(args.rotationDeg)) {
+          const drawn = session.index.byId.get(id)!;
+          const straightLine = drawn.cls === 'RVSegmentLine' && drawn.points.length === 2;
+          const look: Record<string, number> = {};
+          if (finite(args.lengthFt)) look.length = feetToUnits(args.lengthFt);
+          if (straightLine && finite(args.rotationDeg)) look.angleDegrees = -args.rotationDeg;
+          if (finite(args.lineWeightIn)) look.weight = Math.round(args.lineWeightIn * 10);
+          if (typeof args.lineStyle === 'string') {
+            look.dash = ['solid', 'dashed', 'dotted', 'dash-dot', 'dash-dot-dot'].indexOf(args.lineStyle);
+          }
+          if (Object.keys(look).length) {
+            const set = await call('edit:line-look', id, look);
+            if (set.doc) ctx.showDoc(set.doc, false);
+            if (!set.ok) return { ok: false, reason: `line: ${set.reason ?? 'refused'}` };
+            steps.push('line');
+          }
+          if (finite(args.rotationDeg) && !straightLine) {
             const turned = await call('edit:batch', 'orient', [id], args.rotationDeg);
             if (turned.doc) ctx.showDoc(turned.doc, false);
             if (!turned.ok) return { ok: false, reason: `rotation: ${turned.reason ?? 'refused'}` };
@@ -3740,7 +3755,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (!set.ok) return { ok: false, reason: `boxes: ${set.reason}` };
             steps.push('boxes');
           }
-          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt, name or boxes');
+          if (!steps.length) throw new Error('give at least one of xFt, yFt, rotationDeg, widthFt+depthFt, name, boxes, lengthFt, lineWeightIn or lineStyle');
           const now = ctx.session()?.index.byId.get(id);
           describing = ctx.session();
           return {

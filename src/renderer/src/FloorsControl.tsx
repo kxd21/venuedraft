@@ -3,8 +3,9 @@
  * in an elevator) and a panel to add, name and raise floors and to add the
  * stairs and elevators that join them.
  *
- * Shown only when the plan has two or more floors; "Add a floor" lives in the
- * View menu and the command palette until then.
+ * The picker shows once the plan has two or more floors. On a one-floor plan
+ * the panel still opens (Room > Floors): it lists the one floor and offers to
+ * add another, and nothing changes until that is pressed.
  */
 import { useEffect, useRef, useState } from 'react';
 
@@ -84,10 +85,14 @@ function LengthField(props: { value: number; units: UnitSystem; label: string; d
   );
 }
 
+/** What a plan nobody has added a floor to reads as. */
+const ONE_FLOOR: Floor = { id: 'floor-1', name: 'Floor 1', elevation: 0 };
+
 export function FloorsControl(props: FloorsControlProps) {
   const { info, units, editable, open } = props;
   const panelRef = useRef<HTMLDivElement>(null);
-  const floors = info.floors;
+  const single = info.floors.length < 2;
+  const floors = single ? [info.floors[0] ?? ONE_FLOOR] : info.floors;
   const top = [...floors].reverse();
 
   useEffect(() => {
@@ -107,11 +112,12 @@ export function FloorsControl(props: FloorsControlProps) {
     };
   }, [open, props]);
 
-  if (floors.length < 2) return null;
+  if (single && !open) return null;
   const active = floors.find((f) => f.id === info.active) ?? floors[0]!;
 
   return (
     <>
+      {!single && (
       <div className="floors-stack" role="group" aria-label="Floors">
         {top.map((f) => (
           <button
@@ -138,12 +144,19 @@ export function FloorsControl(props: FloorsControlProps) {
           Floors
         </button>
       </div>
+      )}
       {open && (
         <div ref={panelRef} className="floors-panel" role="dialog" aria-label="Floors">
           <header className="floors-head">
             <h3>Floors</h3>
-            <p role="status">Editing {active.name} · Page Up / Page Down to switch</p>
-            <p>Set heights relative to the main floor. Other floors stay dimmed.</p>
+            {single ? (
+              <p role="status">This plan has one floor. Add another for a balcony, a mezzanine or a second level.</p>
+            ) : (
+              <>
+                <p role="status">Editing {active.name} · Page Up / Page Down to switch</p>
+                <p>Heights are from the main floor. Items on other floors are dimmed; walls and drawn lines show on every floor.</p>
+              </>
+            )}
           </header>
           <div className="floors-rows" role="list">
             <div className="floors-row floors-row-head" aria-hidden>
@@ -166,7 +179,7 @@ export function FloorsControl(props: FloorsControlProps) {
                   aria-label="Floor name"
                   defaultValue={f.name}
                   key={`${f.id}:${f.name}`}
-                  disabled={!editable}
+                  disabled={!editable || !info.floors.length}
                   onBlur={(e) => {
                     const v = e.target.value.trim();
                     if (v && v !== f.name) props.onUpdate(f.id, { name: v });
@@ -186,10 +199,10 @@ export function FloorsControl(props: FloorsControlProps) {
                   value={f.elevation}
                   units={units}
                   allowNegative
-                  disabled={!editable}
+                  disabled={!editable || !info.floors.length}
                   onCommit={(v) => props.onUpdate(f.id, { elevation: v })}
                 />
-                <button
+                {!single && <button
                   type="button"
                   className="btn-ghost btn-danger icon-btn floors-remove"
                   aria-label={`Remove ${f.name}`}
@@ -198,7 +211,7 @@ export function FloorsControl(props: FloorsControlProps) {
                   onClick={() => props.onRemove(f.id)}
                 >
                   <IconTrash size={14} />
-                </button>
+                </button>}
               </div>
             ))}
           </div>
@@ -206,14 +219,18 @@ export function FloorsControl(props: FloorsControlProps) {
             <button type="button" className="btn-outline" disabled={!editable} onClick={props.onAdd}>
               <IconPlus size={13} /> Add floor
             </button>
-            <button type="button" className="btn-outline" disabled={!editable} onClick={() => props.onAddLink('stair')}>
-              Add stairs
-            </button>
-            <button type="button" className="btn-outline" disabled={!editable} onClick={() => props.onAddLink('elevator')}>
-              Add elevator
-            </button>
+            {!single && (
+              <>
+                <button type="button" className="btn-outline" disabled={!editable} onClick={() => props.onAddLink('stair')}>
+                  Add stairs
+                </button>
+                <button type="button" className="btn-outline" disabled={!editable} onClick={() => props.onAddLink('elevator')}>
+                  Add elevator
+                </button>
+              </>
+            )}
           </div>
-          {props.selectionCount > 0 && (
+          {!single && props.selectionCount > 0 && (
             <div className="floors-selection">
               <span>
                 Move {props.selectionCount === 1 ? 'the selection' : `${props.selectionCount} items`} to
@@ -227,7 +244,7 @@ export function FloorsControl(props: FloorsControlProps) {
               </div>
             </div>
           )}
-          <details className="ds-more">
+          {!single && <details className="ds-more">
             <summary>Ceiling and floor area · {active.name}</summary>
             <div className="floors-more">
               <label>
@@ -258,7 +275,7 @@ export function FloorsControl(props: FloorsControlProps) {
                 )}
               </div>
             </div>
-          </details>
+          </details>}
         </div>
       )}
     </>

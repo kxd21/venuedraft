@@ -51,14 +51,15 @@ for (const need of [
   'room', 'roomPanel', 'background', 'setup', 'files', 'askToFix', 'sitInSeat', 'switchPlan:b',
   'gearPanel:gear', 'gearPanel:lists', 'gearPanel:pull', 'view:gear', 'view:inventory', 'cable:power', 'cable:signal',
   ...[
-    'room.edit', 'room.outline', 'plan.dimension-room', 'plan.dimension-room-corners', 'floors.add', 'seating.planner',
+    'room.edit', 'room.outline', 'plan.dimension-room', 'plan.dimension-room-corners', 'floors.manage', 'seating.planner',
     'seating.variant-save', 'stage.build', 'led.build', 'plan.templates', 'view.sight', 'view.cable-mode', 'calc.open', 'calc.quick', 'calc.lens',
     'inventory.new-item', 'shape.wizard', 'plan.reload-gear', 'plan.fix-show', 'tool.measure', 'plan.print', 'plan.crew-packet',
     'plan.pull-sheet-pdf', 'plan.export-dxf', 'plan.export-svg', 'plan.save', 'plan.save-as', 'plan.rename', 'plan.close', 'plan.open', 'plan.open-folder',
     'plan.import-pdf', 'plan.new', 'window.open-beside',
   ].map((id) => `command:${id}`),
 ]) assert.ok(did.has(need), `nothing in the steps does ${need}`);
-assert.ok(pressAll({ floors: 2, floorName: 'Lower' }).has('command:floors.manage'), 'floors open the floor list once there are two');
+assert.ok(!did.has('command:floors.add'), 'Floors opens the floor list; it never adds a floor by itself');
+assert.ok(pressAll({ floors: 2, floorName: 'Lower' }).has('command:floors.manage'), 'and with two floors');
 
 // A locked plan can be read and sent out, never changed.
 const locked = pressAll({ editable: false });

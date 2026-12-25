@@ -214,6 +214,8 @@ import type { ProjectionPlacement } from './calculators/LensCalculator.js';
 import { calculatorQuery } from './CalculatorWindow.js';
 import RoomRefineWorkspace from './RoomRefineWorkspace.js';
 import ArcEntry from './ArcEntry.js';
+import DrawSizeEntry from './DrawSizeEntry.js';
+import LineLook from './LineLook.js';
 import WallEditHud from './WallEditHud.js';
 import WallEditToolbar from './WallEditToolbar.js';
 import SheetHeader from './SheetHeader.js';
@@ -229,6 +231,7 @@ import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItem
 import BackgroundLayerPanel from './BackgroundLayerPanel.js';
 import BackgroundImageDialog from './BackgroundImageDialog.js';
 import { scaleBackgroundToSegment, traceBackground } from './background-calibrate.js';
+import { shapeWord } from '../../format/shape-word.js';
 import { prepareBackgroundFile } from './background-prepare.js';
 import PlanFolderWorkspace from './PlanFolderWorkspace.js';
 import type { SettingsPageId } from './settings-index.js';
@@ -237,7 +240,6 @@ import GuidePanel, { GUIDE_SEEN_KEY, type GuideTab } from './guide/GuidePanel.js
 import { guideDrawn, type GuideContext } from './guide/guide-content.js';
 import { flattenInsertLeaves, matchInsertItem } from '../../inventory/insert-catalog.js';
 import { type PlanIdentityFields, type ShowKitInfo } from './ShowSetupPanel.js';
-import { suggestKit } from '../../format/kit-fit.js';
 import NewPlanDialog from './NewPlanDialog.js';
 import PdfImportDialog from './PdfImportDialog.js';
 import { runPdfAgentRequest } from './pdf-import.js';
@@ -315,16 +317,6 @@ function layerItemIcon(kind: string) {
   return <IconStar size={12} />;
 }
 
-const LAYER_ITEM_KINDS: Record<string, string> = {
-  RVSegmentLine: 'Line',
-  RVSegmentRect: 'Rectangle',
-  RVSegmentPoly: 'Shape',
-  RVSegmentArc: 'Curve',
-  RVSegmentOle: 'Embedded object',
-  RVDimensionLine: 'Dimension',
-  RVLabel: 'Label',
-};
-
 /** What the Properties chip calls each selection kind; the catch-all shows none. */
 const SELECTION_KIND_WORDS: Record<string, string | undefined> = {
   table: 'Table',
@@ -336,8 +328,7 @@ const SELECTION_KIND_WORDS: Record<string, string | undefined> = {
 };
 
 /** A file class (RVSegmentRect) as a person would say it (Rectangle). */
-const itemKind = (cls: string): string =>
-  LAYER_ITEM_KINDS[cls] ?? cls.replace(/^RV/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+const itemKind = shapeWord;
 
 const LAYER_GROUPS: Array<{
   id: LayerGroupId;
@@ -503,6 +494,8 @@ export interface Doc {
 interface Selection {
   nodeId: number;
   cls: string;
+  /** What it is, in words: Line, Ellipse, Dimension. */
+  kindWord?: string;
   name?: string;
   text?: string;
   color?: number;
@@ -527,6 +520,8 @@ interface Selection {
     angleDegrees: number;
   };
   pointPaths: EditablePointPath[];
+  /** A line, rectangle or curve drawn on the sheet; see SelectionInfo in main. */
+  line?: { length: number | null; angleDegrees: number | null; weight: number; dash: number };
   dimension?: {
     length: number;
     angleDegrees: number;
@@ -1231,6 +1226,12 @@ export function App() {
   const [traceSetup, setTraceSetup] = useState(false);
   const traceSetupRef = useRef(false);
   traceSetupRef.current = traceSetup;
+  /**
+   * New plan from a site plan: the image's width when it was added, until it
+   * is given a real size. Closing the image panel with this still true starts
+   * the two-point scale, or the room would be traced at a made-up size.
+   */
+  const siteImageRef = useRef<{ width: number | null } | null>(null);
   const [allocationSummary, setAllocationSummary] = useState<{
     short: number;
     ok: number;
@@ -1428,6 +1429,7 @@ export function App() {
   const paneShown = (pane: PaneId): boolean =>
     isPaneShowing(panelLayout, pane) || (pane === 'layers' && !!attachedLayersAt && !panelLayout.attachedLayersFolded);
   const [wallEdit, setWallEdit] = useState<import('./wall-edit.js').WallEditSession | null>(null);
+  const [arcBulge, setArcBulge] = useState<number | null>(null);
   const [wallPickIndex, setWallPickIndex] = useState<number | null>(null);
   const [wallEditGesture, setWallEditGesture] = useState<'push' | 'curve' | 'length'>('push');
   const [layerQuery, setLayerQuery] = useState('');
@@ -1513,7 +1515,7 @@ export function App() {
   /** Snap step in logical units; 0 is off. Object alignment always applies. */
   const [snapStep, setSnapStep] = useState(UNITS_PER_INCH);
   /** Last non-zero snap, so the magnet toggle can restore Off ↔ step. */
-  const lastSnapStepRef = useRef(FOOT);
+  const lastSnapStepRef = useRef(UNITS_PER_INCH);
   const [printOpen, setPrintOpen] = useState(false);
   const [crewPacketOpen, setCrewPacketOpen] = useState(false);
   const [roomAppOpen, setRoomAppOpen] = useState(false);
@@ -2501,6 +2503,7 @@ export function App() {
           notify(reply.reason ?? 'The background image could not be saved.');
           return;
         }
+        if (reply.doc) setDoc(reply.doc as Doc);
         if (message) showStatus(message);
       } catch (error) {
         notify(error instanceof Error ? error.message : String(error));
@@ -2874,45 +2877,11 @@ export function App() {
         }
         setCustomRoomPrefs(null);
         setAwaitingRoomOutline(false);
-        openCreateDialog();
-        const roomDoc = (persisted.doc ?? result.doc) as Doc | undefined;
-        const extent = roomDoc?.scene?.roomExtent;
-        if (extent && layoutKits.length) {
-          const widthFt = (extent.maxX - extent.minX) / UNITS_PER_FOOT;
-          const depthFt = (extent.maxY - extent.minY) / UNITS_PER_FOOT;
-          // Score against the brief, not the kit's name. `suggestKit` returns
-          // nothing when there is neither a stated headcount nor a room to fit
-          // against, and auto-applying a guess is worse than applying nothing.
-          const pick = suggestKit(layoutKits, showBriefRef.current, { widthFt, depthFt });
-          const kitId = pick && !pick.oversize && pick.score >= 0.6 ? pick.kitId : undefined;
-          if (kitId) {
-            showStatus('Room ready. Adding the best-fit layout…', 4200);
-            setKitsBusy(true);
-            void api
-              .applyLayoutRecipe(kitId, {
-                replaceExistingSeating: true,
-                fitToExistingRoom: true,
-              })
-              .then((reply) => {
-                if (reply.ok && reply.doc) {
-                  setDoc(reply.doc as Doc);
-                  setSetupCompleted((current) => ({
-                    ...current,
-                    stage: true,
-                    seating: true,
-                    insert: true,
-                  }));
-                  showStatus(reply.text ?? 'Layout added', 5000);
-                  setFitToken((t) => t + 1);
-                } else if (reply.reason) {
-                  notify(reply.reason);
-                }
-              })
-              .catch((err) => notify(err instanceof Error ? err.message : String(err)))
-              .finally(() => setKitsBusy(false));
-          } else {
-            showStatus('Room ready. Pick a layout or build your own.', 5200);
-          }
+        // The outline is all this adds. A layout is offered in Show Setup for
+        // the person to pick; a redrawn room stays where they were working.
+        if (awaitingRoomOutline) {
+          openCreateDialog();
+          result.status = `${result.status ?? 'Room ready'} · pick a layout or build your own`;
         }
       }
         if (result.ok && result.doc) {
@@ -2930,7 +2899,8 @@ export function App() {
           const keepPlacing =
             effect.do === 'placeInventory' ||
             effect.do === 'placeGear' ||
-            effect.do === 'placeLabel' ||
+            // Starter text opens for typing and puts the tool down.
+            (effect.do === 'placeLabel' && effect.text !== 'Text') ||
             effect.do === 'placeSeating';
           if (effect.do === 'placeInventory' || effect.do === 'placeGear') {
             setSetupCompleted((current) => ({ ...current, insert: true }));
@@ -3003,7 +2973,7 @@ export function App() {
       }
       dispatchTool({ type: 'settled', epoch: effect.epoch, ok: result.ok });
     },
-    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, customRoomPrefs, layoutKits, attachPlacedToParent, snapPlacedDrape, placeOnParentId],
+    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, awaitingRoomOutline, customRoomPrefs, attachPlacedToParent, snapPlacedDrape, placeOnParentId],
   );
 
   const finishRoomOutline = useCallback(() => {
@@ -5050,7 +5020,7 @@ export function App() {
       const height = Math.max(120, maxY - minY);
       byOwner.set(id, {
         id,
-        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
+        name: existing?.name ?? (prim.owner || itemKind(prim.cls, prim)),
         x: (minX + maxX) / 2,
         y: (minY + maxY) / 2,
         width,
@@ -6862,10 +6832,10 @@ export function App() {
     for (const primitive of doc?.scene.primitives ?? []) {
       const items = itemsByLayer.get(primitive.discipline);
       if (!items || items.has(primitive.selectId)) continue;
-      const kind = itemKind(primitive.cls);
+      const kind = itemKind(primitive.cls, primitive);
       const owner = primitive.owner?.trim();
       const text = primitive.text?.trim();
-      const label = owner || text || kind || `Object ${primitive.selectId}`;
+      const label = owner || text || kind;
       const x = primitive.pts.length >= 2 ? primitive.pts[0] : undefined;
       const y = primitive.pts.length >= 2 ? primitive.pts[1] : undefined;
       items.set(primitive.selectId, {
@@ -7603,7 +7573,8 @@ export function App() {
             angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
             squareToPlan: selection.squareToPlan === true,
             keepProportions: sizeAspectLocked,
-            canResize: canResizeSelection,
+            // A straight line is resized by its two ends, not by a box round it.
+            canResize: canResizeSelection && selection.line?.length == null,
             canRotate: canTransformSelection,
           }
         : null,
@@ -8050,9 +8021,8 @@ export function App() {
     { id: 'labels-level', label: 'Keep labels level when turned', checked: levelLabels, onSelect: () => runCommand('view.labels-level') },
     { id: 'sep-floors', separator: true },
     { id: 'floors-heading', heading: multiFloor ? `Floors · ${activeFloorName}` : 'Floors' },
-    multiFloor
-      ? { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') }
-      : { id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') },
+    { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') },
+    ...(multiFloor ? [] : [{ id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') }]),
     { id: 'sep-sheet', separator: true },
     { id: 'sheet-heading', heading: 'Sheet' },
     { id: 'sheet-paper', label: 'Paper', checked: paper, onSelect: () => setPaper(true) },
@@ -9437,11 +9407,8 @@ export function App() {
           void editFloor({ op: 'add' });
           return;
         case 'floors.manage':
-          if (!multiFloor) void editFloor({ op: 'add' });
-          else {
-            if (planView !== 'top' && planView !== '3d') setPlanView('top');
-            setFloorsOpen(true);
-          }
+          if (planView !== 'top' && planView !== '3d') setPlanView('top');
+          setFloorsOpen(true);
           return;
         case 'floors.up':
           stepFloor(1);
@@ -10388,6 +10355,7 @@ export function App() {
               setBgCalibratePoints([]);
               showStatus('Click both ends of a wall you know the length of', 7200);
             } else if (options.openBackground) {
+              siteImageRef.current = { width: null };
               setBackgroundOpen(true);
               showStatus(
                 'Add your site plan or CAD PDF, set a known width, then click corners to trace the room',
@@ -10784,9 +10752,22 @@ export function App() {
           extent={doc.scene.roomExtent ?? doc.scene.extent}
           units={unitSystem}
           onPreview={setPlanBackground}
-          onCommit={(background, message) => void commitPlanBackground(background, message)}
+          onCommit={(background, message) => {
+            const site = siteImageRef.current;
+            if (site && background && site.width == null) site.width = background.width;
+            void commitPlanBackground(background, message);
+          }}
           onError={notify}
-          onClose={() => setBackgroundOpen(false)}
+          onClose={() => {
+            setBackgroundOpen(false);
+            const site = siteImageRef.current;
+            siteImageRef.current = null;
+            if (!site || !planBackground || planBackground.width !== site.width) return;
+            setTraceSetup(true);
+            setBgCalibrateLength('');
+            setBgCalibratePoints([]);
+            showStatus('Click both ends of a wall you know the length of', 7200);
+          }}
           onStartTwoPointScale={() => {
             if (!planBackground) {
               notify('Add a site plan first');
@@ -10796,6 +10777,7 @@ export function App() {
               notify('Unlock the background placement first');
               return;
             }
+            siteImageRef.current = null;
             setBackgroundOpen(false);
             setBgCalibratePoints([]);
             showStatus('Click two ends of a known wall on the site plan', 6000);
@@ -11130,10 +11112,10 @@ export function App() {
               <span
                 className="object-tools-count"
                 aria-live="polite"
-                title={selectedIds.length === 1 && selection ? selection.name ?? itemKind(selection.cls) : undefined}
+                title={selectedIds.length === 1 && selection ? selection.name ?? selection.kindWord ?? itemKind(selection.cls) : undefined}
               >
                 {selectedIds.length === 1 && selection
-                  ? selection.name ?? itemKind(selection.cls)
+                  ? selection.name ?? selection.kindWord ?? itemKind(selection.cls)
                   : `${selectedIds.length} selected`}
               </span>
               {/* Every group has a word on it, so the bar reads left to right
@@ -11333,18 +11315,45 @@ export function App() {
                       ? `Wall ${wallEdit.selected + 1}`
                       : null
                 }
-                wallLengthText={(() => {
+                wallLength={(() => {
                   const index = wallPickIndex ?? wallEdit?.selected ?? null;
                   const wall =
                     index != null ? wallEdit?.walls.find((entry) => entry.index === index) : null;
-                  return wall ? formatLength(wall.length, unitSystem) : null;
+                  return wall?.length ?? null;
                 })()}
+                units={unitSystem}
                 curved={(() => {
                   const index = wallPickIndex ?? wallEdit?.selected ?? null;
                   const wall =
                     index != null ? wallEdit?.walls.find((entry) => entry.index === index) : null;
                   return Boolean(wall?.curved);
                 })()}
+                onSetLength={(length) => {
+                  const index = wallPickIndex ?? wallEdit?.selected;
+                  if (index == null) return;
+                  void (async () => {
+                    const reply = await api.roomWallLength(index, length);
+                    if (!reply.ok) {
+                      notify(reply.reason ?? 'That wall could not be changed');
+                      return;
+                    }
+                    if (reply.doc) setDoc(reply.doc as Doc);
+                    showStatus(`Wall ${index + 1} is ${formatLength(length, unitSystem)}`);
+                  })();
+                }}
+                onRemoveCorner={() => {
+                  const index = wallPickIndex ?? wallEdit?.selected;
+                  if (index == null) return;
+                  void (async () => {
+                    const reply = await api.roomCornerRemove(index);
+                    if (!reply.ok) {
+                      notify(reply.reason ?? 'Corner could not be removed');
+                      return;
+                    }
+                    if (reply.doc) setDoc(reply.doc as Doc);
+                    showStatus(`Corner ${index + 1} removed`);
+                  })();
+                }}
                 editable={Boolean(doc?.editable)}
                 onNudgeIn={() => wallActionsRef.current.nudge(-1)}
                 onNudgeOut={() => wallActionsRef.current.nudge(1)}
@@ -11371,14 +11380,16 @@ export function App() {
                       return;
                     }
                     if (reply.doc) setDoc(reply.doc as Doc);
+                    // Pick the new corner, so Remove corner takes the same one out.
+                    setWallPickIndex(index + 1);
                     showStatus(`Corner added on wall ${index + 1}`);
                   })();
                 }}
-                onRoundCorner={() => {
+                onRoundCorner={(radius) => {
                   const index = wallPickIndex ?? wallEdit?.selected;
                   if (index == null) return;
                   void (async () => {
-                    const reply = await api.roomCornerRound(index, 2 * 120);
+                    const reply = await api.roomCornerRound(index, radius);
                     if (!reply.ok) {
                       notify(reply.reason ?? 'Corner could not be rounded');
                       return;
@@ -13142,7 +13153,13 @@ export function App() {
                   ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints?.length ? 'end' : 'start' }
                   : pointerMode
               }
-              directPaths={tool.tool.kind === 'direct-select' ? selection?.pointPaths ?? [] : []}
+              directPaths={
+                tool.tool.kind === 'direct-select' ||
+                // A straight line has an end to take hold of without Edit points.
+                (tool.tool.kind === 'select' && selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.line?.length != null)
+                  ? selection?.pointPaths ?? []
+                  : []
+              }
               onMovePoint={(pathNodeId, pointIndex, x, y) => {
                 void moveSelectionPoint(pathNodeId, pointIndex, x, y);
               }}
@@ -13157,6 +13174,7 @@ export function App() {
               onTextEditorBlur={() => void commitTextEditing(false)}
               onTextEditorCancel={cancelTextEditing}
               wallEdit={wallEditLive ? wallEdit : null}
+              arcBulge={arcBulge}
               onPickWall={(index) => {
                 setWallPickIndex(index);
                 if (!refineRoomOpen) {
@@ -13169,6 +13187,17 @@ export function App() {
                   `Wall ${index + 1} selected · drag to ${wallEditGesture}`,
                   3200,
                 );
+              }}
+              onMoveWallCorner={(index, x, y) => {
+                void (async () => {
+                  const reply = await api.roomCornerMove(index, x, y);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'That corner could not be moved');
+                    return;
+                  }
+                  if (reply.doc) setDoc(reply.doc as Doc);
+                  showStatus(`Corner ${index + 1} moved`);
+                })();
               }}
               onWallGesture={(index, gesture, amount) => {
                 void (async () => {
@@ -14023,12 +14052,28 @@ export function App() {
                 start={tool.tool.points[0]!}
                 end={tool.tool.points[1]!}
                 units={unitSystem}
+                cursor={cursorStore}
+                onPreview={setArcBulge}
                 onPlace={(bulge) => {
                   const { effect, refusal } = dispatchTool({ type: 'arc-bulge', bulge });
                   void applyToolEffect(effect, refusal);
                 }}
               />
             )}
+          {tool.tool.kind === 'span' && tool.tool.span.what === 'draw' && tool.tool.from && (
+            <DrawSizeEntry
+              key={`${tool.tool.span.shape}:${tool.tool.from.x},${tool.tool.from.y}`}
+              shape={tool.tool.span.shape}
+              from={tool.tool.from}
+              cursor={cursorStore}
+              units={unitSystem}
+              onPlace={(at) => {
+                const { effect, refusal } = dispatchTool({ type: 'click', at });
+                void applyToolEffect(effect, refusal);
+              }}
+              onCancel={() => dispatchTool({ type: 'escape' })}
+            />
+          )}
           <div className="sr-only" role="status" aria-live="polite">{modeAnnouncement}</div>
           {busy && <div className="toast" role="status">{busyMessage ?? 'Working…'}</div>}
           {status && <div className="toast toast-ok" role="status">{status}</div>}
@@ -14257,16 +14302,25 @@ export function App() {
               return;
             }
             armInventory(match.id, match.name);
-            showStatus('Click a wall to place the door. It snaps to the perimeter', 4500);
+            showStatus('Click on a wall to set the door in it', 4500);
           }}
           onPlaceOpening={() => {
             const match = inventoryRows.find((row) => /\bopening\b/i.test(row.name));
-            if (!match) {
-              notify('No opening found in inventory. Add an Opening item under Inventory');
-              return;
+            if (match) {
+              armInventory(match.id, match.name);
+            } else {
+              // Drawn from its size, like any gear line: a gap in the wall.
+              const { refusal } = dispatchTool({
+                type: 'pick',
+                choice: { kind: 'stamp', stamp: { what: 'gear', description: "Opening 6' x 6\"" } },
+              });
+              if (refusal) {
+                notify(refusal);
+                return;
+              }
+              setSelectedIds([]);
             }
-            armInventory(match.id, match.name);
-            showStatus('Click a wall to place the opening', 4500);
+            showStatus('Click a wall to cut the opening into it', 4500);
           }}
           chairCount={furnitureCounts.chairs}
           tableCount={furnitureCounts.tables}
@@ -14685,7 +14739,7 @@ export function App() {
                             : selectedIds.length
                               ? selectionScopeMeta
                                 ? `${selectedIds.length.toLocaleString()} objects will change together`
-                                : selection?.name ?? (selection ? itemKind(selection.cls) : undefined) ?? 'Use the controls below to edit the selection'
+                                : selection?.name ?? (selection ? selection.kindWord ?? itemKind(selection.cls) : undefined) ?? 'Use the controls below to edit the selection'
                               : 'Select a shape on the plan to edit it here'}
                     </small>
                   </span>
@@ -15172,7 +15226,7 @@ export function App() {
                           return;
                         }
                         setPlaceOnParentId(selection.nodeId);
-                        setPlaceOnParentName(selection.name ?? itemKind(selection.cls));
+                        setPlaceOnParentName(selection.name ?? selection.kindWord ?? itemKind(selection.cls));
                         showStatus(
                           `Place on: ${selection.name ?? 'item'}: insert podium, table, mic…`,
                           4500,
@@ -15687,12 +15741,12 @@ export function App() {
                       {selection.cls !== 'RVLabel' && (
                         <div>
                           <dt>Name</dt>
-                          <dd>{selection.name ?? itemKind(selection.cls)}</dd>
+                          <dd>{selection.name ?? selection.kindWord ?? itemKind(selection.cls)}</dd>
                         </div>
                       )}
                       <div>
                         <dt>Type</dt>
-                        <dd>{itemKind(selection.cls)}</dd>
+                        <dd>{selection.kindWord ?? itemKind(selection.cls)}</dd>
                       </div>
                       <div>
                         <dt>Size</dt>
@@ -15727,6 +15781,21 @@ export function App() {
                           onError={notify}
                         />
                       </div>
+                    )}
+
+                    {selection.line && (
+                      <LineLook
+                        key={`${selection.nodeId}:${selection.line.length}:${selection.line.angleDegrees}:${unitSystem}`}
+                        line={selection.line}
+                        units={unitSystem}
+                        editable={doc.editable}
+                        onError={notify}
+                        onChange={async (patch) => {
+                          applied(
+                            (await api.setLineLook(selection.nodeId, patch)) as { ok: boolean; reason?: string; doc?: Doc },
+                          );
+                        }}
+                      />
                     )}
 
                     {selection.dimension && (
@@ -17038,6 +17107,7 @@ export function App() {
               }}
               onWallEditChange={setWallEdit}
               wallPickIndex={wallPickIndex}
+            onPickWall={setWallPickIndex}
               preferredWallAction={wallEditGesture}
               onPreferredWallActionChange={setWallEditGesture}
             />
@@ -17075,6 +17145,7 @@ export function App() {
             }}
             onWallEditChange={setWallEdit}
             wallPickIndex={wallPickIndex}
+            onPickWall={setWallPickIndex}
             wallEditGesture={wallEditGesture}
             onWallEditGestureChange={setWallEditGesture}
             onClose={() => {

@@ -10,6 +10,7 @@ import {
 } from '../format/annotate.js';
 import { moveNode, relabelNode, type DocumentIndex } from '../format/edit.js';
 import { walk, type RVDocument, type RVNode } from '../format/rv.js';
+import type { UnitSystem } from '../format/units.js';
 import { atomicWriteJson } from './storage.js';
 
 interface ObjectAnchor {
@@ -304,6 +305,7 @@ export function registerDimensionAssociation(
   created: number[],
   startPoint: { x: number; y: number; nodeId?: number },
   endPoint: { x: number; y: number; nodeId?: number },
+  system: UnitSystem = 'imperial',
 ): boolean {
   if (startPoint.nodeId == null && endPoint.nodeId == null) return false;
   const createdSet = new Set(created);
@@ -311,7 +313,7 @@ export function registerDimensionAssociation(
   const line = createdNodes.find((node) => node.cls === 'RVDimensionLine');
   const label = createdNodes.find((node) => node.cls === 'RVLabel');
   if (!line || !label) return false;
-  const text = label.labels.at(-1) ?? formatDistance(Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y));
+  const text = label.labels.at(-1) ?? formatDistance(Math.hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y), system);
   file.entries.push({
     id: randomUUID(),
     lineId: line.id,
@@ -376,13 +378,21 @@ export function updateAssociativeDimensions(
       end.x === binding.last.x2 &&
       end.y === binding.last.y2
     ) {
+      // Moved some other way (a wall it marks, the Length box): remember where
+      // it is, so the next change does not put a free end back.
+      if (!allowRematch && line.points.length >= 2) {
+        const [a, b] = line.points;
+        if (!startNode) [binding.last.x1, binding.last.y1] = [a.x, a.y];
+        if (!endNode) [binding.last.x2, binding.last.y2] = [b.x, b.y];
+        binding.last.text = label.labels[label.labels.length - 1] ?? binding.last.text;
+      }
       continue;
     }
 
     const geometry = setDimensionGeometry(doc, line, start.x, start.y, end.x, end.y);
     if (!geometry.ok) continue;
-    // Keep the units the dimension was written in.
-    const metric = /\d\s*m{1,2}$|\d\s*cm$/i.test(binding.last.text.trim());
+    // In the units it was written in, whatever the setting is today.
+    const metric = /\d\s*(mm|cm|m)\s*$/i.test(binding.last.text);
     const text = formatDistance(Math.hypot(end.x - start.x, end.y - start.y), metric ? 'metric' : 'imperial');
     const labelOrigin = originOf(label);
     moveNode(

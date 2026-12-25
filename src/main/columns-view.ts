@@ -4,7 +4,7 @@
  */
 
 import { clearanceToWalls, listColumns, type ColumnInfo, type WallRun } from '../format/columns.js';
-import { flattenWall } from '../format/room.js';
+import { containsPoint, flattenWall, type RoomModel } from '../format/room.js';
 import type { RVDocument } from '../format/rv.js';
 import { resolvePlanRoom } from './plan-model.js';
 
@@ -13,6 +13,8 @@ export interface ColumnView extends ColumnInfo {
   clearance: number | null;
   /** 1-based number of that wall, matching the room panel's wall list. */
   nearestWall: number | null;
+  /** Its center is not in the room. */
+  outside: boolean;
 }
 
 export interface ColumnsView {
@@ -25,6 +27,7 @@ export function columnsView(doc: RVDocument): ColumnsView {
   let walls: WallRun[] = [];
   let wallOf: number[] = [];
   let room: ColumnsView['room'] = null;
+  let model: RoomModel | null = null;
   try {
     const resolved = resolvePlanRoom(doc);
     if (resolved.source !== 'none' && resolved.room.walls.length >= 3) {
@@ -35,6 +38,7 @@ export function columnsView(doc: RVDocument): ColumnsView {
           wallOf.push(index);
         }
       });
+      model = resolved.room;
       const all = walls.flatMap((w) => [w.start, w.end]);
       room = {
         minX: Math.min(...all.map((p) => p.x)),
@@ -47,6 +51,7 @@ export function columnsView(doc: RVDocument): ColumnsView {
     walls = [];
     wallOf = [];
     room = null;
+    model = null;
   }
 
   const columns = listColumns(doc).map((column) => {
@@ -55,7 +60,17 @@ export function columnsView(doc: RVDocument): ColumnsView {
       ...column,
       clearance: gap ? gap.distance : null,
       nearestWall: gap ? wallOf[gap.wall]! + 1 : null,
+      outside: model ? !containsPoint(model, column) : false,
     };
   });
   return { columns, room };
+}
+
+/** Says so when columns just added or moved stand outside the room; null when they are all in it. */
+export function outsideNote(doc: RVDocument, ids: readonly number[]): string | null {
+  const mine = columnsView(doc).columns.filter((column) => ids.includes(column.id));
+  const out = mine.filter((column) => column.outside).length;
+  if (!out) return null;
+  if (mine.length === 1) return 'That column is outside the room';
+  return out === mine.length ? 'Those columns are all outside the room' : `${out} of those ${mine.length} columns ${out === 1 ? 'is' : 'are'} outside the room`;
 }

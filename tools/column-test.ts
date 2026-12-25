@@ -19,6 +19,7 @@ import {
   updateColumn,
   validateColumn,
 } from '../src/format/columns.js';
+import { gridThatFits } from '../src/format/column-grid.js';
 import { readLibrary } from '../src/format/library.js';
 import { fixturePlanBuffer } from './test-fixture.js';
 
@@ -180,6 +181,15 @@ console.log('\nrefusals\n');
   check('a zero-size column is refused', validateColumn({ shape: 'round', width: 0, x: 0, y: 0 }) != null);
   check('a 2-sided polygon is refused', validateColumn({ shape: 'polygon', sides: 2, width: 20, x: 0, y: 0 }) != null);
   check('a position that is not a number is refused', validateColumn({ shape: 'rect', width: 20, x: NaN, y: 0 }) != null);
+}
+
+console.log('\nA starting grid\n');
+for (const [w, d] of [[60, 40], [200, 120], [20, 15], [90, 300]] as const) {
+  const F = UNITS_PER_FOOT;
+  const g = gridThatFits(w * F, d * F, 30 * F);
+  const lastX = g.x + (g.columns - 1) * 30 * F;
+  const lastY = g.y + (g.rows - 1) * 30 * F;
+  check(`stands inside a ${w} x ${d} ft room`, g.x > 0 && g.y > 0 && lastX < w * F && lastY < d * F && g.columns <= 4 && g.rows <= 2, JSON.stringify(g));
 }
 
 console.log('\nRoom Viewer columns\n');

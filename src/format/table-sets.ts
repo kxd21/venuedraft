@@ -6,7 +6,7 @@
  * it that sit nearer to it than to any other table. Drag, turn, align, delete,
  * duplicate, copy, box select and resize all ask here.
  */
-import { flipNode, measureNode, moveNode, nodeCentre, orientedExtent, resizeNode, rotateNode, shapeFacing, type EditResult } from './edit.js';
+import { flipNode, measureNode, moveNode, nodeCentre, ownRectangle as ownSides, resizeNode, rotateNode, shapeFacing, type EditResult } from './edit.js';
 import type { ArrangeBounds, ArrangeItem } from './arrange.js';
 import { CHAIR_FRONT_UNTURNED } from './footprint.js';
 import type { RVDocument, RVNode } from './rv.js';
@@ -211,7 +211,7 @@ export function chairShift(
 
 /** An item's own rectangle: its sides and the way it is turned, as the resize handles draw it. */
 export function ownRectangle(node: RVNode): { width: number; height: number; angle: number } {
-  const own = node.cls === 'RVShape' || isDrawnRect(node) ? orientedExtent(node) : null;
+  const own = ownSides(node);
   return own ? { width: own.width, height: own.height, angle: own.angleRadians } : { ...measureNode(node), angle: 0 };
 }
 

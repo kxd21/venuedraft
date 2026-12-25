@@ -625,6 +625,10 @@ const api = {
       startNodeId,
       endNodeId,
     ),
+  setLineLook: (
+    nodeId: number,
+    patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number },
+  ): Promise<EditReply> => ipcRenderer.invoke('edit:line-look', nodeId, patch),
   setDimensionProps: (
     nodeId: number,
     length: number,
@@ -674,7 +678,7 @@ const api = {
   buildGroup: (open: boolean): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('plan:build-group', open),
   backgroundSet: (
     background: PlanBackground | null,
-  ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> =>
+  ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null; doc?: EditReply['doc'] }> =>
     ipcRenderer.invoke('plan:background-set', background),
   roomCreate: (width: number, height: number): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:room-create', width, height),

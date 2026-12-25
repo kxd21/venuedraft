@@ -7,7 +7,6 @@
  * draw list it turns into.
  */
 
-import { dimensionLabels } from '../format/dimension-pairs.js';
 import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
@@ -161,8 +160,8 @@ import {
   planRadiansToClockwise,
   nodeCentre,
   measureNode,
-  isDrawnRect,
-  orientedExtent,
+  ownRectangle,
+  setLineLook,
   setPoints,
   flipNode,
   setLabelStyle,
@@ -171,7 +170,7 @@ import {
   type LabelStylePatch,
 } from '../format/edit.js';
 import { convertSegmentKind, type EditableSegmentKind } from '../format/path-edit.js';
-import { arrangeUnits, chairOwners, chairsOfTables as tableChairs, completeTableSets, middleOf, mirrorNode, ownRectangle, resizeAnchored, type ResizeOptions } from '../format/table-sets.js';
+import { arrangeUnits, chairOwners, chairsOfTables as tableChairs, completeTableSets, middleOf, mirrorNode, ownRectangle as sidesOf, resizeAnchored, type ResizeOptions } from '../format/table-sets.js';
 import { arrangeMoves, type ArrangeBounds, type ArrangeMode } from '../format/arrange.js';
 import { addSeating, type SeatingRequest } from '../format/seating.js';
 import {
@@ -206,9 +205,10 @@ import {
   findMatchingShape,
   prefersDoorSynthesis,
 } from '../format/place.js';
-import { doorFacingTurn, nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap } from '../format/wall-snap.js';
+import { nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap, type WallSnap } from '../format/wall-snap.js';
+import { seatInWall } from '../format/wall-seat.js';
 import { arrayGrid } from '../format/array-grid.js';
-import { deriveRoom } from '../format/room.js';
+import { withDimensionParts } from '../format/room-follow.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
 import type { OverlapCandidate } from '../format/overlap.js';
@@ -449,14 +449,15 @@ import {
   setPatchList,
   setPendingCeilingHeight,
   sightlineMarkers,
-  planBackground,
+  planBackgroundNow,
   updatePlanBackground,
   updateRoomMeta,
   type DrawTool,
   type ReportOptions,
   type SeatingRequestView,
 } from './plan-model.js';
-import { columnsView } from './columns-view.js';
+import { shapeWord } from '../format/shape-word.js';
+import { columnsView, outsideNote } from './columns-view.js';
 import {
   addColumn,
   addColumnGrid,
@@ -484,7 +485,7 @@ import {
   type ObjectLinkFile,
   type ObjectLinkKind,
 } from './object-links.js';
-import { parseCompanion, type PlanBackground } from '../format/companion.js';
+import { parseCompanion } from '../format/companion.js';
 import {
   addPlansToFolder,
   clonePlanFolders,
@@ -805,6 +806,8 @@ export interface OpenResult {
 export interface SelectionInfo {
   nodeId: number;
   cls: string;
+  /** What it is, in words: Line, Ellipse, Dimension. */
+  kindWord?: string;
   name?: string;
   text?: string;
   color?: number;
@@ -848,6 +851,17 @@ export interface SelectionInfo {
       role: 'anchor' | 'control';
     }>;
   }>;
+  /** Present for a line, rectangle or curve drawn on the sheet. */
+  line?: {
+    /** Only a straight line has these two. */
+    length: number | null;
+    /** Counter-clockwise from the right, like a dimension's. */
+    angleDegrees: number | null;
+    /** Pen width in plan units; 0 or 1 is a hairline. */
+    weight: number;
+    /** Solid 0, dashed 1, dotted 2, dash-dot 3, dash-dot-dot 4. */
+    dash: number;
+  };
   /** Present when the selection is a dimension line. */
   dimension?: {
     length: number;
@@ -1237,11 +1251,11 @@ function expandLinkedIds(ids: number[]): number[] {
   return [...out];
 }
 
-/**
- * Chairs that belong to the tables among `ids`: linked chairs, else chairs
- * set around the table that sit nearer to it than to any other table. Chairs
- * already in `ids` are left as they are.
- */
+/** What moves or goes with these items: grouped and stacked pieces, and a dimension's number with its line. */
+function expandPartners(s: Session, ids: number[]): number[] {
+  return withDimensionParts(s.loaded.document, expandLinkedIds(ids));
+}
+
 /**
  * The centre Properties shows and `edit:move-to` takes. A dimension line keeps
  * no box in the file, so its middle comes from its two ends.
@@ -1252,13 +1266,11 @@ function reportedCentre(node: RVNode): { x: number; y: number } {
   return { x: (node.bounds.left + node.bounds.right) / 2, y: (node.bounds.top + node.bounds.bottom) / 2 };
 }
 
-/** The texts of the dimension lines among these ids: they go where the line goes. */
-function textsOfDimensions(s: Session, ids: number[]): number[] {
-  const picked = new Set(ids);
-  if (!ids.some((id) => s.index.byId.get(id)?.cls === 'RVDimensionLine')) return [];
-  return [...dimensionLabels(s.scene.primitives)].filter(([, line]) => picked.has(line)).map(([label]) => label);
-}
-
+/**
+ * Chairs that belong to the tables among `ids`: linked chairs, else chairs
+ * set around the table that sit nearer to it than to any other table. Chairs
+ * already in `ids` are left as they are.
+ */
 function chairsOfTables(s: Session, ids: number[]): number[] {
   return tableChairs(s.index.byId, objectLinks, ids);
 }
@@ -1384,11 +1396,40 @@ function outlineOf(run: (s: Session) => EditRunResult): EditRunResult {
   };
 }
 
-/** Turns what was just placed, inside the edit that placed it, so both are one undo step. */
-function turnPlaced(s: Session, placed: EditRunResult, radians: number): void {
-  if (!placed.ok || !radians || !placed.created?.length) return;
-  const node = findDocNode(s.loaded.document, placed.created[0]!);
-  if (node) rotateNode(s.loaded.document, node, radians);
+/** The wall a door or opening placed at a point belongs in, when one is near. */
+function wallSeatFor(name: string, x: number, y: number): { snap: WallSnap; inside: { x: number; y: number } } | null {
+  if (!wantsWallSnap(name) || !session) return null;
+  try {
+    const { room } = resolvePlanRoom(session.loaded.document);
+    const snap = room ? nearestWallSnap(room.walls, x, y) : null;
+    return room && snap ? { snap, inside: roomSideOf(room, snap) } : null;
+  } catch {
+    // Placed where it was clicked.
+    return null;
+  }
+}
+
+/** Turns what was just placed, and sets a door or opening into its wall. */
+function seatPlaced(
+  doc: RVDocument,
+  result: EditRunResult,
+  name: string,
+  seat: ReturnType<typeof wallSeatFor>,
+  extraTurn: number,
+): EditRunResult {
+  if (!result.ok || !result.created?.length) return result;
+  const node = findDocNode(doc, result.created[0]!);
+  if (!node) return result;
+  if (extraTurn) {
+    const turned = rotateNode(doc, node, extraTurn);
+    if (!turned.ok) return turned;
+  }
+  if (!wantsWallSnap(name)) return result;
+  if (!seat) {
+    return { ...result, text: result.text ?? 'not in a wall. Click within 5 ft of a wall to set it in one' };
+  }
+  const seated = seatInWall(doc, node, name, seat.snap, seat.inside);
+  return seated.ok ? result : seated;
 }
 
 function settlePlacedOverlap(
@@ -1550,23 +1591,20 @@ interface UndoSideState {
   links: ObjectLinkFile;
   tableNumberLabelIds: number[];
   model: PlanModelUndoState;
-  /** Set only on a step that changed the background picture. */
-  image?: { background: PlanBackground | null };
 }
 
-/** Builds in progress (plan:build-group), with the background each plan started with. */
-const buildGroups = new WeakMap<Session, { background: PlanBackground | null }>();
+/** Plans with a build in progress (plan:build-group). */
+const buildGroups = new WeakSet<Session>();
 
 /** What the last undo, redo or rollback changed beside the drawing. */
-let sideRestored: { links: boolean; model: boolean } | null = null;
+let sideRestored: { links: boolean; model: boolean; background: boolean } | null = null;
 
 const undoSideState: SideStateHooks = {
-  capture: (peer): UndoSideState => ({
+  capture: (): UndoSideState => ({
     dimensions: cloneDimensionAssociations(),
     links: snapshotObjectLinks(),
     tableNumberLabelIds: [...lastTableNumberLabelIds],
     model: captureModelForUndo(),
-    ...((peer as UndoSideState | undefined)?.image ? { image: { background: planBackground() } } : {}),
   }),
   restore: (raw) => {
     const saved = raw as UndoSideState;
@@ -1574,8 +1612,10 @@ const undoSideState: SideStateHooks = {
     const links = JSON.stringify(snapshotObjectLinks()) !== JSON.stringify(saved.links);
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
-    const model = restoreModelFromUndo(saved.model, session?.loaded.document, saved.image);
+    const image = planBackgroundNow();
+    const model = restoreModelFromUndo(saved.model, session?.loaded.document);
     sideRestored = {
+      background: planBackgroundNow() !== image || !!sideRestored?.background,
       links: links || !!sideRestored?.links,
       model: model || !!sideRestored?.model,
     };
@@ -1595,7 +1635,14 @@ function persistRestoredSide(s: Session): void {
   sideRestored = null;
   if (!restored) return;
   if (restored.links) scheduleObjectLinkPersist();
-  if (restored.model && !s.dirty) {
+  if (restored.background && !s.dirty && !(session === s && buildGroups.has(s))) {
+    // The trace image does not wait for a plan save, so neither does undoing it.
+    if (session === s) planSidecarPending = false;
+    void persistSavedViews(s);
+  } else if (restored.background) {
+    // On an unsaved plan it goes to disk with the drawing, so Discard drops both.
+    if (session === s) planSidecarPending = true;
+  } else if (restored.model && !s.dirty) {
     // Written with the drawing, so back at the saved drawing nothing waits.
     if (session === s) planSidecarPending = false;
     void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
@@ -1665,7 +1712,7 @@ function copyPlanObjects(ids: number[], withChairs = true) {
   const source = loadBuffer(s.file(), s.path).document;
   // A table takes the chairs set around it, as when it is dragged.
   if (withChairs) ids = [...ids, ...chairsOfTables(s, ids)];
-  const nodes = snapshotPlanSelection(s.loaded.document, s.index, [...new Set([...ids, ...textsOfDimensions(s, ids)])], source);
+  const nodes = snapshotPlanSelection(s.loaded.document, s.index, withDimensionParts(s.loaded.document, ids), source);
   if (!nodes.length) return { ok: false, reason: 'none of the selected items can be copied' };
 
   planObjectClipboard = {
@@ -2719,6 +2766,7 @@ const RESULT_CHANNELS = new Set([
   'plan:patches-import',
   'plan:patches-export',
   'plan:draw',
+  'edit:line-look',
   'plan:draw-arc',
   'plan:column-add',
   'plan:column-grid',
@@ -7190,7 +7238,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       dx = resolved.dx;
       dy = resolved.dy;
       const chairs = options?.withChairs ? chairsOfTables(s, [nodeId]) : [];
-      const partners = expandLinkedIds([nodeId, ...chairs, ...textsOfDimensions(s, [nodeId])]).filter((id) => id !== nodeId);
+      const partners = expandPartners(s, [nodeId, ...chairs]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, dx, dy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -7219,7 +7267,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const moveDx = resolved.dx;
       const moveDy = resolved.dy;
       // Keep stack / stage partners with a solo nudge from older callers.
-      const partners = expandLinkedIds([nodeId, ...textsOfDimensions(s, [nodeId])]).filter((id) => id !== nodeId);
+      const partners = expandPartners(s, [nodeId]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, moveDx, moveDy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -7236,7 +7284,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return deleteNode(s.loaded.document, s.index, node);
+      const parts = withDimensionParts(s.loaded.document, [nodeId]).filter((id) => id !== nodeId);
+      const deleted = deleteNode(s.loaded.document, s.index, node);
+      for (const id of deleted.ok ? parts : []) {
+        const live = indexDocument(s.loaded.document);
+        const part = live.byId.get(id);
+        if (part) deleteNode(s.loaded.document, live, part);
+      }
+      return deleted;
     }),
   );
 
@@ -7929,31 +7984,20 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const item = locateInventoryItem(inventory, id);
     if (!item) return { ok: false, reason: 'item no longer exists' };
 
-    let atX = x;
-    let atY = y;
-    let alignAngle: number | null = null;
-    if (wantsWallSnap(item.name) && session && !options?.outline) {
-      try {
-        const derived = deriveRoom(session.loaded.document);
-        const snap = nearestWallSnap(derived.room.walls, x, y);
-        if (snap) {
-          atX = snap.x;
-          atY = snap.y;
-          alignAngle = doorFacingTurn(snap, item.name, roomSideOf(derived.room, snap));
-        }
-      } catch {
-        // Keep free placement.
-      }
-    }
-
+    const seat = options?.outline ? null : wallSeatFor(item.name, x, y);
+    const atX = seat?.snap.x ?? x;
+    const atY = seat?.snap.y ?? y;
     const placeAt = { x: atX, y: atY };
+    // Placing, turning and setting it in its wall are one edit, so one undo.
     const guarded = (run: (s: Session) => EditRunResult): EditRunResult & { doc?: OpenResult } =>
-      options?.outline ? outlineOf(run) : applyEdit((s) => {
-        const placed = run(s);
-        turnPlaced(s, placed, (alignAngle ?? 0) + placementTurnRadians(options));
-        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, item.name), placeAt, options);
-      });
-
+      options?.outline ? outlineOf(run) : applyEdit((s) =>
+        settlePlacedOverlap(
+          s.loaded.document,
+          seatPlaced(s.loaded.document, paintNew(s, run(s), item.name), item.name, seat, placementTurnRadians(options)),
+          placeAt,
+          options,
+        ),
+      );
     const placeAsBox = () =>
       guarded((s) =>
         placeGear(
@@ -8341,24 +8385,10 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     // has a real silhouette — absorb and harvest are wasted if gear placement
     // always synthesizes a bare box.
     const desc = description.trim();
-    let atX = x;
-    let atY = y;
-    let alignAngle: number | null = null;
     // Doors belong on the room perimeter — free-floating swings never match a print.
-    if (wantsWallSnap(desc) && session && !options?.outline) {
-      try {
-        const derived = deriveRoom(session.loaded.document);
-        const snap = nearestWallSnap(derived.room.walls, x, y);
-        if (snap) {
-          atX = snap.x;
-          atY = snap.y;
-          alignAngle = doorFacingTurn(snap, desc, roomSideOf(derived.room, snap));
-        }
-      } catch {
-        // Leave the click where it was if the room cannot be derived.
-      }
-    }
-
+    const seat = options?.outline ? null : wallSeatFor(desc, x, y);
+    const atX = seat?.snap.x ?? x;
+    const atY = seat?.snap.y ?? y;
     const placeAt = { x: atX, y: atY };
     // Set when the drawing is borrowed: the item keeps the name it was asked
     // for, which carries its height ("Velour Drape 16'H") and the pull sheet row.
@@ -8370,8 +8400,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
           if (node) renameNode(s.loaded.document, node, keepAs);
         }
-        turnPlaced(s, placed, (alignAngle ?? 0) + placementTurnRadians(options));
-        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, desc), placeAt, options);
+        // Placing, turning and setting it in its wall are one edit, so one undo.
+        const seated = seatPlaced(s.loaded.document, paintNew(s, placed, desc), desc, seat, placementTurnRadians(options));
+        return settlePlacedOverlap(s.loaded.document, seated, placeAt, options);
       });
 
     const match = inventory.items.find(
@@ -8517,7 +8548,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // for 2x. `resizeNode` scales on the object's own axes to match.
       // (`arrayGrid` deliberately keeps the axis-aligned box — it spaces
       // copies along world directions, where the footprint is what matters.)
-      const current = ownRectangle(node);
+      const current = sidesOf(node);
       if (current.width <= 0 || current.height <= 0) {
         return { ok: false, reason: 'this item has no size to change' };
       }
@@ -8906,6 +8937,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             created.created,
             { x: x1, y: y1, nodeId: startNodeId },
             { x: x2, y: y2, nodeId: endNodeId },
+            unitSystem(),
           );
         }
         return created;
@@ -8934,37 +8966,39 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     if (open) {
       session.beginGroup();
-      buildGroups.set(session, { background: planBackground() });
+      buildGroups.add(session);
       return { ok: true };
     }
-    const group = buildGroups.get(session);
     buildGroups.delete(session);
-    const placed = !!group && planBackground() !== group.background;
-    session.endGroup((side) => {
-      if (placed) (side as UndoSideState).image = { background: group.background };
-    });
-    if (placed && !session.dirty) await saveSidecarNow(session, 'the background');
+    session.endGroup();
+    if (planSidecarPending && !session.dirty) await saveSidecarNow(session, 'the background');
     return { ok: true };
   });
 
   handle('plan:background-set', async (_event, background: unknown) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     try {
-      if (buildGroups.has(session)) {
+      const s = session;
+      const step = (change: () => void) => {
+        s.checkpoint();
+        change();
+        s.refresh({ bodyChanged: false });
+      };
+      if (buildGroups.has(s)) {
         // Part of a build: it goes to disk with the drawing, on Save, and comes off with it.
-        const held = await updatePlanBackground(session, background, unitSystem(), false);
+        const held = await updatePlanBackground(s, background, unitSystem(), step, false);
         if (held.ok) {
           planSidecarPending = true;
-          schedulePlanRecovery(session);
+          schedulePlanRecovery(s);
         }
         return held;
       }
-      const reply = await updatePlanBackground(session, background, unitSystem());
+      const reply = await updatePlanBackground(s, background, unitSystem(), step);
       if (reply.ok) {
-        grantPath(companionPathFor(session.path));
+        grantPath(companionPathFor(s.path));
         planSidecarPending = false;
       }
-      return reply;
+      return session === s && reply.ok ? { ...reply, doc: describe(s) } : reply;
     } catch (err) {
       planSidecarPending = true;
       schedulePlanRecovery(session);
@@ -9840,12 +9874,17 @@ function seedSeatingTemplate(
     return columnsView(s.loaded.document);
   });
 
+  const withOutsideNote = <R extends { ok: boolean; created?: number[] }>(s: Session, result: R): R & { text?: string } => {
+    const text = result.ok ? outsideNote(s.loaded.document, result.created ?? []) : null;
+    return text ? { ...result, text } : result;
+  };
+
   handle('plan:column-add', (_event, spec: ColumnSpec) =>
-    applyEdit((s) => addColumn(s.loaded.document, spec)),
+    applyEdit((s) => withOutsideNote(s, addColumn(s.loaded.document, spec))),
   );
 
   handle('plan:column-grid', (_event, grid: ColumnGridSpec) =>
-    applyEdit((s) => addColumnGrid(s.loaded.document, grid)),
+    applyEdit((s) => withOutsideNote(s, addColumnGrid(s.loaded.document, grid))),
   );
 
   handle('plan:column-update', (_event, ids: number[], patch: ColumnPatch) =>
@@ -9860,7 +9899,7 @@ function seedSeatingTemplate(
         if (!result.ok) return result;
         created.push(...(result.created ?? [id]));
       }
-      return { ok: true, created };
+      return withOutsideNote(s, { ok: true, created });
     }),
   );
 
@@ -10269,8 +10308,7 @@ function seedSeatingTemplate(
       const elev = selectionElevation(session!, id);
       const name =
         node?.labels.find((s) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(s)) ??
-        node?.cls.replace(/^RV/, '') ??
-        `Object ${id}`;
+        (node ? shapeWord(node.cls, session!.scene.primitives.find((p) => p.selectId === id)) : `Object ${id}`);
       const kind =
         id === primary
           ? 'focus'
@@ -10475,7 +10513,10 @@ function seedSeatingTemplate(
         }
       }
     } else if (ceilingHeight && session) {
-      const applied = updateRoomMeta(session, { ceilingHeight }, unitSystem());
+      // An empty sheet has a size but no walls yet. Setting the ceiling on it
+      // recorded the sheet itself as a finished room.
+      const applied =
+        width > 0 && depth > 0 ? updateRoomMeta(session, { ceilingHeight }, unitSystem()) : { ok: false };
       if (!applied.ok) {
         // Custom / site-plan path: walls come later — hold ceiling until then.
         setPendingCeilingHeight(ceilingHeight);
@@ -10597,8 +10638,10 @@ function seedSeatingTemplate(
                 : [];
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
-            ? expandLinkedIds([...ids, ...withChairs, ...textsOfDimensions(s, ids)])
-            : [...ids, ...withChairs];
+            ? expandPartners(s, [...ids, ...withChairs])
+            : kind === 'recolor'
+              ? withDimensionParts(s.loaded.document, ids)
+              : [...ids, ...withChairs];
 
         let moveDx = a;
         let moveDy = b;
@@ -10714,9 +10757,7 @@ function seedSeatingTemplate(
               // Absolute facing in degrees clockwise on screen — spin each
               // piece in place to that angle.
               const target = clockwiseToPlanRadians(a);
-              // A drawn rectangle keeps no facing, but its corners show it.
-              const drawn = isDrawnRect(node) ? orientedExtent(node) : null;
-              const current = shapeFacing(node) ?? drawn?.angleRadians ?? 0;
+              const current = shapeFacing(node) ?? sidesOf(node).angle;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
               while (delta < -Math.PI) delta += Math.PI * 2;
@@ -11032,7 +11073,7 @@ function seedSeatingTemplate(
     // box, and `node.angle` is a running total of turns applied rather than an
     // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
     // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
-    const own = node.cls === 'RVShape' || isDrawnRect(node) ? orientedExtent(node) : null;
+    const own = ownRectangle(node);
     /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
     const normalise = (degrees: number): number => {
       const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
@@ -11042,7 +11083,7 @@ function seedSeatingTemplate(
     // shows and takes degrees clockwise on screen.
     // A rectangle reads the same half a turn round, so the item's own facing
     // settles which end is its front.
-    const front = own ? facingClockwiseDegrees(node) : null;
+    const front = own && node.cls === 'RVShape' ? facingClockwiseDegrees(node) : null;
     const ownAngle = own ? normalise(planRadiansToClockwise(own.angleRadians)) : 0;
     const facing = own
       ? front != null && Math.abs(Math.abs(normalise(front - ownAngle)) - 180) < 1
@@ -11057,6 +11098,7 @@ function seedSeatingTemplate(
     const info: SelectionInfo = {
       nodeId,
       cls: node.cls,
+      kindWord: shapeWord(node.cls, session.scene.primitives.find((primitive) => primitive.selectId === nodeId)),
       name,
       text: node.cls === 'RVLabel' ? name : undefined,
       color: session.scene.primitives.find((primitive) => primitive.selectId === nodeId)?.color ?? node.color,
@@ -11116,6 +11158,17 @@ function seedSeatingTemplate(
         .filter((path): path is NonNullable<typeof path> => path != null)
         .filter((path, index, paths) => paths.findIndex((candidate) => candidate.nodeId === path.nodeId) === index),
     };
+    const onWalls = session.scene.primitives.some((p) => p.selectId === nodeId && p.layer === 'walls');
+    if (/^RVSegment(Line|Rect|Poly|Arc)$/.test(node.cls) && !onWalls) {
+      const [a, b] = node.points;
+      const straight = node.cls === 'RVSegmentLine' && node.points.length === 2 && a && b;
+      info.line = {
+        length: straight ? Math.hypot(b.x - a.x, b.y - a.y) : null,
+        angleDegrees: straight ? (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI : null,
+        weight: node.pen?.width ?? 0,
+        dash: node.pen?.style ?? 0,
+      };
+    }
     if (node.cls === 'RVDimensionLine' && node.points.length >= 2) {
       const a = node.points[0]!;
       const b = node.points[1]!;
@@ -11283,6 +11336,19 @@ function seedSeatingTemplate(
           moveNode(s.loaded.document, best, newMidX - cx, newMidY - cy);
         }
         return { ok: true };
+      }),
+  );
+
+  handle(
+    'edit:line-look',
+    (_event, nodeId: number, patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number }) =>
+      applyEdit((s) => {
+        const node = s.index.byId.get(nodeId);
+        if (!node) return { ok: false, reason: 'that object is gone' };
+        if (s.scene.primitives.some((p) => p.selectId === nodeId && p.layer === 'walls')) {
+          return { ok: false, reason: 'That is a wall. Change it with Edit walls, so its doors and dimensions follow.' };
+        }
+        return setLineLook(s.loaded.document, node, patch ?? {});
       }),
   );
 

@@ -521,6 +521,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
       '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
+      'Something drawn with draw or draw_arc also takes lineWeightIn and lineStyle, and a straight line takes lengthFt. ' +
       'Give only what should change. Moving or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
     inputSchema: {
       type: 'object',
@@ -529,7 +530,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         id: num('Object id from get_plan'),
         xFt: num('Center, feet from the left wall'),
         yFt: num('Center, feet down from the top wall'),
-        rotationDeg: num('Absolute facing in degrees, clockwise'),
+        rotationDeg: num('Absolute facing in degrees, clockwise; for a straight drawn line, the way it runs from its first end (0 right, 90 down)'),
+        lengthFt: num('Straight drawn line: its length in feet; the first end stays put'),
+        lineWeightIn: num('Drawn line or shape: line thickness in inches (0 is a hairline)'),
+        lineStyle: { type: 'string', enum: ['solid', 'dashed', 'dotted', 'dash-dot', 'dash-dot-dot'], description: 'Drawn line or shape: how the line is drawn' },
         widthFt: num('New width in feet (give depthFt too)'),
         depthFt: num('New depth in feet (give widthFt too)'),
         name: str('New name for a shape'),

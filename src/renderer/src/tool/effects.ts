@@ -126,7 +126,7 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
       return {
         ...reply,
         status: reply.ok
-          ? `Drew ${effect.shape === 'rect' ? 'a rectangle' : effect.shape === 'ellipse' ? 'an ellipse' : `a ${effect.shape}`}`
+          ? `Drew ${effect.shape === 'rect' ? 'a rectangle' : effect.shape === 'ellipse' ? 'an ellipse' : 'a line'}`
           : undefined,
       };
     }

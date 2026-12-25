@@ -201,8 +201,10 @@ export function toSvg(
         `${n(bx + dirY * half)},${n(by - dirX * half)}" fill="${stroke}" stroke="none"/>`
       );
     };
-    out.push(arrow(x0, y0, -ux, -uy));
-    out.push(arrow(x1, y1, ux, uy));
+    if (!p.witness) {
+      out.push(arrow(x0, y0, -ux, -uy));
+      out.push(arrow(x1, y1, ux, uy));
+    }
 
     if (p.text) {
       const ox = -uy * units(2.5);

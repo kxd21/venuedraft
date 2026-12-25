@@ -15856,7 +15856,6 @@ a,
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 220px;
   padding: 0 8px;
   color: #404040;
   font-size: 12px;
@@ -15873,14 +15872,23 @@ a,
   font-variant-numeric: tabular-nums;
 }
 
-.room-layout-wall-chip em {
-  font-style: normal;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: #0a62b5;
+.room-layout-wall-chip > b,
+.room-layout-wall-chip > span {
+  width: 72px;
+}
+
+.room-layout-toolbar input {
+  height: 26px;
+  padding: 0 6px;
   font-size: 12px;
-  font-weight: 700;
-  background: var(--rm-raised);
+}
+
+.room-layout-wall-chip input {
+  width: 84px;
+}
+
+.room-layout-wall-actions input {
+  width: 58px;
 }
 
 .room-layout-wall-chip.is-empty {
@@ -15940,11 +15948,6 @@ a,
   color: #b2b2b2;
 }
 
-.app[data-theme='dark'] .room-layout-wall-chip em {
-  color: #8ec5ff;
-  background: rgba(120, 190, 255, 0.16);
-}
-
 .app[data-theme='dark'] .room-layout-wall-chip.is-empty {
   color: #8a8a8a;
 }
@@ -15959,17 +15962,6 @@ a,
   border-color: #3d8fdc;
   color: #fff;
   background: #2f79c2;
-}
-
-@media (max-width: 1100px) {
-  .room-layout-wall-actions button:nth-child(n + 4) {
-    display: none;
-  }
-
-  .room-layout-wall-chip span,
-  .room-layout-wall-chip em {
-    display: none;
-  }
 }
 
 @media (max-width: 900px) {

@@ -61,6 +61,8 @@ export interface ScenePrimitive {
    * rather than as a fixed printed weight.
    */
   penWidth?: number;
+  /** A dimension's lead back to what it measures: drawn plain, without arrowheads. */
+  witness?: boolean;
   /**
    * Win32 pen style when it is a broken line: 1 dash, 2 dot, 3 dash-dot,
    * 4 dash-dot-dot. Absent for solid and inside-frame pens.
@@ -519,19 +521,36 @@ const DIMENSION_VALUE_REACH = 60;
  * when it sits on a dimension line's midpoint and reads like a length.
  */
 function fileDimensionValues(primitives: ScenePrimitive[]): void {
-  const mids: Array<{ x: number; y: number }> = [];
+  const mids: Array<{ x: number; y: number; line: ScenePrimitive; valued: boolean }> = [];
   for (const p of primitives) {
     if (p.type !== 'dimension' || p.pts.length < 4) continue;
     const n = p.pts.length;
-    mids.push({ x: (p.pts[0] + p.pts[n - 2]) / 2, y: (p.pts[1] + p.pts[n - 1]) / 2 });
+    mids.push({ x: (p.pts[0] + p.pts[n - 2]) / 2, y: (p.pts[1] + p.pts[n - 1]) / 2, line: p, valued: false });
   }
   if (!mids.length) return;
   for (const p of primitives) {
     if (p.type !== 'text' || p.discipline !== 'annotation' || !p.text || !/\d/.test(p.text)) continue;
     if (p.text.length > 24 || p.text.includes('\n')) continue;
     const [x, y] = p.pts;
-    if (mids.some((m) => Math.hypot(m.x - x, m.y - y) <= DIMENSION_VALUE_REACH)) {
+    for (const m of mids) {
+      if (Math.hypot(m.x - x, m.y - y) > DIMENSION_VALUE_REACH) continue;
       p.discipline = 'measurements';
+      m.valued = true;
     }
+  }
+  // The short lines from a dimension back to what it measures: no value of
+  // their own, square to a line that has one, starting at its end.
+  for (const { line: short, valued } of mids) {
+    if (valued || short.pts.length !== 4) continue;
+    const [ax, ay, bx, by] = short.pts as [number, number, number, number];
+    const length = Math.hypot(bx - ax, by - ay);
+    if (length < 1) continue;
+    const leads = mids.some(({ line, valued: main }) => {
+      if (!main || line.pts.length !== 4) return false;
+      const [cx, cy, dx, dy] = line.pts as [number, number, number, number];
+      const joins = [[ax, ay], [bx, by]].some(([x, y]) => Math.hypot(x! - cx, y! - cy) <= 2 || Math.hypot(x! - dx, y! - dy) <= 2);
+      return joins && Math.abs((bx - ax) * (dx - cx) + (by - ay) * (dy - cy)) <= 0.02 * length * Math.hypot(dx - cx, dy - cy);
+    });
+    if (leads) short.witness = true;
   }
 }

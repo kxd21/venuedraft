@@ -16,7 +16,7 @@
  */
 
 import { appendChild, addRoot, deleteNode, indexDocument, setPoints } from './edit.js';
-import { planBody, planWalls } from './plan-skeleton.js';
+import { planBody, planWalls, setRoomRect, wallExtent } from './plan-skeleton.js';
 import { flattenWall, type RoomModel, type WallSegment } from './room.js';
 import { walk, type Point, type RVDocument, type RVNode } from './rv.js';
 import { createContainer, createSegment, type SynthesizableSegment } from './synthesize.js';
@@ -58,17 +58,135 @@ function signature(points: Point[]): string {
 
 const DRAWABLE = new Set(['RVSegmentLine', 'RVSegmentPoly', 'RVSegmentRect', 'RVDimensionLine']);
 
-/** Every drawn segment in the plan, indexed by its coordinates. */
-function indexGeometry(doc: RVDocument): Map<string, RVNode> {
-  const out = new Map<string, RVNode>();
+/**
+ * How far a wall's end may be from the corner the room model gives it: joints
+ * closer than a tenth of an inch on each axis are read as one corner.
+ */
+const JOINT_SLACK = 2;
+
+const close = (a: Point, b: Point): boolean => Math.hypot(a.x - b.x, a.y - b.y) <= JOINT_SLACK;
+
+/** The object that draws a wall, and whether it was drawn the other way round. */
+interface DrawnWall {
+  node: RVNode;
+  reversed: boolean;
+}
+
+export interface DrawnRoom {
+  /** Walls with an object of their own, by wall id. */
+  walls: Map<string, DrawnWall[]>;
+  /** Objects that draw several walls in one run (a rectangle, a closed polyline). */
+  shared: Array<{ node: RVNode; ids: string[] }>;
+  /** Walls nothing in the plan draws. */
+  missing: WallSegment[];
+  /** Wall geometry in the plan that is not one of the room's walls. */
+  strays: RVNode[];
+}
+
+/** The outline and the edges of anything cut out of it. */
+function allWalls(room: RoomModel): WallSegment[] {
+  return [...room.walls, ...room.holes.flat()];
+}
+
+/**
+ * Finds the objects that draw a room's walls.
+ *
+ * A wall is the same wall whichever end it was drawn from. A room read off a
+ * Room Viewer plan is wound counter-clockwise while the lines in the file run
+ * whichever way they were drawn, so matching on direction found none of the
+ * four walls of a clockwise ballroom: every edit drew a second set beside it.
+ */
+export function findDrawnRoom(doc: RVDocument, room: RoomModel): DrawnRoom {
+  const inWalls: RVNode[] = [];
+  const elsewhere: RVNode[] = [];
+  const hosts = new Set<RVNode>();
   for (const node of walk(doc)) {
+    if (node.cls === 'RVWalls') for (const child of node.children) hosts.add(child);
     if (!DRAWABLE.has(node.cls) || !node.points.length) continue;
-    const key = signature(node.points);
-    // First wins: a plan with two identical walls is ambiguous, and moving the
-    // wrong one is worse than moving neither.
-    if (!out.has(key)) out.set(key, node);
+    (hosts.has(node) ? inWalls : elsewhere).push(node);
   }
-  return out;
+  const index = (nodes: RVNode[]): Map<string, RVNode[]> => {
+    const out = new Map<string, RVNode[]>();
+    for (const node of nodes) {
+      const key = signature(node.points);
+      const list = out.get(key);
+      if (list) list.push(node);
+      else out.set(key, [node]);
+    }
+    return out;
+  };
+  const wallIndex = index(inWalls);
+  const otherIndex = index(elsewhere);
+  const used = new Set<RVNode>();
+  const walls = new Map<string, DrawnWall[]>();
+  const segments = allWalls(room);
+  let left: WallSegment[] = [];
+
+  for (const segment of segments) {
+    const points = renderPoints(segment);
+    const forward = signature(points);
+    const backward = signature([...points].reverse());
+    const hits: DrawnWall[] = [
+      ...(wallIndex.get(forward) ?? []).map((node) => ({ node, reversed: false })),
+      ...(wallIndex.get(backward) ?? []).map((node) => ({ node, reversed: true })),
+    ].filter((hit) => !used.has(hit.node));
+    // Two copies of one wall in the walls list move together: leaving either
+    // behind is a wall the room does not have. Loose line work elsewhere that
+    // happens to lie on a wall is not a wall, so only the first is taken.
+    if (!hits.length) {
+      const loose = [
+        ...(otherIndex.get(forward) ?? []).map((node) => ({ node, reversed: false })),
+        ...(otherIndex.get(backward) ?? []).map((node) => ({ node, reversed: true })),
+      ].find((hit) => !used.has(hit.node));
+      if (loose) hits.push(loose);
+    }
+    if (!hits.length && points.length === 2) {
+      // Corners that do not quite meet: the model joined them, the file did not.
+      const near = inWalls.find(
+        (node) =>
+          !used.has(node) &&
+          node.points.length === 2 &&
+          ((close(node.points[0], points[0]) && close(node.points[1], points[1])) ||
+            (close(node.points[0], points[1]) && close(node.points[1], points[0]))),
+      );
+      if (near) hits.push({ node: near, reversed: !close(near.points[0], points[0]) });
+    }
+    if (!hits.length) {
+      left.push(segment);
+      continue;
+    }
+    for (const hit of hits) used.add(hit.node);
+    walls.set(segment.id, hits);
+  }
+
+  // What is left may be drawn together: one rectangle for the whole room.
+  const shared: DrawnRoom['shared'] = [];
+  if (left.length) {
+    for (const node of inWalls) {
+      if (used.has(node) || node.points.length < 3) continue;
+      const ring =
+        node.cls === 'RVSegmentRect' && !close(node.points[0], node.points[node.points.length - 1])
+          ? [...node.points, node.points[0]]
+          : node.points;
+      const ids: string[] = [];
+      let all = true;
+      for (let i = 0; i + 1 < ring.length && all; i++) {
+        const a = ring[i];
+        const b = ring[i + 1];
+        if (close(a, b)) continue;
+        const wall = segments.find(
+          (w) => !w.bulge && ((close(w.start, a) && close(w.end, b)) || (close(w.start, b) && close(w.end, a))),
+        );
+        if (wall) ids.push(wall.id);
+        else all = false;
+      }
+      if (!all || !ids.length || !ids.some((id) => left.some((w) => w.id === id))) continue;
+      used.add(node);
+      shared.push({ node, ids });
+      left = left.filter((w) => !ids.includes(w.id));
+    }
+  }
+  return { walls, shared, missing: left, strays: inWalls.filter((node) => !used.has(node)) };
 }
 
 /**
@@ -109,23 +227,44 @@ export function applyRoom(doc: RVDocument, room: RoomModel, previous?: RoomModel
     createdIds: [],
   };
 
-  const geometry = indexGeometry(doc);
-
   // Pair each wall of the previous model with the object that drew it.
-  const drawnBefore = new Map<string, RVNode>();
-  for (const segment of previous?.walls ?? []) {
-    const node = geometry.get(signature(renderPoints(segment)));
-    if (node) drawnBefore.set(segment.id, node);
-    else result.unmatched++;
+  const drawn: DrawnRoom = previous ? findDrawnRoom(doc, previous) : { walls: new Map(), shared: [], missing: [], strays: [] };
+  const drawnBefore = drawn.walls;
+  // A cut-out saved before cut-outs were drawn has no lines to find; it gets them now.
+  const outer = new Set(previous?.walls);
+  result.unmatched = drawn.missing.filter((w) => outer.has(w)).length;
+  const before = new Map((previous ? allWalls(previous) : []).map((w) => [w.id, w]));
+
+  const wanted = new Map(allWalls(room).map((w) => [w.id, w]));
+  const remove = (node: RVNode): void => {
+    if (deleteNode(doc, indexDocument(doc), node).ok) result.removed++;
+  };
+
+  // One object drawing several walls cannot follow one of them. It stays if
+  // none of its walls changed; otherwise each wall gets a line of its own, in
+  // the same pen.
+  const settled = new Set<string>();
+  let pen: RVNode | undefined;
+  for (const { node, ids } of drawn.shared) {
+    const same = ids.every((id) => {
+      const was = before.get(id);
+      const now = wanted.get(id);
+      return !!was && !!now && signature(renderPoints(was)) === signature(renderPoints(now));
+    });
+    if (same) {
+      for (const id of ids) settled.add(id);
+      result.updated += ids.length;
+      continue;
+    }
+    pen ??= node;
+    remove(node);
   }
 
-  const wanted = new Map(room.walls.map((w) => [w.id, w]));
-
   // Walls the room no longer has come out of the plan.
-  for (const [id, node] of [...drawnBefore]) {
+  for (const [id, hits] of [...drawnBefore]) {
+    pen ??= hits[0]?.node;
     if (wanted.has(id)) continue;
-    const index = indexDocument(doc);
-    if (deleteNode(doc, index, node).ok) result.removed++;
+    for (const hit of hits) remove(hit.node);
     drawnBefore.delete(id);
   }
 
@@ -142,15 +281,22 @@ export function applyRoom(doc: RVDocument, room: RoomModel, previous?: RoomModel
     return host;
   };
 
-  for (const segment of room.walls) {
+  for (const segment of allWalls(room)) {
+    if (settled.has(segment.id)) continue;
     const points = renderPoints(segment);
-    const existing = drawnBefore.get(segment.id);
+    const existing = drawnBefore.get(segment.id) ?? [];
 
     // A wall that kept its shape class can be moved rather than replaced,
-    // which preserves the pen and fill bytes the original object carried.
-    if (existing && existing.fields.pointCount === points.length) {
-      const moved = setPoints(doc, existing, points);
-      if (moved.ok) {
+    // which preserves the pen and fill bytes the original object carried, and
+    // the direction it was drawn in.
+    if (existing.length && existing.every((hit) => hit.node.fields.pointCount === points.length)) {
+      const was = before.get(segment.id);
+      const unchanged = !!was && signature(renderPoints(was)) === signature(points);
+      // An untouched wall keeps its own bytes, down to a joint that is a hair off.
+      const moved =
+        unchanged ||
+        existing.every((hit) => setPoints(doc, hit.node, hit.reversed ? [...points].reverse() : points).ok);
+      if (moved) {
         result.updated++;
         continue;
       }
@@ -158,17 +304,19 @@ export function applyRoom(doc: RVDocument, room: RoomModel, previous?: RoomModel
 
     // Otherwise it is replaced: a straight wall that became a curve needs a
     // different number of points, and the array cannot be resized in place.
-    if (existing) {
-      const index = indexDocument(doc);
-      if (deleteNode(doc, index, existing).ok) result.removed++;
-    }
+    const style = existing[0]?.node ?? pen;
+    for (const hit of existing) remove(hit.node);
 
     const container = ensureHost();
     if (!container) {
       return { ...result, ok: false, reason: 'this plan has nowhere to put wall geometry' };
     }
 
-    const built = createSegment(doc, { cls: classFor(points), points });
+    const built = createSegment(doc, {
+      cls: classFor(points),
+      points,
+      ...(style ? { styleNode: style, ...(style.color != null ? { color: style.color } : {}) } : {}),
+    });
     if (!built.ok || !built.node) {
       return { ...result, ok: false, reason: built.reason ?? 'the wall could not be built' };
     }
@@ -178,6 +326,10 @@ export function applyRoom(doc: RVDocument, room: RoomModel, previous?: RoomModel
     result.createdIds.push(built.node.id);
     result.created++;
   }
+
+  // The plan keeps the size of its walls in three records of its own.
+  const extent = wallExtent(doc);
+  if (extent) setRoomRect(doc, extent);
 
   return result;
 }

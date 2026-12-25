@@ -7,16 +7,20 @@
  * the curve is drawn to that number exactly.
  */
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import { bulgeFromEntry, describeArc, type CurveEntry } from '../../format/curve.js';
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
+import type { CursorStore } from './CursorReadout.js';
 import { Select } from './ui/Select.js';
 
 interface Props {
   start: { x: number; y: number };
   end: { x: number; y: number };
   units: UnitSystem;
+  cursor: CursorStore;
+  /** What is typed so far, so the plan shows the curve Enter will draw. */
+  onPreview: (bulge: number | null) => void;
   onPlace: (bulge: number) => void;
   onCancel: () => void;
 }
@@ -37,10 +41,18 @@ function sideWords(start: Props['start'], end: Props['end']): { right: string; l
   return dy > 0 ? { right: 'right', left: 'left' } : { right: 'left', left: 'right' };
 }
 
-export default function ArcEntry({ start, end, units, onPlace, onCancel }: Props) {
+export default function ArcEntry({ start, end, units, cursor, onPreview, onPlace, onCancel }: Props) {
   const [method, setMethod] = useState<CurveEntry>('radius');
   const [text, setText] = useState('');
-  const [side, setSide] = useState<1 | -1>(1);
+  // The curve bows to the side the pointer is on until a side is picked.
+  const [pickedSide, setPickedSide] = useState<1 | -1 | null>(null);
+  const live = useSyncExternalStore(cursor.subscribe, cursor.get);
+  const lastSide = useRef<1 | -1>(1);
+  if (live) {
+    const across = (live.x - start.x) * (end.y - start.y) - (live.y - start.y) * (end.x - start.x);
+    if (across !== 0) lastSide.current = across > 0 ? 1 : -1;
+  }
+  const side = pickedSide ?? lastSide.current;
   const [major, setMajor] = useState(false);
   const words = sideWords(start, end);
   const chord = Math.hypot(end.x - start.x, end.y - start.y);
@@ -50,6 +62,8 @@ export default function ArcEntry({ start, end, units, onPlace, onCancel }: Props
     () => (text.trim() && value != null ? bulgeFromEntry(start, end, method, value, side, major) : null),
     [text, value, start, end, method, side, major],
   );
+  useEffect(() => onPreview(bulge), [bulge, onPreview]);
+  useEffect(() => () => onPreview(null), [onPreview]);
   const read = bulge != null ? describeArc(start, end, bulge) : null;
   const invalid = text.trim() !== '' && bulge == null;
 
@@ -89,7 +103,7 @@ export default function ArcEntry({ start, end, units, onPlace, onCancel }: Props
         onChange={(event) => setText(event.target.value)}
         autoFocus
       />
-      <Select aria-label="Bow direction" value={String(side)} onChange={(event) => setSide(Number(event.target.value) as 1 | -1)}>
+      <Select aria-label="Bow direction" value={String(side)} onChange={(event) => setPickedSide(Number(event.target.value) as 1 | -1)}>
         <option value="1">Bow {words.right}</option>
         <option value="-1">Bow {words.left}</option>
       </Select>

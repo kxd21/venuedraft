@@ -297,6 +297,8 @@ interface Props {
   stampOutline?: { parts: Array<{ type: string; pts: number[]; owner?: string }>; turn: number } | null;
   /** The start point of a half-made span, for the rubber band. */
   spanFrom?: PlanPoint | null;
+  /** The bow typed into the Arc tool's size box, shown instead of the pointer's. */
+  arcBulge?: number | null;
   /** Corners already clicked for a multi-point room outline. */
   pathPoints?: PlanPoint[];
   /** Optional dashed W×D guide while tracing a custom room. */
@@ -330,6 +332,8 @@ interface Props {
   onPickWall?: (index: number) => void;
   /** Commit a push (perpendicular), curve (bow), or length (chord) drag on one wall. */
   onWallGesture?: (index: number, gesture: 'push' | 'curve' | 'length', amount: number) => void;
+  /** A room corner was dragged to a new place. */
+  onMoveWallCorner?: (index: number, x: number, y: number) => void;
 }
 
 /**
@@ -580,6 +584,7 @@ export function PlanCanvas({
   units = 'imperial',
   pointerMode,
   spanFrom,
+  arcBulge = null,
   pathPoints = [],
   pathGuide = null,
   pathAngleLock = 'free',
@@ -598,6 +603,7 @@ export function PlanCanvas({
   wallEdit = null,
   onPickWall,
   onWallGesture,
+  onMoveWallCorner,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /**
@@ -740,6 +746,8 @@ export function PlanCanvas({
     baseAmount: number;
     amount: number;
   } | null>(null);
+  const cornerDragRef = useRef<{ index: number; x: number; y: number; moved: boolean } | null>(null);
+  const [cornerPreview, setCornerPreview] = useState<{ index: number; x: number; y: number } | null>(null);
   const [wallDragPreview, setWallDragPreview] = useState<{
     index: number;
     amount: number;
@@ -1131,6 +1139,10 @@ export function PlanCanvas({
   }, [editable, transformTarget, selection, objectBounds]);
 
   /** Handles are a select-mode affordance; they must not fight another tool. */
+  // The caller passes paths while Edit points is on, and for a picked straight line.
+  const pointHandles =
+    directPaths.length > 0 &&
+    (pointerMode.mode === 'direct-select' || (pointerMode.mode === 'select' && !wallEdit?.editable));
   const handlesLive = transformFrame != null && pointerMode.mode === 'select' && !wallEdit?.editable;
 
   useEffect(() => {
@@ -1433,6 +1445,14 @@ export function PlanCanvas({
   const fitRef = useRef(fit);
   fitRef.current = fit;
   refitRef.current = fit;
+  // Turning the view while the whole room is showing keeps the whole room
+  // showing: a long room turned on end would run off the sheet.
+  const turnedRef = useRef(viewRotation);
+  useLayoutEffect(() => {
+    if (turnedRef.current === viewRotation) return;
+    turnedRef.current = viewRotation;
+    if (fittedRef.current && viewRef.current === fittedRef.current) refitRef.current();
+  }, [viewRotation]);
   const fittedFor = useRef<number | null>(null);
   const fittedSpot = useRef(spot);
 
@@ -1867,7 +1887,7 @@ export function PlanCanvas({
             // here only: the file has no arrow of its own to change, so this
             // costs nothing on save.
             const n = p.pts.length;
-            if (n >= 4) {
+            if (n >= 4 && !p.witness) {
               const head = dimensionArrowPx(scale);
               drawArrowhead(ctx, tx(p.pts[0] + ox), ty(p.pts[1] + oy), tx(p.pts[2] + ox), ty(p.pts[3] + oy), head);
               drawArrowhead(
@@ -2167,7 +2187,52 @@ export function PlanCanvas({
       }
     }
 
-    if (pointerMode.mode === 'direct-select') {
+    // Room corners: every one can be dragged, and the one the corner tools
+    // will act on is filled in, so "corner 3" is never a guess.
+    if (wallEdit && wallEdit.editable && wallEdit.walls.length) {
+      const line = paper ? '#0b6ecb' : '#8ec5ff';
+      const count = wallEdit.walls.length;
+      ctx.save();
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 1.5;
+      wallEdit.walls.forEach((wall, at) => {
+        const dragged = cornerPreview?.index === wall.index ? cornerPreview : null;
+        const marked = Boolean(dragged) || wall.index === wallEdit.selected;
+        const named = Boolean(dragged) || (marked && wallEdit.cornerMarked === true);
+        const cx = tx(dragged?.x ?? wall.startX);
+        const cy = ty(dragged?.y ?? wall.startY);
+        if (dragged) {
+          const before = wallEdit.walls[(at - 1 + count) % count]!;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(tx(before.startX), ty(before.startY));
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(tx(wall.endX), ty(wall.endY));
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        const half = marked ? 6 : 4;
+        ctx.fillStyle = marked ? line : paper ? '#fff' : '#141414';
+        ctx.fillRect(cx - half, cy - half, half * 2, half * 2);
+        ctx.strokeRect(cx - half, cy - half, half * 2, half * 2);
+        if (named) {
+          ctx.fillStyle = line;
+          ctx.font = '600 11px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          let label = `Corner ${wall.index + 1}`;
+          if (dragged) {
+            const before = wallEdit.walls[(at - 1 + count) % count]!;
+            const a = Math.hypot(dragged.x - before.startX, dragged.y - before.startY);
+            const b = Math.hypot(wall.endX - dragged.x, wall.endY - dragged.y);
+            label = `${formatLength(a, units)} · ${formatLength(b, units)}`;
+          }
+          ctx.fillText(label, cx + 12, cy - 10);
+        }
+      });
+      ctx.restore();
+    }
+
+    if (pointHandles) {
       for (const path of directPaths) {
         const points = path.points.map((point) =>
           pointPreview && pointPreview.pathNodeId === path.nodeId && pointPreview.pointIndex === point.index
@@ -2262,10 +2327,10 @@ export function PlanCanvas({
         const chain = readout?.points.length ? readout.points : [spanFrom];
         drawMeasureChain(ctx, [...chain, to], view, paper, units, measureColor);
       } else if (pointerMode.preview !== 'room' && pointerMode.preview !== 'cable' && pointerMode.preview !== 'arc') {
-        drawShapePreview(ctx, spanFrom, to, pointerMode.preview, view);
+        drawShapePreview(ctx, spanFrom, to, pointerMode.preview, view, paper, units);
       }
     } else if (pointerMode.preview === 'arc') {
-      drawArcPreview(ctx, pathPoints, pointer, view, paper, units, shiftHeld);
+      drawArcPreview(ctx, pathPoints, pointer, view, paper, units, shiftHeld, arcBulge);
     } else if (pointerMode.preview === 'room' || pointerMode.preview === 'cable') {
       const cable = pointerMode.preview === 'cable';
       // The working-size guide belongs to room tracing; a cable run has no
@@ -2351,6 +2416,7 @@ export function PlanCanvas({
     hover,
     nudge,
     spanFrom,
+    arcBulge,
     pathPoints,
     pathGuide,
     pathAngleLock,
@@ -2372,6 +2438,7 @@ export function PlanCanvas({
     textEditor,
     wallEdit,
     wallDragPreview,
+    cornerPreview,
     placeOnParentId,
     placeOnLabel,
     warningIds,
@@ -2514,12 +2581,13 @@ export function PlanCanvas({
   const resolveToolPoint = (
     e: React.PointerEvent<HTMLCanvasElement>,
     from: PlanPoint | null | undefined,
+    follow = true,
   ): PlanPoint => {
     const point = toPlan(e);
     // Association is decided at the actual click location, before optional
     // grid snapping changes the coordinate. This lets a dimension follow the
     // object that was clicked instead of becoming a detached drawing line.
-    const nodeId = pointerMode.associate
+    const nodeId = follow && pointerMode.associate
       ? (hitTest(pickTargets, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
       : undefined;
     // A wall corner, line end or object corner within reach wins over the
@@ -2527,7 +2595,7 @@ export function PlanCanvas({
     // to the grid: a stamped item is placed by its centre, and its centre
     // on a wall corner is never what was meant.
     const caught =
-      pointerMode.mode !== 'stamp' && !e.altKey && !e.metaKey && !e.ctrlKey
+      objectSnap && pointerMode.mode !== 'stamp' && !e.altKey && !e.metaKey && !e.ctrlKey
         ? snapToFeaturePoint(point, objectBounds, snapFeatures, view.scale)
         : null;
     const coordinate = caught
@@ -2579,7 +2647,7 @@ export function PlanCanvas({
       return;
     }
 
-    if (pointerMode.mode === 'direct-select' && editable && onMovePoint && e.button === 0) {
+    if (pointHandles && editable && onMovePoint && e.button === 0) {
       const at = toPlan(e);
       let nearest: { pathNodeId: number; pointIndex: number; x: number; y: number; distance: number } | null = null;
       for (const path of directPaths) {
@@ -2651,6 +2719,15 @@ export function PlanCanvas({
     // cannot steal the click meant for push / curve.
     if (wallEdit && wallEdit.editable && e.button === 0 && pointerMode.mode === 'select') {
       const at = toPlan(e);
+      const corner = wallEdit.walls.find(
+        (wall) => Math.hypot(at.x - wall.startX, at.y - wall.startY) <= 9 / view.scale,
+      );
+      if (corner) {
+        onPickWall?.(corner.index);
+        onSelect([]);
+        cornerDragRef.current = { index: corner.index, x: corner.startX, y: corner.startY, moved: false };
+        return;
+      }
       const wallHit = hitTestWall(wallEdit.walls, at.x, at.y, 14 / view.scale);
       if (wallHit != null) {
         onPickWall?.(wallHit);
@@ -2804,7 +2881,7 @@ export function PlanCanvas({
         }
         stackCycleRef.current = cycle;
         const pick = cycle.ids[cycle.index]!;
-        const name = candidates.find((c) => c.id === pick)?.name ?? `Object ${pick}`;
+        const name = candidates.find((c) => c.id === pick)?.name ?? 'Item';
         const next = e.shiftKey
           ? selection.includes(pick)
             ? selection.filter((id) => id !== pick)
@@ -2943,19 +3020,23 @@ export function PlanCanvas({
     }
 
     const plan = toPlan(e);
-    scheduleCursor(plan);
     setShiftHeld(e.shiftKey);
     if (pointerMode.mode === 'span' || pointerMode.mode === 'path') {
       const caught =
-        e.altKey || e.metaKey || e.ctrlKey
+        !objectSnap || e.altKey || e.metaKey || e.ctrlKey
           ? null
           : snapToFeaturePoint(plan, objectBounds, snapFeatures, view.scale);
       setPointSnap(caught);
-      setPointer(caught ?? plan);
-    } else if (stampParts && pointerMode.mode === 'stamp') {
-      setPointer(stampPoint(plan, e));
-    } else if (pointSnap) {
-      setPointSnap(null);
+      // The preview and the readout show where the click will land, not where
+      // the mouse is.
+      const landing = resolveToolPoint(e, spanFrom, false);
+      setPointer(landing);
+      scheduleCursor(landing);
+    } else {
+      const landing = pointerMode.mode === 'stamp' ? resolveToolPoint(e, null, false) : plan;
+      if (stampParts && pointerMode.mode === 'stamp') setPointer(landing);
+      scheduleCursor(landing);
+      if (pointSnap) setPointSnap(null);
     }
 
     const transforming = transformRef.current;
@@ -3003,8 +3084,32 @@ export function PlanCanvas({
     }
 
     if (pointMoveRef.current) {
-      const next = snapPlanPoint(plan, snapStep, units, { shift: e.shiftKey, alt: e.altKey });
+      const next = snapPlanPoint(plan, snapStep, units, {
+        shift: e.shiftKey,
+        alt: e.altKey || e.metaKey || e.ctrlKey,
+      });
       setPointPreview({ ...pointMoveRef.current, ...next });
+      return;
+    }
+
+    if (cornerDragRef.current && wallEdit) {
+      const drag = cornerDragRef.current;
+      const at = wallEdit.walls.findIndex((wall) => wall.index === drag.index);
+      const wall = wallEdit.walls[at];
+      if (!wall) return;
+      if (!drag.moved && Math.hypot(plan.x - wall.startX, plan.y - wall.startY) * view.scale < 4) return;
+      const next = snapPlanPoint(plan, snapStep, units, { shift: e.shiftKey, alt: e.altKey });
+      if (!e.altKey) {
+        // Line up with the corners on either side, so walls stay square.
+        const before = wallEdit.walls[(at - 1 + wallEdit.walls.length) % wallEdit.walls.length]!;
+        const reach = 8 / view.scale;
+        for (const other of [{ x: before.startX, y: before.startY }, { x: wall.endX, y: wall.endY }]) {
+          if (Math.abs(plan.x - other.x) <= reach) next.x = other.x;
+          if (Math.abs(plan.y - other.y) <= reach) next.y = other.y;
+        }
+      }
+      cornerDragRef.current = { index: drag.index, x: next.x, y: next.y, moved: true };
+      setCornerPreview({ index: drag.index, x: next.x, y: next.y });
       return;
     }
 
@@ -3223,6 +3328,8 @@ export function PlanCanvas({
     moveRef.current = null;
     pointMoveRef.current = null;
     wallDragRef.current = null;
+    cornerDragRef.current = null;
+    setCornerPreview(null);
     transformRef.current = null;
     dragSpanRef.current = null;
     marqueeRef.current = null;
@@ -3374,10 +3481,20 @@ export function PlanCanvas({
     }
 
     if (pointMoveRef.current) {
-      const moved = pointPreview ?? pointMoveRef.current;
+      const from = pointMoveRef.current;
+      const moved = pointPreview ?? from;
       pointMoveRef.current = null;
       setPointPreview(null);
+      if (Math.hypot(moved.x - from.x, moved.y - from.y) * view.scale < 2) return;
       onMovePoint?.(moved.pathNodeId, moved.pointIndex, moved.x, moved.y);
+      return;
+    }
+
+    if (cornerDragRef.current) {
+      const drag = cornerDragRef.current;
+      cornerDragRef.current = null;
+      setCornerPreview(null);
+      if (drag.moved) onMoveWallCorner?.(drag.index, drag.x, drag.y);
       return;
     }
 
@@ -4134,6 +4251,8 @@ function drawShapePreview(
   to: { x: number; y: number },
   tool: 'line' | 'rect' | 'ellipse',
   view: View,
+  paper: boolean,
+  units: UnitSystem,
 ): void {
   const x0 = from.x * view.scale + view.offsetX;
   const y0 = screenY(view, from.y);
@@ -4165,6 +4284,25 @@ function drawShapePreview(
   }
 
   ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Its size, live, beside the pointer.
+  const across = Math.abs(to.x - from.x);
+  const down = Math.abs(to.y - from.y);
+  if (Math.hypot(across, down) * view.scale >= 6) {
+    const text =
+      tool === 'line'
+        ? formatLength(Math.hypot(across, down), units)
+        : `${formatLength(across, units)} × ${formatLength(down, units)}`;
+    ctx.font = '600 12px -apple-system, "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const width = ctx.measureText(text).width + 12;
+    ctx.fillStyle = paper ? 'rgba(255,255,255,0.92)' : 'rgba(20,20,20,0.88)';
+    ctx.fillRect(x1 + 10, y1 - 24, width, 20);
+    ctx.fillStyle = paper ? '#0b4f9c' : '#bcdcff';
+    ctx.fillText(text, x1 + 16, y1 - 10);
+  }
   ctx.restore();
 }
 
@@ -4180,9 +4318,11 @@ function drawArcPreview(
   paper: boolean,
   units: UnitSystem,
   shiftHeld: boolean,
+  typedBulge: number | null,
 ): void {
-  if (!points.length || !pointer) return;
+  if (!points.length || (!pointer && typedBulge == null)) return;
   if (points.length === 1) {
+    if (!pointer) return;
     // Shift keeps the chord level or plumb, like the line tool.
     const to = constrainSpanEnd(points[0]!, pointer, spanConstraintFor('line', shiftHeld));
     drawMeasurement(ctx, points[0]!, to, view, paper, units);
@@ -4190,7 +4330,9 @@ function drawArcPreview(
   }
   const start = points[0]!;
   const end = points[1]!;
-  const bulge = bulgeThroughPoint(start, pointer, end);
+  // A typed size is what Enter will draw, so it is what shows.
+  const bulge = typedBulge ?? bulgeThroughPoint(start, pointer!, end);
+  const near = pointer ?? end;
   const sx = (p: { x: number }) => p.x * view.scale + view.offsetX;
   const sy = (p: { y: number }) => screenY(view, p.y);
 
@@ -4232,8 +4374,8 @@ function drawArcPreview(
     : [`straight · ${formatLength(read.chord, units)}`];
   ctx.font = '600 12px -apple-system, "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'left';
-  const x = sx(pointer) + 14;
-  let y = sy(pointer) - 8 - (lines.length - 1) * 15;
+  const x = sx(near) + 14;
+  let y = sy(near) - 8 - (lines.length - 1) * 15;
   const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 12;
   ctx.fillStyle = paper ? 'rgba(255,255,255,0.92)' : 'rgba(20,20,20,0.88)';
   ctx.fillRect(x - 6, y - 13, width, lines.length * 15 + 6);
@@ -4443,6 +4585,8 @@ function drawMeasurement(
   const y1 = screenY(view, to.y);
 
   const span = Math.hypot(to.x - from.x, to.y - from.y);
+  // Right after a click the pointer is still on the point: nothing to read yet.
+  if (span < 1) return;
   const label = formatLength(span, system);
 
   const red = measureRed(paper, color);

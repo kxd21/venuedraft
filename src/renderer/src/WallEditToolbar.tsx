@@ -1,3 +1,6 @@
+import { useEffect, useState } from 'react';
+
+import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import type { WallEditGesture } from './wall-edit.js';
 import { IconDrawPolygon, IconRuler } from './icons.js';
 
@@ -7,7 +10,9 @@ interface Props {
   gesture: WallEditGesture;
   onGesture: (gesture: WallEditGesture) => void;
   wallLabel: string | null;
-  wallLengthText: string | null;
+  /** The picked wall's length along the wall, or null with none picked. */
+  wallLength: number | null;
+  units: UnitSystem;
   curved: boolean;
   editable: boolean;
   /** Slim chip beside Arrange — hides Walls/Room focus toggle. */
@@ -16,7 +21,9 @@ interface Props {
   onNudgeOut: () => void;
   onStraighten: () => void;
   onAddCorner: () => void;
-  onRoundCorner: () => void;
+  onRemoveCorner: () => void;
+  onSetLength: (length: number) => void;
+  onRoundCorner: (radius: number) => void;
   onDone: () => void;
 }
 
@@ -30,7 +37,8 @@ export default function WallEditToolbar({
   gesture,
   onGesture,
   wallLabel,
-  wallLengthText,
+  wallLength,
+  units,
   curved,
   editable,
   compact = false,
@@ -38,10 +46,30 @@ export default function WallEditToolbar({
   onNudgeOut,
   onStraighten,
   onAddCorner,
+  onRemoveCorner,
+  onSetLength,
   onRoundCorner,
   onDone,
 }: Props) {
   const hasWall = wallLabel != null;
+  const [lengthText, setLengthText] = useState('');
+  const [radiusText, setRadiusText] = useState(() => formatLength(2 * 120, units));
+  useEffect(() => {
+    setLengthText(wallLength == null ? '' : formatLength(wallLength, units));
+  }, [wallLength, wallLabel, units]);
+  useEffect(() => {
+    setRadiusText((current) => {
+      const was = parseLength(current, units === 'metric' ? 'imperial' : 'metric');
+      return was == null ? formatLength(2 * 120, units) : formatLength(was, units);
+    });
+  }, [units]);
+  const radius = parseLength(radiusText, units);
+  const commitLength = () => {
+    const next = parseLength(lengthText, units);
+    if (wallLength == null) return;
+    if (next == null || !(next > 0)) setLengthText(formatLength(wallLength, units));
+    else if (formatLength(next, units) !== formatLength(wallLength, units)) onSetLength(next);
+  };
   const nudgeBlocked = !editable || !hasWall || (gesture !== 'curve' && curved);
 
   return (
@@ -107,13 +135,28 @@ export default function WallEditToolbar({
         ))}
       </div>
 
-      {hasWall ? (
-        <>
-          <span className="room-layout-wall-chip" title={wallLabel ?? undefined}>
+          {/* The same width with and without a wall, so nothing beside it slides. */}
+          <span className={`room-layout-wall-chip${hasWall ? '' : ' is-empty'}`} title={wallLabel ?? undefined}>
             <IconRuler size={13} />
-            <b>{wallLabel}</b>
-            {wallLengthText ? <span>{wallLengthText}</span> : null}
-            {curved ? <em>Curved</em> : null}
+            {hasWall ? <b>{wallLabel}</b> : <span>Click a wall</span>}
+            <input
+              className="num"
+              aria-label="Wall length"
+              value={lengthText}
+              disabled={!editable || !hasWall || curved}
+              title={
+                curved
+                  ? 'Length along the curve. Straighten the wall to type a length'
+                  : 'Wall length. The first corner stays where it is'
+              }
+              onChange={(e) => setLengthText(e.target.value)}
+              onBlur={commitLength}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitLength();
+                if (e.key === 'Escape' && wallLength != null) setLengthText(formatLength(wallLength, units));
+              }}
+            />
           </span>
           <div className="seg room-layout-wall-actions" role="group" aria-label="Wall actions">
             <button
@@ -146,7 +189,7 @@ export default function WallEditToolbar({
             </button>
             <button
               type="button"
-              disabled={!editable || !curved}
+              disabled={!editable || !hasWall || !curved}
               title={curved ? 'Straighten this wall' : 'Wall is already straight'}
               onClick={onStraighten}
             >
@@ -154,25 +197,41 @@ export default function WallEditToolbar({
             </button>
             <button
               type="button"
-              disabled={!editable || curved}
-              title={curved ? 'Straighten before adding a corner' : 'Add a corner on this wall'}
+              disabled={!editable || !hasWall || curved}
+              title={curved ? 'Straighten before adding a corner' : 'Add a corner in the middle of this wall'}
               onClick={onAddCorner}
             >
               Add corner
             </button>
             <button
               type="button"
-              disabled={!editable || curved}
-              title={curved ? 'Straighten before rounding' : 'Round the start corner'}
-              onClick={onRoundCorner}
+              disabled={!editable || !hasWall}
+              title="Remove this wall's first corner, the filled square on the plan"
+              onClick={onRemoveCorner}
+            >
+              Remove corner
+            </button>
+            <button
+              type="button"
+              disabled={!editable || !hasWall || curved || radius == null || !(radius > 0)}
+              title={curved ? 'Straighten before rounding' : "Round this wall's first corner, the filled square on the plan"}
+              onClick={() => radius != null && onRoundCorner(radius)}
             >
               Round
             </button>
+            <input
+              className="num"
+              aria-label="Corner radius"
+              title="Corner radius"
+              value={radiusText}
+              disabled={!editable || !hasWall || curved}
+              onChange={(e) => setRadiusText(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter' && radius != null && radius > 0) onRoundCorner(radius);
+              }}
+            />
           </div>
-        </>
-      ) : (
-        <span className="room-layout-wall-chip is-empty">Click a wall on the plan</span>
-      )}
 
       <span className="spacer" />
       <button type="button" className="primary" onClick={onDone}>
