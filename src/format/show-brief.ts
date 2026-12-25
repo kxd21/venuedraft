@@ -39,10 +39,10 @@ export const SHOW_STATUSES: ReadonlyArray<{ id: ShowStatus; label: string }> = [
 ];
 
 export const LAYOUT_TYPES: ReadonlyArray<{ id: LayoutType; label: string; hint: string }> = [
-  { id: 'theatre', label: 'Theatre', hint: 'Rows of chairs, no tables' },
+  { id: 'theatre', label: 'Theater', hint: 'Rows of chairs, no tables' },
   { id: 'banquet', label: 'Banquet', hint: 'Rounds with chairs' },
   { id: 'classroom', label: 'Classroom', hint: 'Rows of tables with chairs' },
-  { id: 'general-session', label: 'General session', hint: 'Theatre with stage and screens' },
+  { id: 'general-session', label: 'General session', hint: 'Theater with stage and screens' },
   { id: 'trade-show', label: 'Trade show', hint: 'Booths and aisles' },
   { id: 'custom', label: 'Custom', hint: 'Something else' },
 ];

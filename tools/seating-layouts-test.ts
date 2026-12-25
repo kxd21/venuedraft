@@ -251,6 +251,33 @@ async function main(): Promise<void> {
   }
 
   {
+    // The library the app ships draws its chair from a Room Viewer shape
+    // library, whose definitions carry no name of their own.
+    const recipe = kit('general-session-300');
+    const inventory = emptyInventory();
+    mergeItems(inventory, recipeCatalogueStub(recipe));
+    const name = 'Chair 20.5W X 23.23D';
+    const chair = inventory.items.find((i) => i.name === name)!;
+    chair.symbolPath = join(import.meta.dirname, '../resources/starter-inventory/inventory-assets/d1a97b95b4d7200dee3bfbe3212745262a036f4247a886217fe95a3d1a067cb2.lib');
+    chair.symbolName = name;
+    const s = await plan(115, 85);
+    const reply = applyFullLayoutRecipe(s, recipe, { inventory });
+    check('chairs drawn from the shipped library can be counted', reply.ok && placedItems(s.loaded.document).filter((i) => i.name === name).length === 300, reply.reason);
+  }
+
+  {
+    // A reception has tables and no chairs, and is still a layout.
+    const s = await plan();
+    const poser = placeGear(s.loaded.document, s.index, 'Cocktail Table 30"', 0, 0, { width: 30 * IN, height: 30 * IN });
+    s.refresh();
+    const laid = applySeating(s, { ...theater, style: 'reception', maxSeats: 60, tableWidth: 30 * IN, tableDepth: 30 * IN }, CHAIR, 'Cocktail Table 30"');
+    s.refresh();
+    const before = planModelView(s, 'imperial').floorSeating;
+    const refused = apply(s, kit('banquet-120'), { replaceExistingSeating: false });
+    check('a template does not drop onto a reception', poser.ok && laid.ok && before.tables > 0 && !refused.ok && /layout of \d+ tables/.test(refused.reason ?? ''), refused.reason ?? JSON.stringify([laid, before]));
+  }
+
+  {
     // An item no library lists is drawn at its size, not a reason to refuse.
     const s = await plan();
     placeGear(s.loaded.document, s.index, "Elevator 7' x 7'", 10 * F, 0, { width: 7 * F, height: 7 * F });

@@ -7017,10 +7017,11 @@ export function App() {
       const includeSeating = options?.includeSeating !== false;
       const includeGear = options?.includeGear !== false;
       const includeStage = options?.includeStage !== false;
-      const chairs = options?.assumeOpen && options?.quiet ? 0 : furnitureCounts.chairs;
+      const fresh = options?.assumeOpen && options?.quiet;
+      const model = includeSeating && !fresh ? await api.planModel().catch(() => null) : null;
+      const { chairs, tables } = model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
       let replaceExistingSeating = false;
-      if (chairs > 0 && includeSeating && !options?.quiet) {
-        const model = await api.planModel().catch(() => null);
+      if (chairs + tables > 0 && includeSeating && !options?.quiet) {
         const old = model?.kit;
         const n = (count: number, one: string, many = `${one}s`) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
         const goes = old
@@ -7033,7 +7034,9 @@ export function App() {
           : [];
         const ok = await api.confirm({
           title: 'Replace the layout?',
-          message: `This plan already has ${chairs.toLocaleString()} chairs. They are cleared, with the tables they sit at.`,
+          message: chairs
+            ? `This plan already has ${chairs.toLocaleString()} chair${chairs === 1 ? '' : 's'}. They are cleared, with the tables they sit at.`
+            : `This plan already has a layout of ${tables.toLocaleString()} table${tables === 1 ? '' : 's'}. They are cleared.`,
           detail:
             (goes.length ? `What the “${old!.name}” template added goes too: ${goes.join(', ')}. ` : '') +
             'Your own stage, LED walls and other gear stay. You can undo this.',
@@ -7045,7 +7048,7 @@ export function App() {
           return false;
         }
         replaceExistingSeating = true;
-      } else if (chairs > 0 && includeSeating) {
+      } else if (chairs + tables > 0 && includeSeating) {
         replaceExistingSeating = true;
       }
       setKitsBusy(true);

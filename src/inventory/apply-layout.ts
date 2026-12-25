@@ -7,8 +7,9 @@
  */
 
 import { indexDocument, deleteNode } from '../format/edit.js';
-import { placeGear, placeTracedIcon } from '../format/place.js';
+import { placeGear, placeFromLibrary, placeTracedIcon } from '../format/place.js';
 import { importSymbol } from '../format/symbol.js';
+import { isLibrary } from '../format/library.js';
 import { seedChairOutline } from './layout-recipe.js';
 import { setPlanIdentity } from '../format/plan-skeleton.js';
 import { buildSchedule } from '../format/schedule.js';
@@ -248,14 +249,17 @@ export function applyFullLayoutRecipe(
   const oldSeating = floorSeating(session);
   const names = new Map(placedItems(session.loaded.document).map((item) => [item.nodeId, item.name]));
   const existingChairs = options.includeSeating === false ? 0 : oldSeating.filter((id) => CHAIR_NAME_RE.test(names.get(id) ?? '')).length;
-  if (existingChairs > 0 && !options.replaceExistingSeating) {
+  if (options.includeSeating !== false && oldSeating.length && !options.replaceExistingSeating) {
+    const has = existingChairs
+      ? `${existingChairs.toLocaleString()} chairs`
+      : `a layout of ${oldSeating.length.toLocaleString()} table${oldSeating.length === 1 ? '' : 's'}`;
     // Said in the user's terms, not the caller's. The old wording — "Pass
     // replaceExistingSeating to rebuild seating" — reached a real toast on a
     // freshly created plan and told the person at the keyboard to change an
     // argument they have never heard of.
     return {
       ...empty,
-      reason: `This plan already has ${existingChairs.toLocaleString()} chairs. Clear the seating first, or choose Replace seating.`,
+      reason: `This plan already has ${has}. Clear the seating first, or choose Replace seating.`,
     };
   }
 
@@ -384,7 +388,11 @@ export function applyFullLayoutRecipe(
         const doc = session.loaded.document;
         const seed =
           outline?.kind === 'symbol'
-            ? importSymbol(doc, session.index, outline.source, outline.name, park, park)
+            ? // A shape library's own chair has no name once copied: nothing on the
+              // plan could count it, replace it or sit in it.
+              isLibrary(outline.source)
+              ? placeFromLibrary(doc, outline.source, outline.name, park, park)
+              : importSymbol(doc, session.index, outline.source, outline.name, park, park)
             : outline?.kind === 'traced'
               ? placeTracedIcon(doc, session.index, outline.name, park, park, outline.icon)
               : placeGear(doc, session.index, name, park, park, fallback);

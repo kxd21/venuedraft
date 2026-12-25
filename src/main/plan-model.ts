@@ -781,6 +781,8 @@ export interface PlanModelView {
   seatingBanks: Array<{ id: string; label: string; ids: number[]; chairs: number; tables: number }>;
   /** Chairs and tables on the floor being edited that Replace layout takes away. */
   seatingToReplace: { chairs: number; tables: number };
+  /** All the seating on the floor being edited: what a template takes. */
+  floorSeating: { chairs: number; tables: number };
   /** Where the audience looks on this floor: beyond the wall the stage is at. */
   houseFocus: { x: number; y: number } | null;
   /** The template on the plan, by what is left of it: what the next one takes away. */
@@ -975,6 +977,7 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
       .map((bank) => ({ id: bank.id, label: bank.label, ids: [...bank.ids], ...seatingCounts(items, bank.ids) }))
       .filter((bank) => bank.chairs || bank.tables),
     seatingToReplace: seatingCounts(items, seatingToReplace(session, items)),
+    floorSeating: seatingCounts(items, floorSeating(session)),
     houseFocus: (() => {
       const area = seatingRoom(session);
       const bounds = area && roomBounds(area);
