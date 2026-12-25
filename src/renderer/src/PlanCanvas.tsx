@@ -275,6 +275,8 @@ interface Props {
   pointerMode: PointerSpec;
   /** The start point of a half-made span, for the rubber band. */
   spanFrom?: PlanPoint | null;
+  /** The bow typed into the Arc tool's size box, shown instead of the pointer's. */
+  arcBulge?: number | null;
   /** Corners already clicked for a multi-point room outline. */
   pathPoints?: PlanPoint[];
   /** Optional dashed W×D guide while tracing a custom room. */
@@ -553,6 +555,7 @@ export function PlanCanvas({
   units = 'imperial',
   pointerMode,
   spanFrom,
+  arcBulge = null,
   pathPoints = [],
   pathGuide = null,
   pathAngleLock = 'free',
@@ -1044,6 +1047,10 @@ export function PlanCanvas({
   }, [editable, transformTarget, selection, objectBounds]);
 
   /** Handles are a select-mode affordance; they must not fight another tool. */
+  // The caller passes paths while Edit points is on, and for a picked straight line.
+  const pointHandles =
+    directPaths.length > 0 &&
+    (pointerMode.mode === 'direct-select' || (pointerMode.mode === 'select' && !wallEdit?.editable));
   const handlesLive = transformFrame != null && pointerMode.mode === 'select' && !wallEdit?.editable;
 
   useEffect(() => {
@@ -2055,7 +2062,7 @@ export function PlanCanvas({
       ctx.restore();
     }
 
-    if (pointerMode.mode === 'direct-select') {
+    if (pointHandles) {
       for (const path of directPaths) {
         const points = path.points.map((point) =>
           pointPreview && pointPreview.pathNodeId === path.nodeId && pointPreview.pointIndex === point.index
@@ -2128,10 +2135,10 @@ export function PlanCanvas({
         const chain = readout?.points.length ? readout.points : [spanFrom];
         drawMeasureChain(ctx, [...chain, to], view, paper, units, measureColor);
       } else if (pointerMode.preview !== 'room' && pointerMode.preview !== 'cable' && pointerMode.preview !== 'arc') {
-        drawShapePreview(ctx, spanFrom, to, pointerMode.preview, view);
+        drawShapePreview(ctx, spanFrom, to, pointerMode.preview, view, paper, units);
       }
     } else if (pointerMode.preview === 'arc') {
-      drawArcPreview(ctx, pathPoints, pointer, view, paper, units, shiftHeld);
+      drawArcPreview(ctx, pathPoints, pointer, view, paper, units, shiftHeld, arcBulge);
     } else if (pointerMode.preview === 'room' || pointerMode.preview === 'cable') {
       const cable = pointerMode.preview === 'cable';
       // The working-size guide belongs to room tracing; a cable run has no
@@ -2215,6 +2222,7 @@ export function PlanCanvas({
     hover,
     nudge,
     spanFrom,
+    arcBulge,
     pathPoints,
     pathGuide,
     pathAngleLock,
@@ -2367,12 +2375,13 @@ export function PlanCanvas({
   const resolveToolPoint = (
     e: React.PointerEvent<HTMLCanvasElement>,
     from: PlanPoint | null | undefined,
+    follow = true,
   ): PlanPoint => {
     const point = toPlan(e);
     // Association is decided at the actual click location, before optional
     // grid snapping changes the coordinate. This lets a dimension follow the
     // object that was clicked instead of becoming a detached drawing line.
-    const nodeId = pointerMode.associate
+    const nodeId = follow && pointerMode.associate
       ? (hitTest(pickable, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
       : undefined;
     // A wall corner, line end or object corner within reach wins over the
@@ -2380,7 +2389,7 @@ export function PlanCanvas({
     // to the grid: a stamped item is placed by its centre, and its centre
     // on a wall corner is never what was meant.
     const caught =
-      pointerMode.mode !== 'stamp' && !e.altKey && !e.metaKey && !e.ctrlKey
+      objectSnap && pointerMode.mode !== 'stamp' && !e.altKey && !e.metaKey && !e.ctrlKey
         ? snapToFeaturePoint(point, objectBounds, snapFeatures, view.scale)
         : null;
     const coordinate = caught
@@ -2430,7 +2439,7 @@ export function PlanCanvas({
       return;
     }
 
-    if (pointerMode.mode === 'direct-select' && editable && onMovePoint && e.button === 0) {
+    if (pointHandles && editable && onMovePoint && e.button === 0) {
       const at = toPlan(e);
       let nearest: { pathNodeId: number; pointIndex: number; x: number; y: number; distance: number } | null = null;
       for (const path of directPaths) {
@@ -2794,17 +2803,21 @@ export function PlanCanvas({
     }
 
     const plan = toPlan(e);
-    scheduleCursor(plan);
     setShiftHeld(e.shiftKey);
     if (pointerMode.mode === 'span' || pointerMode.mode === 'path') {
       const caught =
-        e.altKey || e.metaKey || e.ctrlKey
+        !objectSnap || e.altKey || e.metaKey || e.ctrlKey
           ? null
           : snapToFeaturePoint(plan, objectBounds, snapFeatures, view.scale);
       setPointSnap(caught);
-      setPointer(caught ?? plan);
-    } else if (pointSnap) {
-      setPointSnap(null);
+      // The preview and the readout show where the click will land, not where
+      // the mouse is.
+      const landing = resolveToolPoint(e, spanFrom, false);
+      setPointer(landing);
+      scheduleCursor(landing);
+    } else {
+      scheduleCursor(pointerMode.mode === 'stamp' ? resolveToolPoint(e, null, false) : plan);
+      if (pointSnap) setPointSnap(null);
     }
 
     const transforming = transformRef.current;
@@ -2847,7 +2860,10 @@ export function PlanCanvas({
     }
 
     if (pointMoveRef.current) {
-      const next = snapPlanPoint(plan, snapStep, units, { shift: e.shiftKey, alt: e.altKey });
+      const next = snapPlanPoint(plan, snapStep, units, {
+        shift: e.shiftKey,
+        alt: e.altKey || e.metaKey || e.ctrlKey,
+      });
       setPointPreview({ ...pointMoveRef.current, ...next });
       return;
     }
@@ -3231,9 +3247,11 @@ export function PlanCanvas({
     }
 
     if (pointMoveRef.current) {
-      const moved = pointPreview ?? pointMoveRef.current;
+      const from = pointMoveRef.current;
+      const moved = pointPreview ?? from;
       pointMoveRef.current = null;
       setPointPreview(null);
+      if (Math.hypot(moved.x - from.x, moved.y - from.y) * view.scale < 2) return;
       onMovePoint?.(moved.pathNodeId, moved.pointIndex, moved.x, moved.y);
       return;
     }
@@ -3997,6 +4015,8 @@ function drawShapePreview(
   to: { x: number; y: number },
   tool: 'line' | 'rect' | 'ellipse',
   view: View,
+  paper: boolean,
+  units: UnitSystem,
 ): void {
   const x0 = from.x * view.scale + view.offsetX;
   const y0 = screenY(view, from.y);
@@ -4028,6 +4048,25 @@ function drawShapePreview(
   }
 
   ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Its size, live, beside the pointer.
+  const across = Math.abs(to.x - from.x);
+  const down = Math.abs(to.y - from.y);
+  if (Math.hypot(across, down) * view.scale >= 6) {
+    const text =
+      tool === 'line'
+        ? formatLength(Math.hypot(across, down), units)
+        : `${formatLength(across, units)} × ${formatLength(down, units)}`;
+    ctx.font = '600 12px -apple-system, "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const width = ctx.measureText(text).width + 12;
+    ctx.fillStyle = paper ? 'rgba(255,255,255,0.92)' : 'rgba(20,20,20,0.88)';
+    ctx.fillRect(x1 + 10, y1 - 24, width, 20);
+    ctx.fillStyle = paper ? '#0b4f9c' : '#bcdcff';
+    ctx.fillText(text, x1 + 16, y1 - 10);
+  }
   ctx.restore();
 }
 
@@ -4043,9 +4082,11 @@ function drawArcPreview(
   paper: boolean,
   units: UnitSystem,
   shiftHeld: boolean,
+  typedBulge: number | null,
 ): void {
-  if (!points.length || !pointer) return;
+  if (!points.length || (!pointer && typedBulge == null)) return;
   if (points.length === 1) {
+    if (!pointer) return;
     // Shift keeps the chord level or plumb, like the line tool.
     const to = constrainSpanEnd(points[0]!, pointer, spanConstraintFor('line', shiftHeld));
     drawMeasurement(ctx, points[0]!, to, view, paper, units);
@@ -4053,7 +4094,9 @@ function drawArcPreview(
   }
   const start = points[0]!;
   const end = points[1]!;
-  const bulge = bulgeThroughPoint(start, pointer, end);
+  // A typed size is what Enter will draw, so it is what shows.
+  const bulge = typedBulge ?? bulgeThroughPoint(start, pointer!, end);
+  const near = pointer ?? end;
   const sx = (p: { x: number }) => p.x * view.scale + view.offsetX;
   const sy = (p: { y: number }) => screenY(view, p.y);
 
@@ -4095,8 +4138,8 @@ function drawArcPreview(
     : [`straight · ${formatLength(read.chord, units)}`];
   ctx.font = '600 12px -apple-system, "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'left';
-  const x = sx(pointer) + 14;
-  let y = sy(pointer) - 8 - (lines.length - 1) * 15;
+  const x = sx(near) + 14;
+  let y = sy(near) - 8 - (lines.length - 1) * 15;
   const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 12;
   ctx.fillStyle = paper ? 'rgba(255,255,255,0.92)' : 'rgba(20,20,20,0.88)';
   ctx.fillRect(x - 6, y - 13, width, lines.length * 15 + 6);

@@ -117,7 +117,7 @@ export default function PointEditor({ paths, units, editable, onMovePoint, onSet
     <div className="point-editor">
       <div className="point-editor-intro">
         <strong>Edit points</strong>
-        <span>Drag the points on the plan or type exact values. Alt skips snap.</span>
+        <span>Drag the points on the plan or type exact values. Hold Ctrl or ⌘ to skip snapping.</span>
       </div>
       {paths.map((path, pathIndex) => {
         const open = openPaths.has(path.nodeId);

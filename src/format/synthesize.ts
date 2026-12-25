@@ -1006,7 +1006,7 @@ const QUARTER_CIRCLE_K = (4 / 3) * (Math.SQRT2 - 1);
 
 export type DoorSwing = {
   /** One leaf or a pair meeting in the middle. */
-  leaves: 1 | 2;
+  leaves: 0 | 1 | 2;
   /** Into the room (+) or away from it (−), relative to the jamb edge. */
   out: boolean;
   /** Hinge on the left (−X) or right (+X) for a single leaf. */
@@ -1044,6 +1044,17 @@ export function doorOutline(
     },
   ];
 
+  // An opening has no leaf: the gap in the wall, and a short line at each side.
+  if (swing.leaves === 0) {
+    for (const x of [-hw, hw]) {
+      runs.push([
+        { x, y: wallY },
+        { x, y: wallY - roomDir * jamb },
+      ]);
+    }
+    return runs;
+  }
+
   const leaf = (hingeX: number, tipX: number) => {
     const closedY = wallY - roomDir * jamb;
     const openTipY = wallY - roomDir * jamb - roomDir * Math.abs(tipX - hingeX);
@@ -1075,7 +1086,7 @@ export function doorOutline(
 /** Reads swing style from stock names like `Door - Single (In) Left Swing`. */
 export function doorSwingFromName(description: string): DoorSwing {
   const text = description.toLowerCase();
-  const leaves: 1 | 2 = /\bdouble\b/.test(text) ? 2 : 1;
+  const leaves: 0 | 1 | 2 = /\bopening\b/.test(text) && !/\bdoors?\b/.test(text) ? 0 : /\bdouble\b/.test(text) ? 2 : 1;
   const explicitIn = /\(\s*in\s*\)/.test(text);
   const explicitOut = /\(\s*out\s*\)/.test(text);
   const out = explicitOut ? true : explicitIn ? false : true;

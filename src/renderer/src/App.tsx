@@ -210,6 +210,8 @@ import type { ProjectionPlacement } from './calculators/LensCalculator.js';
 import { calculatorQuery } from './CalculatorWindow.js';
 import RoomRefineWorkspace from './RoomRefineWorkspace.js';
 import ArcEntry from './ArcEntry.js';
+import DrawSizeEntry from './DrawSizeEntry.js';
+import LineLook from './LineLook.js';
 import WallEditHud from './WallEditHud.js';
 import WallEditToolbar from './WallEditToolbar.js';
 import SheetHeader from './SheetHeader.js';
@@ -517,6 +519,8 @@ interface Selection {
     angleDegrees: number;
   };
   pointPaths: EditablePointPath[];
+  /** A line, rectangle or curve drawn on the sheet; see SelectionInfo in main. */
+  line?: { length: number | null; angleDegrees: number | null; weight: number; dash: number };
   dimension?: {
     length: number;
     angleDegrees: number;
@@ -1366,6 +1370,7 @@ export function App() {
   const paneShown = (pane: PaneId): boolean =>
     isPaneShowing(panelLayout, pane) || (pane === 'layers' && !!attachedLayersAt && !panelLayout.attachedLayersFolded);
   const [wallEdit, setWallEdit] = useState<import('./wall-edit.js').WallEditSession | null>(null);
+  const [arcBulge, setArcBulge] = useState<number | null>(null);
   const [wallPickIndex, setWallPickIndex] = useState<number | null>(null);
   const [wallEditGesture, setWallEditGesture] = useState<'push' | 'curve' | 'length'>('push');
   const [layerQuery, setLayerQuery] = useState('');
@@ -1451,7 +1456,7 @@ export function App() {
   /** Snap step in logical units; 0 is off. Object alignment always applies. */
   const [snapStep, setSnapStep] = useState(UNITS_PER_INCH);
   /** Last non-zero snap, so the magnet toggle can restore Off ↔ step. */
-  const lastSnapStepRef = useRef(FOOT);
+  const lastSnapStepRef = useRef(UNITS_PER_INCH);
   const [printOpen, setPrintOpen] = useState(false);
   const [crewPacketOpen, setCrewPacketOpen] = useState(false);
   const [roomAppOpen, setRoomAppOpen] = useState(false);
@@ -3361,13 +3366,12 @@ export function App() {
   }, []);
 
   const toggleSnap = useCallback(() => {
-    setSnapStep((current) => {
-      const next = current ? 0 : lastSnapStepRef.current || FOOT;
-      if (current > 0) lastSnapStepRef.current = current;
-      void api.settingsPatch({ drawing: { snapStep: next } }).catch(() => undefined);
-      return next;
-    });
-  }, []);
+    const next = snapStep ? 0 : lastSnapStepRef.current || UNITS_PER_INCH;
+    if (snapStep > 0) lastSnapStepRef.current = snapStep;
+    setSnapStep(next);
+    void api.settingsPatch({ drawing: { snapStep: next } }).catch(() => undefined);
+    showStatus(next ? `Snap to grid on, every ${formatLength(next, unitSystem)}` : 'Snap to grid off');
+  }, [snapStep, unitSystem, showStatus]);
 
   const setDrawingUnits = useCallback((next: 'imperial' | 'metric') => {
     setUnitSystem(next);
@@ -7217,7 +7221,8 @@ export function App() {
             // Properties shows degrees clockwise on screen; the canvas frame
             // works in plan degrees (counterclockwise, plan y up).
             angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
-            canResize: canResizeSelection,
+            // A straight line is resized by its two ends, not by a box round it.
+            canResize: canResizeSelection && selection.line?.length == null,
             canRotate: canTransformSelection,
           }
         : null,
@@ -12628,7 +12633,13 @@ export function App() {
                   ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints.length ? 'end' : 'start' }
                   : pointerMode
               }
-              directPaths={tool.tool.kind === 'direct-select' ? selection?.pointPaths ?? [] : []}
+              directPaths={
+                tool.tool.kind === 'direct-select' ||
+                // A straight line has an end to take hold of without Edit points.
+                (tool.tool.kind === 'select' && selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.line?.length != null)
+                  ? selection?.pointPaths ?? []
+                  : []
+              }
               onMovePoint={(pathNodeId, pointIndex, x, y) => {
                 void moveSelectionPoint(pathNodeId, pointIndex, x, y);
               }}
@@ -12643,6 +12654,7 @@ export function App() {
               onTextEditorBlur={() => void commitTextEditing(false)}
               onTextEditorCancel={cancelTextEditing}
               wallEdit={wallEditLive ? wallEdit : null}
+              arcBulge={arcBulge}
               onPickWall={(index) => {
                 setWallPickIndex(index);
                 if (!refineRoomOpen) {
@@ -13496,12 +13508,28 @@ export function App() {
                 start={tool.tool.points[0]!}
                 end={tool.tool.points[1]!}
                 units={unitSystem}
+                cursor={cursorStore}
+                onPreview={setArcBulge}
                 onPlace={(bulge) => {
                   const { effect, refusal } = dispatchTool({ type: 'arc-bulge', bulge });
                   void applyToolEffect(effect, refusal);
                 }}
               />
             )}
+          {tool.tool.kind === 'span' && tool.tool.span.what === 'draw' && tool.tool.from && (
+            <DrawSizeEntry
+              key={`${tool.tool.span.shape}:${tool.tool.from.x},${tool.tool.from.y}`}
+              shape={tool.tool.span.shape}
+              from={tool.tool.from}
+              cursor={cursorStore}
+              units={unitSystem}
+              onPlace={(at) => {
+                const { effect, refusal } = dispatchTool({ type: 'click', at });
+                void applyToolEffect(effect, refusal);
+              }}
+              onCancel={() => dispatchTool({ type: 'escape' })}
+            />
+          )}
           <div className="sr-only" role="status" aria-live="polite">{modeAnnouncement}</div>
           {busy && <div className="toast" role="status">{busyMessage ?? 'Working…'}</div>}
           {status && <div className="toast toast-ok" role="status">{status}</div>}
@@ -13730,16 +13758,25 @@ export function App() {
               return;
             }
             armInventory(match.id, match.name);
-            showStatus('Click a wall to place the door. It snaps to the perimeter', 4500);
+            showStatus('Click on a wall to set the door in it', 4500);
           }}
           onPlaceOpening={() => {
             const match = inventoryRows.find((row) => /\bopening\b/i.test(row.name));
-            if (!match) {
-              notify('No opening found in inventory. Add an Opening item under Inventory');
-              return;
+            if (match) {
+              armInventory(match.id, match.name);
+            } else {
+              // Drawn from its size, like any gear line: a gap in the wall.
+              const { refusal } = dispatchTool({
+                type: 'pick',
+                choice: { kind: 'stamp', stamp: { what: 'gear', description: "Opening 6' x 6\"" } },
+              });
+              if (refusal) {
+                notify(refusal);
+                return;
+              }
+              setSelectedIds([]);
             }
-            armInventory(match.id, match.name);
-            showStatus('Click a wall to place the opening', 4500);
+            showStatus('Click a wall to cut the opening into it', 4500);
           }}
           chairCount={furnitureCounts.chairs}
           tableCount={furnitureCounts.tables}
@@ -15199,6 +15236,21 @@ export function App() {
                           onError={notify}
                         />
                       </div>
+                    )}
+
+                    {selection.line && (
+                      <LineLook
+                        key={`${selection.nodeId}:${selection.line.length}:${selection.line.angleDegrees}:${unitSystem}`}
+                        line={selection.line}
+                        units={unitSystem}
+                        editable={doc.editable}
+                        onError={notify}
+                        onChange={async (patch) => {
+                          applied(
+                            (await api.setLineLook(selection.nodeId, patch)) as { ok: boolean; reason?: string; doc?: Doc },
+                          );
+                        }}
+                      />
                     )}
 
                     {selection.dimension && (

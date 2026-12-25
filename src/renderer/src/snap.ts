@@ -199,17 +199,17 @@ export function snapToFeaturePoint(
 }
 
 /**
- * Step used while dragging / placing on the plan.
+ * Step used while drawing, dragging or placing on the plan.
  *
- * Plan snap is often a full foot — too coarse for careful edits — so interactive
- * tools clamp to 1″ (or 1 cm) unless Shift asks for a finer step, or Alt leaves
- * the value free (returns 0).
+ * It is the grid spacing the person picked, whatever its size. With the grid
+ * off, sizes still land on 1″ (or 1 cm) so they stay whole. Shift asks for a
+ * finer step, and Alt leaves the value free (returns 0).
  */
 export function editSnapStep(snapStep: number, units: UnitSystem, keys: SnapKeys): number {
   if (keys.alt) return 0;
   const inchOrCm = units === 'metric' ? UNITS_PER_METRE / 100 : UNITS_PER_INCH;
   const fine = units === 'metric' ? UNITS_PER_METRE / 1000 : 1; // 1 mm or 0.1″
-  const coarse = snapStep > 0 ? Math.min(snapStep, inchOrCm) : inchOrCm;
+  const coarse = snapStep > 0 ? snapStep : inchOrCm;
   return keys.shift ? fine : coarse;
 }
 

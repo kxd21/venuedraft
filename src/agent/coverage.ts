@@ -235,6 +235,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'edit:duplicate', // duplicate_objects → edit:batch
     'edit:move', // move_objects → edit:batch
     'edit:move-to', // set_object
+    'edit:line-look', // set_object
     'edit:recolor', // set_color → edit:batch
     'edit:selection', // get_selection
     'edit:clipboard-status', // paste_objects reports what was pasted

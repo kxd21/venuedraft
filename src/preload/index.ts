@@ -615,6 +615,10 @@ const api = {
       startNodeId,
       endNodeId,
     ),
+  setLineLook: (
+    nodeId: number,
+    patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number },
+  ): Promise<EditReply> => ipcRenderer.invoke('edit:line-look', nodeId, patch),
   setDimensionProps: (
     nodeId: number,
     length: number,

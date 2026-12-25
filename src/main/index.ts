@@ -161,7 +161,8 @@ import {
   nodeCentre,
   resizeNode,
   measureNode,
-  orientedExtent,
+  ownRectangle,
+  setLineLook,
   setPoints,
   flipNode,
   setLabelStyle,
@@ -205,9 +206,9 @@ import {
   findMatchingShape,
   prefersDoorSynthesis,
 } from '../format/place.js';
-import { doorFacingTurn, nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap } from '../format/wall-snap.js';
+import { nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap, type WallSnap } from '../format/wall-snap.js';
+import { seatInWall } from '../format/wall-seat.js';
 import { arrayGrid } from '../format/array-grid.js';
-import { deriveRoom } from '../format/room.js';
 import { withDimensionParts } from '../format/room-follow.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
@@ -838,6 +839,17 @@ export interface SelectionInfo {
       role: 'anchor' | 'control';
     }>;
   }>;
+  /** Present for a line, rectangle or curve drawn on the sheet. */
+  line?: {
+    /** Only a straight line has these two. */
+    length: number | null;
+    /** Counter-clockwise from the right, like a dimension's. */
+    angleDegrees: number | null;
+    /** Pen width in plan units; 0 or 1 is a hairline. */
+    weight: number;
+    /** Solid 0, dashed 1, dotted 2, dash-dot 3, dash-dot-dot 4. */
+    dash: number;
+  };
   /** Present when the selection is a dimension line. */
   dimension?: {
     length: number;
@@ -1367,6 +1379,42 @@ function atSameHeight(doc: RVDocument, others: OverlapCandidate[], bottom: numbe
 function paintNew(s: Session, result: EditRunResult, name: string): EditRunResult {
   if (result.ok) paintPlacedGear(s.loaded.document, result.created, name);
   return result;
+}
+
+/** The wall a door or opening placed at a point belongs in, when one is near. */
+function wallSeatFor(name: string, x: number, y: number): { snap: WallSnap; inside: { x: number; y: number } } | null {
+  if (!wantsWallSnap(name) || !session) return null;
+  try {
+    const { room } = resolvePlanRoom(session.loaded.document);
+    const snap = room ? nearestWallSnap(room.walls, x, y) : null;
+    return room && snap ? { snap, inside: roomSideOf(room, snap) } : null;
+  } catch {
+    // Placed where it was clicked.
+    return null;
+  }
+}
+
+/** Turns what was just placed, and sets a door or opening into its wall. */
+function seatPlaced(
+  doc: RVDocument,
+  result: EditRunResult,
+  name: string,
+  seat: ReturnType<typeof wallSeatFor>,
+  extraTurn: number,
+): EditRunResult {
+  if (!result.ok || !result.created?.length) return result;
+  const node = findDocNode(doc, result.created[0]!);
+  if (!node) return result;
+  if (extraTurn) {
+    const turned = rotateNode(doc, node, extraTurn);
+    if (!turned.ok) return turned;
+  }
+  if (!wantsWallSnap(name)) return result;
+  if (!seat) {
+    return { ...result, text: result.text ?? 'not in a wall. Click within 5 ft of a wall to set it in one' };
+  }
+  const seated = seatInWall(doc, node, name, seat.snap, seat.inside);
+  return seated.ok ? result : seated;
 }
 
 function settlePlacedOverlap(
@@ -2577,6 +2625,7 @@ const RESULT_CHANNELS = new Set([
   'plan:patches-import',
   'plan:patches-export',
   'plan:draw',
+  'edit:line-look',
   'plan:draw-arc',
   'plan:column-add',
   'plan:column-grid',
@@ -7661,39 +7710,21 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const item = locateInventoryItem(inventory, id);
     if (!item) return { ok: false, reason: 'item no longer exists' };
 
-    let atX = x;
-    let atY = y;
-    let alignAngle: number | null = null;
-    if (wantsWallSnap(item.name) && session) {
-      try {
-        const derived = deriveRoom(session.loaded.document);
-        const snap = nearestWallSnap(derived.room.walls, x, y);
-        if (snap) {
-          atX = snap.x;
-          atY = snap.y;
-          alignAngle = doorFacingTurn(snap, item.name, roomSideOf(derived.room, snap));
-        }
-      } catch {
-        // Keep free placement.
-      }
-    }
-
+    const seat = wallSeatFor(item.name, x, y);
+    const atX = seat?.snap.x ?? x;
+    const atY = seat?.snap.y ?? y;
     const placeAt = { x: atX, y: atY };
+    // Placing, turning and setting it in its wall are one edit, so one undo.
     const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => settlePlacedOverlap(s.loaded.document, paintNew(s, run(s), item.name), placeAt, options));
-
-    const extraTurn = placementTurnRadians(options);
-    const finish = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
-      const turn = (alignAngle ?? 0) + extraTurn;
-      if (!reply.ok || turn === 0 || !reply.created?.length) return reply;
-      const rotated = applyEdit((s) => {
-        const node = s.index.byId.get(reply.created![0]!);
-        if (!node) return { ok: false, reason: 'placed item missing' };
-        return rotateNode(s.loaded.document, node, turn);
-      });
-      if (!rotated.ok) return reply;
-      return { ...reply, doc: rotated.doc, created: reply.created, method: reply.method };
-    };
+      applyEdit((s) =>
+        settlePlacedOverlap(
+          s.loaded.document,
+          seatPlaced(s.loaded.document, paintNew(s, run(s), item.name), item.name, seat, placementTurnRadians(options)),
+          placeAt,
+          options,
+        ),
+      );
+    const finish = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => reply;
 
     const placeAsBox = () =>
       finish(
@@ -8064,24 +8095,10 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     // has a real silhouette — absorb and harvest are wasted if gear placement
     // always synthesizes a bare box.
     const desc = description.trim();
-    let atX = x;
-    let atY = y;
-    let alignAngle: number | null = null;
     // Doors belong on the room perimeter — free-floating swings never match a print.
-    if (wantsWallSnap(desc) && session) {
-      try {
-        const derived = deriveRoom(session.loaded.document);
-        const snap = nearestWallSnap(derived.room.walls, x, y);
-        if (snap) {
-          atX = snap.x;
-          atY = snap.y;
-          alignAngle = doorFacingTurn(snap, desc, roomSideOf(derived.room, snap));
-        }
-      } catch {
-        // Leave the click where it was if the room cannot be derived.
-      }
-    }
-
+    const seat = wallSeatFor(desc, x, y);
+    const atX = seat?.snap.x ?? x;
+    const atY = seat?.snap.y ?? y;
     const placeAt = { x: atX, y: atY };
     // Set when the drawing is borrowed: the item keeps the name it was asked
     // for, which carries its height ("Velour Drape 16'H") and the pull sheet row.
@@ -8093,26 +8110,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
           if (node) renameNode(s.loaded.document, node, keepAs);
         }
-        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, desc), placeAt, options);
+        // Placing, turning and setting it in its wall are one edit, so one undo.
+        const seated = seatPlaced(s.loaded.document, paintNew(s, placed, desc), desc, seat, placementTurnRadians(options));
+        return settlePlacedOverlap(s.loaded.document, seated, placeAt, options);
       });
 
-    const extraTurn = placementTurnRadians(options);
-    const alignIfDoor = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
-      const turn = (alignAngle ?? 0) + extraTurn;
-      if (!reply.ok || turn === 0 || !reply.created?.length) return reply;
-      const rotated = applyEdit((s) => {
-        const node = s.index.byId.get(reply.created![0]!);
-        if (!node) return { ok: false, reason: 'placed item missing' };
-        return rotateNode(s.loaded.document, node, turn);
-      });
-      if (!rotated.ok) return reply;
-      return {
-        ...reply,
-        doc: rotated.doc,
-        created: reply.created,
-        method: reply.method,
-      };
-    };
+    const alignIfDoor = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => reply;
 
     const match = inventory.items.find(
       (item) => normaliseName(item.name) === normaliseName(desc),
@@ -8260,7 +8263,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // for 2x. `resizeNode` scales on the object's own axes to match.
       // (`repeat-across` deliberately keeps the axis-aligned box — it spaces
       // copies along world directions, where the footprint is what matters.)
-      const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
+      const own = ownRectangle(node);
       const current = own ?? measureNode(node);
       if (current.width <= 0 || current.height <= 0) {
         return { ok: false, reason: 'this item has no size to change' };
@@ -10393,7 +10396,7 @@ function seedSeatingTemplate(
               // Absolute facing in degrees clockwise on screen — spin each
               // piece in place to that angle.
               const target = clockwiseToPlanRadians(a);
-              const current = shapeFacing(node) ?? 0;
+              const current = shapeFacing(node) ?? ownRectangle(node)?.angleRadians ?? 0;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
               while (delta < -Math.PI) delta += Math.PI * 2;
@@ -10732,7 +10735,7 @@ function seedSeatingTemplate(
     // box, and `node.angle` is a running total of turns applied rather than an
     // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
     // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
-    const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
+    const own = ownRectangle(node);
     /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
     const normalise = (degrees: number): number => {
       const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
@@ -10742,7 +10745,7 @@ function seedSeatingTemplate(
     // shows and takes degrees clockwise on screen.
     // A rectangle reads the same half a turn round, so the item's own facing
     // settles which end is its front.
-    const front = own ? facingClockwiseDegrees(node) : null;
+    const front = own && node.cls === 'RVShape' ? facingClockwiseDegrees(node) : null;
     const ownAngle = own ? normalise(planRadiansToClockwise(own.angleRadians)) : 0;
     const facing = own
       ? front != null && Math.abs(Math.abs(normalise(front - ownAngle)) - 180) < 1
@@ -10822,6 +10825,17 @@ function seedSeatingTemplate(
         .filter((path): path is NonNullable<typeof path> => path != null)
         .filter((path, index, paths) => paths.findIndex((candidate) => candidate.nodeId === path.nodeId) === index),
     };
+    const onWalls = session.scene.primitives.some((p) => p.selectId === nodeId && p.layer === 'walls');
+    if (/^RVSegment(Line|Rect|Poly|Arc)$/.test(node.cls) && !onWalls) {
+      const [a, b] = node.points;
+      const straight = node.cls === 'RVSegmentLine' && node.points.length === 2 && a && b;
+      info.line = {
+        length: straight ? Math.hypot(b.x - a.x, b.y - a.y) : null,
+        angleDegrees: straight ? (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI : null,
+        weight: node.pen?.width ?? 0,
+        dash: node.pen?.style ?? 0,
+      };
+    }
     if (node.cls === 'RVDimensionLine' && node.points.length >= 2) {
       const a = node.points[0]!;
       const b = node.points[1]!;
@@ -10989,6 +11003,19 @@ function seedSeatingTemplate(
           moveNode(s.loaded.document, best, newMidX - cx, newMidY - cy);
         }
         return { ok: true };
+      }),
+  );
+
+  handle(
+    'edit:line-look',
+    (_event, nodeId: number, patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number }) =>
+      applyEdit((s) => {
+        const node = s.index.byId.get(nodeId);
+        if (!node) return { ok: false, reason: 'that object is gone' };
+        if (s.scene.primitives.some((p) => p.selectId === nodeId && p.layer === 'walls')) {
+          return { ok: false, reason: 'That is a wall. Change it with Edit walls, so its doors and dimensions follow.' };
+        }
+        return setLineLook(s.loaded.document, node, patch ?? {});
       }),
   );
 
