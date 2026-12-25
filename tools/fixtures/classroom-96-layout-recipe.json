@@ -73,6 +73,13 @@
       "name": "Mixer",
       "xFt": 0,
       "yFt": 25
+    },
+    {
+      "name": "Screen Works E-Z Fold 16:9 9' x 16'",
+      "xFt": -20,
+      "yFt": -26.5,
+      "widthFt": 16.33,
+      "depthFt": 0.25
     }
   ],
   "labels": [
@@ -88,8 +95,8 @@
     },
     {
       "text": "FOH",
-      "xFt": 0,
-      "yFt": 26.5
+      "xFt": 5,
+      "yFt": 25
     }
   ],
   "dimensions": [],

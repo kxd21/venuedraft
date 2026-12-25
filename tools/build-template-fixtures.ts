@@ -60,6 +60,10 @@ const zones = (map: Record<string, string[]>) =>
   writeFileSync(path, JSON.stringify(recipe, null, 2) + '\n');
 }
 
+/** The folding screen of the starter library, and its footprint for one that lacks it. */
+const SCREEN = "Screen Works E-Z Fold 16:9 9' x 16'";
+const SCREEN_FT = { widthFt: 16.33, depthFt: 0.25 };
+
 /* ── General Session, theater for 300 ────────────────────────────────────── */
 {
   const chair = 'Chair 20.5W X 23.23D';
@@ -89,6 +93,8 @@ const zones = (map: Record<string, string[]>) =>
       { name: 'Speaker', xFt: 19, yFt: -25 },
       { name: 'Confidence Monitor - 21"', xFt: -4, yFt: -21.5 },
       { name: 'Confidence Monitor - 21"', xFt: 4, yFt: -21.5 },
+      { name: SCREEN, xFt: -30, yFt: -32.5, ...SCREEN_FT },
+      { name: SCREEN, xFt: 30, yFt: -32.5, ...SCREEN_FT },
       { name: 'Camera', xFt: -6, yFt: 24 },
       { name: 'Camera', xFt: 6, yFt: 24 },
       { name: 'Mixer', xFt: 0, yFt: 29 },
@@ -171,11 +177,12 @@ const zones = (map: Record<string, string[]>) =>
       { name: 'Speaker', xFt: -12, yFt: -21 },
       { name: 'Speaker', xFt: 12, yFt: -21 },
       { name: 'Mixer', xFt: 0, yFt: 25 },
+      { name: SCREEN, xFt: -20, yFt: -26.5, ...SCREEN_FT },
     ],
     labels: [
       { text: 'SCREEN', xFt: -20, yFt: -25 },
       { text: 'STAGE', xFt: 0, yFt: -25 },
-      { text: 'FOH', xFt: 0, yFt: 26.5 },
+      { text: 'FOH', xFt: 5, yFt: 25 },
     ],
     dimensions: [],
     cables: {

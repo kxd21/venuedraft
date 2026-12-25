@@ -1814,7 +1814,18 @@ function seatsOnFloor(items: PlacedItem[]): number[] {
   const near = (a: PlacedItem, b: PlacedItem, gap: number) =>
     Math.abs(a.x - b.x) < (a.width + b.width) / 2 + gap && Math.abs(a.y - b.y) < (a.depth + b.depth) / 2 + gap;
   const desks = items.filter((item) => ['lighting-console', 'mixer'].includes(classify(item.name).category));
-  const chairs = items.filter((item) => isChair(item.name) && !desks.some((desk) => near(item, desk, 3 * UNITS_PER_FOOT)));
+  const every = items.filter((item) => isChair(item.name));
+  /** Pulled up to a console: at most a few chairs together. A row of the audience that passes close to one is seating. */
+  const crew = (chair: PlacedItem) => {
+    if (!desks.some((desk) => near(chair, desk, 3 * UNITS_PER_FOOT))) return false;
+    const group = new Set([chair]);
+    for (const one of group) {
+      for (const other of every) if (Math.hypot(other.x - one.x, other.y - one.y) < 3 * UNITS_PER_FOOT) group.add(other);
+      if (group.size > 4) return false;
+    }
+    return true;
+  };
+  const chairs = every.filter((chair) => !crew(chair));
   const grid = new Map<string, PlacedItem[]>();
   const cell = 10 * UNITS_PER_FOOT;
   for (const chair of chairs) {

@@ -188,7 +188,7 @@ async function main(): Promise<void> {
     s.refresh();
     const first = apply(s, kit('general-session-300'));
     check('the first template lands', first.ok && first.chairsPlaced === 300, first.reason ?? first.status);
-    check('and is named as what the next one takes', view(s).kit?.stages === 3 && view(s).kit?.gear === 8 && view(s).kit?.notes === 7, JSON.stringify(view(s).kit));
+    check('and is named as what the next one takes', view(s).kit?.stages === 3 && view(s).kit?.gear === 10 && view(s).kit?.notes === 7, JSON.stringify(view(s).kit));
     const second = apply(s, kit('banquet-120'));
     check('the second replaces its seats', second.ok && count(s, /chair/i) === 120, `${count(s, /chair/i)}`);
     check('its stage and gear', count(s, /^(Tiered )?Stage/) === 1 && count(s, /speaker|camera/i) === 0, JSON.stringify(spots(s)).slice(0, 400));
@@ -231,6 +231,17 @@ async function main(): Promise<void> {
     check('Boardroom for 20 seats 20', chairs.length === 20, chairs.length);
     const clash = chairs.filter((c) => tables.some((t) => Math.abs(c.x - t.x) < (c.width + t.width) / 2 - 10 && Math.abs(c.y - t.y) < (c.depth + t.depth) / 2 - 10));
     check('round one table, no chair on it', tables.length === 6 && clash.length === 0, `${tables.length} tables, ${clash.length} clashes`);
+  }
+
+  {
+    // Its back row passes close to the console: those chairs are seats too.
+    const s = await plan(60, 56);
+    apply(s, kit('classroom-96'));
+    s.refresh();
+    check('every seat of a template is counted', view(s).floorSeating.chairs === 96, view(s).floorSeating.chairs);
+    apply(s, kit('banquet-120'));
+    s.refresh();
+    check('one template replacing another leaves no old chair', count(s, /chair/i) === 120, count(s, /chair/i));
   }
 
   for (const id of ['classroom-96', 'general-session-300', 'banquet-120', 'boardroom-20', 'arena-floor']) {
