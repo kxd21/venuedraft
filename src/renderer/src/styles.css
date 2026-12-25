@@ -19421,6 +19421,7 @@ a,
 
 .show-setup-specialists > button {
   display: grid;
+  white-space: normal;
   justify-items: start;
   gap: 6px;
   min-width: 0;
@@ -19434,7 +19435,7 @@ a,
 }
 
 .show-setup-specialists > button > svg {
-  color: var(--accent-fill);
+  color: var(--ink-2);
 }
 
 .show-setup-specialists > button.is-done {

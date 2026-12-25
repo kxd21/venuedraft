@@ -1,4 +1,4 @@
-/** Rename a plan file where it is. Its data files, folders and recents follow. */
+/** Asks for a name. Renames a plan file where it is (its data files, folders and recents follow), or names something new. */
 
 import { useEffect, useState } from 'react';
 
@@ -11,14 +11,17 @@ interface Props {
   /** Resolves to a reason when the plan could not be renamed. */
   onRename: (name: string) => Promise<string | null>;
   onClose: () => void;
+  /** Naming something new: its heading and button. The suggested name can be kept. */
+  title?: string;
+  action?: string;
 }
 
-export default function RenamePlanDialog({ name, onRename, onClose }: Props) {
-  const current = planTitle(name);
+export default function RenamePlanDialog({ name, onRename, onClose, title, action }: Props) {
+  const current = action ? name : planTitle(name);
   const [value, setValue] = useState(current);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const ready = value.trim() !== '' && value.trim() !== current && !busy;
+  const ready = value.trim() !== '' && (!!action || value.trim() !== current) && !busy;
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -47,7 +50,7 @@ export default function RenamePlanDialog({ name, onRename, onClose }: Props) {
             .finally(() => setBusy(false));
         }}
       >
-        <SheetHeader title="Rename plan" titleId="rename-plan-title" onClose={onClose} closeDisabled={busy} />
+        <SheetHeader title={title ?? 'Rename plan'} titleId="rename-plan-title" onClose={onClose} closeDisabled={busy} />
         <div className="rename-plan-body">
           <label htmlFor="rename-plan-name">Name</label>
           <input
@@ -67,7 +70,7 @@ export default function RenamePlanDialog({ name, onRename, onClose }: Props) {
         </div>
         <div className="rename-plan-foot">
           <button type="button" className="btn-outline" onClick={onClose} disabled={busy}>Cancel</button>
-          <button type="submit" className="btn-primary" disabled={!ready}>Rename</button>
+          <button type="submit" className="btn-primary" disabled={!ready}>{action ?? 'Rename'}</button>
         </div>
       </form>
       </div>

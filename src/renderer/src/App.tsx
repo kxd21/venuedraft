@@ -7647,17 +7647,18 @@ export function App() {
     [layoutKits],
   );
 
-  const saveSeatingLayoutVariant = useCallback(async () => {
-    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    const reply = await api.saveOpenPlanAsKit(`Seating · ${stamp}`);
-    if (!reply.ok) {
-      notify(reply.reason ?? 'Could not save seating variant');
-      return false;
-    }
+  /** The name offered while Save this layout asks for one. */
+  const [namingLayout, setNamingLayout] = useState<string | null>(null);
+  const saveSeatingLayoutVariant = useCallback(() => {
+    if (doc) setNamingLayout(`${planTitle(doc.name)} seating`);
+  }, [doc]);
+  const saveLayoutAs = useCallback(async (name: string): Promise<string | null> => {
+    const reply = await api.saveOpenPlanAsKit(name);
+    if (!reply.ok) return reply.reason ?? 'Could not save the layout';
     refreshLayoutKits();
-    showStatus('Saved layout variant · apply below or from Setup', 4000);
-    return true;
-  }, [notify, refreshLayoutKits, showStatus]);
+    showStatus(`Saved ${name}. Find it in Templates and Show setup.`, 4000);
+    return null;
+  }, [refreshLayoutKits, showStatus]);
 
   const applySeatingLayoutVariant = useCallback(
     async (kitId: string) => {
@@ -9431,7 +9432,7 @@ export function App() {
           }
           return;
         case 'seating.variant-save':
-          void saveSeatingLayoutVariant();
+          saveSeatingLayoutVariant();
           return;
         case 'tool.select':
           dispatchTool({ type: 'pick', choice: SELECT });
@@ -10656,6 +10657,16 @@ export function App() {
         />
       )}
 
+      {namingLayout != null && (
+        <RenamePlanDialog
+          name={namingLayout}
+          title="Save this layout"
+          action="Save"
+          onRename={saveLayoutAs}
+          onClose={() => setNamingLayout(null)}
+        />
+      )}
+
       {openPlanChooserOpen && (
         <OpenPlanChooser
           recent={recent}
@@ -10875,7 +10886,7 @@ export function App() {
                   setIsolationFocusIds(ids);
                   showStatus('Showing only this section. Press Esc to show everything.', 3500);
                 }}
-                onSaveSeatingVariant={() => void saveSeatingLayoutVariant()}
+                onSaveSeatingVariant={saveSeatingLayoutVariant}
                 layoutVariants={seatingLayoutVariants}
                 layoutVariantsBusy={kitsBusy}
                 onApplyLayoutVariant={(kitId) => void applySeatingLayoutVariant(kitId)}

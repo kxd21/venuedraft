@@ -3453,6 +3453,14 @@
   opacity: 1;
   visibility: visible;
 }
+/* Two headings in one section (Rotate & mirror, Turn each in place): each ⓘ
+   opens its own explanation, under its own heading. */
+.app[data-theme] .inspector .selected-item-section .tool-group > .tool-label ~ .tool-label ~ .hint { top: auto; }
+.app[data-theme] .inspector .selected-item-section .tool-group:not(:has(> .tool-label ~ .tool-label:hover)) > .tool-label ~ .tool-label ~ .hint,
+.app[data-theme] .inspector .selected-item-section .tool-group:has(> .tool-label ~ .tool-label:hover) > .hint:not(.tool-label ~ .tool-label ~ .hint) {
+  opacity: 0;
+  visibility: hidden;
+}
 /* The closing "drag to move…" line repeated what the bar above shows. */
 .app[data-theme] .inspector .selected-item-section > section > .hint:last-child {
   display: none;

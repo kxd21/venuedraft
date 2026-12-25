@@ -842,6 +842,19 @@ function solveRows(plan: SeatingPlan, floor: Floor, acc: Accumulator, place: Row
         put(row, 2, u, at, -banks.angle);
       }
     }
+    dropLoneChairs(acc);
+  }
+}
+
+/** The stage corner of a turned wing can leave one chair on its own ahead of the first real row. */
+function dropLoneChairs(acc: Accumulator): void {
+  for (const wing of [0, 2]) {
+    const rows = new Map<number, Unit[]>();
+    for (const unit of acc.units) if (unit.section === wing) rows.set(unit.row, [...(rows.get(unit.row) ?? []), unit]);
+    const [first, second] = [...rows.keys()].sort((a, b) => a - b).map((row) => rows.get(row)!);
+    if (first?.length !== 1 || first[0]!.table || (second?.length ?? 0) < 3) continue;
+    acc.units.splice(acc.units.indexOf(first[0]!), 1);
+    acc.dropped++;
   }
 }
 

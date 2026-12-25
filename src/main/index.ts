@@ -10737,6 +10737,11 @@ function seedSeatingTemplate(
             n++;
           }
           if (n > 0) rotatePivot = { x: sx / n, y: sy / n };
+          // A quarter turn of a selection goes about the middle of the blue box,
+          // so it stays where it was. Other angles keep the average of the
+          // items: the box of a tilted set has another middle, and turning it
+          // back would not land where it started.
+          if (ids.length > 1 && a % 90 === 0) rotatePivot = middleOf(targets) ?? rotatePivot;
         }
 
         // Flip mirrors what is selected as one picture, about the middle of the

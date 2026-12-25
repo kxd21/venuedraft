@@ -396,7 +396,7 @@ export default function ShowSetupPanel({
             {selected && (
               <div className="show-setup-kit-facts">
                 <span><b>{selected.chairs.toLocaleString()}</b> chairs</span>
-                <span><b>{selected.banks}</b> banks</span>
+                <span><b>{selected.banks}</b> {selected.banks === 1 ? 'bank' : 'banks'}</span>
                 <span><b>{selected.gear}</b> gear</span>
               </div>
             )}
