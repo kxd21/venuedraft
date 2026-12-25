@@ -51,6 +51,8 @@ export interface PatchDevice {
   name: string;
   /** Name of the plan item that stands for this device, when the names differ. */
   planName?: string;
+  /** The one placed item it is (instance key), when several share that name. */
+  planKey?: string;
   /** Area the device works in (Video World, FOH, Stage), for grouping signal flow. */
   zone?: string;
   inputs?: string[];
@@ -259,12 +261,14 @@ function parseDevice(value: unknown): PatchDevice | null {
   const list = (v: unknown) =>
     Array.isArray(v) ? [...new Set(v.map((p) => text(p, 80).trim()).filter(Boolean))].slice(0, 200) : [];
   const planName = text(value.planName).trim();
+  const planKey = text(value.planKey, 400).trim();
   const zone = text(value.zone, 80).trim();
   const inputs = list(value.inputs);
   const outputs = list(value.outputs);
   return {
     name,
     ...(planName ? { planName } : {}),
+    ...(planKey ? { planKey } : {}),
     ...(zone ? { zone } : {}),
     ...(inputs.length ? { inputs } : {}),
     ...(outputs.length ? { outputs } : {}),
@@ -646,7 +650,7 @@ export function stockFor(
  * Matches every cable's ends to placed gear and gives it a length.
  *
  * An end pinned to an item (key) uses that item. Otherwise the end is matched
- * by name (or the device's planName), and when the plan has several of that
+ * by the device's planKey, then by name (or the device's planName), and when the plan has several of that
  * device (five PCs, five Decimators) each cable takes the closest pair whose
  * ports are still free, so five PC → Decimator rows land on five different
  * Decimators instead of all on the nearest one.
@@ -672,6 +676,11 @@ export function resolvePatches(
     else byName.set(k, [g]);
   }
   const byKey = new Map(gear.map((g) => [g.key, g] as const));
+  const pins = new Map<string, PlanGear>();
+  for (const d of list.devices ?? []) {
+    const pinned = d.planKey ? byKey.get(d.planKey) : undefined;
+    if (pinned) pins.set(deviceKey(d.name), pinned);
+  }
   const runByKey = new Map(runs.map((r) => [r.key, r] as const));
   const candidates = (end: PatchEnd): PlanGear[] => {
     if (end.key) {
@@ -680,6 +689,8 @@ export function resolvePatches(
     }
     const k = deviceKey(end.item);
     if (!k) return [];
+    const pin = pins.get(k);
+    if (pin) return [pin];
     return byName.get(alias.get(k) ?? k) ?? byName.get(k) ?? looseMatch(k);
   };
   // "ATEM 2 M/E Constellation HD" is placed as "Blackmagic ATEM 2 M/E

@@ -254,6 +254,12 @@ export default function SpaceCalculator({ open, units, roomWidth, roomHeight, on
       className={`space-calculator${standalone ? ' is-standalone' : ''}`}
       role="complementary"
       aria-labelledby="space-calculator-title"
+      onKeyDown={(event) => {
+        // The arithmetic field has the focus from the start, so Escape there closes too.
+        if (event.key !== 'Escape' || event.defaultPrevented || standalone) return;
+        event.preventDefault();
+        onClose();
+      }}
     >
         <header className="space-calculator-header">
           <span className="space-calculator-mark"><IconCalculator size={20} /></span>

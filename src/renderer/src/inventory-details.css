@@ -234,6 +234,7 @@ canvas.item-view-3d:active { cursor: grabbing; }
 }
 
 .inventory-readiness .inventory-sort button.is-on,
+.seg-wide button.is-on,
 .item-views-seg button.is-on {
   color: var(--ink);
   font-weight: 600;
@@ -287,14 +288,14 @@ canvas.item-view-3d:active { cursor: grabbing; }
   height: 24px;
 }
 
-.inv-thumb-standin rect {
+.inv-thumb-standin :is(rect, ellipse) {
   fill: color-mix(in srgb, var(--ink-3) 10%, transparent);
   stroke: var(--ink-3);
   stroke-width: 1.2;
   vector-effect: non-scaling-stroke;
 }
 
-.inv-thumb-standin.is-missing rect {
+.inv-thumb-standin.is-missing :is(rect, ellipse) {
   fill: none;
   stroke-dasharray: 3 2.5;
 }

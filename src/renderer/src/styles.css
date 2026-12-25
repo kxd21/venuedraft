@@ -116,6 +116,13 @@ select {
   caret-color: currentColor;
 }
 
+/* A value picked from a field's own suggestions is painted by the browser for
+   the page's color scheme, which is dark by default: white text on a white
+   field. In the light theme it is told the page is light. */
+:is(.app, :root)[data-theme='light'] input:autofill {
+  color-scheme: light;
+}
+
 input::placeholder,
 textarea::placeholder {
   -webkit-text-fill-color: currentColor;
@@ -8746,7 +8753,7 @@ a,
 .app-hover-tip.is-below::before {
   position: absolute;
   top: -5px;
-  left: 50%;
+  left: calc(50% + var(--tip-arrow, 0px));
   width: 8px;
   height: 8px;
   content: '';
@@ -8760,7 +8767,7 @@ a,
   position: absolute;
   top: auto;
   bottom: -5px;
-  left: 50%;
+  left: calc(50% + var(--tip-arrow, 0px));
   width: 8px;
   height: 8px;
   content: '';
@@ -14564,7 +14571,7 @@ a,
 
 .space-calculator-header {
   min-height: 60px;
-  grid-template-columns: 34px minmax(0, 1fr) 30px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   gap: 9px;
   padding: 9px 11px;
   background: var(--rm-glass-solid);
@@ -19957,6 +19964,11 @@ a,
   padding-inline: 8px 4px;
   font-family: inherit;
   font-size: 12px;
+}
+/* The space kept before the calendar button cut the year off. */
+.brief-pair input[type='date']::-webkit-calendar-picker-indicator {
+  margin-inline-start: 0;
+  padding: 0;
 }
 .brief-triple { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
 

@@ -29,6 +29,13 @@ export function PrintSheetPreview({ sheets }: { sheets: BuiltSheets }) {
     return () => observer.disconnect();
   }, [strip]);
 
+  // A frame handed a second page while it is still loading the first keeps the
+  // first: the window opened on a landscape sheet inside a portrait outline.
+  // Each page gets a frame of its own.
+  const html = sheets.page(at);
+  const shown = useRef({ html, id: 0 });
+  if (shown.current.html !== html) shown.current = { html, id: shown.current.id + 1 };
+
   const width = sheets.pageWidth * CSS_INCH;
   const height = sheets.pageHeight * CSS_INCH;
   const scale = Math.max(0.05, Math.min(room.width / width, room.height / height));
@@ -37,10 +44,11 @@ export function PrintSheetPreview({ sheets }: { sheets: BuiltSheets }) {
     <div className="print-preview-stage" ref={stage} style={{ paddingBottom: strip || undefined }}>
       <div className="print-sheet" style={{ width: width * scale, height: height * scale }}>
         <iframe
+          key={shown.current.id}
           title={`Sheet ${at + 1} of ${total}`}
           sandbox=""
           tabIndex={-1}
-          srcDoc={sheets.page(at)}
+          srcDoc={html}
           style={{ width, height, transform: `scale(${scale})` }}
         />
       </div>

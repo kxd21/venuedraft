@@ -136,7 +136,7 @@
 .cable-table th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 3; /* over the pickers in the rows */
   background: var(--ds-bg, var(--panel));
   text-align: left;
   font-weight: 500;
@@ -238,11 +238,15 @@
   box-shadow: 0 0 0 3px var(--ds-ring, rgba(115, 115, 115, 0.3));
 }
 
-/* Picking a name from the list is not a browser autofill: no gray box. */
+/* Picking a name from the list is not a browser autofill: no gray box. The ink
+   is named outright and marked important: the browser recolors a picked name
+   for the dark page behind (white on the white dock), and the fields' own rule,
+   which paints text in the current color, would follow it. */
 .cable-cell:autofill,
 .cable-cell:autofill:hover,
 .cable-cell:autofill:focus {
-  -webkit-text-fill-color: var(--ink);
+  -webkit-text-fill-color: var(--ds-fg) !important;
+  caret-color: var(--ds-fg) !important;
   transition: background-color 100000s;
 }
 
@@ -328,6 +332,15 @@ tr:hover .cable-del,
 .cable-device-table .picker-trigger,
 .cable-device-table select {
   min-width: 200px;
+}
+
+.cable-device-table select {
+  height: 26px;
+  padding: 0 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--ds-input, rgba(0, 0, 0, 0.15));
+  border-radius: var(--ds-radius-sm, 6px);
 }
 
 .cable-empty {

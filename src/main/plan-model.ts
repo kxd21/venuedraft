@@ -165,6 +165,7 @@ import {
   type FloorsInfo,
 } from '../format/floors.js';
 import { parseScreenRecord, type ScreenFacts, type ScreenRecord } from '../format/room-show.js';
+import { sheetPlanName } from '../format/print-sheet.js';
 import { companionPathFor, loadCompanion, readCompanionFile, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
 import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
@@ -2551,6 +2552,7 @@ export function overrideKeysById(session: Session): Map<number, string> | null {
     if (c.to.key) keys.add(c.to.key);
     if (c.runKey) keys.add(c.runKey);
   }
+  for (const d of state.companion?.patches?.devices ?? []) if (d.planKey) keys.add(d.planKey);
   if (!keys.size) return null;
   const out = new Map<number, string>();
   for (const item of floorShapes(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
@@ -2570,6 +2572,7 @@ export function rekeyOverrides(session: Session, before: Map<number, string>): n
       if (c.to.key === oldKey) c.to.key = newKey;
       if (c.runKey === oldKey) c.runKey = newKey;
     }
+    for (const d of companion.patches?.devices ?? []) if (d.planKey === oldKey) d.planKey = newKey;
     const override = companion.overrides.find((o) => o.key === oldKey);
     if (!override) continue;
     companion.overrides = companion.overrides.filter((o) => o.key !== newKey);
@@ -3087,7 +3090,7 @@ export function planReport(session: Session, options: ReportOptions): string {
   const stageSolution = state.stage ? solveStage(state.stage) : null;
 
   return buildReport({
-    title: titleBlockFor(session.scene.title ?? session.loaded.name, options.scale, {
+    title: titleBlockFor(session.scene.title ?? sheetPlanName(session.loaded.name), options.scale, {
       venue: options.venue,
       client: options.client,
       event: options.event,
@@ -3688,6 +3691,8 @@ export interface PatchReport {
   pull: CablePullLine[];
   /** Names of things placed on the plan, for linking a device by hand. */
   planNames: string[];
+  /** Each placed piece, for linking a device to one of several alike. */
+  planItems: Array<{ id: number; key: string; name: string }>;
   /** Drawn cable runs a cable can take its length from. */
   runs: Array<{ key: string; id: number; name: string; lengthFt: number } & DrawnRunPull>;
   /** Lengths along the drawn runs ('route', the default) or straight-line estimates. */
@@ -3851,6 +3856,7 @@ export function planPatchReport(session: Session, inventory: StockItem[] = []): 
       };
     }),
     pull: cablePullLines(resolved, drawn),
+    planItems: gear.map((g) => ({ id: g.nodeId, key: g.key, name: g.name })),
     planNames: [...new Set(gear.map((g) => g.name))].sort((a, b) => a.localeCompare(b)),
     runs: drawn.map((r) => ({
       key: r.key,

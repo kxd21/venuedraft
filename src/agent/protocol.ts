@@ -522,7 +522,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
       '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
       'Something drawn with draw or draw_arc also takes lineWeightIn and lineStyle, and a straight line takes lengthFt. ' +
-      'Give only what should change. Moving or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
+      'Give only what should change. Moving, turning or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -597,10 +597,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'rotate_objects',
-    description: 'Rotate each object about its own center, clockwise, in degrees.',
+    description:
+      'Rotate each object about its own center, clockwise, in degrees. A table takes the chairs set around it round with it ' +
+      'and a flown truss its lights; withChairs: false turns only the ids given.',
     inputSchema: {
       type: 'object',
-      properties: { ids, degrees: { type: 'number' } },
+      properties: { ids, degrees: { type: 'number' }, withChairs: { type: 'boolean' } },
       required: ['ids', 'degrees'],
     },
   },
@@ -674,7 +676,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'copy_objects',
     description:
       'Copy objects (ids from get_plan) to the clipboard that every VenueDraft window shares, ready to paste into ' +
-      'this plan or another one (see use_window). Tables bring their chairs (withChairs: false leaves them).',
+      'this plan or another one (see use_window). Tables bring their chairs and a flown truss its lights (withChairs: false leaves them).',
     inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' } }, required: ['ids'] },
   },
   {
@@ -1746,7 +1748,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '"clear" (ask first); "import" {csv text or path, mode add|replace}; "export" {path} writes a CSV (without path it ' +
       'returns the CSV text); "pull" lists stock cables to pull by type and length; "devices" lists every device with ' +
       'its ports (seen in the list plus suggestions for common gear) and plan link; "set_device" {name, planName ' +
-      '(the placed item that stands for it), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
+      '(the placed item that stands for it), objectId (that one piece, when several share the name), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1789,6 +1791,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         mode: { type: 'string', enum: ['add', 'replace'], description: 'import: add to the list (default) or replace it' },
         name: str('set_device: the device name as the patch list says it'),
         planName: str('set_device: the placed item name that stands for this device ("" to clear)'),
+        objectId: num('set_device: the one placed object this device is (id from get_plan), when several share its name'),
         zone: str('set_device: area the device works in, e.g. "FOH" or "Video World"'),
         measure: {
           type: 'string',

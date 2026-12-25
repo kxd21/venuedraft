@@ -203,6 +203,8 @@ async function main(): Promise<void> {
     check('a stock sheet does', inventory.items[0].quantityOwned === 5);
     check('and a stock sheet is not a show', jobsSeen(inventory, inventory.items[0]) === 2, `${jobsSeen(inventory, inventory.items[0])}`);
     inventory.items[0].quantityOwned = undefined;
+    const deep = parseCsv('Name,Quantity,Width,Depth\nRoad Case,4,3,5\n')[0];
+    check('Depth is a size, never the department', deep?.department === undefined && deep?.quantity === 4, JSON.stringify(deep));
     const sized = parseCsv('Name,Width (in),Depth,Owned\nRoad Case,30,2\' 6",4\nCable Trunk,,,1\n');
     check(
       'a stock sheet brings its sizes',

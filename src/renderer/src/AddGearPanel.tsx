@@ -32,7 +32,7 @@ export const GEAR_FILE_TYPES: GearFileType[] = [
     label: "Spreadsheet",
     extensions: ["csv"],
     detail:
-      "One item per row: a name column, plus department and quantity columns if you have them.",
+      "One item per row: a name column, plus department, quantity, width and depth columns if you have them.",
   },
   {
     label: "Vectorworks Spotlight inventory",

@@ -203,6 +203,7 @@ import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
 import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
+import { printSetupFor, rememberPrintSetup, type PrintSetup } from './print-setup-memory.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
@@ -1257,7 +1258,7 @@ export function App() {
   } | null>(null);
   /** Per-item need vs stock for the live pull sheet in the Assets panel. */
   const [allocationLines, setAllocationLines] = useState<
-    Map<string, { owned: number | null; shortfall: number; state: string }>
+    Map<string, { name: string; placed: number; owned: number | null; shortfall: number; state: string }>
   >(new Map());
   const [roomSizeText, setRoomSizeText] = useState<string | null>(null);
   const [roomCeilingHeight, setRoomCeilingHeight] = useState<number>(0);
@@ -1474,6 +1475,8 @@ export function App() {
   const [catalogInventory, setCatalogInventory] = useState<InventoryState | null>(null);
   const [libQuery, setLibQuery] = useState('');
   const [invQuery, setInvQuery] = useState('');
+  /** The pull sheet's chips: show only the short, covered or uncounted lines. */
+  const [pullFilter, setPullFilter] = useState<'short' | 'ok' | 'untracked' | null>(null);
   /**
    * What the pointer will do with its next click. One value, and only one.
    *
@@ -3802,8 +3805,8 @@ export function App() {
     if (reply.cancelled) return;
     if (reply.ok) {
       showStatus(
-        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule ? ', plus a schedule CSV beside it' : ''}`,
-        4200,
+        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule && reply.path ? `. The item schedule is beside it: ${reply.path.split(/[\\/]/).pop()?.replace(/\.dxf$/i, '')} schedule.csv` : ''}`,
+        9000,
       );
     } else if (reply.reason) notify(reply.reason);
   }, [doc, printableLayers, dxfVisibleOnly, dxfIncludeSchedule, notify, showStatus]);
@@ -3831,7 +3834,6 @@ export function App() {
    * and left blank.
    */
   const [showBrief, setShowBrief] = useState<ShowBrief | null>(null);
-  const [briefBusy, setBriefBusy] = useState(false);
   useEffect(() => {
     showBriefRef.current = showBrief;
   }, [showBrief]);
@@ -3870,21 +3872,16 @@ export function App() {
        * one (or null) — the main process is the authority on whether a session
        * is open, and it refuses cleanly when there is not.
        */
-      setBriefBusy(true);
-      try {
-        const reply = await api.showBriefSet(patch);
-        if (!reply.ok) {
-          notify(reply.reason ?? 'The show details could not be saved');
-          return;
-        }
-        if (reply.doc) setDoc(reply.doc as Doc);
-        if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
-        // The trailer moved too, so the title-block fields the app caches are
-        // stale until the document round-trips.
-        if (!options.quiet) showStatus('Show details saved');
-      } finally {
-        setBriefBusy(false);
+      const reply = await api.showBriefSet(patch);
+      if (!reply.ok) {
+        notify(reply.reason ?? 'The show details could not be saved');
+        return;
       }
+      if (reply.doc) setDoc(reply.doc as Doc);
+      if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
+      // The trailer moved too, so the title-block fields the app caches are
+      // stale until the document round-trips.
+      if (!options.quiet) showStatus('Show details saved');
     },
     [doc, notify, showStatus],
   );
@@ -3913,19 +3910,18 @@ export function App() {
     // buckets (p.layer): filtering on p.layer matched only 'annotation', so
     // Select All picked up the notes and nothing else. Locked and hidden
     // things stay out, the same as a rubber band.
-    setSelectedIds([
-      ...new Set(
-        doc.scene.primitives
-          .filter(
-            (p) =>
-              visible.has(p.discipline) &&
-              !lockedLayers.has(p.discipline) &&
-              !lockedObjectIds.has(p.selectId) &&
-              !hiddenObjectIds.has(p.selectId),
-          )
-          .map((p) => p.selectId),
-      ),
-    ]);
+    const open = doc.scene.primitives.filter(
+      (p) =>
+        visible.has(p.discipline) &&
+        !lockedLayers.has(p.discipline) &&
+        !lockedObjectIds.has(p.selectId) &&
+        !hiddenObjectIds.has(p.selectId),
+    );
+    // Everything means the items: "154 selected" for 138 pieces of gear counted
+    // the dimensions and notes, and moving or turning them all dragged the
+    // room's dimensions off its walls. With only notes to take, it takes those.
+    const items = open.filter((p) => p.layer !== 'annotation');
+    setSelectedIds([...new Set((items.length ? items : open).map((p) => p.selectId))]);
   }, [doc, visible, lockedLayers, lockedObjectIds, hiddenObjectIds]);
 
   // What the 3D view leaves out: items on hidden layers and items hidden one
@@ -4088,16 +4084,11 @@ export function App() {
           setSelection(null);
           void attachPlacedToParent(reply.created);
         }
-        enterMode('inspect');
+        // The gear list stays up for the next drag. A drag places the one item
+        // it carried; clicking a row is what keeps placing.
         setInspectorTab('properties');
         setSetupCompleted((current) => ({ ...current, insert: true }));
-        // Keep the same SKU armed so drag and click share one keep-placing flow.
-        setArmedInventoryId(id);
-        dispatchTool({
-          type: 'pick',
-          choice: { kind: 'stamp', stamp: { what: 'inventory', id, name } },
-        });
-        showStatus(`${placeMethodStatus(reply.method)} · still armed: click or drag again`);
+        showStatus(placeMethodStatus(reply.method));
       } else if (reply.overlaps?.length) {
         const overlaps = reply.overlaps;
         const settle = {
@@ -4122,12 +4113,6 @@ export function App() {
                 recentInventory.find((row) => row.id === id)?.name ??
                 'item';
               rememberRecentInventory(id, name);
-              // Same keep-placing flow as a clean drop: still armed afterwards.
-              setArmedInventoryId(id);
-              dispatchTool({
-                type: 'pick',
-                choice: { kind: 'stamp', stamp: { what: 'inventory', id, name } },
-              });
               showStatus(
                 `${settle.suggested ? 'Moved clear of' : 'Placed over'} ${overlaps[0]?.name ?? 'another item'} · ${
                   api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'
@@ -4143,7 +4128,7 @@ export function App() {
         notify(reply.reason ?? 'Could not place that item');
       }
     },
-    [dispatchTool, doc, inventoryRows, notify, recentInventory, rememberRecentInventory, showStatus, attachPlacedToParent, placeOnParentId],
+    [doc, inventoryRows, notify, recentInventory, rememberRecentInventory, showStatus, attachPlacedToParent, placeOnParentId],
   );
 
   /**
@@ -4233,23 +4218,18 @@ export function App() {
           setSelection(null);
           void attachPlacedToParent(reply.created);
         }
-        enterMode('inspect');
         setInspectorTab('properties');
         setSetupCompleted((current) => ({ ...current, insert: true }));
-        dispatchTool({
-          type: 'pick',
-          choice: { kind: 'stamp', stamp: { what: 'gear', description } },
-        });
         showStatus(
           settledNote
             ? `${settledNote} · ${api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} to undo`
-            : `${placeMethodStatus(reply.method, description)} · still armed: click or drag again`,
+            : placeMethodStatus(reply.method, description),
         );
       } else {
         notify(reply.reason ?? `Could not place ${description}`);
       }
     },
-    [dispatchTool, doc, notify, showStatus, attachPlacedToParent, placeOnParentId],
+    [doc, notify, showStatus, attachPlacedToParent, placeOnParentId],
   );
 
   const moveSelection = useCallback(
@@ -4269,7 +4249,7 @@ export function App() {
   );
 
   /** A table goes with the chairs set around it, unless they are asked to stay. */
-  const deleteSelection = useCallback(async (keepChairs?: unknown) => {
+  const deleteSelection = useCallback(async (keepChairs?: unknown, withLights = false) => {
     if (!selectedIds.length) return;
     if (bulkDeleteWarning > 0 && selectedIds.length >= bulkDeleteWarning) {
       const confirmed = await api.confirm({
@@ -4281,7 +4261,7 @@ export function App() {
       });
       if (confirmed !== true) return;
     }
-    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true })) as { ok: boolean; reason?: string; doc?: Doc };
+    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true, withLights })) as { ok: boolean; reason?: string; doc?: Doc };
     applied(reply);
     if (reply.ok) {
       setSelectedIds([]);
@@ -4321,7 +4301,7 @@ export function App() {
       return;
     }
     const count = reply.count ?? selectedIds.length;
-    const sourceName = reply.sourceName ?? doc?.name ?? 'plan';
+    const sourceName = reply.sourceName ?? (doc ? planTitle(doc.name) : 'plan');
     setPlanClipboard({ count, sourceName });
     showStatus(`Copied ${count} item${count === 1 ? '' : 's'} from ${sourceName}`);
   }, [doc?.name, notify, selectedIds, showStatus]);
@@ -4334,8 +4314,9 @@ export function App() {
       if (reply.reason) notify(reply.reason);
       return;
     }
-    setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? doc.name });
-    await deleteSelection();
+    setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? planTitle(doc.name) });
+    // The lights on a truss were copied with it, so they leave with it.
+    await deleteSelection(false, true);
   }, [deleteSelection, doc?.editable, doc?.name, notify, selectedIds]);
 
   const lastPasteRef = useRef<{ x: number; y: number; count: number } | null>(null);
@@ -5437,7 +5418,7 @@ export function App() {
   const rotateEachSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      const reply = (await api.batch('rotate-each', selectedIds, degrees)) as {
+      const reply = (await api.batch('rotate-each', selectedIds, degrees, 0, { withChairs: true })) as {
         ok: boolean;
         reason?: string;
         doc?: Doc;
@@ -5456,7 +5437,7 @@ export function App() {
   const orientSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      const reply = (await api.batch('orient', selectedIds, degrees)) as {
+      const reply = (await api.batch('orient', selectedIds, degrees, 0, { withChairs: true })) as {
         ok: boolean;
         reason?: string;
         doc?: Doc;
@@ -7208,7 +7189,50 @@ export function App() {
   }, [selectionScopeMeta, showStatus]);
 
   const extent = doc?.scene.roomExtent ?? doc?.scene.extent ?? null;
-  const inventoryTotal = doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0;
+  // The pull sheet lists what the printed one does: the gear and the cables,
+  // with stages and LED walls counted the way they are pulled. Doors,
+  // technicians and marked-out areas are on the plan but not on the truck, so
+  // they come last, under their own heading, and stay out of the total.
+  const onPlan = new Map((doc?.scene.inventory ?? []).map((item) => [item.name.trim().toLowerCase(), item]));
+  const pullLines = [...allocationLines].filter(([, line]) => line.state !== 'conceptual');
+  const inventoryTotal = allocationLines.size
+    ? pullLines.reduce((sum, [, line]) => sum + line.placed, 0)
+    : (doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0);
+  // A filter with nothing left in it is no filter: counting the last short item
+  // must not leave an empty list behind a chip that is gone.
+  const activePullFilter = pullFilter && pullLines.some(([, line]) => line.state === pullFilter) ? pullFilter : null;
+  const pullRows = (() => {
+    const wanted = invQuery.trim().toLowerCase();
+    const matches = (name: string, category?: string) =>
+      !wanted || name.toLowerCase().includes(wanted) || (category ?? '').toLowerCase().includes(wanted);
+    const pulled = pullLines
+      .filter(([, line]) => !activePullFilter || line.state === activePullFilter)
+      .map(([key, line]) => ({
+        name: line.name,
+        count: line.placed,
+        category: onPlan.get(key)?.category,
+        // A patch cable is pulled, but it is not something to set on the floor.
+        placeable: onPlan.has(key),
+        line,
+        heading: false,
+      }));
+    const notPulled = activePullFilter
+      ? []
+      : [...onPlan]
+          // A run drawn by hand is already above, as the cable to pull for it.
+          .filter(([key]) => (allocationLines.get(key)?.state ?? 'conceptual') === 'conceptual' && !/\((pwr|sig)\)$/.test(key))
+          .map(([, item]) => ({
+            name: item.name,
+            count: item.count,
+            category: item.category,
+            placeable: true,
+            line: undefined,
+            heading: false,
+          }));
+    const rows = [...pulled.filter((row) => matches(row.name, row.category))];
+    const rest = notPulled.filter((row) => matches(row.name, row.category));
+    return [...rows, ...rest.map((row, index) => ({ ...row, heading: index === 0 && allocationLines.size > 0 }))];
+  })();
   const printPreview = useMemo(() => {
     if (!printSheet || !sheetScene) return null;
     const objects = new Set<number>();
@@ -7241,16 +7265,18 @@ export function App() {
         : null,
     [sheetScene, printableLayers, planBackground],
   );
-  // Opening Export: keep the saved scale if the plan fits, otherwise turn the
-  // sheet or step down to the largest measurable scale that shows all of it,
-  // so the dialog never opens on a cropped drawing. Runs once per opening;
-  // what the user picks after that is theirs.
+  // Opening Export: the setup picked for this plan, or the largest measurable
+  // scale that shows all of it. Runs once per opening; what the user picks
+  // after that is theirs.
   const printFittedRef = useRef(false);
-  const printScaleChosenRef = useRef(false);
-  // A choice made for one plan is not a choice for the next.
-  useEffect(() => {
-    printScaleChosenRef.current = false;
-  }, [doc?.path]);
+  /** What the person picks in the print window, kept with the plan (print-setup-memory.ts). */
+  const pickPrintSetup = (pick: Partial<Omit<PrintSetup, 'picked'>>, picked = true) => {
+    const next = { paper: printPaper, landscape: printLandscape, scale: printScale, ...pick };
+    setPrintPaper(next.paper);
+    setPrintLandscape(next.landscape);
+    setPrintScale(next.scale);
+    rememberPrintSetup(localStorage, doc?.path, { ...next, picked });
+  };
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
@@ -7258,17 +7284,25 @@ export function App() {
     }
     if (printFittedRef.current || !printLegend || !sheetScene) return;
     printFittedRef.current = true;
-    // A scale picked by hand this session is kept while it fits; otherwise
-    // the sheet opens at the largest scale that shows the whole plan.
+    // A setup picked by hand for this plan is theirs, even one that takes
+    // several sheets. Otherwise open at the largest scale that shows it all.
+    const kept = printSetupFor(localStorage, doc?.path);
+    const paper = kept?.paper && PRINT_PAPERS[kept.paper] ? kept.paper : printPaper;
+    if (paper !== printPaper) setPrintPaper(paper);
+    if (kept?.picked && PRINT_SCALES.some((scale) => scale.id === kept.scale)) {
+      setPrintScale(kept.scale);
+      setPrintLandscape(kept.landscape);
+      return;
+    }
     const next =
-      (printScaleChosenRef.current ? null : largestSetup(printPaper, printLandscape, printLegend)) ??
+      largestSetup(paper, printLandscape, printLegend) ??
       fittingPrintSetup({
         drawing: (scaleId, landscape) =>
-          drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper: printPaper, landscape, legend: printLegend }) ?? {
+          drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper, landscape, legend: printLegend }) ?? {
             width: 1,
             height: 1,
           },
-        paper: printPaper,
+        paper,
         legend: printLegend,
         scales: PRINT_SCALES,
         scaleId: printScale,
@@ -7276,7 +7310,7 @@ export function App() {
       });
     if (next.scaleId !== printScale) setPrintScale(next.scaleId);
     if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printLegend, sheetScene, printableLayers, planBackground, largestSetup, printPaper, printScale, printLandscape]);
+  }, [printOpen, printLegend, sheetScene, printableLayers, planBackground, largestSetup, printPaper, printScale, printLandscape, doc?.path]);
   const printLargest = useMemo(
     () => (printLegend ? largestSetup(printPaper, printLandscape, printLegend) : null),
     [printLegend, largestSetup, printPaper, printLandscape],
@@ -7592,7 +7626,7 @@ export function App() {
         new Map(
           result.lines.map((line) => [
             line.name.trim().toLowerCase(),
-            { owned: line.owned, shortfall: line.shortfall, state: line.state },
+            { name: line.name, placed: line.placed, owned: line.owned, shortfall: line.shortfall, state: line.state },
           ]),
         ),
       );
@@ -8553,7 +8587,7 @@ export function App() {
           // then drop the clipboard centred where the selection was.
           const ids = [...selectedIds];
           void (async () => {
-            const removed = (await api.batch('delete', ids, 0, 0, { withChairs: (clip?.count ?? 0) > 1 })) as { ok: boolean; reason?: string; doc?: Doc };
+            const removed = (await api.batch('delete', ids, 0, 0, { withChairs: (clip?.count ?? 0) > 1, withLights: true })) as { ok: boolean; reason?: string; doc?: Doc };
             if (!removed.ok) {
               applied(removed);
               return;
@@ -8809,6 +8843,8 @@ export function App() {
       setActivePatchId(null);
     }
     paneByHand.current = false;
+    // The calculators sit over the step's block, so they go with the old step.
+    closeOverlay('calculator');
     setStep(next);
     setWorkTab('step');
     setRightPanel(true);
@@ -8821,6 +8857,10 @@ export function App() {
     }
     // The tile you are on folds its block away, and brings it back.
     if (view === 'plan' && next === step && workTab === 'step' && inspectorShown && (next !== 'cables' || cableMode)) {
+      if (calculatorOpen) {
+        closeOverlay('calculator');
+        return;
+      }
       setRightPanel(false);
       if (workspace.mode === 'inspect') runCommand('mode.none');
       return;
@@ -8947,6 +8987,7 @@ export function App() {
     },
     {
       command: (id) => runCommand(id),
+      closeCalculator: () => closeOverlay('calculator'),
       hint,
       room: startRoom,
       roomPanel: () => setInspectorTab('room'),
@@ -10268,6 +10309,8 @@ export function App() {
           return;
         }
       }
+      // "Save changes?" has to be answered before anything else.
+      if (discardPrompt) return;
       if (mapped) {
         runCommand(mapped);
         return;
@@ -10275,7 +10318,7 @@ export function App() {
       if (command === 'menu:open-path' && arg) void openAnyPath(arg);
       else if (command === 'menu:insert-leaf' && arg) armInsertLeaf(arg);
     });
-  }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus]);
+  }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus, discardPrompt]);
 
   return (
     <div
@@ -11116,7 +11159,9 @@ export function App() {
                 aria-pressed={inspectorShown}
                 data-tooltip={inspectorShown ? 'Hide the side panel' : 'Show the side panel'}
                 onClick={() => {
-                  if (inspectorShown) {
+                  if (calculatorOpen) {
+                    closeOverlay('calculator');
+                  } else if (inspectorShown) {
                     setRightPanel(false);
                     if (workspace.mode === 'inspect') runCommand('mode.none');
                   } else {
@@ -11401,7 +11446,7 @@ export function App() {
                 )}
                 <button
                   className="object-tools-text-btn is-danger"
-                  onClick={deleteSelection}
+                  onClick={() => void deleteSelection()}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Delete (Backspace)"
                   aria-label="Delete"
@@ -11564,6 +11609,14 @@ export function App() {
           className={`app-hover-tip is-${hoverTip.placement}`}
           role="tooltip"
           style={{ left: hoverTip.left, top: hoverTip.top }}
+          ref={(el) => {
+            // Centered on its control, but never past the window's edge.
+            if (!el) return;
+            const half = el.offsetWidth / 2 + 8;
+            const left = Math.max(half, Math.min(window.innerWidth - half, hoverTip.left));
+            el.style.left = `${left}px`;
+            el.style.setProperty('--tip-arrow', `${hoverTip.left - left}px`);
+          }}
         >
           {hoverTip.text}
         </div>
@@ -11922,6 +11975,7 @@ export function App() {
             report={patchReport}
             editable={doc.editable}
             activeId={activePatchId}
+            selectedId={selectedIds.length === 1 ? selectedIds[0]! : null}
             onActive={(id, row) => {
               setActivePatchId(id);
               // Show the user both ends of the cable on the plan.
@@ -12018,6 +12072,7 @@ export function App() {
               <div className="seg seg-wide">
                 <button
                   className={libGrouping === 'category' ? 'is-on' : ''}
+                  aria-pressed={libGrouping === 'category'}
                   onClick={() => {
                     setLibGrouping('category');
                     setLibDept(null);
@@ -12027,6 +12082,7 @@ export function App() {
                 </button>
                 <button
                   className={libGrouping === 'department' ? 'is-on' : ''}
+                  aria-pressed={libGrouping === 'department'}
                   onClick={() => {
                     setLibGrouping('department');
                     setLibCategory(null);
@@ -12591,21 +12647,33 @@ export function App() {
                       </div>
                       {allocationSummary && (
                         <div className="pull-sheet-summary" role="status">
-                          <span
-                            title={allocationSummary.short ? 'Kinds of gear you own too few of' : undefined}
-                            className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
-                            {allocationSummary.short
-                              ? `${allocationSummary.short} short`
-                              : 'Nothing short'}
-                          </span>
-                          <span className="pull-chip" title="Kinds of gear you own enough of">{allocationSummary.ok} covered</span>
-                          {allocationSummary.untracked > 0 && (
-                            <span
-                              className="pull-chip is-untracked"
-                              title="Placed on the plan but no stock count is recorded in Inventory"
-                            >
-                              {allocationSummary.untracked} no stock count
-                            </span>
+                          {(
+                            [
+                              ['short', allocationSummary.short, `${allocationSummary.short} short`, 'Kinds of gear you own too few of', 'is-short'],
+                              ['ok', allocationSummary.ok, `${allocationSummary.ok} covered`, 'Kinds of gear you own enough of', ''],
+                              [
+                                'untracked',
+                                allocationSummary.untracked,
+                                `${allocationSummary.untracked} no stock count`,
+                                'On the plan, but Inventory has no count for them',
+                                'is-untracked',
+                              ],
+                            ] as const
+                          ).map(([id, count, label, tip, tone]) =>
+                            count > 0 ? (
+                              <button
+                                key={id}
+                                type="button"
+                                className={`pull-chip ${tone}`}
+                                aria-pressed={activePullFilter === id}
+                                title={activePullFilter === id ? 'Show the whole list' : `${tip}. Click to show only these.`}
+                                onClick={() => setPullFilter(activePullFilter === id ? null : id)}
+                              >
+                                {label}
+                              </button>
+                            ) : id === 'short' ? (
+                              <span key={id} className="pull-chip is-ok">Nothing short</span>
+                            ) : null,
                           )}
                         </div>
                       )}
@@ -12620,20 +12688,20 @@ export function App() {
                       </div>
                       {(doc?.scene.inventory.length ?? 0) > 0 ? (
                         <ul className="inventory">
-                          {doc?.scene.inventory
-                            .filter((item) =>
-                              invQuery.trim()
-                                ? item.name.toLowerCase().includes(invQuery.trim().toLowerCase()) ||
-                                  (item.category ?? '').toLowerCase().includes(invQuery.trim().toLowerCase())
-                                : true,
-                            )
-                            .map((item) => (
+                          {pullRows.map(({ line, heading, placeable, ...item }) => (
                               <li key={item.name}>
+                                {heading && <div className="pull-drawn-only">On the plan, not pulled</div>}
                                 <button
-                                  className="inv-add"
-                                  disabled={!doc?.editable}
-                                  draggable={!!doc?.editable}
-                                  title={doc?.editable ? `Place another ${item.name}` : 'This plan is read-only'}
+                                  className={placeable ? 'inv-add' : 'inv-add is-cable'}
+                                  disabled={!doc?.editable || !placeable}
+                                  draggable={!!doc?.editable && placeable}
+                                  title={
+                                    !placeable
+                                      ? `${item.name}, from the cable list`
+                                      : doc?.editable
+                                        ? `Place another ${item.name}`
+                                        : 'This plan is read-only'
+                                  }
                                   onClick={() => armGear(item.name)}
                                   onDragStart={(event) => {
                                     event.dataTransfer.effectAllowed = 'copy';
@@ -12647,8 +12715,7 @@ export function App() {
                                     {item.category && <em className="icat">{item.category}</em>}
                                   </span>
                                   {(() => {
-                                    const line = allocationLines.get(item.name.trim().toLowerCase());
-                                    if (!line || line.state === 'conceptual') {
+                                    if (!line) {
                                       return <span className="icount num">{item.count}</span>;
                                     }
                                     return (
@@ -12668,7 +12735,7 @@ export function App() {
                                       </span>
                                     );
                                   })()}
-                                  <IconPlus size={12} className="inv-plus" />
+                                  {placeable && <IconPlus size={12} className="inv-plus" />}
                                 </button>
                               </li>
                             ))}
@@ -13889,8 +13956,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                setPrintScale(printLargest.scaleId);
-                                setPrintLandscape(printLargest.landscape);
+                                pickPrintSetup({ scale: printLargest.scaleId, landscape: printLargest.landscape }, false);
                               }}
                             >
                               Use largest that fits
@@ -13899,8 +13965,7 @@ export function App() {
                             <button
                               type="button"
                               onClick={() => {
-                                printScaleChosenRef.current = true;
-                                setPrintScale('fit');
+                                pickPrintSetup({ scale: 'fit' });
                               }}
                             >
                               Fit to page
@@ -13919,7 +13984,12 @@ export function App() {
                       </div>
                       <div className="field">
                         <label htmlFor="p-paper">Paper size</label>
-                        <Select id="p-paper" value={printPaper} onChange={(event) => setPrintPaper(event.target.value)}>
+                        <Select id="p-paper" value={printPaper} onChange={(event) =>
+                            pickPrintSetup(
+                              { paper: event.target.value },
+                              printSetupFor(localStorage, doc?.path)?.picked ?? false,
+                            )
+                          }>
                           {Object.entries(PRINT_PAPERS).map(([id, paper]) => (
                             <option value={id} key={id}>{paper.label}</option>
                           ))}
@@ -13933,8 +14003,7 @@ export function App() {
                             className={printLandscape === landscape ? 'active' : ''}
                             aria-pressed={printLandscape === landscape}
                             onClick={() => {
-                              printScaleChosenRef.current = true;
-                              setPrintLandscape(landscape);
+                              pickPrintSetup({ landscape });
                             }}
                           >
                             <span className={`print-orientation-page${landscape ? ' is-landscape' : ''}`} aria-hidden />
@@ -13955,8 +14024,7 @@ export function App() {
                           id="p-scale"
                           value={printScale}
                           onChange={(event) => {
-                            printScaleChosenRef.current = true;
-                            setPrintScale(event.target.value);
+                            pickPrintSetup({ scale: event.target.value });
                           }}
                         >
                           {PRINT_SCALES.map((scale) => (
@@ -14495,7 +14563,6 @@ export function App() {
           }}
           allocationSummary={allocationSummary}
           brief={showBrief}
-          briefBusy={briefBusy}
           onSaveBrief={(patch) => void saveShowBrief(patch)}
           onOpenGear={() => runCommand('workspace.gear')}
           hasScreens={screenCount > 0}
@@ -15597,7 +15664,7 @@ export function App() {
                       <button
                         type="button"
                         className="is-danger"
-                        onClick={deleteSelection}
+                        onClick={() => void deleteSelection()}
                         disabled={!doc.editable}
                         title="Delete"
                         aria-label="Delete"
@@ -15684,7 +15751,7 @@ export function App() {
                           Turn each in place
                         </span>
                         <p className="hint">
-                          Each item turns on its own spot. Good for straightening chairs.
+                          Each item turns on its own spot, a table with its chairs. Good for straightening chairs.
                         </p>
                         <div className="text-action-row selection-rotate-row">
                           <button

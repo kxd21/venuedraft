@@ -39,6 +39,8 @@ interface Props {
   report: PatchReport | null;
   editable: boolean;
   activeId: string | null;
+  /** The one item picked on the plan, which a device can be tied to. */
+  selectedId?: number | null;
   onActive: (id: string | null, row: PatchRow | null) => void;
   onReport: (report: PatchReport, doc?: unknown) => void;
   /** Shows a run drawn by hand on the plan. */
@@ -155,7 +157,7 @@ export function CablePanel(props: Props) {
     return map;
   }, [deviceNames, devices]);
 
-  const planSource = report?.measure === 'direct' ? 'Straight line' : 'Drawn run';
+  const planSource = report?.measure === 'direct' ? 'Straight line' : 'Route on the plan';
   const save = async (next: PatchList, message?: string): Promise<boolean> => {
     setBusy(true);
     try {
@@ -227,12 +229,13 @@ export function CablePanel(props: Props) {
     const clean: PatchDevice = {
       name: next.name,
       ...(next.planName ? { planName: next.planName } : {}),
+      ...(next.planKey ? { planKey: next.planKey } : {}),
       ...(next.zone ? { zone: next.zone } : {}),
       ...(next.inputs?.length ? { inputs: next.inputs } : {}),
       ...(next.outputs?.length ? { outputs: next.outputs } : {}),
     };
     const others = (report?.devices ?? []).filter((d) => deviceKey(d.name) !== k);
-    const keep = clean.planName || clean.zone || clean.inputs || clean.outputs;
+    const keep = clean.planName || clean.planKey || clean.zone || clean.inputs || clean.outputs;
     void save({ ...list, devices: keep ? [...others, clean] : others });
   };
 
@@ -324,7 +327,7 @@ export function CablePanel(props: Props) {
                 disabled={!editable || busy}
                 onChange={(e) => void save({ ...list, measure: e.target.value === 'direct' ? 'direct' : 'route' })}
               >
-                <option value="route">Lengths along drawn runs</option>
+                <option value="route">Lengths along the routes shown</option>
                 <option value="direct">Straight-line lengths</option>
               </Select>
             )}
@@ -621,16 +624,24 @@ export function CablePanel(props: Props) {
                   const own = (report?.devices ?? []).find((x) => deviceKey(x.name) === deviceKey(d.name));
                   const sameName = (report?.planNames ?? []).find((n) => deviceKey(n) === deviceKey(d.name));
                   const suggested = suggestPorts(d.name);
+                  const tied = own?.planKey ? report?.planItems.find((item) => item.key === own.planKey) : undefined;
+                  const picked = report?.planItems.find((item) => item.id === props.selectedId);
                   return (
                     <tr key={d.name}>
                       <td>{d.name}</td>
                       <td>
                         <Select
                           aria-label={`${d.name} on the plan`}
-                          value={own?.planName ?? ''}
+                          title="To tie it to one of several alike, pick that one on the plan first"
+                          value={tied ? `key:${tied.key}` : (own?.planName ?? '')}
                           disabled={!editable}
-                          onChange={(e) => setDevice(d.name, (x) => ({ ...x, planName: e.target.value || undefined }))}
+                          onChange={(e) => {
+                            const one = report?.planItems.find((item) => `key:${item.key}` === e.target.value);
+                            setDevice(d.name, (x) => ({ ...x, planName: one ? one.name : e.target.value || undefined, planKey: one?.key }));
+                          }}
                         >
+                          {tied && <option value={`key:${tied.key}`}>{tied.name}, one piece</option>}
+                          {picked && picked.key !== tied?.key && <option value={`key:${picked.key}`}>Picked on the plan: {picked.name}</option>}
                           <option value="">{sameName ? `${sameName} (same name)` : 'Not placed'}</option>
                           {(report?.planNames ?? []).map((n) => (
                             <option key={n} value={n}>

@@ -1,4 +1,5 @@
 import { fittingPrintSetup, largestPrintSetup } from '../src/renderer/src/print-fit.js';
+import { printSetupFor, rememberPrintSetup } from '../src/renderer/src/print-setup-memory.js';
 
 const scales = [
   { id: '1/16', inchesPerFoot: 1 / 16 },
@@ -49,6 +50,21 @@ check('the Marriott ballroom gets 1/16 portrait',
 check('nothing fixed fits: null',
   largestPrintSetup({ drawing: () => ({ width: ft(400), height: ft(400) }), paper: tabloid, scales, landscape: true }),
   null);
+
+// The window opens on what was picked for this plan last time.
+{
+  const kept = new Map<string, string>();
+  const store = { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => void kept.set(key, value) };
+  const quarter = { paper: 'Tabloid', landscape: true, scale: '1/4', picked: true };
+  check('a plan never set up has nothing kept', printSetupFor(store, '/a.vd'), null);
+  rememberPrintSetup(store, '/a.vd', quarter);
+  check('landscape at 1/4 stays with the plan', printSetupFor(store, '/a.vd'), quarter);
+  check('and not with the next one', printSetupFor(store, '/b.vd'), null);
+  for (let i = 0; i < 250; i++) rememberPrintSetup(store, `/${i}.vd`, quarter);
+  check('old plans are let go', [printSetupFor(store, '/a.vd'), printSetupFor(store, '/249.vd')], [null, quarter]);
+  kept.set('groundplan:print-setups', 'not json');
+  check('a damaged store reads as nothing kept', printSetupFor(store, '/249.vd'), null);
+}
 
 console.log(failed ? `${failed} failed` : 'all print-fit checks passed');
 process.exit(failed ? 1 : 0);

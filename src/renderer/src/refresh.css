@@ -358,6 +358,28 @@
   font-weight: 590;
 }
 
+button.pull-chip {
+  cursor: pointer;
+}
+
+button.pull-chip[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+
+/* A patch cable is on the list to be read, not placed: not a grayed-out row. */
+.inv-add.is-cable:disabled {
+  opacity: 1;
+  color: var(--ink-2);
+}
+
+.pull-drawn-only {
+  padding: 12px 10px 4px;
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
 .pull-chip.is-ok {
   border-color: color-mix(in srgb, var(--gp-ok) 45%, transparent);
   color: var(--gp-ok);

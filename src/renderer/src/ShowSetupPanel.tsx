@@ -69,7 +69,6 @@ interface Props {
 
   /* The brief ------------------------------------------------------------ */
   brief?: ShowBrief | null;
-  briefBusy?: boolean;
   onSaveBrief?: (patch: Partial<ShowBrief>) => void | Promise<void>;
 
   roomSizeText?: string | null;
@@ -144,7 +143,6 @@ export default function ShowSetupPanel({
   hasRoom,
   drawingRoomOutline,
   brief = null,
-  briefBusy,
   onSaveBrief,
   roomSizeText = null,
   onOpenRoom,
@@ -293,7 +291,6 @@ export default function ShowSetupPanel({
       {/* 1 — Brief. Reachable before there is anything to draw. */}
       <ShowBriefCard
         brief={brief}
-        busy={briefBusy}
         editable={editable}
         onSave={(patch) => onSaveBrief?.(patch)}
         openGroup={briefGroup}

@@ -306,11 +306,27 @@ export function buildLegend(
     const counts = new Map<string, number>();
     for (const item of group) counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
     for (const [name, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
-      out.push({ layer: layer.name, name, count, color: layer.color });
+      out.push({ layer: legendHeading(layer, name), name, count, color: layer.color });
     }
   }
 
-  return out;
+  // One layer can hold several headings (see below): keep each heading together.
+  const first = new Map<string, number>();
+  out.forEach((entry, index) => first.has(entry.layer) || first.set(entry.layer, index));
+  return out.sort((a, b) => first.get(a.layer)! - first.get(b.layer)!);
+}
+
+/**
+ * The Seating layer also holds the tables and the people drawn at them. That
+ * suits hiding them together, but on paper "Seating: 6' table, Technician"
+ * reads as a mistake, so the legend names each for what it is.
+ */
+function legendHeading(layer: LayerDefinition, name: string): string {
+  if (layer.id !== 'seating') return layer.name;
+  const category = classify(name).category;
+  if (category === 'person') return 'Crew';
+  if (category === 'table-round' || category === 'table-rect') return 'Tables';
+  return layer.name;
 }
 
 export interface TitleBlock {

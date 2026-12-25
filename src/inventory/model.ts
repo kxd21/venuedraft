@@ -793,7 +793,7 @@ export function parseCsv(text: string): IncomingItem[] {
 
   const header = split(rows[0]).map((h) => h.trim().toLowerCase());
   const nameAt = header.findIndex((h) => /name|description|item/.test(h));
-  const deptAt = header.findIndex((h) => /department|category|dept/.test(h));
+  const deptAt = header.findIndex((h) => /department|category|\bdept\b/.test(h));
   const qtyAt = header.findIndex((h) => /quantity|qty|count|owned|on hand|stock/.test(h));
   const widthAt = header.findIndex((h) => /^(width|w)\b/.test(h));
   const depthAt = header.findIndex((h, i) => i !== widthAt && /^(depth|length|d|l)\b/.test(h));
