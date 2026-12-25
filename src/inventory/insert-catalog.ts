@@ -521,6 +521,9 @@ function normalizeMatchText(value: string): string {
     .trim();
 }
 
+/** Hardware that carries the name of what it belongs to. */
+const PART_OF = /\b(upright|crossbar|cross bar|base plate|baseplate)s?\b/;
+
 export function matchInsertItem<T extends { id: string; name: string; category?: string | null }>(
   leaf: InsertLeaf,
   items: T[],
@@ -552,6 +555,19 @@ export function matchInsertItem<T extends { id: string; name: string; category?:
         return { item, score: 0 };
       }
       let score = keywordScore;
+      // Something of another kind needs more than one shared word: asking for a
+      // tripod screen must not hand over a camera on a tripod.
+      if (
+        leaf.categories?.length &&
+        item.category &&
+        !leaf.categories.includes(item.category) &&
+        name !== stock &&
+        !lowered.some((key) => name.startsWith(key) || (/[ \d]/.test(key) && name.includes(key)))
+      ) {
+        return { item, score: 0 };
+      }
+      // A part of the thing is not the thing: "Tech drape" is not its upright.
+      if (PART_OF.test(name) && !lowered.some((key) => PART_OF.test(key)) && !PART_OF.test(stock)) return { item, score: 0 };
       if (leaf.categories?.length && item.category && leaf.categories.includes(item.category)) {
         score += 8;
       }
