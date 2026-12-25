@@ -116,6 +116,13 @@ select {
   caret-color: currentColor;
 }
 
+/* A value picked from a field's own suggestions is painted by the browser for
+   the page's color scheme, which is dark by default: white text on a white
+   field. In the light theme it is told the page is light. */
+:is(.app, :root)[data-theme='light'] input:autofill {
+  color-scheme: light;
+}
+
 input::placeholder,
 textarea::placeholder {
   -webkit-text-fill-color: currentColor;

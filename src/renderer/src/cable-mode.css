@@ -19,8 +19,6 @@
   border-top: 1px solid var(--ds-border, var(--line));
   background: var(--ds-bg, var(--panel));
   color: var(--ds-fg, var(--ink));
-  /* The plan around it keeps its own ink; on a light dock that was white on white. */
-  --ink: var(--ds-fg);
   font-size: 12px;
 }
 
@@ -138,7 +136,7 @@
 .cable-table th {
   position: sticky;
   top: 0;
-  z-index: 1;
+  z-index: 3; /* over the pickers in the rows */
   background: var(--ds-bg, var(--panel));
   text-align: left;
   font-weight: 500;
@@ -240,11 +238,15 @@
   box-shadow: 0 0 0 3px var(--ds-ring, rgba(115, 115, 115, 0.3));
 }
 
-/* Picking a name from the list is not a browser autofill: no gray box. */
+/* Picking a name from the list is not a browser autofill: no gray box. The ink
+   is named outright and marked important: the browser recolors a picked name
+   for the dark page behind (white on the white dock), and the fields' own rule,
+   which paints text in the current color, would follow it. */
 .cable-cell:autofill,
 .cable-cell:autofill:hover,
 .cable-cell:autofill:focus {
-  -webkit-text-fill-color: var(--ink);
+  -webkit-text-fill-color: var(--ds-fg) !important;
+  caret-color: var(--ds-fg) !important;
   transition: background-color 100000s;
 }
 
