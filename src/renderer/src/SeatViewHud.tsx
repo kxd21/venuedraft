@@ -157,11 +157,11 @@ export function SeatViewHud({ state, act, views, editing }: Props) {
         <div className="seat-bar is-top" role="toolbar" aria-label="Seat view and measuring">
           {tools}
           {state.mode === 'pick' ? (
-            <button type="button" className="seat-outline" title="Stop picking a seat (Esc)" onClick={act.exit}>
+            <button key="cancel" type="button" className="seat-outline" title="Stop picking a seat (Esc)" onClick={act.exit}>
               Cancel
             </button>
           ) : (
-            <button type="button" className="seat-primary" title="See the room from any chair" onClick={act.enter}>
+            <button key="sit" type="button" className="seat-primary" title="See the room from any chair" onClick={act.enter}>
               <SeatIcon />
               Sit in a seat
             </button>
