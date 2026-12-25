@@ -7409,7 +7409,13 @@ export function App() {
     () => countFurniture(doc?.scene.inventory ?? []),
     [doc?.scene.inventory],
   );
-  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance);
+  /** How high each item stands, so a chair above another floor's chair is not "drawn twice". */
+  const readLevels = useCallback(async () => {
+    const levels = new Map(floorBase);
+    for (const row of await api.elevationOverrides()) levels.set(row.id, (levels.get(row.id) ?? 0) + row.elevation);
+    return levels;
+  }, [floorBase]);
+  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance, readLevels);
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);

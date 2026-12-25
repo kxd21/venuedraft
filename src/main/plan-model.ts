@@ -4034,6 +4034,13 @@ export function floorMembership(session: Session): { floors: Map<number, Set<str
   return { floors, base: floorBases(info), active: info.active };
 }
 
+/** How high each item stands above the ground floor, its floor and its own height together. */
+export function itemLevels(session: Session): Map<number, number> {
+  const levels = new Map(floorMembership(session)?.base ?? []);
+  for (const row of elevationOverrides(session)) levels.set(row.id, (levels.get(row.id) ?? 0) + row.elevation);
+  return levels;
+}
+
 function mergeOverride(key: string, patch: Partial<InstanceOverride>): void {
   const companion = state.companion!;
   const prior = companion.overrides.find((o) => o.key === key);

@@ -11,9 +11,10 @@ import { tmpdir } from 'node:os';
 
 import { Session } from '../src/main/session.js';
 import {
-  activeFloorId, addFloorLink, addStage, editFloors, floorItemIds, floorsInfo, heightsHeld, holdHeights, openPlanModel,
+  activeFloorId, addFloorLink, addStage, editFloors, floorItemIds, floorsInfo, heightsHeld, holdHeights, itemLevels, openPlanModel, setElevations,
   placedIdsForFloors, placedItems, planFloors, resetPlanModel, setActiveFloor, stageNodeIds, tagNewItemsWithFloor,
 } from '../src/main/plan-model.js';
+import { findShowFixes } from '../src/main/fix-plan.js';
 import { createBlankPlan } from '../src/format/blank.js';
 import { addSeating } from '../src/format/seating.js';
 import { placeGear } from '../src/format/place.js';
@@ -71,6 +72,20 @@ const list = (s: Session) => {
 const put = (s: Session) => applyFullLayoutRecipe(s, layoutOfPlan(s), { inventory: stock(), replaceExistingSeating: true });
 
 async function main(): Promise<void> {
+  {
+    // Fix this show took out the chairs upstairs as second drawings of the ones below.
+    const s = await plan();
+    chairs(s, 'theatre', 0, 0);
+    editFloors(s, { op: 'add', name: 'Balcony', elevation: 14 * F }, 'imperial');
+    setActiveFloor('Balcony');
+    chairs(s, 'theatre', 0, 0);
+    check('chairs right above chairs are not drawn twice', findShowFixes(s.scene, itemLevels(s)).removed.length === 0 && findShowFixes(s.scene).removed.length === 10);
+    chairs(s, 'theatre', 0, 0);
+    check('a second set on the same floor still is', findShowFixes(s.scene, itemLevels(s)).removed.length === 10);
+    const [first] = findShowFixes(s.scene, itemLevels(s)).removed;
+    setElevations(s, [first!.id], 3 * F, 'imperial');
+    check('nor is one stacked at its own height', findShowFixes(s.scene, itemLevels(s)).removed.length === 9);
+  }
   {
     const s = await plan();
     chairs(s, 'round', 0, 0);

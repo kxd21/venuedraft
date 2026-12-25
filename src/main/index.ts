@@ -439,6 +439,7 @@ import {
   floorsInfo,
   houseFocusOf,
   floorMembership,
+  itemLevels,
   editFloors,
   floorOfItem,
   activeFloorId,
@@ -11413,9 +11414,9 @@ function seedSeatingTemplate(
     if (!s) return { ok: false, reason: 'no plan is open' };
     const ids = Array.isArray(only) ? only.filter((id) => typeof id === 'number') : undefined;
     let fixes: ShowFixes = { removed: [], turnedRound: [], stepsTurned: [] };
-    if (fixCount(findShowFixes(s.scene))) {
+    if (fixCount(findShowFixes(s.scene, itemLevels(s)))) {
       const result = applyEdit((live) => {
-        fixes = applyShowFixes(live.loaded.document, live.scene, ids);
+        fixes = applyShowFixes(live.loaded.document, live.scene, ids, itemLevels(live));
         // Nothing done takes no undo step.
         if (!fixCount(fixes)) return { ok: false, reason: '' };
         pruneObjectLinks(fixes.removed.map((f) => f.id));
@@ -11423,7 +11424,7 @@ function seedSeatingTemplate(
       });
       if (!result.ok && result.reason) return { ok: false, reason: result.reason };
     }
-    return { ok: true, changes: describeFixes(fixes), fixes, left: leftToCheck(s.scene), doc: describe(s) };
+    return { ok: true, changes: describeFixes(fixes), fixes, left: leftToCheck(s.scene, itemLevels(s)), doc: describe(s) };
   });
 
   // --- saving -------------------------------------------------------------
