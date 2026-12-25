@@ -218,6 +218,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back
     'plan:chairs-of-tables', // move_objects / duplicate_objects / delete_objects withChairs
+    'plan:placement-outline', // the picture under the pointer while placing
     'plan:complete-sets', // box select only; an assistant names ids, and tables bring their chairs
     'ui:scale', // set_view interfaceSize (the renderer calls it)
     'plan:pull-sheet-export', // export_plan pull-sheet (host writes the file, no dialog)

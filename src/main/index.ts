@@ -1240,6 +1240,8 @@ function chairsOfTables(s: Session, ids: number[]): number[] {
 }
 
 type EditRunResult = {
+  /** Only from outlineOf: what would be drawn. */
+  outline?: Array<{ type: string; pts: number[]; owner?: string }>;
   /** Copies made, each with the item it came from (or that item's saved height, layer and aim). */
   copies?: Array<{ from: number | InstanceOverride; to: number }>;
   ok: boolean;
@@ -1323,6 +1325,22 @@ function atSameHeight(doc: RVDocument, others: OverlapCandidate[], bottom: numbe
 function paintNew(s: Session, result: EditRunResult, name: string): EditRunResult {
   if (result.ok) paintPlacedGear(s.loaded.document, result.created, name);
   return result;
+}
+
+/** Places into a throwaway copy of the plan and says what it drew. The plan itself is not touched. */
+function outlineOf(run: (s: Session) => EditRunResult): EditRunResult {
+  if (!session) return { ok: false, reason: 'no plan is open' };
+  const copy = new Session(session.path, session.file());
+  const placed = run(copy);
+  const id = placed.created?.[0];
+  if (!placed.ok || id == null) return { ...placed, ok: false };
+  copy.refresh();
+  return {
+    ...placed,
+    outline: copy.scene.primitives
+      .filter((p) => p.selectId === id && p.type !== 'text')
+      .map(({ type, pts, owner }) => ({ type, pts, owner })),
+  };
 }
 
 /** Turns what was just placed, inside the edit that placed it, so both are one undo step. */
@@ -7613,16 +7631,15 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   });
 
   /** Places a inventory item, using its remembered footprint when it has one. */
-  handle(
-    'inventory:place',
-    async (_event, id: string, x: number, y: number, options?: PlaceMoveOverlapOptions) => {
+  const placeInventoryItem =
+    async (_event: unknown, id: string, x: number, y: number, options?: PlaceMoveOverlapOptions): Promise<EditRunResult & { doc?: OpenResult }> => {
     const item = locateInventoryItem(inventory, id);
     if (!item) return { ok: false, reason: 'item no longer exists' };
 
     let atX = x;
     let atY = y;
     let alignAngle: number | null = null;
-    if (wantsWallSnap(item.name) && session) {
+    if (wantsWallSnap(item.name) && session && !options?.outline) {
       try {
         const derived = deriveRoom(session.loaded.document);
         const snap = nearestWallSnap(derived.room.walls, x, y);
@@ -7637,8 +7654,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
 
     const placeAt = { x: atX, y: atY };
-    const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => {
+    const guarded = (run: (s: Session) => EditRunResult): EditRunResult & { doc?: OpenResult } =>
+      options?.outline ? outlineOf(run) : applyEdit((s) => {
         const placed = run(s);
         turnPlaced(s, placed, (alignAngle ?? 0) + placementTurnRadians(options));
         return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, item.name), placeAt, options);
@@ -7712,8 +7729,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
 
     return placeAsBox();
-  },
-  );
+  };
+  handle('inventory:place', placeInventoryItem);
 
   // --- gear lists ---------------------------------------------------------
 
@@ -8000,9 +8017,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return { ok: true, gear: gearState(), createdId: department.id };
   });
 
-  handle(
-    'plan:place-gear',
-    async (_event, description: string, x: number, y: number, options?: PlaceMoveOverlapOptions) => {
+  const placeGearLine =
+    async (_event: unknown, description: string, x: number, y: number, options?: PlaceMoveOverlapOptions): Promise<EditRunResult & { doc?: OpenResult }> => {
     // Prefer the company inventory when this description is already sized or
     // has a real silhouette — absorb and harvest are wasted if gear placement
     // always synthesizes a bare box.
@@ -8011,7 +8027,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     let atY = y;
     let alignAngle: number | null = null;
     // Doors belong on the room perimeter — free-floating swings never match a print.
-    if (wantsWallSnap(desc) && session) {
+    if (wantsWallSnap(desc) && session && !options?.outline) {
       try {
         const derived = deriveRoom(session.loaded.document);
         const snap = nearestWallSnap(derived.room.walls, x, y);
@@ -8029,8 +8045,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     // Set when the drawing is borrowed: the item keeps the name it was asked
     // for, which carries its height ("Velour Drape 16'H") and the pull sheet row.
     let keepAs: string | null = null;
-    const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => {
+    const guarded = (run: (s: Session) => EditRunResult): EditRunResult & { doc?: OpenResult } =>
+      options?.outline ? outlineOf(run) : applyEdit((s) => {
         const placed = run(s);
         if (keepAs && placed.ok && placed.created?.length) {
           const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
@@ -8116,7 +8132,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (named) {
       const known = { width: named.widthFt * UNITS_PER_FOOT, height: named.depthFt * UNITS_PER_FOOT };
       const sized = guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known));
-      return sized.ok ? { ...sized, method: 'named size' } : sized;
+      return sized.ok ? { ...sized, method: 'synthesized' } : sized;
     }
 
     // A miniature camera with no inventory row still draws as itself.
@@ -8154,8 +8170,15 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
 
     return guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY));
-  },
-  );
+  };
+  handle('plan:place-gear', placeGearLine);
+
+  /** The drawing an item would place, about the point it is placed at, for the picture under the pointer. */
+  handle('plan:placement-outline', async (_event, what: 'gear' | 'inventory', key: string) => {
+    if (!session || typeof key !== 'string') return [];
+    const reply = await (what === 'inventory' ? placeInventoryItem : placeGearLine)(null, key, 0, 0, { outline: true });
+    return reply.ok ? reply.outline ?? [] : [];
+  });
 
   handle('plan:rotate', (_event, nodeId: number, degrees: number) =>
     applyEdit((s) => {

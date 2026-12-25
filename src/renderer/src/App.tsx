@@ -3035,12 +3035,7 @@ export function App() {
   // A new placement starts square: leaving the stamp (Esc, another tool) clears
   // the turn so it never leaks into the next, unrelated item.
   const stampArmed = tool.tool.kind === 'stamp' ? JSON.stringify(tool.tool) : '';
-  /** What was selected before this item was picked up: turning must leave it alone. */
-  const selectedWhenArmedRef = useRef<Set<number>>(new Set());
-  const selectedNowRef = useRef(selectedIds);
-  selectedNowRef.current = selectedIds;
   useEffect(() => {
-    selectedWhenArmedRef.current = new Set(selectedNowRef.current);
     if (placeTurnRef.current !== 0) {
       placeTurnRef.current = 0;
       setPlaceTurn(0);
@@ -5015,15 +5010,12 @@ export function App() {
     [doc, selectedIds, editFloor],
   );
 
-  /** Changes the "turn while placing" angle and turns the piece just placed to match. */
+  /** Changes the "turn while placing" angle. What is already on the plan stays as it is. */
   const turnWhilePlacing = useCallback(
     (delta: number) => {
       const next = (((placeTurnRef.current + delta) % 360) + 360) % 360;
       placeTurnRef.current = next;
       setPlaceTurn(next);
-      // Only the piece this tool dropped: what was selected before stays as it is.
-      const before = selectedWhenArmedRef.current;
-      if (selectedIds.length && !selectedIds.some((id) => before.has(id))) void rotateSelection(delta);
       showStatus(
         next === 0
           ? 'Placing square · R turns 15°, [ ] turn 90°'
@@ -5031,8 +5023,29 @@ export function App() {
         3200,
       );
     },
-    [selectedIds, rotateSelection, showStatus],
+    [showStatus],
   );
+
+  /** The drawing of the item in hand, for the picture under the pointer. */
+  const armedStamp = tool.tool.kind === 'stamp' ? tool.tool.stamp : null;
+  const armedWhat = armedStamp?.what === 'gear' || armedStamp?.what === 'inventory' ? armedStamp.what : null;
+  const armedKey = armedStamp?.what === 'gear' ? armedStamp.description : armedStamp?.what === 'inventory' ? armedStamp.id : null;
+  const [armedParts, setArmedParts] = useState<Array<{ type: string; pts: number[]; owner?: string }> | null>(null);
+  useEffect(() => {
+    setArmedParts(null);
+    if (!armedWhat || !armedKey) return;
+    let live = true;
+    void api
+      .placementOutline(armedWhat, armedKey)
+      .then((parts) => {
+        if (live) setArmedParts(parts.length ? parts : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [armedWhat, armedKey]);
+  const stampOutline = useMemo(() => (armedParts ? { parts: armedParts, turn: placeTurn } : null), [armedParts, placeTurn]);
 
   const rotateEachSelection = useCallback(
     async (degrees: number) => {
@@ -12628,6 +12641,7 @@ export function App() {
               transformTarget={transformTarget}
               onResizeTo={resizeSelectionTo}
               onBoxSelect={boxSelect}
+              stampOutline={stampOutline}
               onRotateBy={rotateSelectionBy}
               editable={doc.editable}
               onCursor={setCursor}

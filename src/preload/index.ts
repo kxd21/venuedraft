@@ -590,6 +590,11 @@ const api = {
     options?: PlaceMoveOverlapOptions,
   ): Promise<EditReply & { method?: string }> =>
     ipcRenderer.invoke('plan:place-gear', description, x, y, options),
+  /** What an item would draw, about the point it is placed at. */
+  placementOutline: (
+    what: 'gear' | 'inventory',
+    key: string,
+  ): Promise<Array<{ type: string; pts: number[]; owner?: string }>> => ipcRenderer.invoke('plan:placement-outline', what, key),
   rotate: (nodeId: number, degrees: number): Promise<EditReply> =>
     ipcRenderer.invoke('plan:rotate', nodeId, degrees),
   /** `hold` is the side that was pulled, in the item's own axes: the side across from it stays put. */

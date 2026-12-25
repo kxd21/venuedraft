@@ -285,6 +285,11 @@ interface Props {
    * modes are exclusive by construction.
    */
   pointerMode: PointerSpec;
+  /**
+   * The drawing of the item in hand, about the point it is placed at, and how
+   * far it is turned (degrees clockwise). Shown under the pointer.
+   */
+  stampOutline?: { parts: Array<{ type: string; pts: number[]; owner?: string }>; turn: number } | null;
   /** The start point of a half-made span, for the rubber band. */
   spanFrom?: PlanPoint | null;
   /** Corners already clicked for a multi-point room outline. */
@@ -333,6 +338,9 @@ const SCREEN_PIXELS_PER_POINT = 1.7;
 function pointsToScreenPixels(points: number): number {
   return Math.max(0.9, points * SCREEN_PIXELS_PER_POINT);
 }
+
+/** Stands in for the id of the item in hand, which has none yet. */
+const STAMP_ID = -1;
 
 interface PreparedPrimitive extends Bounds {
   primitive: ScenePrimitive;
@@ -548,6 +556,7 @@ export function PlanCanvas({
   transformTarget = null,
   onResizeTo,
   onBoxSelect,
+  stampOutline,
   onRotateBy,
   editable,
   onCursor,
@@ -1012,6 +1021,24 @@ export function PlanCanvas({
         })),
       ),
     [prepared, visibleLayers],
+  );
+  /** The item in hand as it will be drawn, turned, about its placing point. */
+  const stampParts = useMemo(
+    () =>
+      stampOutline?.parts.map((part) => {
+        const pts = part.pts.slice();
+        for (let i = 0; i + 1 < pts.length; i += 2) {
+          const at = turnAbout({ x: pts[i]!, y: pts[i + 1]! }, { x: 0, y: 0 }, -stampOutline.turn);
+          pts[i] = at.x;
+          pts[i + 1] = at.y;
+        }
+        return { ...part, pts };
+      }) ?? null,
+    [stampOutline],
+  );
+  const stampJoints = useMemo(
+    () => (stampParts ? collectJointItems(stampParts.map((part) => ({ ...part, selectId: STAMP_ID }))).get(STAMP_ID) ?? null : null),
+    [stampParts],
   );
 
   /** Round tables use a circular selection ring instead of a square AABB. */
@@ -2108,6 +2135,28 @@ export function PlanCanvas({
       drawPointSnap(ctx, pointSnap, view);
     }
 
+    if (stampParts && pointer && pointerMode.mode === 'stamp' && !moveRef.current) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(22,135,248,0.9)';
+      ctx.fillStyle = 'rgba(22,135,248,0.08)';
+      ctx.lineWidth = 1.5;
+      for (const { type, pts } of stampParts) {
+        if (pts.length < 4) continue;
+        const px = (i: number) => (pts[i]! + pointer.x) * view.scale + view.offsetX;
+        const py = (i: number) => screenY(view, pts[i + 1]! + pointer.y);
+        ctx.beginPath();
+        ctx.moveTo(px(0), py(0));
+        if (type === 'bezier' && pts.length >= 8) ctx.bezierCurveTo(px(2), py(2), px(4), py(4), px(6), py(6));
+        else for (let i = 2; i + 1 < pts.length; i += 2) ctx.lineTo(px(i), py(i));
+        if (type === 'polygon') {
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // One rubber band, chosen by the tool rather than by testing three cells:
     // a draw tool previews its own shape, a measure or dimension previews the
     // measurement, and a line wants no dimension text because it is drawing.
@@ -2219,6 +2268,7 @@ export function PlanCanvas({
     floorArea,
     pointerMode,
     pointer,
+    stampParts,
     pointPreview,
     directPaths,
     marquee,
@@ -2357,6 +2407,17 @@ export function PlanCanvas({
    * Shared by the press and by the release of a drag-to-draw, so both ends of
    * a dragged shape snap exactly as two clicks would.
    */
+  /** Where the item in hand lands: a drape or truss section clicks onto a run's open end. */
+  const stampPoint = (point: { x: number; y: number }, keys: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    const free = keys.altKey || keys.metaKey || keys.ctrlKey;
+    const joint =
+      stampJoints && !free && objectSnap
+        ? snapDrapeJoints(new Map([...jointItems, [STAMP_ID, stampJoints]]), [STAMP_ID], { dx: point.x, dy: point.y }, view.scale)
+        : null;
+    if (joint) return { x: joint.dx, y: joint.dy };
+    return pointerMode.snap === 'grid' ? snapPlanPoint(point, snapStep, units, { shift: keys.shiftKey, alt: keys.altKey }) : point;
+  };
+
   const resolveToolPoint = (
     e: React.PointerEvent<HTMLCanvasElement>,
     from: PlanPoint | null | undefined,
@@ -2378,6 +2439,8 @@ export function PlanCanvas({
         : null;
     const coordinate = caught
       ? caught
+      : pointerMode.mode === 'stamp'
+      ? stampPoint(point, e)
       : pointerMode.snap === 'grid'
         ? snapPlanPoint(point, snapStep, units, { shift: e.shiftKey, alt: e.altKey })
         : point;
@@ -2787,6 +2850,8 @@ export function PlanCanvas({
           : snapToFeaturePoint(plan, objectBounds, snapFeatures, view.scale);
       setPointSnap(caught);
       setPointer(caught ?? plan);
+    } else if (stampParts && pointerMode.mode === 'stamp') {
+      setPointer(stampPoint(plan, e));
     } else if (pointSnap) {
       setPointSnap(null);
     }
@@ -3433,6 +3498,7 @@ export function PlanCanvas({
         const related = e.relatedTarget;
         if (related instanceof Node && e.currentTarget.contains(related)) return;
         scheduleCursor(null);
+        if (pointerMode.mode === 'stamp') setPointer(null);
         setHover(null);
         clearStackPeek();
         setPointSnap(null);

@@ -56,6 +56,8 @@ export interface PlaceMoveOverlapOptions {
    * to it than to any other table, so moving a table never strands its seats.
    */
   withChairs?: boolean;
+  /** Place only: draw it on a copy of the plan and return the drawing instead of placing it. */
+  outline?: boolean;
   /** Flip only: mirror each item where it stands instead of the selection as one picture. */
   each?: boolean;
   /** Rotate only: unturned items the 3D view shows facing opposite to their drawing. */
