@@ -292,13 +292,15 @@ export function placeGear(
   y: number,
   /** Footprint from the equipment inventory, which beats guessing. */
   known?: { width: number; height: number },
+  /** Copy this shape, whatever else on the plan has the name. */
+  from?: RVNode,
 ): PlaceResult {
   // An identical object already on the plan is the best template there is: it
   // carries the real outline, including any correction somebody made by hand.
   // Ask FIRST, even for round footprints — the special-outline branch below
   // exists because a rectangle template cannot be resized into a circle, not
   // because a circle is a bad thing to copy.
-  const matched = findMatchingShape(doc, description);
+  const matched = from ?? findMatchingShape(doc, description);
 
   // Circular / curved footprints cannot be made by resizing a rectangle
   // template — synthesize them so the outline is actually round.

@@ -130,7 +130,7 @@ export function suggestKit(
             ? 'builds rounds'
             : wantedKinds[0] === 'schoolroom'
               ? 'builds classroom rows'
-              : 'builds theatre rows',
+              : 'builds theater rows',
         );
       }
     }

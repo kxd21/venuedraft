@@ -35,6 +35,12 @@ import {
   pickPreferredSeatingName,
   PREFERRED_SEATING_CHAIRS,
   PREFERRED_SEATING_TABLES,
+  seatingControls,
+  seatingDefaults,
+  staggersByDefault,
+  tableForStyle,
+  tableShapeOf,
+  tableSizeFromName,
 } from './seating-options.js';
 import { loadSeatingSession, saveSeatingSession } from './seating-session.js';
 import type { WallEditSession } from './wall-edit.js';
@@ -55,15 +61,6 @@ interface Props {
   /** After Draw/Redraw rectangle or circle — New Plan custom may need an immediate save. */
   onRoomAuthored?: () => void | Promise<void>;
   /** Live clearance readouts for the status bar (preview + place). */
-  onSeatingStatus?: (
-    status: {
-      front: number;
-      side: number;
-      wing: number;
-      rear: number;
-      centreAisle: number;
-    } | null,
-  ) => void;
   /** Fired after Place / Add seating section succeeds. */
   onSeatingApplied?: () => void;
   /** Live wall-edit overlay for the plan canvas (click wall, drag mid-handle). */
@@ -151,6 +148,9 @@ function useLength(initial: number, units: UnitSystem): {
   return { text, setText, value, valid: value != null, positive: value != null && value > 0 };
 }
 
+/** Styles with a button of their own; the rest are under Custom. */
+const STYLE_CHIPS = new Set(['schoolroom', 'theatre', 'banquet', 'hollow-square', 'u-shape', 'conference']);
+
 function LengthField({
   id,
   label,
@@ -220,7 +220,6 @@ export default function RoomPanel({
   drawingRoomOutline,
   onDrawRoomOutline,
   onRoomAuthored,
-  onSeatingStatus,
   onSeatingApplied,
   onWallEditChange,
   wallPickIndex = null,
@@ -277,12 +276,12 @@ export default function RoomPanel({
       try {
         const reply = await call();
         if (!reply.ok) {
-          onError(reply.reason ?? `${what} failed`);
+          onError(reply.reason ?? `${what || 'That'} failed`);
           return false;
         }
         if (reply.doc) onDoc(reply.doc as Doc);
         if (selectCreated && reply.created?.length) onSelect(reply.created);
-        onStatus(reply.note ? `${what}. ${reply.note}` : what);
+        onStatus(reply.note ? [what, reply.note].filter(Boolean).join('. ') : what);
         await refresh();
         return true;
       } finally {
@@ -572,6 +571,8 @@ export default function RoomPanel({
   const [optimum, setOptimum] = useState(false);
   const [crescent, setCrescent] = useState(false);
   const [stagger, setStagger] = useState(true);
+  /** The style, table or a spacing was changed by hand, so nothing refills it. */
+  const [spacingEdited, setSpacingEdited] = useState(false);
   const [splay, setSplay] = useState(0);
   const [sectionCentre, setSectionCentre] = useState(0);
   const [sectionWing, setSectionWing] = useState(0);
@@ -598,7 +599,7 @@ export default function RoomPanel({
   const wingClearance = useLength(4 * 120, units);
   const rearClearance = useLength(4 * 120, units);
   const frontWallClearance = useLength(0, units);
-  const aisleClearance = useLength(0, units);
+  const aisleClearance = useLength(4 * 120, units);
   const centreAisle = useLength(5 * 120, units);
   /** Most seats to place; empty fills the room. */
   const [howMany, setHowMany] = useState('');
@@ -614,14 +615,22 @@ export default function RoomPanel({
         ? stampKind !== 'theatre'
         : false;
 
+  const uses = useMemo(
+    () => seatingControls(style, { longTable: !!table && tableShapeOf(table) === 'long', wingAngle: splay, crescent, sections: sectionCentre + sectionWing > 0 }),
+    [style, table, splay, crescent, sectionCentre, sectionWing],
+  );
+
   // Where the audience looks: a point beyond the front wall, so every seat is
   // turned towards the front of the room rather than towards a spot inside the
   // seating itself.
+  const houseX = model?.houseFocus?.x;
+  const houseY = model?.houseFocus?.y;
   const focus = useMemo(() => {
+    if (houseX != null && houseY != null) return { x: houseX, y: houseY };
     const extent = doc.scene.roomExtent;
     if (!extent) return { x: 0, y: 0 };
     return { x: (extent.minX + extent.maxX) / 2, y: extent.minY - 6 * 120 };
-  }, [doc.scene.roomExtent]);
+  }, [doc.scene.roomExtent, houseX, houseY]);
 
   // Where the stage is built: against the inside of the front wall.
   //
@@ -647,10 +656,6 @@ export default function RoomPanel({
     setMetaSeeded(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [room, units, metaSeeded]);
-
-  useEffect(() => {
-    if (rvStyle !== 'custom') setStyle(rvStyle);
-  }, [rvStyle]);
 
   // Prefer companion seating spine (survives reopen); fall back to local session.
   useEffect(() => {
@@ -687,6 +692,8 @@ export default function RoomPanel({
       setChair(spine.chairName);
       if (spine.tableName) setTable(spine.tableName);
       if (typeof spine.seatsPerTable === 'number') setSeatsPerTableDraft(String(spine.seatsPerTable));
+      setSpacingEdited(true);
+      setHowMany(spine.maxSeats ? String(spine.maxSeats) : '');
       if (typeof spine.optimum === 'boolean') setOptimum(spine.optimum);
       if (typeof spine.crescent === 'boolean') setCrescent(spine.crescent);
       if (typeof spine.stagger === 'boolean') setStagger(spine.stagger);
@@ -712,7 +719,11 @@ export default function RoomPanel({
       setSeatingPlacementMode('replace');
       setSeatingWorkMode('fill');
     } else if (snap) {
-      if (snap.style) setStyle(snap.style);
+      if (snap.howMany) setHowMany(snap.howMany);
+      if (snap.style) {
+        setStyle(snap.style);
+        setRvStyle(STYLE_CHIPS.has(snap.style) ? (snap.style as typeof rvStyle) : 'custom');
+      }
       if (snap.chair) setChair(snap.chair);
       if (snap.table) setTable(snap.table);
       if (typeof snap.seatsPerTable === 'number') setSeatsPerTableDraft(String(snap.seatsPerTable));
@@ -752,7 +763,9 @@ export default function RoomPanel({
                 : brief?.layoutType === 'theatre'
                   ? 'theatre'
                   : null;
-          if (wanted) setRvStyle(wanted);
+          if (wanted) chooseStyle(wanted);
+          // The headcount the plan was made for is the number to seat.
+          if (brief?.targetAttendance) setHowMany(String(brief.targetAttendance));
         })
         .catch(() => {});
     }
@@ -764,6 +777,7 @@ export default function RoomPanel({
   useEffect(() => {
     if (!sessionHydrated || mode !== 'seating') return;
     saveSeatingSession(planPath ?? doc.path, {
+      howMany,
       style,
       chair,
       table,
@@ -791,6 +805,7 @@ export default function RoomPanel({
     mode,
     planPath,
     doc.path,
+    howMany,
     style,
     chair,
     table,
@@ -816,7 +831,7 @@ export default function RoomPanel({
 
   const seatingRequest = useMemo(
     () => ({
-      style: (crescent && needsTable ? 'crescent' : style) as never,
+      style: (crescent && style === 'banquet' ? 'crescent' : style) as never,
       focusX: focus.x,
       focusY: focus.y,
       chairName: chair || undefined,
@@ -831,25 +846,27 @@ export default function RoomPanel({
       aisle: aisleClearance.value ?? undefined,
       centreAisle: centreAisle.value ?? 0,
       rowsPerBlock,
-      stagger,
-      splay,
+      stagger: uses.has('stagger') && stagger,
+      splay: uses.has('wingAngle') ? splay : 0,
       seatsPerTable: seatsPerTable > 0 ? seatsPerTable : undefined,
       maxSeats: Number(howMany) > 0 ? Math.round(Number(howMany)) : undefined,
       optimum,
-      crescent,
-      banquetEndChairs,
-      banquetRotate90,
-      chairsBothSides,
-      tablesAcross: tablesAcross > 0 ? tablesAcross : undefined,
-      sectionCentre: sectionCentre > 0 ? sectionCentre : undefined,
-      sectionWing: sectionWing > 0 ? sectionWing : undefined,
+      // A setting this style has no use for is not sent, so what is hidden
+      // cannot change what is drawn.
+      crescent: uses.has('crescent') && crescent,
+      banquetEndChairs: uses.has('endChairs') && banquetEndChairs,
+      banquetRotate90: uses.has('rotate90') && banquetRotate90,
+      chairsBothSides: uses.has('chairsBothSides') && chairsBothSides,
+      tablesAcross: uses.has('tablesAcross') && tablesAcross > 0 ? tablesAcross : undefined,
+      sectionCentre: uses.has('sections') && sectionCentre > 0 ? sectionCentre : undefined,
+      sectionWing: uses.has('sections') && sectionWing > 0 ? sectionWing : undefined,
       append: seatingPlacementMode === 'add',
     }),
     [
       howMany,
       style,
       crescent,
-      needsTable,
+      uses,
       focus.x,
       focus.y,
       chair,
@@ -878,35 +895,41 @@ export default function RoomPanel({
     ],
   );
 
+  const badLength = (
+    [
+      ['Chair center-to-center', seatSpacing],
+      ['Row center-to-center', rowSpacing],
+      ['Stage to first row', frontClearance],
+      ['Rear clearance', rearClearance],
+      ['Side aisle width', sideClearance],
+      ['Gap between banks', wingClearance],
+      ['Wall to stage', frontWallClearance],
+      ['Cross-aisle width', aisleClearance],
+      ['Center aisle width', centreAisle],
+    ] as const
+  ).find(([, field]) => !field.valid)?.[0];
+
   // Live count, settled just after the operator pauses. Keep the previous preview
   // visible while a new solve is in flight so the panel does not flash empty.
   useEffect(() => {
     let cancelled = false;
     if (!room) {
       setPreview(null);
-      onSeatingStatus?.(null);
       return;
     }
+    // A box that is not a length says so; the count waits for it.
+    if (badLength) return;
     const timer = window.setTimeout(() => {
       void api.seatingPreview(seatingRequest).then((result) => {
         if (cancelled) return;
         setPreview(result);
-        if (result?.clearances) {
-          onSeatingStatus?.({
-            front: result.clearances.front,
-            side: result.clearances.side,
-            wing: result.clearances.wing,
-            rear: result.clearances.rear,
-            centreAisle: result.clearances.centreAisle,
-          });
-        }
       });
     }, 180);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [room, seatingRequest, onSeatingStatus]);
+  }, [room, seatingRequest, badLength]);
 
   useEffect(() => {
     if (!layoutVariants.length) {
@@ -955,7 +978,7 @@ export default function RoomPanel({
   //
   // The equipment library is the other honest source, so offer it too, keeping
   // the plan's own shapes first and dropping anything already listed there.
-  type SeatingShape = { name: string; category?: string | null; view?: string | null; source: 'plan' | 'library' };
+  type SeatingShape = { name: string; category?: string | null; view?: string | null; source: 'plan' | 'library'; size?: { width: number; height: number } };
   const planShapes: SeatingShape[] = doc.scene.inventory.map((item) => {
     const inferred = classify(item.name);
     return {
@@ -979,6 +1002,7 @@ export default function RoomPanel({
             category: item.category,
             view: item.view,
             source: 'library' as const,
+            size: item.width && item.height ? { width: item.width, height: item.height } : undefined,
           })),
         );
       })
@@ -1006,6 +1030,30 @@ export default function RoomPanel({
     PREFERRED_SEATING_TABLES,
   );
 
+  /** Spacing and chairs per table a style starts with, for the table it is set with. */
+  const applyDefaults = (nextStyle: string, tableName: string) => {
+    const size = tableName ? libraryShapes.find((item) => item.name === tableName)?.size : undefined;
+    const start = seatingDefaults(nextStyle, size ?? tableSizeFromName(tableName));
+    setSeatsPerTableDraft(String(start.seatsPerTable));
+    seatSpacing.setText(formatLength(start.seatSpacing, units));
+    rowSpacing.setText(formatLength(start.rowSpacing, units));
+    setSpacingEdited(false);
+  };
+  /** Each style is drawn with its own kind of table and its own spacing. */
+  const chooseStyle = (next: string) => {
+    const nextTable = tableForStyle(next, table, tableShapes.map((item) => item.name));
+    setRvStyle(STYLE_CHIPS.has(next) ? (next as typeof rvStyle) : 'custom');
+    setStyle(next);
+    if (nextTable !== table) setTable(nextTable);
+    setStagger(staggersByDefault(next));
+    setSplay(next === 'chevron' ? 30 : 0);
+    applyDefaults(next, nextTable);
+  };
+  const chooseTable = (next: string) => {
+    setTable(next);
+    if (next && !spacingEdited) applyDefaults(style, next);
+  };
+
   // Prefer hospitality defaults so Place seating is not stuck empty on Windows
   // installs that just received a top-up, and new plans start on banquet stock.
   useEffect(() => {
@@ -1013,8 +1061,18 @@ export default function RoomPanel({
   }, [chair, preferredChairName]);
   useEffect(() => {
     if (!activeNeedsTable) return;
-    if (!table && preferredTableName) setTable(preferredTableName);
-  }, [activeNeedsTable, table, preferredTableName]);
+    // A bank of classroom rows needs a long table as much as a classroom does.
+    const wanted = seatingWorkMode === 'stamp' ? (stampKind === 'schoolroom' ? 'schoolroom' : 'banquet') : style;
+    if (seatingWorkMode === 'stamp' && stampKind === 'round') {
+      if (!table && preferredTableName) setTable(preferredTableName);
+      return;
+    }
+    if (!table) setTable(tableForStyle(wanted, '', tableShapes.map((item) => item.name)) || preferredTableName);
+    else if (seatingWorkMode === 'stamp' && tableShapeOf(table) !== 'long') {
+      setTable(tableForStyle(wanted, table, tableShapes.map((item) => item.name)));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the names are derived afresh on every render
+  }, [activeNeedsTable, table, preferredTableName, seatingWorkMode, stampKind, style, tableShapes.length]);
 
   const mergeStarterFurniture = async () => {
     setMergingStarter(true);
@@ -1057,6 +1115,22 @@ export default function RoomPanel({
       </>
     );
   };
+
+  const taking = model?.seatingToReplace;
+  const replaces = [
+    taking?.chairs && `${taking.chairs.toLocaleString()} chair${taking.chairs === 1 ? '' : 's'}`,
+    taking?.tables && `${taking.tables.toLocaleString()} table${taking.tables === 1 ? '' : 's'}`,
+  ]
+    .filter(Boolean)
+    .join(' and ');
+  /** A length box that marks the spacing as chosen by hand. */
+  const edited = (field: ReturnType<typeof useLength>) => ({
+    ...field,
+    setText: (value: string) => {
+      field.setText(value);
+      setSpacingEdited(true);
+    },
+  });
 
   if (!model) {
     return (
@@ -1963,7 +2037,7 @@ export default function RoomPanel({
                   <Select
                     id="seat-table-name"
                     value={table}
-                    onChange={(e) => setTable(e.target.value)}
+                    onChange={(e) => (seatingWorkMode === 'fill' ? chooseTable(e.target.value) : setTable(e.target.value))}
                     disabled={
                       !editable ||
                       !activeNeedsTable
@@ -2012,8 +2086,8 @@ export default function RoomPanel({
             {(
               [
                 ['round', 'Banquet', 'Rounds + chairs'],
-                ['theatre', 'Theatre', 'Rows of chairs'],
-                ['schoolroom', 'Schoolroom', 'Tables + chairs'],
+                ['theatre', 'Theater', 'Rows of chairs'],
+                ['schoolroom', 'Classroom', 'Tables + chairs'],
               ] as const
             ).map(([id, label, blurb]) => (
               <button
@@ -2022,7 +2096,10 @@ export default function RoomPanel({
                 role="radio"
                 aria-checked={stampKind === id}
                 className={`seating-chip${stampKind === id ? ' is-active' : ''}`}
-                onClick={() => setStampKind(id)}
+                onClick={() => {
+                  setStampKind(id);
+                  if (id !== 'theatre') setTable(tableForStyle(id === 'round' ? 'banquet' : 'schoolroom', table, tableShapes.map((item) => item.name)));
+                }}
                 disabled={!editable}
               >
                 <strong>{label}</strong>
@@ -2167,13 +2244,11 @@ export default function RoomPanel({
                   perRow: stampPerRow,
                   angle: stampAngle || undefined,
                   seatSpacing:
-                    stampKind !== 'round' && seatSpacing.value != null && seatSpacing.value > 0
-                      ? seatSpacing.value
-                      : undefined,
+                    stampKind === 'round' ? undefined : stampKind === 'schoolroom' ? 240 : seatSpacing.value || undefined,
                   rowSpacing:
-                    stampKind !== 'round' && rowSpacing.value != null && rowSpacing.value > 0
-                      ? rowSpacing.value
-                      : undefined,
+                    stampKind === 'round'
+                      ? undefined
+                      : (spacingEdited && stampKind === style && rowSpacing.value) || seatingDefaults(stampKind).rowSpacing,
                   gridColumns: useGrid ? stampGridColumns : undefined,
                   gridRows: useGrid ? stampGridRows : undefined,
                   tableSpacingX: useGrid ? stampTableSpacing.value! : undefined,
@@ -2182,7 +2257,7 @@ export default function RoomPanel({
               }}
             >
               <IconPlus size={14} />
-              {seatingStampArmed ? 'Update bank' : 'Arm bank · click plan'}
+              {seatingStampArmed ? 'Update bank' : 'Place on the plan'}
             </button>
             {seatingStampArmed && onDoneSeatingStamp ? (
               <button type="button" className="btn-outline" onClick={onDoneSeatingStamp}>
@@ -2240,7 +2315,7 @@ export default function RoomPanel({
                 placeholder="As many as fit"
                 value={howMany}
                 disabled={!editable}
-                onChange={(e) => setHowMany(e.target.value.replace(/\D/g, '').slice(0, 5))}
+                onChange={(e) => setHowMany(e.target.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 5))}
               />
             </div>
             <div className="seating-style-label">Style</div>
@@ -2262,7 +2337,10 @@ export default function RoomPanel({
                   role="radio"
                   aria-checked={rvStyle === id}
                   className={`seating-chip is-compact${rvStyle === id ? ' is-active' : ''}`}
-                  onClick={() => setRvStyle(id)}
+                  onClick={() => {
+                    if (id === 'custom') setRvStyle('custom');
+                    else chooseStyle(id);
+                  }}
                   disabled={!editable}
                 >
                   <strong>{label}</strong>
@@ -2273,7 +2351,10 @@ export default function RoomPanel({
             {rvStyle === 'custom' && (
               <div className="field">
                 <label htmlFor="seat-style">Layout</label>
-                <Select id="seat-style" value={style} onChange={(e) => setStyle(e.target.value)} disabled={!editable}>
+                <Select id="seat-style" value={style} onChange={(e) => {
+                  chooseStyle(e.target.value);
+                  setRvStyle('custom');
+                }} disabled={!editable}>
                   {model.seatingStyles.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
@@ -2285,7 +2366,7 @@ export default function RoomPanel({
 
             <div className="field-row">
               <div className="field">
-                <label htmlFor="seats-per-table">Chairs per table</label>
+                <label htmlFor="seats-per-table">{style === 'reception' ? 'Guests per table' : 'Chairs per table'}</label>
                 <input
                   id="seats-per-table"
                   type="number"
@@ -2293,7 +2374,10 @@ export default function RoomPanel({
                   max={24}
                   value={seatsPerTableDraft}
                   disabled={!editable || !needsTable}
-                  onChange={(e) => setSeatsPerTableDraft(e.target.value)}
+                  onChange={(e) => {
+                    setSeatsPerTableDraft(e.target.value);
+                    setSpacingEdited(true);
+                  }}
                   onBlur={() => {
                     const n = Number(seatsPerTableDraft);
                     if (!Number.isFinite(n)) setSeatsPerTableDraft('0');
@@ -2321,8 +2405,8 @@ export default function RoomPanel({
                 >
                   <input
                     type="checkbox"
-                    checked={crescent}
-                    disabled={!editable || !needsTable}
+                    checked={uses.has('crescent') && crescent}
+                    disabled={!editable || !uses.has('crescent')}
                     onChange={(e) => setCrescent(e.target.checked)}
                   />
                   Crescent
@@ -2362,18 +2446,17 @@ export default function RoomPanel({
         {erdTab === 'spacing' && (
           <>
             <p className="hint seating-spacing-intro">
-              These clearances drive the live seat count. Wider aisles mean fewer seats — adjust here
-              before you place.
+              Wider aisles mean fewer seats. Grayed boxes do nothing in {styleInfo?.label ?? 'this'} seating.
             </p>
             <div className="field-row">
-              <LengthField id="seat-spacing" label="Chair center-to-center" hint="Distance from one chair's center to the next across a row." field={seatSpacing} units={units} disabled={!editable} />
+              <LengthField id="seat-spacing" label="Chair center-to-center" hint="Distance from one chair's center to the next across a row." field={edited(seatSpacing)} units={units} disabled={!editable || !uses.has('seatSpacing')} />
               <LengthField
                 id="row-spacing"
-                label={needsTable ? 'Table center-to-center' : 'Row center-to-center'}
-                hint={needsTable ? "Distance from one table's center to the next table row." : "Distance from one row's chair centers to the next row."}
-                field={rowSpacing}
+                label={needsTable && style !== 'schoolroom' ? 'Table center-to-center' : 'Row center-to-center'}
+                hint={needsTable ? "Distance from one table's center to the next." : "Distance from one row's chair centers to the next row."}
+                field={edited(rowSpacing)}
                 units={units}
-                disabled={!editable}
+                disabled={!editable || !uses.has('rowSpacing')}
               />
             </div>
             <div className="field-row">
@@ -2382,14 +2465,14 @@ export default function RoomPanel({
             </div>
             <div className="field-row">
               <LengthField id="side-clearance" label="Side aisle width" hint="Walkway down each side of the seating block." field={sideClearance} units={units} disabled={!editable} />
-              <LengthField id="wing-clearance" label="Gap between banks" hint="Clear floor between the center bank and each angled wing." field={wingClearance} units={units} disabled={!editable} />
+              <LengthField id="wing-clearance" label="Gap between banks" hint="Clear floor between the center bank and each angled wing." field={wingClearance} units={units} disabled={!editable || !uses.has('wing')} />
             </div>
             <div className="field-row">
               <LengthField id="front-wall" label="Wall to stage" hint="Clear floor between the front wall and the back of the stage." field={frontWallClearance} units={units} disabled={!editable} />
-              <LengthField id="aisle-clearance" label="Cross-aisle width" hint="Side-to-side aisle inserted after each row block." field={aisleClearance} units={units} disabled={!editable} />
+              <LengthField id="aisle-clearance" label="Cross-aisle width" hint="Side-to-side aisle inserted after each row block." field={aisleClearance} units={units} disabled={!editable || !uses.has('crossAisle') || !rowsPerBlock} />
             </div>
             <div className="field-row">
-              <LengthField id="centre-aisle" label="Center aisle width" hint="Front-to-back aisle through the middle of the seating. Zero means none." field={centreAisle} units={units} disabled={!editable} />
+              <LengthField id="centre-aisle" label="Center aisle width" hint="Front-to-back aisle through the middle of the seating. Zero means none." field={centreAisle} units={units} disabled={!editable || !uses.has('centreAisle')} />
               <div className="field">
                 <label htmlFor="rows-per-block">Rows between cross aisles</label>
                 <input
@@ -2398,7 +2481,8 @@ export default function RoomPanel({
                   min={0}
                   max={60}
                   value={rowsPerBlockDraft}
-                  disabled={!editable}
+                  placeholder="None"
+                  disabled={!editable || !uses.has('crossAisle')}
                   onChange={(e) => setRowsPerBlockDraft(e.target.value)}
                   onBlur={() => {
                     const n = Number(rowsPerBlockDraft);
@@ -2465,9 +2549,9 @@ export default function RoomPanel({
         {erdTab === 'design' && (
           <>
             <div className="room-slider-stack">
-              <p className="field-hint" style={{ margin: '0 0 8px' }} title="Formerly called bank splay.">
-                Wing angle turns the side banks toward the stage so wings face the screen.
-                Zero is a single straight block.
+              <p className="field-hint" style={{ margin: '0 0 8px' }}>
+                Wing angle turns the side banks toward the stage. Zero is one straight block. Grayed
+                settings do nothing in {styleInfo?.label ?? 'this'} seating.
               </p>
               <SnappySlider
                 label="Wing angle"
@@ -2478,7 +2562,7 @@ export default function RoomPanel({
                 step={1}
                 suffix="°"
                 compact
-                disabled={!editable}
+                disabled={!editable || !uses.has('wingAngle')}
                 value={splay}
                 onChange={(next) => setSplay(Math.max(0, Math.min(60, next)))}
               />
@@ -2490,7 +2574,7 @@ export default function RoomPanel({
                 max={40}
                 step={1}
                 compact
-                disabled={!editable}
+                disabled={!editable || !uses.has('tablesAcross')}
                 value={tablesAcross}
                 onChange={(next) => setTablesAcross(Math.max(0, next))}
               />
@@ -2502,7 +2586,7 @@ export default function RoomPanel({
                 max={40}
                 step={1}
                 compact
-                disabled={!editable}
+                disabled={!editable || !uses.has('sections')}
                 value={sectionCentre}
                 onChange={(next) => setSectionCentre(Math.max(0, next))}
               />
@@ -2514,16 +2598,16 @@ export default function RoomPanel({
                 max={40}
                 step={1}
                 compact
-                disabled={!editable}
+                disabled={!editable || !uses.has('sections')}
                 value={sectionWing}
                 onChange={(next) => setSectionWing(Math.max(0, next))}
               />
             </div>
             <label className="check">
-              <input type="checkbox" checked={stagger} disabled={!editable} onChange={(e) => setStagger(e.target.checked)} />
+              <input type="checkbox" checked={uses.has('stagger') && stagger} disabled={!editable || !uses.has('stagger')} onChange={(e) => setStagger(e.target.checked)} />
               Stagger alternate rows
             </label>
-            {(style === 'banquet' || style === 'cabaret' || style === 'crescent' || rvStyle === 'banquet') && (
+            {uses.has('endChairs') && (
               <>
                 <label className="check">
                   <input
@@ -2532,7 +2616,7 @@ export default function RoomPanel({
                     disabled={!editable}
                     onChange={(e) => setBanquetEndChairs(e.target.checked)}
                   />
-                  Banquet end chairs
+                  Chairs at the table ends
                 </label>
                 <label className="check">
                   <input
@@ -2541,11 +2625,11 @@ export default function RoomPanel({
                     disabled={!editable}
                     onChange={(e) => setBanquetRotate90(e.target.checked)}
                   />
-                  Banquet rotate 90°
+                  Turn tables 90°
                 </label>
               </>
             )}
-            {(style === 'schoolroom' || style === 'conference' || style === 'u-shape' || style === 'hollow-square') && (
+            {uses.has('chairsBothSides') && (
               <label className="check">
                 <input
                   type="checkbox"
@@ -2553,10 +2637,15 @@ export default function RoomPanel({
                   disabled={!editable}
                   onChange={(e) => setChairsBothSides(e.target.checked)}
                 />
-                Chairs both sides (block)
+                Chairs on both sides
               </label>
             )}
-            <p className="hint">Section center/wing counts enable sectioning when either is greater than zero.</p>
+            {uses.has('sections') && (
+              <p className="hint">
+                Section center and Section wing set how many {style === 'schoolroom' ? 'tables' : 'chairs'} across each bank holds.
+                Zero lets the room decide.
+              </p>
+            )}
           </>
         )}
 
@@ -2588,7 +2677,11 @@ export default function RoomPanel({
                 {model!.seatingBanks.map((bank) => (
                   <li key={bank.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 6 }}>
                     <strong style={{ flex: 1 }}>{bank.label}</strong>
-                    <span className="hint">{bank.ids.length}</span>
+                    <span className="hint" style={{ whiteSpace: 'nowrap' }}>
+                      {[bank.chairs && `${bank.chairs.toLocaleString()} chairs`, bank.tables && `${bank.tables.toLocaleString()} tables`]
+                        .filter(Boolean)
+                        .join(', ')}
+                    </span>
                     <button
                       type="button"
                       className="text-action"
@@ -2607,7 +2700,7 @@ export default function RoomPanel({
           {layoutVariants.length > 0 && (
             <>
               <p className="hint">
-                Switch to a saved seating layout. A version snapshot is taken before replacing chairs.
+                Switch to a saved seating layout. A version is saved first, so you can go back.
               </p>
               <div className="field">
                 <label htmlFor="layout-variant-select">Saved variant</label>
@@ -2676,23 +2769,21 @@ export default function RoomPanel({
             <button
               className="btn-primary seating-place-button"
               onClick={() =>
-                void run(
-                  seatingPlacementMode === 'add' ? 'Seating section added' : 'Seating placed',
-                  () => api.seatingApply(seatingRequest, chair, table || undefined),
-                  false,
-                ).then((ok) => {
+                void run('', () => api.seatingApply(seatingRequest, chair, table || undefined), false).then((ok) => {
                   if (ok) onSeatingApplied?.();
                 })
               }
-              disabled={!editable || !room || !chair || (needsTable && !table) || !preview?.seats}
+              disabled={!editable || !room || !chair || (needsTable && !table) || !!badLength || !(preview?.seats || preview?.tables)}
               title={
                 !room
                   ? 'Draw a room first'
                   : !chair
                     ? 'Choose a chair to place'
-                    : seatingPlacementMode === 'add'
-                      ? 'Add this as another seating section'
-                      : 'Place this layout, replacing managed seating'
+                    : badLength
+                      ? `${badLength} is not a length`
+                      : seatingPlacementMode === 'add'
+                        ? 'Add this as another seating section'
+                        : `Place this layout${replaces ? ` instead of ${replaces}` : ''}`
               }
             >
               <IconPlus size={14} />
@@ -2701,15 +2792,19 @@ export default function RoomPanel({
                 : model.seatingSpine || model.seatingStatus
                   ? 'Update placed seating'
                   : 'Place seating'}
-              {preview?.seats ? (
-                <span className="seating-place-button-count">{preview.seats.toLocaleString()}</span>
+              {!badLength && (preview?.seats || preview?.tables) ? (
+                <span className="seating-place-button-count">{(preview.seats || preview.tables).toLocaleString()}</span>
               ) : null}
             </button>
           </div>
           <p className="hint">
-            {model.seatingSpine
-              ? 'This plan remembers the seating layout. Update replaces the same chairs instead of stacking a second set.'
-              : 'Count leaves out seats blocked by walls, columns or reserved floor. Add section keeps existing banks.'}
+            {badLength
+              ? `Fix “${badLength}” on the Spacing tab: that is not a length.`
+              : seatingPlacementMode === 'add'
+                ? 'Adds a section in the open floor and keeps what is there.'
+                : replaces
+                  ? `Replaces the ${replaces} on ${(model.seatingSpine ? 'the plan from this panel' : 'the plan')}. Other tables and gear stay.`
+                  : 'Seats blocked by walls, columns or gear are left out of the count.'}
           </p>
         </div>
       </div>

@@ -6,6 +6,8 @@
 const STORAGE_PREFIX = 'groundplan.seating-session.v1:';
 
 export type SeatingSessionSnapshot = {
+  /** Seats asked for; empty fills the room. */
+  howMany?: string;
   style?: string;
   chair?: string;
   table?: string;

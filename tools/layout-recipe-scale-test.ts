@@ -31,36 +31,41 @@ const check = (name: string, ok: boolean, detail?: string) => checks.push([name,
 async function main(): Promise<void> {
   const raw = JSON.parse(readFileSync(BOARDROOM, 'utf8'));
   check('fixture is recipe', isLayoutRecipe(raw));
-  check('fits 20×16', layoutRecipeFitsRoom(raw, 20, 16));
-  check('does not fit 30×20', !layoutRecipeFitsRoom(raw, 30, 20));
+  check('fits 30×18', layoutRecipeFitsRoom(raw, 30, 18));
+  check('does not fit 20×16', !layoutRecipeFitsRoom(raw, 20, 16));
 
-  const scaled = scaleLayoutRecipeToRoom(raw, 40, 32);
+  const rows = JSON.parse(readFileSync(join(ROOT, 'tools/fixtures/general-session-300-layout-recipe.json'), 'utf8'));
+  rows.room = { widthFt: 20, depthFt: 16 };
+  const scaled = scaleLayoutRecipeToRoom(rows, 40, 32);
   check('scaled room 40×32', scaled.room?.widthFt === 40 && scaled.room?.depthFt === 32);
   check(
     'seating y doubled',
-    Math.abs((scaled.seating[0]?.yFt ?? 0) - (raw.seating[0].yFt * 2)) < 1e-9,
+    Math.abs((scaled.seating[0]?.yFt ?? 0) - (rows.seating[0].yFt * 2)) < 1e-9,
     String(scaled.seating[0]?.yFt),
   );
   check(
     'seat count unchanged',
-    scaled.seating[0]?.expectCount === raw.seating[0].expectCount,
+    scaled.seating[0]?.expectCount === rows.seating[0].expectCount,
   );
   check(
     'spacing scaled',
-    Math.abs((scaled.seating[0]?.seatSpacingFt ?? 0) - (raw.seating[0].seatSpacingFt * 2)) < 1e-9,
+    Math.abs((scaled.seating[0]?.seatSpacingFt ?? 0) - (rows.seating[0].seatSpacingFt * 2)) < 1e-9,
   );
 
   const inv = emptyInventory();
   mergeItems(inv, recipeCatalogueStub(raw));
-  check('validates', validateLayoutRecipe(scaled, inv).ok);
+  check('validates', validateLayoutRecipe(raw, inv).ok);
+  const wide = scaleLayoutRecipeToRoom(raw, 60, 36);
+  const chair = wide.seating[0]!.chairsAt![0]!;
+  check('chairs keep their distance to the table', wide.seating[0]!.tablesAt!.some((t) => Math.abs(t[1] - chair[1]) < 2.4), JSON.stringify(chair));
 
   const dir = mkdtempSync(join(tmpdir(), 'gp-scale-'));
   const out = join(dir, 'meeting.rv4');
   try {
     const blank = createBlankPlan({
-      room: { width: 30 * UNITS_PER_FOOT, depth: 20 * UNITS_PER_FOOT },
+      room: { width: 36 * UNITS_PER_FOOT, depth: 24 * UNITS_PER_FOOT },
     });
-    check('blank 30×20', Boolean(blank.ok && blank.file), blank.reason);
+    check('blank 36×24', Boolean(blank.ok && blank.file), blank.reason);
     writeFileSync(out, blank.file!);
     resetPlanModel();
     const session = new Session(out, readFileSync(out));
@@ -73,11 +78,11 @@ async function main(): Promise<void> {
       createRoomIfMissing: false,
     });
     check('apply fitted ok', applied.ok, applied.reason ?? applied.status);
-    check('fitted status', /fitted to room/i.test(applied.status ?? ''), applied.status);
-    check('chairs 18', applied.chairsPlaced === 18, String(applied.chairsPlaced));
+    check('fitted status', /fitted to the room/i.test(applied.status ?? ''), applied.status);
+    check('chairs 20', applied.chairsPlaced === 20, String(applied.chairsPlaced));
     const sched = buildSchedule(session.loaded.document);
     const chairs = sched.groups.filter((g) => /chair/i.test(g.name)).reduce((a, g) => a + g.count, 0);
-    check('schedule chairs 18', chairs === 18, String(chairs));
+    check('schedule chairs 20', chairs === 20, String(chairs));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -98,7 +103,7 @@ async function main(): Promise<void> {
       replaceExistingSeating: true,
     });
     check('forceRoom apply ok', applied.ok, applied.reason);
-    check('forceRoom not fitted', !/fitted to room/i.test(applied.status ?? ''), applied.status);
+    check('forceRoom not fitted', !/fitted to the room/i.test(applied.status ?? ''), applied.status);
   } finally {
     rmSync(dir2, { recursive: true, force: true });
   }

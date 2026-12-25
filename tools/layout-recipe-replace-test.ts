@@ -38,7 +38,7 @@ async function main(): Promise<void> {
   const out = join(dir, 'boardroom.rv4');
   try {
     const blank = createBlankPlan({
-      room: { width: 20 * UNITS_PER_FOOT, depth: 16 * UNITS_PER_FOOT },
+      room: { width: 30 * UNITS_PER_FOOT, depth: 18 * UNITS_PER_FOOT },
     });
     writeFileSync(out, blank.file!);
     resetPlanModel();
@@ -47,17 +47,17 @@ async function main(): Promise<void> {
     session.checkpoint();
 
     const first = applyFullLayoutRecipe(session, raw, { inventory: inv });
-    check('first apply', first.ok && first.chairsPlaced === 18, first.reason ?? String(first.chairsPlaced));
+    check('first apply', first.ok && first.chairsPlaced === 20, first.reason ?? String(first.chairsPlaced));
 
     const stacked = applyFullLayoutRecipe(session, raw, {
       inventory: inv,
       replaceExistingSeating: true,
       replaceExistingGear: true,
     });
-    check('replace apply', stacked.ok && stacked.chairsPlaced === 18, stacked.reason);
+    check('replace apply', stacked.ok && stacked.chairsPlaced === 20, stacked.reason);
     const sched = buildSchedule(session.loaded.document);
     const chairs = sched.groups.filter((g) => /chair/i.test(g.name)).reduce((a, g) => a + g.count, 0);
-    check('no stacked chairs', chairs === 18, String(chairs));
+    check('no stacked chairs', chairs === 20, String(chairs));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

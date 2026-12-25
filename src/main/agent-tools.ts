@@ -2966,7 +2966,11 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               ok: true,
               file,
               ...describeRoom(ctx),
-              ...(pick ? { suggestedLayout: { id: pick.kitId, name: pick.label, seats: pick.seats, add: 'layout_kits apply with this id' } } : {}),
+              ...(pick?.kitId
+                ? { suggestedLayout: { id: pick.kitId, name: pick.label, seats: pick.seats, seating: pick.kind, add: 'layout_kits apply with this id' } }
+                : pick?.fill
+                  ? { suggestedLayout: { name: pick.label, seats: pick.seats, seating: pick.kind, add: `fill_seating with style ${pick.fill.style} and ${pick.fill.seats} seats` } }
+                  : {}),
             },
           };
         }

@@ -33,7 +33,7 @@ import {
   type SightlineSummary,
   type SightlineVerdict,
 } from '../format/av.js';
-import type { CompanionDocument, CompanionSeating, PlanBackground } from '../format/companion.js';
+import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
 import { instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
@@ -113,6 +113,7 @@ import {
 } from '../format/room-follow.js';
 import {
   audienceLimits,
+  houseFocus,
   createSeatingPlan,
   type HouseMark,
   solveOptimum,
@@ -123,12 +124,12 @@ import {
   type SeatingStyle,
 } from '../format/seating-plan.js';
 import { estimateLayoutCapacity } from '../format/seating-capacity.js';
-import { renderSeating } from '../format/seating-render.js';
+import { renderSeating, type SeatingTemplates } from '../format/seating-render.js';
+import { isChairName } from '../format/table-ops.js';
 import {
   simpleStage,
   solveStage,
   stageBuildList,
-  stageReservedAreas,
   stageWarnings,
   stairDeckOutlines,
   multiLevelStage,
@@ -137,8 +138,8 @@ import {
 } from '../format/stage.js';
 import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
-import { UNITS_PER_FOOT, type Point, type RVDocument, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, indexDocument, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
+import { UNITS_PER_FOOT, walk, type Point, type RVDocument, type RVNode, UNITS_PER_INCH } from '../format/rv.js';
+import { addRoot, appendChild, deleteNode, indexDocument, nodeCentre, relabelNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
 import {
@@ -211,24 +212,6 @@ interface PlanModelState {
    * is exactly what the user needs to judge the area by.
    */
   derivedSource: 'walls' | 'region' | 'extent' | 'none';
-  /** Objects created by every currently managed seating section. */
-  seatingIds: number[];
-  /** Named seating banks (append creates a new bank; replace resets to one). */
-  seatingBanks: Array<{ id: string; label: string; ids: number[] }>;
-  /** Counts for managed seating on the drawing (preview counts are separate). */
-  placedSeatCounts: { chairs: number; tables: number } | null;
-  /** Clearances from the last seating preview/apply, for the status bar. */
-  lastClearances: {
-    front: number;
-    side: number;
-    wing: number;
-    rear: number;
-    centreAisle: number;
-    perimeter: number;
-    aisle: number;
-    frontWall: number;
-  } | null;
-  lastSeatCounts: { chairs: number; tables: number } | null;
   /** The stage as last built, for the report. */
   stage: StageBuild | null;
   /** Stage + stairs node ids from the last build (for rebuild / clear). */
@@ -243,11 +226,6 @@ const EMPTY: PlanModelState = {
   derived: true,
   derivedSource: 'none',
   rendered: null,
-  seatingIds: [],
-  seatingBanks: [],
-  placedSeatCounts: null,
-  lastClearances: null,
-  lastSeatCounts: null,
   stage: null,
   stageIds: [],
 };
@@ -378,9 +356,16 @@ function takePendingCeiling(room: RoomModel): RoomModel {
 /** Reads the companion beside a plan, or derives one from the drawing. */
 export async function openPlanModel(planPath: string, doc: RVDocument, units: UnitSystem): Promise<void> {
   const loaded = await loadCompanion(planPath, doc, units);
-  const spine = loaded.companion.seating;
-  const liveIds = spine ? liveSeatingNodeIds(doc, spine.nodeIds, [spine.chairName, spine.tableName]) : [];
-  const liveIdSet = new Set(liveIds);
+  const saved = loaded.companion;
+  for (const [floor, spine] of seatingSpines(saved)) {
+    // Another floor's chairs can have the same name: only this floor's count.
+    const onFloor = (item: PlacedItem) => (saved.overrides.find((o) => o.key === item.key)?.floor ?? '') === floor;
+    const live = new Set(liveSeatingNodeIds(doc, spine.nodeIds, [spine.chairName, spine.tableName], saved.floors?.length ? onFloor : undefined));
+    spine.nodeIds = [...live];
+    spine.banks = spine.banks.map((bank) => ({ ...bank, ids: bank.ids.filter((id) => live.has(id)) })).filter((bank) => bank.ids.length > 0);
+    // Stale ids name other things now; the layout is still all one section.
+    if (!spine.banks.length && live.size) spine.banks = [{ id: 'bank-1', label: STYLE_LABELS[spine.style], ids: [...live] }];
+  }
   state = {
     companion: loaded.companion,
     freshness: loaded.freshness,
@@ -391,25 +376,6 @@ export async function openPlanModel(planPath: string, doc: RVDocument, units: Un
     // what was last rendered. A derived one was read back off the drawing,
     // which amounts to the same thing.
     rendered: loaded.companion.rooms[0] ?? null,
-    seatingIds: liveIds,
-    seatingBanks: spine
-      ? spine.banks
-          .map((bank) => ({
-            id: bank.id,
-            label: bank.label,
-            ids: bank.ids.filter((id) => liveIdSet.has(id)),
-          }))
-          .filter((bank) => bank.ids.length > 0)
-      : [],
-    placedSeatCounts:
-      spine && (spine.chairs > 0 || spine.tables > 0)
-        ? { chairs: spine.chairs, tables: spine.tables }
-        : null,
-    lastClearances: spine?.clearances ?? null,
-    lastSeatCounts:
-      spine && (spine.chairs > 0 || spine.tables > 0)
-        ? { chairs: spine.chairs, tables: spine.tables }
-        : null,
     stage: loaded.companion.stage ?? null,
     stageIds: [],
   };
@@ -426,14 +392,19 @@ export async function openPlanModel(planPath: string, doc: RVDocument, units: Un
  * chair or table of the managed kind; when any does not, the ids are stale and
  * the managed seating is found again by name.
  */
-function liveSeatingNodeIds(doc: RVDocument, ids: number[], names: Array<string | undefined> = []): number[] {
+function liveSeatingNodeIds(
+  doc: RVDocument,
+  ids: number[],
+  names: Array<string | undefined> = [],
+  onFloor: (item: PlacedItem) => boolean = () => true,
+): number[] {
   if (!ids.length) return [];
   const wanted = new Set(names.filter((n): n is string => !!n?.trim()).map((n) => n.trim().toLowerCase()));
   if (!wanted.size) {
     const index = indexDocument(doc);
     return ids.filter((id) => index.byId.has(id));
   }
-  const byId = new Map(placedItems(doc).map((item) => [item.nodeId, item.name.trim().toLowerCase()]));
+  const byId = new Map(placedItems(doc).filter(onFloor).map((item) => [item.nodeId, item.name.trim().toLowerCase()]));
   if (ids.every((id) => wanted.has(byId.get(id) ?? ''))) return ids;
   return [...byId].filter(([, name]) => wanted.has(name)).map(([id]) => id);
 }
@@ -511,28 +482,47 @@ export function adoptCompanionSnapshot(companion: CompanionDocument): void {
   state.rendered = companion.rooms[0] ?? null;
   state.derivedSource = state.derived ? state.derivedSource : 'none';
   state.stage = companion.stage ?? null;
-  const spine = companion.seating;
-  if (spine) {
-    state.seatingIds = [...spine.nodeIds];
-    state.seatingBanks = spine.banks.map((bank) => ({
-      id: bank.id,
-      label: bank.label,
-      ids: [...bank.ids],
-    }));
-    state.placedSeatCounts = { chairs: spine.chairs, tables: spine.tables };
-    state.lastSeatCounts = { chairs: spine.chairs, tables: spine.tables };
-    state.lastClearances = spine.clearances ?? null;
-  }
 }
 
-/** Clears managed seating tracking and the companion spine (after Clear seating / kit replace). */
-export function clearManagedSeating(): void {
-  state.seatingIds = [];
-  state.seatingBanks = [];
-  state.placedSeatCounts = null;
-  state.lastClearances = null;
-  state.lastSeatCounts = null;
-  if (state.companion?.seating) delete state.companion.seating;
+/** Every floor's saved seating, by floor id; the first floor is ''. */
+function seatingSpines(companion: CompanionDocument | null): Array<[string, CompanionSeating]> {
+  if (!companion) return [];
+  return [
+    ...(companion.seating ? [['', companion.seating] as [string, CompanionSeating]] : []),
+    ...Object.entries(companion.floorSeating ?? {}),
+  ];
+}
+
+/** Which floor's seating the panel is working on: '' for the first floor and for a plan with one. */
+function seatingFloor(): string {
+  const active = activeFloorId();
+  return !active || active === mainFloor(planFloors())?.id ? '' : active;
+}
+
+/** The seating laid out on the floor being edited. */
+function currentSeating(): CompanionSeating | null {
+  const floor = seatingFloor();
+  return (floor ? state.companion?.floorSeating?.[floor] : state.companion?.seating) ?? null;
+}
+
+function setSeating(floor: string, spine: CompanionSeating | null): void {
+  const companion = state.companion;
+  if (!companion) return;
+  if (!floor) {
+    if (spine) companion.seating = spine;
+    else delete companion.seating;
+    return;
+  }
+  const rest = { ...(companion.floorSeating ?? {}) };
+  if (spine) rest[floor] = spine;
+  else delete rest[floor];
+  if (Object.keys(rest).length) companion.floorSeating = rest;
+  else delete companion.floorSeating;
+}
+
+/** Forgets the managed seating after Clear seating or a kit replaced it: on every floor, or on one. */
+export function clearManagedSeating(floor?: string): void {
+  for (const [id] of seatingSpines(state.companion)) if (floor === undefined || id === floor) setSeating(id, null);
 }
 
 function persistSeatingSpine(
@@ -540,6 +530,7 @@ function persistSeatingSpine(
   request: SeatingRequestView,
   chair: string,
   table: string | undefined,
+  placed: Pick<CompanionSeating, 'nodeIds' | 'banks' | 'chairs' | 'tables' | 'clearances'>,
 ): void {
   if (!state.companion) state.companion = createCompanion(doc, 'imperial');
   const spine: CompanionSeating = {
@@ -576,17 +567,10 @@ function persistSeatingSpine(
     tablesAcross: request.tablesAcross,
     sectionCentre: request.sectionCentre,
     sectionWing: request.sectionWing,
-    nodeIds: [...state.seatingIds],
-    banks: state.seatingBanks.map((bank) => ({
-      id: bank.id,
-      label: bank.label,
-      ids: [...bank.ids],
-    })),
-    chairs: state.placedSeatCounts?.chairs ?? 0,
-    tables: state.placedSeatCounts?.tables ?? 0,
-    ...(state.lastClearances ? { clearances: { ...state.lastClearances } } : {}),
+    ...(request.maxSeats && request.maxSeats > 0 ? { maxSeats: Math.round(request.maxSeats) } : {}),
+    ...placed,
   };
-  state.companion.seating = spine;
+  setSeating(seatingFloor(), spine);
 }
 
 /**
@@ -835,12 +819,20 @@ export interface PlanModelView {
   primitiveCount: number;
   /** Last seating clearances / counts for the status bar. */
   seatingStatus: {
-    clearances: NonNullable<PlanModelState['lastClearances']>;
+    clearances: NonNullable<CompanionSeating['clearances']>;
     chairs: number;
     tables: number;
   } | null;
   /** Managed seating banks for isolation / section work. */
-  seatingBanks: Array<{ id: string; label: string; ids: number[] }>;
+  seatingBanks: Array<{ id: string; label: string; ids: number[]; chairs: number; tables: number }>;
+  /** Chairs and tables on the floor being edited that Replace layout takes away. */
+  seatingToReplace: { chairs: number; tables: number };
+  /** All the seating on the floor being edited: what a template takes. */
+  floorSeating: { chairs: number; tables: number };
+  /** Where the audience looks on this floor: beyond the wall the stage is at. */
+  houseFocus: { x: number; y: number } | null;
+  /** The template on the plan, by what is left of it: what the next one takes away. */
+  kit: { name: string; stages: number; gear: number; notes: number; cables: number } | null;
   /**
    * Parametric seating spine from the companion — restores planner controls and
    * marks that Update placed seating will replace managed nodes.
@@ -873,6 +865,7 @@ export interface PlanModelView {
     tablesAcross?: number;
     sectionCentre?: number;
     sectionWing?: number;
+    maxSeats?: number;
     managedIds: number[];
   } | null;
   stage: {
@@ -891,8 +884,8 @@ export interface PlanModelView {
 }
 
 const STYLE_LABELS: Record<SeatingStyle, string> = {
-  theatre: 'Theatre',
-  'theatre-curved': 'Theatre, curved',
+  theatre: 'Theater',
+  'theatre-curved': 'Theater, curved',
   chevron: 'Chevron',
   schoolroom: 'Classroom',
   banquet: 'Banquet rounds',
@@ -1000,6 +993,7 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
 
   const stageSolution = state.stage ? solveStage(state.stage) : null;
 
+  const items = placedItems(doc);
   return {
     units,
     room: summarise(room, source, units),
@@ -1017,24 +1011,35 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
       label: STYLE_LABELS[id],
       needsTable: TABLE_STYLES.has(id),
     })),
-    itemCount: placedItems(doc).length,
+    itemCount: items.length,
     primitiveCount: session.scene.primitives.length,
-    seatingStatus:
-      state.lastClearances && state.lastSeatCounts
-        ? {
-            clearances: state.lastClearances,
-            chairs: state.lastSeatCounts.chairs,
-            tables: state.lastSeatCounts.tables,
-          }
-        : null,
-    seatingBanks: state.seatingBanks.map((bank) => ({
-      id: bank.id,
-      label: bank.label,
-      ids: [...bank.ids],
-    })),
+    seatingStatus: (() => {
+      const spine = currentSeating();
+      if (!spine?.clearances) return null;
+      const live = seatingCounts(items, spine.nodeIds);
+      return live.chairs || live.tables ? { clearances: spine.clearances, ...live } : null;
+    })(),
+    seatingBanks: (currentSeating()?.banks ?? [])
+      .map((bank) => ({ id: bank.id, label: bank.label, ids: [...bank.ids], ...seatingCounts(items, bank.ids) }))
+      .filter((bank) => bank.chairs || bank.tables),
+    seatingToReplace: seatingCounts(items, seatingToReplace(session, items)),
+    floorSeating: seatingCounts(items, floorSeating(session)),
+    houseFocus: (() => {
+      const area = seatingRoom(session);
+      const bounds = area && roomBounds(area);
+      return bounds ? houseFocus(houseMarks(session), bounds) : null;
+    })(),
+    kit: (() => {
+      const kit = kitOnPlan(session);
+      return kit && { name: kit.name, stages: kit.ids.stage.length, gear: kit.ids.gear.length, notes: kit.ids.note.length, cables: kit.cables.length };
+    })(),
     seatingSpine: (() => {
-      const spine = state.companion?.seating;
+      const spine = currentSeating();
       if (!spine) return null;
+      const placed = new Set(items.map((item) => item.nodeId));
+      const managedIds = spine.nodeIds.filter((id) => placed.has(id));
+      // Every chair of it deleted by hand: there is nothing left to update.
+      if (!managedIds.length) return null;
       return {
         style: spine.style,
         chairName: spine.chairName,
@@ -1063,7 +1068,8 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
         tablesAcross: spine.tablesAcross,
         sectionCentre: spine.sectionCentre,
         sectionWing: spine.sectionWing,
-        managedIds: [...state.seatingIds],
+        maxSeats: spine.maxSeats,
+        managedIds,
       };
     })(),
     stage:
@@ -1711,17 +1717,189 @@ function furnitureFootprint(session: Session, name: string | undefined, kind: 'c
   return { width: fallback, depth: fallback };
 }
 
+/** Placed items on the floor being edited (stairs and elevators count on every floor they reach). */
+function itemsHere(session: Session, items = placedItems(session.loaded.document)): PlacedItem[] {
+  const membership = floorMembership(session);
+  if (!membership?.active) return items;
+  const active = membership.active;
+  return items.filter((item) => membership.floors.get(item.nodeId)?.has(active) ?? true);
+}
+
+const seatKinds = new Map<string, 'chair' | 'table' | null>();
+/** Chair or table, by name. A plan repeats a few names thousands of times. */
+function seatKind(name: string): 'chair' | 'table' | null {
+  let kind = seatKinds.get(name);
+  if (kind === undefined) {
+    const category = classify(name).category;
+    kind = category === 'table-round' || category === 'table-rect' ? 'table' : category === 'chair' || isChairName(name) ? 'chair' : null;
+    seatKinds.set(name, kind);
+  }
+  return kind;
+}
+const isChair = (name: string) => seatKind(name) === 'chair';
+const isTable = (name: string) => seatKind(name) === 'table';
+
+function seatingCounts(items: PlacedItem[], ids: number[], chairName = currentSeating()?.chairName): { chairs: number; tables: number } {
+  const wanted = new Set(ids);
+  let chairs = 0;
+  let tables = 0;
+  for (const item of items) {
+    if (!wanted.has(item.nodeId)) continue;
+    if (isTable(item.name) && item.name !== chairName) tables++;
+    else chairs++;
+  }
+  return { chairs, tables };
+}
+
+/**
+ * What "Replace layout" takes away on the floor being edited.
+ *
+ * A layout this panel placed is replaced by exactly its own pieces, so a head
+ * table set by hand beside it stays. With no such layout, whatever seats the
+ * room now (a starting layout, a template, banks, a plan from Room Viewer) is
+ * the layout: every chair, and every table with chairs at it. Tables nobody
+ * sits at are gear, and so is a chair pulled up to a console.
+ */
+function seatingToReplace(session: Session, all = placedItems(session.loaded.document)): number[] {
+  const items = itemsHere(session, all);
+  const spine = currentSeating();
+  if (spine) {
+    const managed = new Set(spine.nodeIds);
+    const live = items.filter((item) => managed.has(item.nodeId)).map((item) => item.nodeId);
+    if (live.length) return live;
+  }
+  return seatsOnFloor(items);
+}
+
+/** Every chair among these, but those at a console, and every table with chairs at it. */
+function seatsOnFloor(items: PlacedItem[]): number[] {
+  const near = (a: PlacedItem, b: PlacedItem, gap: number) =>
+    Math.abs(a.x - b.x) < (a.width + b.width) / 2 + gap && Math.abs(a.y - b.y) < (a.depth + b.depth) / 2 + gap;
+  const desks = items.filter((item) => ['lighting-console', 'mixer'].includes(classify(item.name).category));
+  const chairs = items.filter((item) => isChair(item.name) && !desks.some((desk) => near(item, desk, 3 * UNITS_PER_FOOT)));
+  const grid = new Map<string, PlacedItem[]>();
+  const cell = 10 * UNITS_PER_FOOT;
+  for (const chair of chairs) {
+    const key = `${Math.floor(chair.x / cell)}:${Math.floor(chair.y / cell)}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(chair);
+    else grid.set(key, [chair]);
+  }
+  const tables = items.filter((item) => {
+    if (!isTable(item.name)) return false;
+    const c = Math.floor(item.x / cell);
+    const r = Math.floor(item.y / cell);
+    for (let i = c - 1; i <= c + 1; i++) {
+      for (let j = r - 1; j <= r + 1; j++) if (grid.get(`${i}:${j}`)?.some((chair) => near(item, chair, 1.5 * UNITS_PER_FOOT))) return true;
+    }
+    return false;
+  });
+  return [...tables, ...chairs].map((item) => item.nodeId);
+}
+
+// ---------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------
+
+/** All the seating on the floor being edited, wherever it came from. */
+export function floorSeating(session: Session): number[] {
+  const items = itemsHere(session);
+  const managed = new Set(currentSeating()?.nodeIds ?? []);
+  return [...new Set([...items.filter((item) => managed.has(item.nodeId)).map((item) => item.nodeId), ...seatsOnFloor(items)])];
+}
+
+/** Forgets the seating of the floor being edited: a template or Clear seating took it. */
+export function clearFloorSeating(): void {
+  clearManagedSeating(seatingFloor());
+}
+
+/** Deletes placed objects, indexing the plan once. */
+export function removePieces(session: Session, ids: number[]): number {
+  const doc = session.loaded.document;
+  let removed = 0;
+  for (const id of new Set(ids)) {
+    // Deleting takes children with it, so the index is stale only for them.
+    const live = session.index;
+    const node = live.byId.get(id);
+    if (!node || !deleteNode(doc, live, node).ok) continue;
+    removed++;
+  }
+  if (removed) session.refresh();
+  if (state.stage && !placedItems(doc).some((item) => BUILT_STAGE.test(item.name))) clearStage();
+  return removed;
+}
+
+/** The stage pieces on the floor being edited. */
+export function stagesHere(session: Session): PlacedItem[] {
+  return itemsHere(session).filter((item) => BUILT_STAGE.test(item.name) || classify(item.name).category === 'riser');
+}
+
+export type KitPiece = CompanionKit['pieces'][number];
+
+const pieceName = (node: RVNode) => (node.cls === 'RVShape' || node.cls === 'RVLabel' ? labelText(node) : node.cls);
+
+/** Every free-standing object with its name and middle, as a template records it. */
+function piecesOf(session: Session, ids?: Set<number>): Array<{ id: number; name: string; x: number; y: number }> {
+  const out: Array<{ id: number; name: string; x: number; y: number }> = [];
+  for (const node of walk(session.loaded.document)) {
+    if (ids && !ids.has(node.id)) continue;
+    const at = nodeCentre(node);
+    if (at) out.push({ id: node.id, name: pieceName(node), x: at.x, y: at.y });
+  }
+  return out;
+}
+
+/** Remembers what a template placed. */
+export function recordKit(session: Session, name: string, placed: Record<KitPiece['kind'], number[]>, cables: string[]): void {
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, 'imperial');
+  const pieces = (['stage', 'gear', 'note'] as const).flatMap((kind) =>
+    placed[kind].length ? piecesOf(session, new Set(placed[kind])).map(({ name: n, x, y }) => ({ kind, name: n, x: Math.round(x), y: Math.round(y) })) : [],
+  );
+  if (pieces.length || cables.length) state.companion.kit = { name, pieces, cables };
+  else delete state.companion.kit;
+}
+
+/** Adds the cables a template put on the patch list to its record. */
+export function recordKitCables(cables: string[], name = 'Template'): void {
+  if (!state.companion) return;
+  if (state.companion.kit) state.companion.kit.cables = cables;
+  else if (cables.length) state.companion.kit = { name, pieces: [], cables };
+}
+
+/** Object ids on the floor being edited; undefined on a plan with one floor. */
+export function floorItemIds(session: Session): Set<number> | undefined {
+  return floorMembership(session) ? new Set(itemsHere(session).map((item) => item.nodeId)) : undefined;
+}
+
+/** The last template's pieces that are still where it put them. */
+export function kitOnPlan(session: Session): { name: string; cables: string[]; ids: Record<KitPiece['kind'], number[]> } | null {
+  const kit = state.companion?.kit;
+  if (!kit) return null;
+  const byName = new Map<string, Array<{ id: number; x: number; y: number }>>();
+  for (const piece of piecesOf(session)) byName.set(piece.name, [...(byName.get(piece.name) ?? []), piece]);
+  const ids: Record<KitPiece['kind'], number[]> = { stage: [], gear: [], note: [] };
+  const taken = new Set<number>();
+  for (const piece of kit.pieces) {
+    const hit = byName.get(piece.name)?.find((p) => !taken.has(p.id) && Math.abs(p.x - piece.x) < UNITS_PER_INCH && Math.abs(p.y - piece.y) < UNITS_PER_INCH);
+    if (!hit) continue;
+    taken.add(hit.id);
+    ids[piece.kind].push(hit.id);
+  }
+  return { name: kit.name, cables: kit.cables, ids };
+}
+
 /** Ground-level objects already on the drawing are unavailable floor. */
 function placedObjectReservations(session: Session, append: boolean): SeatingPlan['reserved'] {
-  const replacing = append ? new Set<number>() : new Set(state.seatingIds);
-  return placedItems(session.loaded.document)
+  const replacing = append ? new Set<number>() : new Set(seatingToReplace(session));
+  return itemsHere(session)
     .filter((item) => !replacing.has(item.nodeId))
     .filter((item) => item.width > 0 && item.depth > 0)
     // Overhead truss and flown fixtures do not consume seating floor.
     .filter((item) => item.spec.obstacle || item.elevation < 7 * UNITS_PER_FOOT)
     .map((item) => {
-      // Nobody sits against a projector on the floor.
-      const margin = item.spec.clearance ?? (classify(item.name).category === 'projector' ? 2 * UNITS_PER_FOOT : 0);
+      const kind = classify(item.name).category;
+      // Nobody sits against a projector on the floor, or at the foot of a stair.
+      const margin = item.spec.clearance ?? (kind === 'projector' ? 2 * UNITS_PER_FOOT : kind === 'stairs' ? 3 * UNITS_PER_FOOT : 0);
       return {
         x: item.x - item.width / 2 - margin,
         y: item.y - item.depth / 2 - margin,
@@ -1732,22 +1910,35 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
     });
 }
 
-/** What on the plan marks the stage end and front of house, so chairs stay between them. */
+/** The name this app gives a stage it built. */
+const BUILT_STAGE = /^(?:tiered\s+)?stage\s+\d/i;
+
+/** What on this floor marks the stage end and front of house, so chairs stay between them. */
 function houseMarks(session: Session): HouseMark[] {
   const marks: HouseMark[] = [];
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of itemsHere(session)) {
     const kind = classify(item.name).category;
     const at = { x: item.x, y: item.y, width: item.width, depth: item.depth };
-    if (kind === 'riser' || kind === 'screen' || /\bLED wall\b/i.test(item.name) || (kind === 'flat-panel' && /\b(dsm|downstage|confidence)\b/i.test(item.name))) {
+    if (
+      kind === 'riser' ||
+      kind === 'screen' ||
+      BUILT_STAGE.test(item.name) ||
+      /\bLED wall\b/i.test(item.name) ||
+      (kind === 'flat-panel' && /\b(dsm|downstage|confidence)\b/i.test(item.name))
+    ) {
       marks.push({ kind: 'show', ...at });
     } else if (kind === 'lighting-console' || kind === 'mixer') {
       marks.push({ kind: 'foh', ...at });
     }
   }
-  for (const level of state.stage?.levels ?? []) {
-    marks.push({ kind: 'show', x: level.x + level.width / 2, y: level.y + level.depth / 2, width: level.width, depth: level.depth });
-  }
   return marks;
+}
+
+/** The room as seating uses it: the part a mezzanine or raised area covers, when this floor is one. */
+function seatingRoom(session: Session): RoomModel | null {
+  const room = currentRoom(session.loaded.document);
+  const area = planFloors().find((floor) => floor.id === activeFloorId())?.area;
+  return room && area ? rectangularRoom(area.width, area.height, room.name, { x: area.x, y: area.y }) : room;
 }
 
 function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
@@ -1763,11 +1954,15 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
     request.tableWidth && request.tableWidth > 0 ? request.tableWidth : tableFootprint.width;
   plan.tableDepth =
     request.tableDepth && request.tableDepth > 0 ? request.tableDepth : tableFootprint.depth;
-  plan.blockTables = Boolean(request.tableName?.trim());
+  // A table as deep as it is wide is a round unless it says it is square.
+  const lopsided = Math.abs(plan.tableWidth - plan.tableDepth) > Math.max(plan.tableWidth, plan.tableDepth) * 0.1;
+  plan.tableShape = lopsided || /\bsquare\b/i.test(request.tableName ?? '') ? 'long' : 'round';
   if (request.seatSpacing && request.seatSpacing > 0) plan.seatSpacing = request.seatSpacing;
   if (request.rowSpacing && request.rowSpacing > 0) plan.rowSpacing = request.rowSpacing;
   if (request.front != null) plan.clearances.front = Math.max(0, request.front);
-  if (request.perimeter != null) plan.clearances.perimeter = Math.max(0, request.perimeter);
+  // The other clearances are what the person sees and sets. A hidden minimum
+  // under them would leave more floor than the panel says.
+  plan.clearances.perimeter = request.perimeter != null ? Math.max(0, request.perimeter) : 0;
   if (request.aisle != null) plan.clearances.aisle = Math.max(0, request.aisle);
   if (request.rowsPerBlock != null) plan.clearances.rowsPerBlock = Math.max(0, Math.floor(request.rowsPerBlock));
   if (request.centreAisle != null) plan.clearances.centreAisle = Math.max(0, request.centreAisle);
@@ -1777,7 +1972,7 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (request.frontWall != null) plan.clearances.frontWall = Math.max(0, request.frontWall);
   if (request.stagger != null) plan.stagger = request.stagger;
   if (request.tableDiameter && request.tableDiameter > 0) plan.tableDiameter = request.tableDiameter;
-  else if (request.tableName && /\bround\b/i.test(request.tableName)) {
+  else if (request.tableName?.trim()) {
     plan.tableDiameter = Math.max(plan.tableWidth ?? 0, plan.tableDepth ?? 0);
   }
   if (request.seatsPerTable && request.seatsPerTable > 0) plan.seatsPerTable = request.seatsPerTable;
@@ -1787,35 +1982,45 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (!plan.banquet) plan.banquet = { stagger: 'none', endChairs: 0, rotate90: false };
   if (request.banquetEndChairs != null) plan.banquet.endChairs = request.banquetEndChairs ? 2 : 0;
   if (request.banquetRotate90 != null) plan.banquet.rotate90 = request.banquetRotate90;
-  if (request.stagger) plan.banquet.stagger = 'half';
   if (!plan.block) plan.block = { chairsBothSides: false, tablesAcross: 0 };
   if (request.chairsBothSides != null) plan.block.chairsBothSides = request.chairsBothSides;
   if (request.tablesAcross != null && request.tablesAcross > 0) {
     plan.block.tablesAcross = Math.floor(request.tablesAcross);
   }
-  if (request.sectionCentre != null || request.sectionWing != null) {
+  if ((request.sectionCentre ?? 0) > 0 || (request.sectionWing ?? 0) > 0) {
     plan.sectioning = {
       enabled: true,
-      centre: request.sectionCentre != null && request.sectionCentre > 0 ? Math.floor(request.sectionCentre) : 8,
-      wing: request.sectionWing != null && request.sectionWing > 0 ? Math.floor(request.sectionWing) : 4,
+      // Left at zero, a bank takes whatever floor the others leave.
+      centre: Math.max(0, Math.floor(request.sectionCentre ?? 0)),
+      wing: Math.max(0, Math.floor(request.sectionWing ?? 0)),
     };
   }
 
   if (request.splay && Math.abs(request.splay) > 0.5) {
     plan.sections = [
-      { splay: -Math.abs(request.splay), gap: 2 * UNITS_PER_FOOT },
+      { splay: -Math.abs(request.splay), gap: plan.clearances.wing },
       { splay: 0, gap: 0 },
-      { splay: Math.abs(request.splay), gap: 2 * UNITS_PER_FOOT },
+      { splay: Math.abs(request.splay), gap: plan.clearances.wing },
     ];
   }
 
   // A stage and every other ground-level object already on the drawing take
   // their real footprints out of the available seating floor.
   plan.reserved = placedObjectReservations(session, request.append === true);
-  if (state.stage) plan.reserved.push(...stageReservedAreas(state.stage));
-  const room = currentRoom(session.loaded.document);
+  const room = seatingRoom(session);
   const bounds = room && roomBounds(room);
-  if (bounds) plan.reserved.push(...audienceLimits(houseMarks(session), bounds, plan.focus));
+  if (bounds) {
+    const gap = plan.clearances.front;
+    const limits = audienceLimits(houseMarks(session), bounds, plan.focus, gap);
+    plan.reserved.push(...limits);
+    // Rows start the asked distance from the stage itself, not from the first
+    // row that happens to clear it.
+    const show = limits.find((area) => area.label === 'Stage area');
+    if (show) {
+      const acrossX = show.height === bounds.maxY - bounds.minY && show.width !== bounds.maxX - bounds.minX;
+      plan.showLine = (acrossX ? show.width : show.height) - gap;
+    }
+  }
   return plan;
 }
 
@@ -1845,7 +2050,7 @@ export interface SeatingPreview {
 
 /** Solves without drawing, so the panel can show the count as sliders move. */
 export function previewSeating(session: Session, request: SeatingRequestView): SeatingPreview {
-  const room = currentRoom(session.loaded.document);
+  const room = seatingRoom(session);
   const emptyClearances = {
     front: 0,
     side: 0,
@@ -1901,15 +2106,17 @@ export function previewSeating(session: Session, request: SeatingRequestView): S
   };
 }
 
-/** Draws a seating layout, replacing managed seating or adding another bank. */
+/** Draws a seating layout, replacing the layout on this floor or adding another bank. */
 export function applySeating(
   session: Session,
   request: SeatingRequestView,
   chair: string,
   table?: string,
+  /** Library drawings to copy, parked off the plan, when it has none of its own. */
+  templates?: SeatingTemplates,
 ): ModelEdit {
   const doc = session.loaded.document;
-  const room = currentRoom(doc);
+  const room = seatingRoom(session);
   if (!room) return { ok: false, reason: 'draw or trace a room outline first' };
   if (!chair.trim()) return { ok: false, reason: 'choose a chair to place' };
 
@@ -1923,6 +2130,10 @@ export function applySeating(
   }
 
   const append = request.append === true;
+  const replacing = append ? [] : seatingToReplace(session);
+  const before = placedItems(doc);
+  const old = seatingCounts(before, replacing);
+  const numbers = replacing.length ? tableLabels(doc, before, new Set(replacing)) : [];
   const drawn = renderSeating(
     doc,
     indexDocument(doc),
@@ -1933,41 +2144,75 @@ export function applySeating(
       chairWidth: plan.chairWidth,
       chairDepth: plan.chairDepth,
     },
-    append ? [] : state.seatingIds,
+    replacing,
+    templates,
   );
   if (!drawn.ok) return { ok: false, reason: drawn.reason, created: drawn.created };
 
-  state.seatingIds = append ? [...state.seatingIds, ...drawn.created] : drawn.created;
-  const bankLabel = STYLE_LABELS[request.style] ?? request.style ?? 'Seating';
+  for (const id of numbers) {
+    const live = indexDocument(doc);
+    const node = live.byId.get(id);
+    if (node) deleteNode(doc, live, node);
+  }
+  // A layout's own "300 Chairs" note follows the count it was written for.
+  if (old.chairs > 0 && old.chairs !== drawn.chairs) {
+    for (const node of [...walk(doc)]) {
+      if (node.cls !== 'RVLabel') continue;
+      const text = labelText(node);
+      const said = /^\s*([\d,]+)(\s+(?:chairs|seats)\s*)$/i.exec(text);
+      if (said && Number(said[1]!.replace(/,/g, '')) === old.chairs) relabelNode(doc, node, `${drawn.chairs.toLocaleString('en-US')}${said[2]}`);
+    }
+  }
+
+  const spine = append ? currentSeating() : null;
+  const banks = spine?.banks ?? [];
+  const label = STYLE_LABELS[request.style] ?? request.style ?? 'Seating';
   const bank = {
     id: `bank-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    label: append
-      ? `${bankLabel} ${state.seatingBanks.length + 1}`
-      : bankLabel,
-    ids: [...(drawn.created ?? [])],
+    label: append ? `${label} ${banks.length + 1}` : label,
+    ids: [...drawn.created],
   };
-  state.seatingBanks = append ? [...state.seatingBanks, bank] : [bank];
-  const previousPlaced = append ? state.placedSeatCounts : null;
-  state.placedSeatCounts = {
-    chairs: (previousPlaced?.chairs ?? 0) + solution.seats.length,
-    tables: (previousPlaced?.tables ?? 0) + solution.tables.length,
-  };
-  state.lastClearances = {
-    front: plan.clearances.front,
-    side: plan.clearances.side,
-    wing: plan.clearances.wing,
-    rear: plan.clearances.rear,
-    centreAisle: plan.clearances.centreAisle,
-    perimeter: plan.clearances.perimeter,
-    aisle: plan.clearances.aisle,
-    frontWall: plan.clearances.frontWall,
-  };
-  state.lastSeatCounts = { ...state.placedSeatCounts };
-  persistSeatingSpine(doc, request, chair, table);
-  const notes = [...solution.notes];
-  if (drawn.removed) notes.unshift(`Replaced the previous layout (${drawn.removed} items).`);
-  else if (append) notes.unshift(`Added a seating section (${drawn.chairs} chairs${drawn.tables ? `, ${drawn.tables} tables` : ''}).`);
-  return { ok: true, created: drawn.created, note: notes.join(' ') || undefined };
+  persistSeatingSpine(doc, request, chair, table, {
+    nodeIds: [...(spine?.nodeIds ?? []), ...drawn.created],
+    banks: [...banks, bank],
+    chairs: (spine?.chairs ?? 0) + drawn.chairs,
+    tables: (spine?.tables ?? 0) + drawn.tables,
+    clearances: {
+      front: plan.clearances.front,
+      side: plan.clearances.side,
+      wing: plan.clearances.wing,
+      rear: plan.clearances.rear,
+      centreAisle: plan.clearances.centreAisle,
+      perimeter: plan.clearances.perimeter,
+      aisle: plan.clearances.aisle,
+      frontWall: plan.clearances.frontWall,
+    },
+  });
+  const said = (n: { chairs: number; tables: number }) =>
+    [n.tables && `${n.tables.toLocaleString('en-US')} table${n.tables === 1 ? '' : 's'}`, n.chairs && `${n.chairs.toLocaleString('en-US')} chair${n.chairs === 1 ? '' : 's'}`]
+      .filter(Boolean)
+      .join(' and ');
+  const notes = [append ? `Added a section: ${said(drawn)}.` : drawn.removed ? `${said(drawn)} placed. Replaced ${said(old)}.` : `${said(drawn)} placed.`];
+  if (numbers.length) notes.push(`${numbers.length} table number${numbers.length === 1 ? '' : 's'} went with the old tables.`);
+  notes.push(...solution.notes.filter((note) => /asked for|guests need/.test(note)));
+  return { ok: true, created: drawn.created, note: notes.join(' ') };
+}
+
+function labelText(node: RVNode): string {
+  return node.labels.find((l) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(l)) ?? '';
+}
+
+/** Labels standing on tables that are about to go: their numbers. */
+function tableLabels(doc: RVDocument, items: PlacedItem[], going: Set<number>): number[] {
+  const tables = items.filter((item) => going.has(item.nodeId) && isTable(item.name));
+  if (!tables.length) return [];
+  const out: number[] = [];
+  for (const node of walk(doc)) {
+    if (node.cls !== 'RVLabel' || !/\d/.test(labelText(node))) continue;
+    const at = nodeCentre(node);
+    if (at && tables.some((t) => Math.abs(t.x - at.x) < t.width / 4 && Math.abs(t.y - at.y) < t.depth / 4)) out.push(node.id);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -3687,6 +3932,14 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
       for (const o of companion.overrides) delete o.floor;
     } else companion.floors = floors;
     if (state.activeFloor === floor.id) state.activeFloor = null;
+    // The seating of the floor that is gone is loose furniture now. The floor
+    // that takes its place as the first keeps its own.
+    if (at === 0) {
+      delete companion.seating;
+      const heir = companion.floorSeating?.[fallback];
+      if (heir) companion.seating = heir;
+      setSeating(fallback, null);
+    } else setSeating(floor.id, null);
     return { ok: true, note: `Removed ${floor.name}${moved ? `; ${moved} item${moved === 1 ? '' : 's'} moved to ${mainFloor(floors)?.name ?? 'the floor below'}` : ''}` };
   }
   const next: Floor = { ...floor };

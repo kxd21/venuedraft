@@ -1,3 +1,4 @@
+import { startingSeating } from './seating-options.js';
 import { UpdateProgressCard } from './UpdateProgressCard.js';
 import { ControlSurfaceOffer } from './ControlSurfaceOffer.js';
 import { pickControlContext } from '../../shell/control-surface.js';
@@ -7335,15 +7336,29 @@ export function App() {
       const includeSeating = options?.includeSeating !== false;
       const includeGear = options?.includeGear !== false;
       const includeStage = options?.includeStage !== false;
-      const chairs = options?.assumeOpen && options?.quiet ? 0 : furnitureCounts.chairs;
+      const fresh = options?.assumeOpen && options?.quiet;
+      const model = includeSeating && !fresh ? await api.planModel().catch(() => null) : null;
+      const { chairs, tables } = model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
       let replaceExistingSeating = false;
-      let replaceExistingGear = false;
-      if (chairs > 0 && includeSeating && !options?.quiet) {
+      if (chairs + tables > 0 && includeSeating && !options?.quiet) {
+        const old = model?.kit;
+        const n = (count: number, one: string, many = `${one}s`) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+        const goes = old
+          ? [
+              ...(includeStage ? n(old.stages ? 1 : 0, 'stage') : []),
+              ...(includeGear ? n(old.gear, 'piece of gear', 'pieces of gear') : []),
+              ...n(old.notes, 'label'),
+              ...(includeGear ? n(old.cables, 'cable') : []),
+            ]
+          : [];
         const ok = await api.confirm({
           title: 'Replace the layout?',
-          message: `This plan already has ${chairs.toLocaleString()} chairs.`,
+          message: chairs
+            ? `This plan already has ${chairs.toLocaleString()} chair${chairs === 1 ? '' : 's'}. They are cleared, with the tables they sit at.`
+            : `This plan already has a layout of ${tables.toLocaleString()} table${tables === 1 ? '' : 's'}. They are cleared.`,
           detail:
-            'Seating on the plan is cleared and replaced with this layout, fitted to the room.',
+            (goes.length ? `What the “${old!.name}” template added goes too: ${goes.join(', ')}. ` : '') +
+            'Your own stage, LED walls and other gear stay. You can undo this.',
           confirmLabel: 'Replace seating',
           danger: true,
         });
@@ -7352,20 +7367,13 @@ export function App() {
           return false;
         }
         replaceExistingSeating = true;
-      } else if (chairs > 0 && includeSeating) {
+      } else if (chairs + tables > 0 && includeSeating) {
         replaceExistingSeating = true;
-      }
-      if (includeGear && !options?.quiet && furnitureCounts.chairs >= 0) {
-        // Full kit apply also refreshes gear when replacing seating.
-        replaceExistingGear = includeSeating && replaceExistingSeating;
-      } else if (includeGear && options?.quiet) {
-        replaceExistingGear = replaceExistingSeating;
       }
       setKitsBusy(true);
       try {
         const reply = await api.applyLayoutRecipe(kitId, {
           replaceExistingSeating,
-          replaceExistingGear,
           fitToExistingRoom: true,
           includeStage,
           includeSeating,
@@ -10378,6 +10386,25 @@ export function App() {
               // the plan on screen, and the brief's has no seats in it.
               const kitId = options.applyKitId;
               void briefSaved.finally(() => applyShowKit(kitId, { quiet: true, assumeOpen: true }));
+            } else if (options.fillSeats) {
+              showStatus('Room ready. Adding the seats…', 4200);
+              const { style, seats } = options.fillSeats;
+              void briefSaved.finally(async () => {
+                const [model, library] = await Promise.all([api.planModel(), api.inventoryList('', null, null)]);
+                const start = model?.houseFocus && startingSeating(style, seats, model.houseFocus, library.items);
+                if (!start) {
+                  notify('Add a chair and a table to the gear library, then use Seating.');
+                  return;
+                }
+                const reply = await api.seatingApply(start.request as never, start.chair, start.table);
+                if (!reply.ok || !reply.doc) {
+                  notify(reply.reason ?? 'Could not add the seats');
+                  return;
+                }
+                setDoc(reply.doc as Doc);
+                setSetupCompleted((current) => ({ ...current, seating: true }));
+                showStatus(reply.note ?? 'Seats added', 5000);
+              });
             } else {
               // No kit: the room is empty and Setup is a real next step.
               openCreateDialog();
@@ -10604,7 +10631,6 @@ export function App() {
                     notify(persisted.failed);
                   }
                 }}
-                onSeatingStatus={setSeatingClearances}
                 onSeatingApplied={() =>
                   setSetupCompleted((current) => ({ ...current, seating: true }))
                 }
@@ -17199,7 +17225,7 @@ export function App() {
         )}
         {view === 'plan' && seatingClearances && (
           <>
-            <span className="num" title="Clearances from the last seating preview or place">
+            <span className="num" title="The clearances the seating on the plan was laid out with">
               Aisles: center {formatLength(seatingClearances.centreAisle, unitSystem)}, sides{' '}
               {formatLength(seatingClearances.side, unitSystem)}, wings{' '}
               {formatLength(seatingClearances.wing, unitSystem)}, front{' '}
