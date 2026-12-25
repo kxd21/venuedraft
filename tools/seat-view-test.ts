@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
 import { findSavedView, nextViewName, parseSavedViews } from '../src/format/saved-views.js';
-import { roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
+import { insideRoom, roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
 import { M, planX, planY, worldZ } from '../src/renderer/src/gear3d/frame.js';
 
 type P = [number, number];
