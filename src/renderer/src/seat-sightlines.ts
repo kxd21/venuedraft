@@ -112,8 +112,8 @@ export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): Screen
 }
 
 /** With no screens: a standing presenter's head over the middle of the stage. */
-function stageTarget(room: Room3D, fp: Map<number, THREE.Box3>): ScreenInfo | null {
-  const risers = room.items.filter((it) => it.kind === 'riser' && fp.has(it.id));
+function stageTarget(room: Room3D, fp: Map<number, THREE.Box3>, sees: (top: THREE.Vector3) => boolean): ScreenInfo | null {
+  const risers = room.items.filter((it) => it.kind === 'riser' && fp.has(it.id) && sees(new THREE.Vector3(it.x * M, fp.get(it.id)!.max.y + 0.1, worldZ(it.y))));
   if (!risers.length) return null;
   let ax = 0;
   let az = 0;
@@ -140,17 +140,11 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
   const byId = new Map(room.items.map((it) => [it.id, it]));
   const shift = (id: number | undefined) => (id == null ? undefined : moved?.get(id));
 
-  let targets = screenTargets(room, fp).map((t) => {
+  const screens = screenTargets(room, fp).map((t) => {
     const m = shift(t.id);
     return m ? { ...t, c: t.c.clone().add(new THREE.Vector3(m.dx, m.dy ?? 0, m.dz)) } : t;
   });
-  let target = 'Screen';
-  if (!targets.length) {
-    const stage = stageTarget(room, fp);
-    if (stage) targets = [stage];
-    target = 'Stage';
-  }
-  if (!targets.length) return out;
+  if (!screens.length && !room.items.some((it) => it.kind === 'riser' && fp.has(it.id))) return out;
 
   // What can be in the way: gear, by its box first (cheap), then its mesh.
   const boxes: Array<{ id: number; box: THREE.Box3; off?: THREE.Vector3 }> = [];
@@ -267,6 +261,11 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
     const eye = seatEye(it, box.min.y + (m?.dy ?? 0));
     if (m) eye.add(new THREE.Vector3(m.dx, 0, m.dz));
     const sights: Sight[] = [];
+    // Screens on another floor are no use to this seat when its own has a stage.
+    const inSight = screens.some((t) => !throughFloor(eye, t.c));
+    const stage = inSight ? null : stageTarget(room, fp, (top) => !throughFloor(eye, top)) ?? (screens.length ? null : stageTarget(room, fp, () => true));
+    const targets = stage ? [stage] : screens;
+    const target = stage ? 'Stage' : 'Screen';
     const nearest = targets
       .map((t) => ({ t, d: t.c.distanceTo(eye), hidden: throughFloor(eye, t.c) }))
       .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.d - b.d)

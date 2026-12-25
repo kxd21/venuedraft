@@ -144,6 +144,13 @@ assert.equal(nextViewName(views), 'View 3');
   const upstairs = { ...input, footprints: new Map([...fp, [2, box(0, 30, 1.5, 1.5, 20, 23)]]) };
   const slab = { y: 20 * FTM, rect: { minX: -50 * FTM, maxX: 50 * FTM, minZ: -100 * FTM, maxZ: 10 * FTM } };
   assert.equal(rateSeats({ ...upstairs, floors: [slab] }).get(2)!.reasons[0], 'The floor blocks the screen');
+  // With a stage on its own floor, the seat is rated on that instead.
+  const ownStage = {
+    ...upstairs,
+    room: { ...room, items: [...room.items, item(5, 'riser', 0, 5, 16, 8)] },
+    footprints: new Map([...upstairs.footprints, [5, box(0, 5, 16, 8, 20, 22)]]),
+  };
+  assert.equal(rateSeats({ ...ownStage, floors: [slab] }).get(2)!.grade, 0, 'sees the stage upstairs');
   // A balcony ends short of the stage, so its seats look over the edge.
   const balcony = { ...slab, rect: { ...slab.rect, maxZ: -29 * FTM } };
   assert.equal(rateSeats({ ...upstairs, floors: [balcony] }).get(2)!.grade < 2, true);

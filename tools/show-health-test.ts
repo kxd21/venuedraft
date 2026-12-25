@@ -106,6 +106,18 @@ function scene(build: (rect: (owner: string, cx: number, cy: number, w: number, 
   assert.equal(health.score, 100);
   assert.deepEqual(health.issues, []);
 
+  // The same chair turned away from the table is a fault, but not when that table is a floor below.
+  const turned = scene((rect) => {
+    rect('Round 72"', 0, 0, 720, 720);
+    rect('Standard 18"x18"', 0, 500, 180, 180);
+  });
+  const r = readRoom(turned);
+  const chair = r.items.find((it) => it.kind === 'chair')!;
+  const table = r.items.find((it) => it !== chair)!;
+  chair.facing = Math.atan2(chair.y - table.y, chair.x - table.x);
+  assert.equal(showHealth(r).issues.length, 1);
+  assert.equal(showHealth(r, [], [], new Map([[chair.id, 14 * FT]])).issues.length, 0, 'a table on another floor is not its table');
+
   const lone = scene((rect) => {
     rect("Pipe and Drape - 10'", 0, 0, 1200, 30);
   });

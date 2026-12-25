@@ -25,7 +25,7 @@ export function findShowFixes(scene: Scene, levels?: ReadonlyMap<number, number>
   const removed = findDuplicateItems(scene, levels);
   const gone = new Set(removed.map((f) => f.id));
   const turnedRound = findBackwardDrawings(scene).filter((b) => !gone.has(b.id));
-  const stepsTurned = showHealth(readRoom(scene))
+  const stepsTurned = showHealth(readRoom(scene), [], [], levels)
     .issues.filter((issue) => issue.turnAround && !gone.has(issue.ids[0]!))
     .map((issue) => ({ id: issue.ids[0]!, name: issue.name }));
   return { removed, turnedRound, stepsTurned };
@@ -62,7 +62,7 @@ export function applyShowFixes(doc: RVDocument, scene: Scene, only?: readonly nu
   }
   const turned = pick(found.stepsTurned).filter((fix) => turnSteps(doc, fix.id));
   if (turned.length) {
-    const left = new Set(showHealth(readRoom(buildScene(doc))).issues.filter((i) => i.check === 'steps').flatMap((i) => i.ids));
+    const left = new Set(showHealth(readRoom(buildScene(doc)), [], [], levels).issues.filter((i) => i.check === 'steps').flatMap((i) => i.ids));
     for (const fix of turned) {
       if (left.has(fix.id)) turnSteps(doc, fix.id);
       else done.stepsTurned.push(fix);
@@ -89,5 +89,5 @@ export function describeFixes(fixes: ShowFixes): string[] {
 
 /** How many things Check would still list for this drawing. */
 export function leftToCheck(scene: Scene, levels?: ReadonlyMap<number, number>): number {
-  return showHealth(readRoom(scene), findDuplicateItems(scene, levels), findBackwardDrawings(scene)).issues.length;
+  return showHealth(readRoom(scene), findDuplicateItems(scene, levels), findBackwardDrawings(scene), levels).issues.length;
 }

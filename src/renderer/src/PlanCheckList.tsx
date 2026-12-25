@@ -24,7 +24,7 @@ export async function readShowHealth(scene: Scene, levels?: ReadonlyMap<number, 
     import('./gear3d/show-health.js'),
     import('../../format/fix-show.js'),
   ]);
-  return showHealth(readRoom(scene), findDuplicateItems(scene, levels), findBackwardDrawings(scene));
+  return showHealth(readRoom(scene), findDuplicateItems(scene, levels), findBackwardDrawings(scene), levels);
 }
 
 /** One row of the list, whichever check found it. */

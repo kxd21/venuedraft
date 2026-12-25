@@ -4099,7 +4099,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'show_health': {
           const session = needPlan();
           const frame = frameOf(session);
-          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene, itemLevels(session)), findBackwardDrawings(session.scene));
+          const levels = itemLevels(session);
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene, levels), findBackwardDrawings(session.scene), levels);
           const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
           const guesses = (await sources(session)).filter((s) => s.source === 'guess');
           return {
@@ -4130,7 +4131,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             x == null || y == null ? {} : { xFt: ft(x - frame.originX), yFt: ft(frame.originY - y) };
           const items = spatialItems(session);
           const warnings = spaceWarnings(spatialCheck(items), 200, items);
-          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene, itemLevels(session)), findBackwardDrawings(session.scene));
+          const levels = itemLevels(session);
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene, levels), findBackwardDrawings(session.scene), levels);
           const rows: Array<Record<string, unknown>> = [];
           const seats = countFurniture(
             (session.scene as { inventory?: Array<{ name: string; count?: number; category?: string }> }).inventory ?? [],
