@@ -159,7 +159,6 @@ import {
   clockwiseToPlanRadians,
   planRadiansToClockwise,
   nodeCentre,
-  resizeNode,
   measureNode,
   orientedExtent,
   setPoints,
@@ -170,6 +169,7 @@ import {
   type LabelStylePatch,
 } from '../format/edit.js';
 import { convertSegmentKind, type EditableSegmentKind } from '../format/path-edit.js';
+import { arrangeUnits, chairOwners, chairsOfTables as tableChairs, completeTableSets, middleOf, mirrorNode, ownRectangle, resizeAnchored, type ResizeOptions } from '../format/table-sets.js';
 import { arrangeMoves, type ArrangeBounds, type ArrangeMode } from '../format/arrange.js';
 import { addSeating, type SeatingRequest } from '../format/seating.js';
 import {
@@ -178,7 +178,6 @@ import {
   filterTableIds,
   isChairNode,
   isTableNode,
-  nearbyChairIds,
   redistributeChairsAroundTable,
   stampTableGrid,
   tableGridDeltas,
@@ -812,6 +811,8 @@ export interface SelectionInfo {
    */
   angleDegrees: number | null;
   /** Actual chairs linked to, or spatially associated with, this table. */
+  /** Width and height are of the box square to the plan, not the item's own turned rectangle. */
+  squareToPlan?: boolean;
   chairsAround?: number;
   /** Saved typography for an RVLabel. */
   textStyle?: {
@@ -1235,46 +1236,7 @@ function expandLinkedIds(ids: number[]): number[] {
  * already in `ids` are left as they are.
  */
 function chairsOfTables(s: Session, ids: number[]): number[] {
-  const picked = new Set(ids);
-  const tables = [...s.index.byId.values()].filter((n) => isTableNode(n));
-  if (!tables.length) return [];
-  const centres = new Map<number, { x: number; y: number }>();
-  for (const t of tables) {
-    const c = nodeCentre(t);
-    if (c) centres.set(t.id, c);
-  }
-  const out = new Set<number>();
-  for (const id of ids) {
-    const table = s.index.byId.get(id);
-    if (!table || !isTableNode(table)) continue;
-    const linked = (objectLinks.get(id) ?? []).filter((c) => {
-      const n = s.index.byId.get(c);
-      return n != null && isChairNode(n);
-    });
-    const near = linked.length ? linked : nearbyChairIds(s.loaded.document, id);
-    for (const chairId of near) {
-      if (picked.has(chairId)) continue;
-      const chair = s.index.byId.get(chairId);
-      const at = chair ? nodeCentre(chair) : null;
-      if (!at) continue;
-      if (!linked.length) {
-        // Nearest table wins, so a tight banquet layout never takes a
-        // neighbour's chairs along.
-        let best = id;
-        let bestD = Infinity;
-        for (const [tid, c] of centres) {
-          const d = Math.hypot(c.x - at.x, c.y - at.y);
-          if (d < bestD) {
-            bestD = d;
-            best = tid;
-          }
-        }
-        if (best !== id) continue;
-      }
-      out.add(chairId);
-    }
-  }
-  return [...out];
+  return tableChairs(s.index.byId, objectLinks, ids);
 }
 
 type EditRunResult = {
@@ -1361,6 +1323,13 @@ function atSameHeight(doc: RVDocument, others: OverlapCandidate[], bottom: numbe
 function paintNew(s: Session, result: EditRunResult, name: string): EditRunResult {
   if (result.ok) paintPlacedGear(s.loaded.document, result.created, name);
   return result;
+}
+
+/** Turns what was just placed, inside the edit that placed it, so both are one undo step. */
+function turnPlaced(s: Session, placed: EditRunResult, radians: number): void {
+  if (!placed.ok || !radians || !placed.created?.length) return;
+  const node = findDocNode(s.loaded.document, placed.created[0]!);
+  if (node) rotateNode(s.loaded.document, node, radians);
 }
 
 function settlePlacedOverlap(
@@ -1612,7 +1581,7 @@ interface PlanObjectClipboard {
 let planObjectClipboard: PlanObjectClipboard | null = null;
 
 /** Snapshots items of the live plan onto the clipboard every plan window shares. */
-function copyPlanObjects(ids: number[]) {
+function copyPlanObjects(ids: number[], withChairs = true) {
   const s = session;
   if (!s) return { ok: false, reason: 'open a plan first' };
   if (!Array.isArray(ids) || ids.length === 0) return { ok: false, reason: 'select one or more items first' };
@@ -1625,6 +1594,8 @@ function copyPlanObjects(ids: number[]) {
   // move the source objects after Copy must not silently change what Paste
   // will insert into another show.
   const source = loadBuffer(s.file(), s.path).document;
+  // A table takes the chairs set around it, as when it is dragged.
+  if (withChairs) ids = [...ids, ...chairsOfTables(s, ids)];
   const nodes = snapshotPlanSelection(s.loaded.document, s.index, ids, source);
   if (!nodes.length) return { ok: false, reason: 'none of the selected items can be copied' };
 
@@ -2474,7 +2445,6 @@ const RESULT_CHANNELS = new Set([
   'edit:relabel',
   'edit:text-style',
   'edit:batch',
-  'edit:repeat-across',
   'edit:array-grid',
   'edit:setback-from-wall',
   'edit:arrange',
@@ -6651,7 +6621,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   // --- editing ------------------------------------------------------------
 
-  handle('edit:clipboard-copy', (_event, ids: number[]) => copyPlanObjects(ids));
+  handle('edit:clipboard-copy', (_event, ids: number[], withChairs?: boolean) => copyPlanObjects(ids, withChairs !== false));
 
   /**
    * A selection dragged out of this window and let go at a screen point. When a
@@ -6908,7 +6878,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       }
       dx = resolved.dx;
       dy = resolved.dy;
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const chairs = options?.withChairs ? chairsOfTables(s, [nodeId]) : [];
+      const partners = expandLinkedIds([nodeId, ...chairs]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, dx, dy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -7667,32 +7638,21 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
     const placeAt = { x: atX, y: atY };
     const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => settlePlacedOverlap(s.loaded.document, paintNew(s, run(s), item.name), placeAt, options));
-
-    const extraTurn = placementTurnRadians(options);
-    const finish = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
-      const turn = (alignAngle ?? 0) + extraTurn;
-      if (!reply.ok || turn === 0 || !reply.created?.length) return reply;
-      const rotated = applyEdit((s) => {
-        const node = s.index.byId.get(reply.created![0]!);
-        if (!node) return { ok: false, reason: 'placed item missing' };
-        return rotateNode(s.loaded.document, node, turn);
+      applyEdit((s) => {
+        const placed = run(s);
+        turnPlaced(s, placed, (alignAngle ?? 0) + placementTurnRadians(options));
+        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, item.name), placeAt, options);
       });
-      if (!rotated.ok) return reply;
-      return { ...reply, doc: rotated.doc, created: reply.created, method: reply.method };
-    };
 
     const placeAsBox = () =>
-      finish(
-        guarded((s) =>
-          placeGear(
-            s.loaded.document,
-            s.index,
-            item.name,
-            atX,
-            atY,
-            item.width && item.height ? { width: item.width, height: item.height } : undefined,
-          ),
+      guarded((s) =>
+        placeGear(
+          s.loaded.document,
+          s.index,
+          item.name,
+          atX,
+          atY,
+          item.width && item.height ? { width: item.width, height: item.height } : undefined,
         ),
       );
 
@@ -7715,10 +7675,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         // Prefer the item's own traced silhouette over a generic box when the
         // harvested symbol file is missing.
         if (item.tracedIcon?.paths?.length) {
-          return finish(
-            guarded((s) =>
-              placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
-            ),
+          return guarded((s) =>
+            placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
           );
         }
         return placeAsBox();
@@ -7734,12 +7692,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // the drawing.
       if (isLibrary(from)) {
         const built = guarded((s) => placeFromLibrary(s.loaded.document, from, lookFor, atX, atY));
-        if (built.ok) return finish({ ...built, method: built.method ?? 'library' });
+        if (built.ok) return { ...built, method: built.method ?? 'library' };
         if (built.overlaps) return built;
       }
       const imported = guarded((s) => importSymbol(s.loaded.document, s.index, from, lookFor, atX, atY));
       // Fall through to a drawn box only if the symbol could not be brought in.
-      if (imported.ok) return finish({ ...imported, method: imported.method ?? 'symbol' });
+      if (imported.ok) return { ...imported, method: imported.method ?? 'symbol' };
       if (imported.overlaps) return imported;
     }
 
@@ -7748,10 +7706,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (prefersDoorSynthesis(item.name, item.category)) return placeAsBox();
 
     if (item.tracedIcon?.paths?.length) {
-      return finish(
-        guarded((s) =>
-          placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
-        ),
+      return guarded((s) =>
+        placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
       );
     }
 
@@ -8080,26 +8036,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
           if (node) renameNode(s.loaded.document, node, keepAs);
         }
+        turnPlaced(s, placed, (alignAngle ?? 0) + placementTurnRadians(options));
         return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, desc), placeAt, options);
       });
-
-    const extraTurn = placementTurnRadians(options);
-    const alignIfDoor = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
-      const turn = (alignAngle ?? 0) + extraTurn;
-      if (!reply.ok || turn === 0 || !reply.created?.length) return reply;
-      const rotated = applyEdit((s) => {
-        const node = s.index.byId.get(reply.created![0]!);
-        if (!node) return { ok: false, reason: 'placed item missing' };
-        return rotateNode(s.loaded.document, node, turn);
-      });
-      if (!rotated.ok) return reply;
-      return {
-        ...reply,
-        doc: rotated.doc,
-        created: reply.created,
-        method: reply.method,
-      };
-    };
 
     const match = inventory.items.find(
       (item) => normaliseName(item.name) === normaliseName(desc),
@@ -8120,33 +8059,27 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             const built = guarded((s) =>
               placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY),
             );
-            if (built.ok) return alignIfDoor({ ...built, method: built.method ?? 'library' });
+            if (built.ok) return { ...built, method: built.method ?? 'library' };
             if (built.overlaps) return built;
           }
           const imported = guarded((s) =>
             importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY),
           );
-          if (imported.ok) return alignIfDoor({ ...imported, method: imported.method ?? 'symbol' });
+          if (imported.ok) return { ...imported, method: imported.method ?? 'symbol' };
           if (imported.overlaps) return imported;
         } catch {
           // Fall through to traced / sized box.
         }
       }
       if (prefersDoorSynthesis(item.name, item.category)) {
-        return alignIfDoor(
-          guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known)),
-        );
+        return guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known));
       }
       if (item.tracedIcon?.paths?.length) {
-        return alignIfDoor(
-          guarded((s) =>
-            placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
-          ),
+        return guarded((s) =>
+          placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
         );
       }
-      return alignIfDoor(
-        guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known)),
-      );
+      return guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known));
     };
 
     if (match) return placeMatched(match);
@@ -8182,16 +8115,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const named = namedFootprintFt(desc);
     if (named) {
       const known = { width: named.widthFt * UNITS_PER_FOOT, height: named.depthFt * UNITS_PER_FOOT };
-      const sized = alignIfDoor(guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known)));
+      const sized = guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known));
       return sized.ok ? { ...sized, method: 'named size' } : sized;
     }
 
     // A miniature camera with no inventory row still draws as itself.
     if (isMiniCamera(desc)) {
       const icon = miniCameraIcon(desc);
-      return alignIfDoor(
-        guarded((s) => placeTracedIcon(s.loaded.document, s.index, description, atX, atY, icon)),
-      );
+      return guarded((s) => placeTracedIcon(s.loaded.document, s.index, description, atX, atY, icon));
     }
 
     // Exact name miss — still try a classified symbol so gear lines like
@@ -8210,11 +8141,11 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         const borrowed = { drawnAs: lookFor, standIn: true };
         if (isLibrary(source)) {
           const built = guarded((s) => placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY));
-          if (built.ok) return { ...alignIfDoor({ ...built, method: built.method ?? 'library' }), ...borrowed };
+          if (built.ok) return { ...built, method: built.method ?? 'library', ...borrowed };
           if (built.overlaps) return built;
         }
         const imported = guarded((s) => importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY));
-        if (imported.ok) return { ...alignIfDoor({ ...imported, method: imported.method ?? 'symbol' }), ...borrowed };
+        if (imported.ok) return { ...imported, method: imported.method ?? 'symbol', ...borrowed };
         if (imported.overlaps) return imported;
       } catch {
         // Fall through to synthesis.
@@ -8222,9 +8153,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       keepAs = null;
     }
 
-    return alignIfDoor(
-      guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY)),
-    );
+    return guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY));
   },
   );
 
@@ -8237,7 +8166,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }),
   );
 
-  handle('plan:resize', (_event, nodeId: number, width: number, height: number) =>
+  handle('plan:resize', (_event, nodeId: number, width: number, height: number, options?: ResizeOptions) =>
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
@@ -8245,14 +8174,18 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // against a different number than the one the user edited: a chair shown
       // as 20.5in wide but divided by its 30.4in box grows by 1.35x when asked
       // for 2x. `resizeNode` scales on the object's own axes to match.
-      // (`repeat-across` deliberately keeps the axis-aligned box — it spaces
+      // (`arrayGrid` deliberately keeps the axis-aligned box — it spaces
       // copies along world directions, where the footprint is what matters.)
-      const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
-      const current = own ?? measureNode(node);
+      const current = ownRectangle(node);
       if (current.width <= 0 || current.height <= 0) {
         return { ok: false, reason: 'this item has no size to change' };
       }
-      return resizeNode(s.loaded.document, node, width / current.width, height / current.height);
+      const chairs = options?.withChairs !== false && isTableNode(node) ? chairsOfTables(s, [nodeId]) : [];
+      return resizeAnchored(s.loaded.document, node, { width, height }, {
+        hold: options?.hold,
+        angle: options?.angle,
+        chairs: chairs.flatMap((id) => s.index.byId.get(id) ?? []),
+      });
     }),
   );
 
@@ -8469,8 +8402,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             const node = s.index.byId.get(id);
             return node != null && isChairNode(node);
           });
-          const chairIds =
-            linkedChairs.length > 0 ? linkedChairs : nearbyChairIds(s.loaded.document, tableId);
+          const chairIds = linkedChairs.length > 0 ? linkedChairs : chairsOfTables(s, [tableId]);
 
           let chairName = typeof request.chair === 'string' ? request.chair.trim() : '';
           if (!chairName && chairIds.length) {
@@ -9887,6 +9819,13 @@ function seedSeatingTemplate(
     session && Array.isArray(ids) ? chairsOfTables(session, ids.map(Number).filter(Number.isFinite)) : [],
   );
 
+  /** What a box select takes: tables with their chairs, whole or not at all. */
+  handle('plan:complete-sets', (_event, ids: number[], crossing: boolean) =>
+    session && Array.isArray(ids)
+      ? completeTableSets(session.index.byId, objectLinks, ids.map(Number).filter(Number.isFinite), crossing === true)
+      : [],
+  );
+
   /** Items that overlap other gear or block a door's clear space (all items, or just these ids). */
   handle('plan:check-clearance', (_event, ids?: number[]) =>
     session ? clearanceIssues(session.loaded.document, Array.isArray(ids) && ids.length ? ids.map(Number) : undefined, floorMembership(session)?.floors) : [],
@@ -10257,12 +10196,13 @@ function seedSeatingTemplate(
         // Linked sets (stage↔stairs, stack-on, groups) travel together on
         // move / rotate / delete / duplicate. rotate-each and orient spin only
         // the ids you picked (straighten a bank of chairs without orbiting).
+        const flips = kind === 'flip-horizontal' || kind === 'flip-vertical';
         const withChairs =
-          options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? chairsOfTables(s, ids) : [];
+          options?.withChairs && (flips || kind === 'move' || kind === 'rotate' || kind === 'duplicate' || kind === 'delete') ? chairsOfTables(s, ids) : [];
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
             ? expandLinkedIds([...ids, ...withChairs])
-            : ids;
+            : [...ids, ...withChairs];
 
         let moveDx = a;
         let moveDy = b;
@@ -10311,7 +10251,7 @@ function seedSeatingTemplate(
 
         const duplicatePairs: Array<{ from: number; to: number }> = [];
         if (kind === 'duplicate') {
-          for (const id of ids) {
+          for (const id of expanded) {
             for (const partner of objectLinks.get(id) ?? []) {
               if (id < partner) duplicatePairs.push({ from: id, to: partner });
             }
@@ -10336,6 +10276,10 @@ function seedSeatingTemplate(
           }
           if (n > 0) rotatePivot = { x: sx / n, y: sy / n };
         }
+
+        // Flip mirrors what is selected as one picture, about the middle of the
+        // selection (of the table, when its chairs come along).
+        const mirror = flips && !options?.each ? middleOf(ids.flatMap((id) => s.index.byId.get(id) ?? [])) : null;
 
         for (const node of targets) {
           let result: { ok: boolean; reason?: string; created?: number[] };
@@ -10400,10 +10344,10 @@ function seedSeatingTemplate(
               result = recolorNode(s.loaded.document, node, a);
               break;
             case 'flip-horizontal':
-              result = flipNode(s.loaded.document, node, 'horizontal');
+              result = mirrorNode(s.loaded.document, node, 'horizontal', mirror);
               break;
             case 'flip-vertical':
-              result = flipNode(s.loaded.document, node, 'vertical');
+              result = mirrorNode(s.loaded.document, node, 'vertical', mirror);
               break;
             case 'bring-to-front':
               result = reorderChild(s.loaded.document, s.index, node, 'front');
@@ -10473,38 +10417,6 @@ function seedSeatingTemplate(
     },
   );
 
-  handle('edit:repeat-across', (_event, nodeId: number, count: number, direction = 'right') =>
-    applyEdit((s) => {
-      const n = Math.floor(Number(count));
-      if (!(n >= 2 && n <= 40)) {
-        return { ok: false, reason: 'enter a repeat count between 2 and 40' };
-      }
-      let node = s.index.byId.get(nodeId);
-      if (!node) return { ok: false, reason: 'object no longer exists' };
-      const size = measureNode(node);
-      const dir = direction === 'left' || direction === 'up' || direction === 'down' ? direction : 'right';
-      const spacing = dir === 'right' || dir === 'left' ? size.width : size.height;
-      if (!(spacing > 0)) {
-        return { ok: false, reason: 'that item has no size to space copies by' };
-      }
-      const dx = dir === 'right' ? spacing : dir === 'left' ? -spacing : 0;
-      const dy = dir === 'down' ? spacing : dir === 'up' ? -spacing : 0;
-      const created: number[] = [nodeId];
-      for (let i = 1; i < n; i++) {
-        const result = duplicateNode(s.loaded.document, s.index, node, dx, dy);
-        if (!result.ok) return result;
-        // The copy, not its outline: these ids become the selection.
-        if (result.created?.length) created.push(result.created[0]!);
-        s.index = indexDocument(s.loaded.document);
-        const nextId = result.created?.[0];
-        const next = nextId != null ? s.index.byId.get(nextId) : undefined;
-        if (!next) return { ok: false, reason: 'the copy could not be located' };
-        node = next;
-      }
-      return { ok: true, created, copies: created.slice(1).map((to) => ({ from: nodeId, to })) };
-    }),
-  );
-
   handle(
     'edit:array-grid',
     (
@@ -10514,6 +10426,7 @@ function seedSeatingTemplate(
       rows: number,
       gapX?: number | null,
       gapY?: number | null,
+      direction?: string,
     ) =>
       applyEdit((s) => {
         const node = s.index.byId.get(nodeId);
@@ -10521,11 +10434,14 @@ function seedSeatingTemplate(
         const result = arrayGrid(s.loaded.document, s.index, node, {
           columns,
           rows,
-          gapX: gapX != null && Number(gapX) > 0 ? Number(gapX) : undefined,
-          gapY: gapY != null && Number(gapY) > 0 ? Number(gapY) : undefined,
+          gapX: gapX != null ? Number(gapX) : undefined,
+          gapY: gapY != null ? Number(gapY) : undefined,
+          towardX: direction === 'left' ? -1 : 1,
+          towardY: direction === 'up' ? 1 : -1,
+          with: chairsOfTables(s, [nodeId]).flatMap((id) => s.index.byId.get(id) ?? []),
         });
         if (result.ok) s.index = indexDocument(s.loaded.document);
-        return { ...result, copies: result.created?.slice(1).map((to) => ({ from: nodeId, to })) };
+        return result;
       }),
   );
 
@@ -10618,7 +10534,7 @@ function seedSeatingTemplate(
       // Large production plans can contain thousands of primitives. Accumulate
       // all selected bounds in one scene pass rather than rescanning the scene
       // once per selected object.
-      const selected = new Set(ids);
+      const selected = new Set(expandLinkedIds(ids));
       const boundsById = new Map<number, ArrangeBounds>();
       for (const primitive of s.scene.primitives) {
         if (!selected.has(primitive.selectId)) continue;
@@ -10635,9 +10551,10 @@ function seedSeatingTemplate(
         }
       }
 
-      const items = ids.flatMap((id) => {
+      // A table with its chairs lines up as one thing, by the table.
+      const items = arrangeUnits(s.index.byId, objectLinks, ids, (id) => {
         const bounds = boundsById.get(id);
-        return bounds && Number.isFinite(bounds.minX) ? [{ id, bounds }] : [];
+        return bounds && Number.isFinite(bounds.minX) ? bounds : undefined;
       });
       const moves = arrangeMoves(items, mode);
       if (!moves.length) {
@@ -10652,9 +10569,10 @@ function seedSeatingTemplate(
       let touched = 0;
       for (const move of moves) {
         if (move.dx === 0 && move.dy === 0) continue;
-        const node = s.index.byId.get(move.id);
-        if (!node) continue;
-        if (moveNode(s.loaded.document, node, move.dx, move.dy).ok) touched++;
+        for (const id of items.find((item) => item.id === move.id)?.members ?? []) {
+          const node = s.index.byId.get(id);
+          if (node && moveNode(s.loaded.document, node, move.dx, move.dy).ok) touched++;
+        }
       }
       return touched
         ? { ok: true }
@@ -10733,13 +10651,7 @@ function seedSeatingTemplate(
         ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;
     const chairsAround = isTableNode(node)
-      ? (() => {
-          const linked = (objectLinks.get(nodeId) ?? []).filter((id) => {
-            const candidate = session!.index.byId.get(id);
-            return candidate != null && isChairNode(candidate);
-          });
-          return linked.length || nearbyChairIds(session!.loaded.document, nodeId).length;
-        })()
+      ? [...chairOwners(session.index.byId, objectLinks).values()].filter((table) => table === nodeId).length
       : undefined;
     const info: SelectionInfo = {
       nodeId,
@@ -10755,6 +10667,7 @@ function seedSeatingTemplate(
       x: (node.bounds.left + node.bounds.right) / 2,
       y: (node.bounds.top + node.bounds.bottom) / 2,
       angleDegrees: facing,
+      squareToPlan: !own,
       chairsAround,
       textStyle:
         node.cls === 'RVLabel'

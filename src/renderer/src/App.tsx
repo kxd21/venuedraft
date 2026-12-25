@@ -507,6 +507,7 @@ interface Selection {
   /** Absolute angle when the file stores one; null = rotate-by only. */
   angleDegrees: number | null;
   /** Actual chairs currently associated with a selected table. */
+  squareToPlan?: boolean;
   chairsAround?: number;
   textStyle?: {
     family: string;
@@ -4033,7 +4034,8 @@ export function App() {
     [selectedIds, applied],
   );
 
-  const deleteSelection = useCallback(async () => {
+  /** A table goes with the chairs set around it, unless they are asked to stay. */
+  const deleteSelection = useCallback(async (keepChairs?: unknown) => {
     if (!selectedIds.length) return;
     if (bulkDeleteWarning > 0 && selectedIds.length >= bulkDeleteWarning) {
       const confirmed = await api.confirm({
@@ -4045,7 +4047,7 @@ export function App() {
       });
       if (confirmed !== true) return;
     }
-    const reply = (await api.batch('delete', selectedIds)) as { ok: boolean; reason?: string; doc?: Doc };
+    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true })) as { ok: boolean; reason?: string; doc?: Doc };
     applied(reply);
     if (reply.ok) {
       setSelectedIds([]);
@@ -4053,9 +4055,22 @@ export function App() {
     }
   }, [selectedIds, applied, bulkDeleteWarning]);
 
+  /** A box select keeps table sets whole; Alt takes just what was in the box. */
+  const boxSelect = useCallback(
+    async (caught: number[], crossing: boolean, exact: boolean) => {
+      const ids = exact ? caught : await api.completeSets(caught, crossing);
+      setSelectionScope(null);
+      setSelectedIds(ids);
+      if (ids.length > 1) {
+        showStatus(`${ids.length.toLocaleString()} selected · Align, nudge, or drag together`, 2800);
+      }
+    },
+    [showStatus],
+  );
+
   const duplicateSelection = useCallback(async () => {
     if (!selectedIds.length) return;
-    const reply = (await api.batch('duplicate', selectedIds, FOOT, FOOT)) as {
+    const reply = (await api.batch('duplicate', selectedIds, FOOT, FOOT, { withChairs: true })) as {
       ok: boolean;
       reason?: string;
       doc?: Doc;
@@ -4408,45 +4423,23 @@ export function App() {
     }
     const gapX = arrayGapXDraft.trim() ? parseLength(arrayGapXDraft, unitSystem) : null;
     const gapY = arrayGapYDraft.trim() ? parseLength(arrayGapYDraft, unitSystem) : null;
-    if (arrayGapXDraft.trim() && !(gapX != null && gapX > 0)) {
+    if (arrayGapXDraft.trim() && !(gapX != null && gapX >= 0)) {
       notify('Enter a valid gap X');
       return;
     }
-    if (arrayGapYDraft.trim() && !(gapY != null && gapY > 0)) {
+    if (arrayGapYDraft.trim() && !(gapY != null && gapY >= 0)) {
       notify('Enter a valid gap Y');
       return;
     }
-    // 1-row / 1-col with a direction uses the legacy 1D repeat when gaps are default.
-    if (
-      (rows === 1 || columns === 1) &&
-      !arrayGapXDraft.trim() &&
-      !arrayGapYDraft.trim() &&
-      (arrayDirection === 'left' || arrayDirection === 'up')
-    ) {
-      const count = rows === 1 ? columns : rows;
-      const reply = (await api.repeatAcross(selection.nodeId, count, arrayDirection)) as {
-        ok: boolean;
-        reason?: string;
-        doc?: Doc;
-        created?: number[];
-      };
-      applied(reply);
-      if (reply.ok) {
-        enterMode('inspect');
-        setInspectorTab('properties');
-        setSetupCompleted((current) => ({ ...current, repeat: true }));
-        const n = reply.created?.length ?? count;
-        setSelectedIds(reply.created ?? selectedIds);
-        showStatus(`Arrayed ${arrayDirection} ×${count} · ${n} selected`);
-      }
-      return;
-    }
+    // One row sent up or down is a column.
+    const upright = rows === 1 && (arrayDirection === 'up' || arrayDirection === 'down');
     const reply = (await api.arrayGrid(
       selection.nodeId,
-      columns,
-      rows,
+      upright ? 1 : columns,
+      upright ? columns : rows,
       gapX,
       gapY,
+      arrayDirection,
     )) as {
       ok: boolean;
       reason?: string;
@@ -5106,10 +5099,10 @@ export function App() {
   );
 
   const flipSelection = useCallback(
-    async (axis: 'horizontal' | 'vertical') => {
+    async (axis: 'horizontal' | 'vertical', each = false) => {
       if (!selectedIds.length) return;
       applied(
-        (await api.batch(axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical', selectedIds)) as {
+        (await api.batch(axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical', selectedIds, 0, 0, { withChairs: true, each })) as {
           ok: boolean;
           reason?: string;
           doc?: Doc;
@@ -5537,9 +5530,9 @@ export function App() {
    * panel's toggle would silently override what the drag asked for.
    */
   const resizeSelectionTo = useCallback(
-    async (nodeId: number, width: number, height: number) => {
+    async (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number) => {
       if (!doc?.editable || !(width > 0) || !(height > 0)) return;
-      applied((await api.resize(nodeId, width, height)) as { ok: boolean; reason?: string; doc?: Doc });
+      applied((await api.resize(nodeId, width, height, { hold, angle })) as { ok: boolean; reason?: string; doc?: Doc });
     },
     [doc?.editable, applied],
   );
@@ -5600,7 +5593,7 @@ export function App() {
     // place whenever it moved between the read and the commit — a scrub, a
     // nudge, or a partner in a linked stack. The main process owns the live
     // bounds and does the arithmetic there, in one undoable step.
-    applied((await api.moveTo(selection.nodeId, x, y)) as { ok: boolean; reason?: string; doc?: Doc });
+    applied((await api.moveTo(selection.nodeId, x, y, { withChairs: true, allowOverlap: true })) as { ok: boolean; reason?: string; doc?: Doc });
   }, [selection, selectedId, doc?.editable, unitSystem, notify, applied]);
 
   const commitSelectionAngle = useCallback(async () => {
@@ -5618,7 +5611,7 @@ export function App() {
     while (delta > 180) delta -= 360;
     while (delta < -180) delta += 360;
     if (Math.abs(delta) < 0.05) return;
-    applied((await api.batch('rotate', [selection.nodeId], delta)) as { ok: boolean; reason?: string; doc?: Doc });
+    applied((await api.batch('rotate', [selection.nodeId], delta, 0, { withChairs: true })) as { ok: boolean; reason?: string; doc?: Doc });
   }, [selection, selectedId, doc?.editable, notify, applied]);
 
   const moveSelectionPoint = useCallback(
@@ -7252,11 +7245,13 @@ export function App() {
             // Properties shows degrees clockwise on screen; the canvas frame
             // works in plan degrees (counterclockwise, plan y up).
             angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
+            squareToPlan: selection.squareToPlan === true,
+            keepProportions: sizeAspectLocked,
             canResize: canResizeSelection,
             canRotate: canTransformSelection,
           }
         : null,
-    [selection, selectedIds.length, canResizeSelection, canTransformSelection],
+    [selection, selectedIds.length, canResizeSelection, canTransformSelection, sizeAspectLocked],
   );
   /**
    * Annotation is available in every editable plan.
@@ -8063,7 +8058,7 @@ export function App() {
           // then drop the clipboard centred where the selection was.
           const ids = [...selectedIds];
           void (async () => {
-            const removed = (await api.batch('delete', ids)) as { ok: boolean; reason?: string; doc?: Doc };
+            const removed = (await api.batch('delete', ids, 0, 0, { withChairs: (clip?.count ?? 0) > 1 })) as { ok: boolean; reason?: string; doc?: Doc };
             if (!removed.ok) {
               applied(removed);
               return;
@@ -8186,6 +8181,16 @@ export function App() {
         danger: true,
         onSelect: () => runCommand('edit.delete'),
       },
+      ...(followIds.length
+        ? [
+            {
+              id: 'delete-keep-chairs',
+              label: 'Delete table, keep chairs',
+              disabled: !editable,
+              onSelect: () => void deleteSelection(true),
+            } satisfies PlanMenuItem,
+          ]
+        : []),
     );
     return entries;
   };
@@ -10694,7 +10699,7 @@ export function App() {
                 <span className="object-tools-caption" aria-hidden>Flip</span>
                 <button
                   className="icon-btn"
-                  onClick={() => void flipSelection('horizontal')}
+                  onClick={(e) => void flipSelection('horizontal', e.altKey)}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Flip left to right"
                   aria-label="Flip horizontal"
@@ -10703,7 +10708,7 @@ export function App() {
                 </button>
                 <button
                   className="icon-btn"
-                  onClick={() => void flipSelection('vertical')}
+                  onClick={(e) => void flipSelection('vertical', e.altKey)}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Flip top to bottom"
                   aria-label="Flip vertical"
@@ -12622,6 +12627,7 @@ export function App() {
               clientToPlanRef={clientToPlanRef}
               transformTarget={transformTarget}
               onResizeTo={resizeSelectionTo}
+              onBoxSelect={boxSelect}
               onRotateBy={rotateSelectionBy}
               editable={doc.editable}
               onCursor={setCursor}
@@ -14943,10 +14949,10 @@ export function App() {
                           <button type="button" className="text-action" onClick={() => rotateSelection(90)} disabled={!doc.editable}>
                             Turn group +90°
                           </button>
-                          <button type="button" className="text-action" onClick={() => flipSelection('horizontal')} disabled={!doc.editable}>
+                          <button type="button" className="text-action" title="Mirror the selection. Alt-click mirrors each item where it stands." onClick={(e) => flipSelection('horizontal', e.altKey)} disabled={!doc.editable}>
                             Flip horizontal
                           </button>
-                          <button type="button" className="text-action" onClick={() => flipSelection('vertical')} disabled={!doc.editable}>
+                          <button type="button" className="text-action" title="Mirror the selection. Alt-click mirrors each item where it stands." onClick={(e) => flipSelection('vertical', e.altKey)} disabled={!doc.editable}>
                             Flip vertical
                           </button>
                         </div>
@@ -15769,7 +15775,7 @@ export function App() {
                     <div className="tool-group repeat-group">
                       <span className="tool-label">Repeat in rows</span>
                       <p className="hint">
-                        Copy this item into rows and columns (up to 200).
+                        Copy this item into rows and columns (up to 200). A gap is the clear space between copies.
                       </p>
                       <div className="field-row">
                         <div className="field">
@@ -15800,7 +15806,7 @@ export function App() {
                             id="array-gap-x"
                             className="num"
                             value={arrayGapXDraft}
-                            placeholder={selection ? formatLength(selection.widthUnits, unitSystem) : 'auto'}
+                            placeholder={formatLength(0, unitSystem)}
                             disabled={!doc.editable || selectedIds.length !== 1}
                             onChange={(e) => setArrayGapXDraft(e.target.value)}
                           />
@@ -15811,7 +15817,7 @@ export function App() {
                             id="array-gap-y"
                             className="num"
                             value={arrayGapYDraft}
-                            placeholder={selection ? formatLength(selection.heightUnits, unitSystem) : 'auto'}
+                            placeholder={formatLength(0, unitSystem)}
                             disabled={!doc.editable || selectedIds.length !== 1}
                             onChange={(e) => setArrayGapYDraft(e.target.value)}
                           />
@@ -15844,7 +15850,7 @@ export function App() {
                           className="btn-solid repeat-go"
                           onClick={() => void arraySelectionGrid()}
                           disabled={!doc.editable || selectedIds.length !== 1}
-                          title="Duplicate on a grid: blank gaps use the item size"
+                          title="Duplicate on a grid: with no gap the copies touch"
                         >
                           {arrayColsDraft || '…'}×{arrayRowsDraft || '…'}
                         </button>

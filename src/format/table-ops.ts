@@ -420,3 +420,7 @@ export function isTableNode(node: RVNode): boolean {
 export function isChairNode(node: RVNode): boolean {
   return node.cls === 'RVShape' && isChairName(nodeName(node));
 }
+
+export function isRoundTable(node: RVNode): boolean {
+  return isTableNode(node) && classify(nodeName(node)).category === 'table-round';
+}

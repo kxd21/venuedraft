@@ -521,10 +521,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
       '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
-      'Give only what should change.',
+      'Give only what should change. Moving or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
     inputSchema: {
       type: 'object',
       properties: {
+        withChairs: { type: 'boolean' },
         id: num('Object id from get_plan'),
         xFt: num('Center, feet from the left wall'),
         yFt: num('Center, feet down from the top wall'),
@@ -650,7 +651,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'array_grid',
     description:
-      'Repeat one object in a grid of columns × rows (including the original). Gaps are the space between copies in feet; omit for a tight grid.',
+      'Repeat one object in a grid of columns × rows (including the original). Gaps are the clear space between copies in feet; omit for a tight grid. Copies go right and down unless toward says left or up. A table brings its chairs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -659,6 +660,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rows: { type: 'number' },
         gapXFt: { type: 'number' },
         gapYFt: { type: 'number' },
+        toward: { type: 'string', enum: ['right', 'left', 'down', 'up'] },
       },
       required: ['id', 'columns', 'rows'],
     },
@@ -667,8 +669,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'copy_objects',
     description:
       'Copy objects (ids from get_plan) to the clipboard that every VenueDraft window shares, ready to paste into ' +
-      'this plan or another one (see use_window).',
-    inputSchema: { type: 'object', properties: { ids }, required: ['ids'] },
+      'this plan or another one (see use_window). Tables bring their chairs (withChairs: false leaves them).',
+    inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' } }, required: ['ids'] },
   },
   {
     name: 'paste_objects',
@@ -679,8 +681,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'delete_objects',
-    description: 'Remove objects from the plan (ids from get_plan). The user can undo this.',
-    inputSchema: { type: 'object', properties: { ids }, required: ['ids'] },
+    description:
+      'Remove objects from the plan (ids from get_plan). A table goes with the chairs set around it; withChairs: false keeps them. The user can undo this.',
+    inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' } }, required: ['ids'] },
   },
   {
     name: 'undo',
@@ -1354,7 +1357,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'align_objects',
     description:
       'Line up or evenly space objects, as the Align buttons do. left/center/right align across, top/middle/bottom ' +
-      'align up and down the screen; distribute-horizontal/vertical spaces three or more evenly between the outer two.',
+      'align up and down the screen; distribute-horizontal/vertical spaces three or more evenly between the outer two. ' +
+      'A table lines up by its own edges and brings its chairs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1378,10 +1382,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'flip_objects',
-    description: 'Mirror objects left-to-right (horizontal) or top-to-bottom (vertical), each about its own center.',
+    description: 'Mirror objects left-to-right (horizontal) or top-to-bottom (vertical), about the middle of the selection, so an arrangement comes out reversed. each: true mirrors every object where it stands. Tables bring their chairs.',
     inputSchema: {
       type: 'object',
-      properties: { ids, axis: { type: 'string', enum: ['horizontal', 'vertical'] } },
+      properties: { ids, axis: { type: 'string', enum: ['horizontal', 'vertical'] }, each: { type: 'boolean' } },
       required: ['ids', 'axis'],
     },
   },

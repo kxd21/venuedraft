@@ -44,6 +44,9 @@ import {
   frameCorners,
   handlePoints,
   hitHandle,
+  heldShift,
+  pulledSide,
+  resizedPoint,
   resizeFrom,
   rotateFrom,
   HANDLE_HALF,
@@ -224,9 +227,18 @@ interface Props {
     angleDegrees: number | null;
     canResize: boolean;
     canRotate: boolean;
+    /** Width and height are of the box square to the plan, not a turned rectangle. */
+    squareToPlan?: boolean;
+    /** Corner drags keep the proportions (Properties says Locked); Shift lets go. */
+    keepProportions?: boolean;
   } | null;
-  /** Commit an absolute size from a handle drag, in logical units. */
-  onResizeTo?: (nodeId: number, width: number, height: number) => void;
+  /**
+   * Commit an absolute size from a handle drag, in logical units. `hold` is the
+   * side that was pulled: the side across from it stays put.
+   */
+  onResizeTo?: (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number) => void;
+  /** A box select. The caller keeps table sets whole; `exact` (Alt) takes just what was caught. */
+  onBoxSelect?: (ids: number[], crossing: boolean, exact: boolean) => void;
   /** Commits a grip turn, in degrees clockwise on screen. */
   onRotateBy?: (nodeId: number, degrees: number, pivot?: { x: number; y: number }) => void;
   editable: boolean;
@@ -535,6 +547,7 @@ export function PlanCanvas({
   clientToPlanRef,
   transformTarget = null,
   onResizeTo,
+  onBoxSelect,
   onRotateBy,
   editable,
   onCursor,
@@ -742,6 +755,8 @@ export function PlanCanvas({
     width: number;
     height: number;
     rotateBy: number;
+    /** Alt: growing both ways from the middle. */
+    fromCentre?: boolean;
     /** A joined drape section swings about its joint rather than its middle. */
     pivot?: JointPoint;
     /** That section's other joint, which can click onto a joint it swings past. */
@@ -752,6 +767,9 @@ export function PlanCanvas({
     width: number;
     height: number;
     rotateBy: number;
+    /** How far the middle moves while the far side is held. */
+    dx?: number;
+    dy?: number;
     pivot?: JointPoint;
     /** The joint the free end has clicked onto, while it holds. */
     caught?: JointPoint | null;
@@ -1034,7 +1052,8 @@ export function PlanCanvas({
       cy: (b.minY + b.maxY) / 2,
       width: transformTarget.width,
       height: transformTarget.height,
-      angle: transformTarget.angleDegrees ?? 0,
+      angle: transformTarget.squareToPlan ? 0 : transformTarget.angleDegrees ?? 0,
+      facing: transformTarget.angleDegrees ?? 0,
     };
   }, [editable, transformTarget, selection, objectBounds]);
 
@@ -1590,6 +1609,29 @@ export function PlanCanvas({
       else stretchByPrimitive.set(end.primitiveId, [end]);
     }
 
+    // The item itself grows or turns with its handles, not only the frame.
+    const reshape =
+      transformPreview && transformFrame && selection.length === 1 && selection[0] === transformRef.current?.nodeId
+        ? (pts: number[]) => {
+            const turn = transformPreview.handle === 'rotate';
+            const about = transformPreview.pivot ?? { x: transformFrame.cx, y: transformFrame.cy };
+            const out = pts.slice();
+            for (let i = 0; i + 1 < pts.length; i += 2) {
+              const at = turn
+                ? turnAbout({ x: pts[i]!, y: pts[i + 1]! }, about, transformPreview.rotateBy)
+                : resizedPoint(
+                    transformFrame,
+                    { ...transformPreview, dx: transformPreview.dx ?? 0, dy: transformPreview.dy ?? 0 },
+                    pts[i]!,
+                    pts[i + 1]!,
+                  );
+              out[i] = at.x;
+              out[i + 1] = at.y;
+            }
+            return out;
+          }
+        : null;
+
     // 'base' draws everything that sits still into the cached picture;
     // 'live' draws the selected, dragged, stretched and hovered items over it.
     const drawPrimitives = (ctx: CanvasRenderingContext2D, pass: 'base' | 'live') => {
@@ -1602,7 +1644,9 @@ export function PlanCanvas({
         if (pass === 'base' ? live : !live && (hover == null || selectId !== hover)) continue;
         const p = stretch
           ? { ...item.primitive, pts: stretchedPoints(item.primitive.pts, stretch, nudge!.dx, nudge!.dy) }
-          : item.primitive;
+          : isSelected && reshape && item.primitive.type !== 'text'
+            ? { ...item.primitive, pts: reshape(item.primitive.pts) }
+            : item.primitive;
         if (!visibleLayers.has(p.discipline)) continue;
         const isIsolatedOut = focusSet != null && !focusSet.has(p.selectId);
         const ox = (isSelected || isFollowing) && nudge ? nudge.dx : 0;
@@ -2758,6 +2802,7 @@ export function PlanCanvas({
             ? (Math.atan2(plan.y - pivot.y, plan.x - pivot.x) * 180) / Math.PI
             : angleAt(transforming.frame, plan.x, plan.y),
           e.shiftKey,
+          e.altKey || !!pivot,
         );
         let caught: JointPoint | null = null;
         if (pivot && transforming.free && objectSnap && !e.metaKey && !e.ctrlKey) {
@@ -2775,13 +2820,17 @@ export function PlanCanvas({
           plan.x - transforming.startX,
           plan.y - transforming.startY,
           {
-            lockAspect: e.shiftKey,
-            snapStep: editSnapStep(snapStep, units, { shift: false, alt: e.altKey }),
+            lockAspect:
+              transforming.handle.length === 2 && transformTarget?.keepProportions ? !e.shiftKey : e.shiftKey,
+            snapStep: editSnapStep(snapStep, units, { shift: false, alt: e.metaKey || e.ctrlKey }),
+            fromCentre: e.altKey,
           },
         );
         transforming.width = size.width;
         transforming.height = size.height;
-        setTransformPreview({ handle: transforming.handle, ...size, rotateBy: 0 });
+        transforming.fromCentre = e.altKey;
+        const held = e.altKey ? { dx: 0, dy: 0 } : heldShift(transforming.frame, transforming.handle, size);
+        setTransformPreview({ handle: transforming.handle, ...size, ...held, rotateBy: 0 });
       }
       return;
     }
@@ -3142,7 +3191,13 @@ export function PlanCanvas({
         Math.abs(drag.width - drag.frame.width) >= 1 ||
         Math.abs(drag.height - drag.frame.height) >= 1
       ) {
-        onResizeTo?.(drag.nodeId, drag.width, drag.height);
+        onResizeTo?.(
+          drag.nodeId,
+          drag.width,
+          drag.height,
+          drag.fromCentre ? undefined : pulledSide(drag.handle),
+          (drag.frame.angle * Math.PI) / 180,
+        );
       }
       return;
     }
@@ -3196,7 +3251,8 @@ export function PlanCanvas({
           // right-to-left is a crossing window.
           if (crossing ? intersects : enclosed) caught.add(id);
         }
-        onSelect([...caught]);
+        if (onBoxSelect && caught.size) onBoxSelect([...caught], crossing, e.altKey);
+        else onSelect([...caught]);
       } else if (lockedPressRef.current) {
         onLockedClick?.(lockedPressRef.current);
       }
@@ -4312,6 +4368,8 @@ function drawTransformFrame(
     width: number;
     height: number;
     rotateBy: number;
+    dx?: number;
+    dy?: number;
     pivot?: { x: number; y: number };
     caught?: { x: number; y: number } | null;
   } | null,
@@ -4327,11 +4385,12 @@ function drawTransformFrame(
       ? turnAbout({ x: frame.cx, y: frame.cy }, preview.pivot, preview.rotateBy)
       : { x: frame.cx, y: frame.cy };
   const live: TransformFrame = {
-    cx: centre.x + (nudge?.dx ?? 0),
-    cy: centre.y + (nudge?.dy ?? 0),
+    cx: centre.x + (nudge?.dx ?? 0) + (preview?.dx ?? 0),
+    cy: centre.y + (nudge?.dy ?? 0) + (preview?.dy ?? 0),
     width: preview && preview.handle !== 'rotate' ? preview.width : frame.width,
     height: preview && preview.handle !== 'rotate' ? preview.height : frame.height,
     angle: frame.angle + (preview?.rotateBy ?? 0),
+    facing: (frame.facing ?? frame.angle) + (preview?.rotateBy ?? 0),
   };
 
   const corners = frameCorners(live, view);
@@ -4391,7 +4450,7 @@ function drawTransformFrame(
     const label =
       preview.handle === 'rotate'
         ? // Plan degrees run counterclockwise; read it out clockwise, as Properties does.
-          `${(((((-live.angle + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
+          `${(((((-live.facing! + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
         : `${formatLength(live.width, units)} × ${formatLength(live.height, units)}`;
     ctx.font = '600 11px -apple-system, "Segoe UI", system-ui, sans-serif';
     const textWidth = ctx.measureText(label).width;

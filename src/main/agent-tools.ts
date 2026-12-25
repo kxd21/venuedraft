@@ -2411,7 +2411,10 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'flip_objects':
           needPlan();
           if (args.axis !== 'horizontal' && args.axis !== 'vertical') throw new Error('axis must be horizontal or vertical');
-          return batch(args.axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical', idList(args.ids));
+          return batch(args.axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical', idList(args.ids), 0, 0, {
+            withChairs: true,
+            each: args.each === true,
+          });
 
         case 'set_stacking':
           needPlan();
@@ -3698,7 +3701,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const steps: string[] = [];
           if (finite(args.widthFt) || finite(args.depthFt)) {
             requireNumbers(args, ['widthFt', 'depthFt']);
-            const sized = await call('plan:resize', id, feetToUnits(args.widthFt), feetToUnits(args.depthFt));
+            const sized = await call('plan:resize', id, feetToUnits(args.widthFt), feetToUnits(args.depthFt), { withChairs: args.withChairs !== false });
             if (sized.doc) ctx.showDoc(sized.doc, false);
             if (!sized.ok) return { ok: false, reason: `size: ${sized.reason ?? 'refused'}` };
             steps.push('size');
@@ -3718,7 +3721,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const point = at(finite(args.xFt) ? args.xFt : 0, finite(args.yFt) ? args.yFt : 0);
             const dx = finite(args.xFt) ? point.x - now.x : 0;
             const dy = finite(args.yFt) ? point.y - now.y : 0;
-            const moved = await call('edit:batch', 'move', [id], dx, dy, { allowOverlap: true });
+            const moved = await call('edit:batch', 'move', [id], dx, dy, { allowOverlap: true, withChairs: args.withChairs !== false });
             if (moved.doc) ctx.showDoc(moved.doc, false);
             if (!moved.ok) return { ok: false, reason: `position: ${moved.reason ?? 'refused'}` };
             steps.push('position');
@@ -4002,15 +4005,16 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               Number(args.id),
               Math.max(1, Math.floor(Number(args.columns))),
               Math.max(1, Math.floor(Number(args.rows))),
-              optionalFeet(args.gapXFt) ?? null,
-              optionalFeet(args.gapYFt) ?? null,
+              finite(args.gapXFt) ? feetToUnits(args.gapXFt) : null,
+              finite(args.gapYFt) ? feetToUnits(args.gapYFt) : null,
+              typeof args.toward === 'string' ? args.toward : undefined,
             ),
           );
         }
 
         case 'copy_objects': {
           needPlan();
-          const reply = await call('edit:clipboard-copy', idList(args.ids));
+          const reply = await call('edit:clipboard-copy', idList(args.ids), args.withChairs !== false);
           return finish(reply, reply.ok ? { copied: (reply as { count?: number }).count } : undefined);
         }
 
@@ -4022,7 +4026,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'delete_objects': {
           needPlan();
-          return finish(await call('edit:batch', 'delete', idList(args.ids)));
+          return finish(await call('edit:batch', 'delete', idList(args.ids), 0, 0, { withChairs: args.withChairs !== false }));
         }
 
         case 'undo':

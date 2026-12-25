@@ -11,10 +11,8 @@
  * not the world-aligned bounding box, so a rotated riser gets handles on its
  * real corners and a corner drag grows it along its own axes.
  *
- * Resize is anchored on the CENTRE, because `resizeNode` in the format layer
- * scales about the object's own centre (`src/format/edit.ts`). Previewing an
- * opposite-corner anchor would show the user a result the engine will not
- * produce, and the drag would jump on commit.
+ * A resize holds the side across from the one being pulled, or the middle with
+ * Alt, and `resizeAnchored` (`src/format/table-sets.ts`) commits the same rule.
  */
 
 import type { View } from './PlanCanvas.js';
@@ -28,6 +26,8 @@ export interface TransformFrame {
   width: number;
   height: number;
   angle: number;
+  /** The angle Properties reads out, where it is not the rectangle's own. */
+  facing?: number;
 }
 
 /** Screen-space gap between the top edge and the rotate grip. */
@@ -77,6 +77,16 @@ function toScreen(
   };
 }
 
+/** Shorter than this on screen, an item keeps its handles off itself. */
+const SMALL_ITEM = 44;
+/** How far out they go: past the grab distance, so a press on the item moves it. */
+const HANDLE_CLEAR = HANDLE_GRAB + 2;
+
+/** Screen pixels the handles stand off the item, so a small one can still be dragged. */
+function standOff(frame: TransformFrame, view: View): number {
+  return Math.min(frame.width, frame.height) * view.scale < SMALL_ITEM ? HANDLE_CLEAR : 0;
+}
+
 /** The four corners of the frame in screen space, clockwise from north-west. */
 export function frameCorners(frame: TransformFrame, view: View): Array<{ x: number; y: number }> {
   const hw = frame.width / 2;
@@ -100,8 +110,9 @@ export function handlePoints(
   view: View,
   canRotate: boolean,
 ): Array<{ id: HandleId; x: number; y: number }> {
-  const hw = frame.width / 2;
-  const hh = frame.height / 2;
+  const off = standOff(frame, view) / view.scale;
+  const hw = frame.width / 2 + off;
+  const hh = frame.height / 2 + off;
   const points: Array<{ id: HandleId; x: number; y: number }> = [];
   for (const id of RESIZE_HANDLES) {
     const { sx, sy } = AXES[id];
@@ -125,8 +136,9 @@ const EDGE_CLEARANCE = 34;
  * strip the end handles off a long thin truss that has plenty of room for them.
  */
 export function edgeHandleFits(frame: TransformFrame, view: View, id: HandleId): boolean {
-  if (id === 'n' || id === 's') return frame.width * view.scale > EDGE_CLEARANCE;
-  if (id === 'e' || id === 'w') return frame.height * view.scale > EDGE_CLEARANCE;
+  const off = 2 * standOff(frame, view);
+  if (id === 'n' || id === 's') return frame.width * view.scale + off > EDGE_CLEARANCE;
+  if (id === 'e' || id === 'w') return frame.height * view.scale + off > EDGE_CLEARANCE;
   return true;
 }
 
@@ -156,8 +168,44 @@ export function hitHandle(
 export interface ResizeOptions {
   /** Lock the aspect ratio (Shift). */
   lockAspect: boolean;
-  /** Snap the resulting size to this many units. Zero or Alt leaves it free. */
+  /** Snap the resulting size to this many units. Zero leaves it free. */
   snapStep: number;
+  /** Grow both ways from the middle (Alt) instead of holding the far side. */
+  fromCentre?: boolean;
+}
+
+/** The side a handle pulls, in the item's own plan axes (y up), as plan:resize takes it. */
+export function pulledSide(handle: HandleId): { x: number; y: number } {
+  if (handle === 'rotate') return { x: 0, y: 0 };
+  return { x: AXES[handle].sx, y: -AXES[handle].sy };
+}
+
+/** How far the middle moves when the side across from the handle stays put. */
+export function heldShift(
+  frame: TransformFrame,
+  handle: HandleId,
+  size: { width: number; height: number },
+): { dx: number; dy: number } {
+  const side = pulledSide(handle);
+  const x = (side.x * (size.width - frame.width)) / 2;
+  const y = (side.y * (size.height - frame.height)) / 2;
+  const a = (frame.angle * Math.PI) / 180;
+  return { dx: x * Math.cos(a) - y * Math.sin(a), dy: x * Math.sin(a) + y * Math.cos(a) };
+}
+
+/** A point of the item as a resize in progress will leave it. */
+export function resizedPoint(
+  frame: TransformFrame,
+  size: { width: number; height: number; dx: number; dy: number },
+  x: number,
+  y: number,
+): { x: number; y: number } {
+  const a = (frame.angle * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const u = ((x - frame.cx) * cos + (y - frame.cy) * sin) * (size.width / frame.width);
+  const v = (-(x - frame.cx) * sin + (y - frame.cy) * cos) * (size.height / frame.height);
+  return { x: frame.cx + size.dx + u * cos - v * sin, y: frame.cy + size.dy + u * sin + v * cos };
 }
 
 /**
@@ -165,8 +213,8 @@ export interface ResizeOptions {
  *
  * `dx`/`dy` are the pointer's total movement in PLAN units. They are projected
  * onto the object's own axes so a rotated object grows the way it looks like it
- * should. Both sides move because the resize is centre-anchored, so the grabbed
- * corner tracks the pointer at twice the local delta.
+ * should. From the middle both sides move, so the size changes at twice the
+ * pointer's travel; either way the grabbed side stays under the pointer.
  */
 export function resizeFrom(
   frame: TransformFrame,
@@ -185,8 +233,9 @@ export function resizeFrom(
   const localDown = dx * sin - dy * cos;
   const { sx, sy } = AXES[handle];
 
-  let width = frame.width + 2 * sx * localX;
-  let height = frame.height + 2 * sy * localDown;
+  const sides = options.fromCentre ? 2 : 1;
+  let width = frame.width + sides * sx * localX;
+  let height = frame.height + sides * sy * localDown;
 
   if (options.lockAspect && frame.width > 0 && frame.height > 0) {
     // Whichever axis the drag pushed hardest, in proportion, drives both.
@@ -218,17 +267,24 @@ export function angleAt(frame: TransformFrame, planX: number, planY: number): nu
  *
  * Shift snaps the RESULT to 15°, not the delta — snapping the delta would let a
  * frame that started at 7° stay 7° off true for the rest of its life.
+ * Without Shift, and unless `free` (Alt), it catches on right angles.
  */
 export function rotateFrom(
   frame: TransformFrame,
   grabAngle: number,
   pointerAngle: number,
   shift: boolean,
+  free = true,
 ): number {
   let delta = pointerAngle - grabAngle;
+  const facing = frame.facing ?? frame.angle;
   if (shift) {
-    const target = Math.round((frame.angle + delta) / 15) * 15;
-    delta = target - frame.angle;
+    const target = Math.round((facing + delta) / 15) * 15;
+    delta = target - facing;
+  } else if (!free) {
+    // Settle on a right angle that is this close; nobody wants 91.5.
+    const square = Math.round((facing + delta) / 90) * 90;
+    if (Math.abs(facing + delta - square) <= 3) delta = square - facing;
   }
   while (delta > 180) delta -= 360;
   while (delta < -180) delta += 360;
