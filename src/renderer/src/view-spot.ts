@@ -17,6 +17,23 @@ export interface ViewSpot {
   whole: boolean;
   /** The fit it belongs to. Opening a plan, or asking for a fit, starts over. */
   fit: number;
+  /** Where the 3D camera stood when 3D closed; dropped once the plan is moved. */
+  pose?: SpotPose;
+}
+
+export interface SpotPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  /** What was selected then: a new selection leads instead. */
+  selected: string;
+}
+
+/** The plan still shows what 3D left it on, so 3D can open just as it was. */
+export function sameSpot(a: ViewSpot, b: ViewSpot): boolean {
+  if (a.fit !== b.fit) return false;
+  if (a.whole || b.whole) return a.whole && b.whole;
+  const slack = 0.02 * a.span;
+  return Math.abs(a.x - b.x) < slack && Math.abs(a.y - b.y) < slack && Math.abs(a.span - b.span) < slack;
 }
 
 export interface SpotBounds {

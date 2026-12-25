@@ -1,8 +1,11 @@
 /**
  * Front / Side view, drawn as a CAD section through the room.
  *
- * Horizontal position follows plan X (front) or plan Y (side). Vertical is
- * height above the finished floor. The room is cut: walls at each end are
+ * Front is seen from the audience: left and right are theirs, as in 3D and in
+ * the crew packet. Side is seen from the audience's right, the stage end to
+ * the right. The plan is first turned so the audience is at the bottom of the
+ * page (show-side.ts); from there Front follows x and Side follows y. Vertical
+ * is height above the finished floor. The room is cut: walls at each end are
  * solid poché, the floor and ceiling slabs are stippled like concrete, level
  * marks (▽) give the floor and ceiling heights, and a dimension line under the
  * floor gives the room's length. Gear is drawn as line art (see
@@ -10,17 +13,20 @@
  * woofer and tweeter, screens on their frames, consoles on tables. Nearer gear
  * hides gear behind it.
  *
- * Scroll to zoom, drag to pan, double-click to fit, click to select.
+ * Scroll to zoom, drag to pan, double-click to fit, click to select, drag a
+ * selected item to move it along the view.
  */
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
 import { displayStand } from '../../format/display-stand.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
+import { snapDragDelta } from './snap.js';
 import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { elevationAxis } from './plan-view.js';
+import { showFrame, turnBounds, turnFloors, turnItems, type PlanSide } from './show-side.js';
 import { floorHeight, type Floor, type FloorItem, type FloorsInfo } from '../../format/floors.js';
 
 const IN = UNITS_PER_INCH;
@@ -68,6 +74,12 @@ interface Props {
   insets?: ViewInsets;
   items: ElevationItem[];
   planView: 'front' | 'side';
+  /** The side of the page the audience is on (audienceSide). */
+  audience?: PlanSide;
+  /** Moves the selection by a plan offset; without it a drag only pans. */
+  onMove?: (dx: number, dy: number) => void;
+  /** Drags land on whole steps of this many plan units. */
+  snapStep?: number;
   selectedIds: number[];
   units: UnitSystem;
   onSelect: (ids: number[]) => void;
@@ -141,8 +153,7 @@ export function floorLinkProfile(link: FloorItem, floors: readonly Floor[], span
   const riser = rise / steps;
   if (Math.abs(along) > 0.5) {
     // Seen along the flight: climbing left to right when it runs that way on the sheet.
-    // Side view: the viewer is at +x, so plan +y reads right to left.
-    const rightward = planView === 'front' ? along > 0 : along < 0;
+    const rightward = along > 0;
     const treads = Math.max(1, steps - 1);
     const tread = span / treads;
     const xs = (t: number) => (rightward ? t : span - t);
@@ -200,8 +211,8 @@ export function drapeJoins(item: ElevationItem, drapes: readonly ElevationItem[]
   const mine = ends(item);
   const axisY = elevationAxis(planView) === 'y';
   const along = (p: [number, number]) => (axisY ? p[1] - item.y : p[0] - item.x);
-  // Towards the viewer: larger plan y from the front, smaller plan x from the side.
-  const toward = (p: [number, number]) => (axisY ? item.x - p[0] : p[1] - item.y);
+  // Towards the viewer: down the page from the front, to the right from the side.
+  const toward = (p: [number, number]) => (axisY ? p[0] - item.x : item.y - p[1]);
   return {
     left: mine.some((p) => along(p) < -1 && meets(p)),
     right: mine.some((p) => along(p) > 1 && meets(p)),
@@ -289,7 +300,7 @@ export function placeItems(
       bottom: (linkProfile ? 0 : elev - flownAt) + (item.floorBase ?? 0),
       // Front: the viewer stands at the bottom of the plan, so the top of the
       // plan is farthest. Side: the viewer stands at the right.
-      depth: axis === 'y' ? -item.x : item.y,
+      depth: axis === 'y' ? item.x : -item.y,
       profile,
       selected: selected.has(item.id),
     };
@@ -515,7 +526,10 @@ function toScreen(x: number, y: number, view: ViewBox): { x: number; y: number }
   return { x: x * view.scale + view.offsetX, y: -y * view.scale + view.offsetY };
 }
 
-export function ElevationCanvas({ items, planView, selectedIds, units, onSelect, room, paper = false, warningIds, floors, focusRequest, insets = NO_INSETS }: Props) {
+export function ElevationCanvas({ items: planItems, planView, selectedIds, units, onSelect, room: planRoom, paper = false, warningIds, floors: planFloors, focusRequest, audience = 'bottom', onMove, snapStep = 0, insets = NO_INSETS }: Props) {
+  const items = useMemo(() => turnItems(planItems, audience), [planItems, audience]);
+  const room = planRoom ? turnBounds(planRoom, audience) : planRoom;
+  const floors = useMemo(() => planFloors && turnFloors(planFloors, audience), [planFloors, audience]);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<ViewBox>({ scale: 0.05, offsetX: 0, offsetY: 0 });
@@ -534,7 +548,10 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
   }, [pulse]);
   const focusRef = useRef(focusRequest);
   focusRef.current = focusRequest;
-  const dragRef = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean; shift: boolean } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; ox: number; oy: number; moved: boolean; shift: boolean; carry: boolean } | null>(null);
+  /** How far along the view the selection is being dragged, in plan units. */
+  const carryRef = useRef(0);
+  const [carrying, setCarrying] = useState(false);
 
   const paint = useCallback(() => {
     const canvas = canvasRef.current;
@@ -570,12 +587,13 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
       if (centre < section.start + 3 * FT || centre > section.end - 3 * FT) return false;
       // Doors in the wall nearest the viewer are cut away with that wall.
       if (room) {
-        const nearWall = planView === 'side' ? -room.minX : room.maxY;
+        const nearWall = planView === 'side' ? room.maxX : -room.minY;
         if (p.depth > nearWall - 3 * FT) return false;
       }
       return true;
     });
     placedRef.current = placed;
+    if (carryRef.current) placed = placed.map((p) => (p.selected ? { ...p, left: p.left + carryRef.current } : p));
 
     const focus = focusRef.current;
     let jumped = false;
@@ -1003,6 +1021,12 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
     return () => canvas.removeEventListener('wheel', onWheel);
   }, [paint]);
 
+  const idUnder = (event: { clientX: number; clientY: number }): number | null => {
+    const rect = canvasRef.current!.getBoundingClientRect();
+    const view = viewRef.current;
+    return hitTest(placedRef.current, (event.clientX - rect.left - view.offsetX) / view.scale, -(event.clientY - rect.top - view.offsetY) / view.scale);
+  };
+
   const onPointerDown = useCallback((event: ReactPointerEvent<HTMLCanvasElement>) => {
     const view = viewRef.current;
     dragRef.current = {
@@ -1012,9 +1036,14 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
       oy: view.offsetY,
       moved: false,
       shift: event.shiftKey || event.metaKey || event.ctrlKey,
+      carry: false,
     };
+    // A drag that starts on a selected item moves the selection; any other pans.
+    const under = event.button === 0 ? idUnder(event) : null;
+    dragRef.current.carry = !!onMove && under != null && selectedIds.includes(under);
+    carryRef.current = 0;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-  }, []);
+  }, [onMove, selectedIds]);
 
   const onPointerMove = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>) => {
@@ -1024,24 +1053,35 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
       const dy = event.clientY - drag.y;
       if (!drag.moved && Math.hypot(dx, dy) < 4) return;
       drag.moved = true;
+      if (drag.carry) {
+        const by = dx / viewRef.current.scale;
+        carryRef.current = snapDragDelta(by, snapStep, units, { shift: event.shiftKey, alt: event.altKey });
+        setCarrying(true);
+        paint();
+        return;
+      }
       viewRef.current = { ...viewRef.current, offsetX: drag.ox + dx, offsetY: drag.oy + dy };
       paint();
     },
-    [paint],
+    [paint, snapStep, units],
   );
 
   const onPointerUp = useCallback(
     (event: ReactPointerEvent<HTMLCanvasElement>) => {
       const drag = dragRef.current;
       dragRef.current = null;
-      if (!drag || drag.moved) return;
-      const canvas = canvasRef.current;
-      if (!canvas) return;
-      const rect = canvas.getBoundingClientRect();
-      const view = viewRef.current;
-      const worldX = (event.clientX - rect.left - view.offsetX) / view.scale;
-      const worldY = -(event.clientY - rect.top - view.offsetY) / view.scale;
-      const id = hitTest(placedRef.current, worldX, worldY);
+      const by = carryRef.current;
+      carryRef.current = 0;
+      setCarrying(false);
+      if (drag?.moved && drag.carry) {
+        // Front runs to the audience's right, Side away from them.
+        const [px, py] = showFrame(audience).toPlan(planView === 'front' ? by : 0, planView === 'front' ? 0 : by);
+        if (by && event.type === 'pointerup') onMove?.(px, py);
+        else paint();
+        return;
+      }
+      if (!drag || drag.moved || event.type !== 'pointerup') return;
+      const id = idUnder(event);
       if (id == null) {
         if (!drag.shift) onSelect([]);
         return;
@@ -1055,7 +1095,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
         onSelect([id]);
       }
     },
-    [onSelect, selectedIds],
+    [onSelect, selectedIds, onMove, audience, planView, paint],
   );
 
   const onDoubleClick = useCallback(() => {
@@ -1077,8 +1117,9 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
         onDoubleClick={onDoubleClick}
-        style={{ display: 'block', cursor: 'default', touchAction: 'none' }}
+        style={{ display: 'block', cursor: carrying ? 'grabbing' : 'default', touchAction: 'none' }}
       />
       {pulse && (
         <span

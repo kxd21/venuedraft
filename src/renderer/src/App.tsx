@@ -85,6 +85,8 @@ import { draftRoomApp, finishRoomApp, openPlanInRoomApp, type RoomAppPlan } from
 import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
+import { readRoom } from './gear3d/placement.js';
+import { audienceSide } from './show-side.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 /** Bytes for the main process, which takes only plain values in an answer to an assistant. */
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -122,6 +124,7 @@ import {
   roomOutlineChoice,
   signalCableChoice,
   type PendingEffect,
+  type Tool,
 } from './tool/machine.js';
 import { runEffect } from './tool/effects.js';
 import { useTool } from './tool/use-tool.js';
@@ -544,7 +547,19 @@ type PlanRailSource = 'recent' | 'collections' | 'folder' | 'equipment';
 type EquipmentSource = 'inventory' | 'gear' | 'plan';
 type InspectorTab = PaneId;
 /** Rail tools that draw on the flat plan. The 3D view hides them; Top brings them back. */
-const FLAT_ONLY_TOOLS = new Set(['direct-select', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension', 'av-pair']);
+const FLAT_ONLY_TOOLS = new Set(['direct-select', 'hand', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension']);
+/** Front and Side look at the plan from the side: nothing can be drawn or placed there. */
+const TOP_ONLY_TOOLS = new Set([...FLAT_ONLY_TOOLS, 'add-text', 'power-cable', 'signal-cable', 'av-pair']);
+
+/** Whether the tool in hand has something to do in this view. */
+function toolWorksIn(tool: Tool, view: PlanViewMode): boolean {
+  if (view === 'top' || tool.kind === 'select') return true;
+  // A half-drawn room waits for Top: its corners are not thrown away.
+  if (tool.kind === 'path' && tool.path.what === 'room') return true;
+  if (view !== '3d') return false;
+  if (tool.kind === 'stamp') return tool.stamp.what !== 'label';
+  return tool.kind === 'path' && tool.path.what !== 'arc';
+}
 
 function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
@@ -1271,6 +1286,10 @@ export function App() {
   const clearNewAssetRequest = useCallback(() => setNewAssetRequest(0), []);
   const [equipmentSource, setEquipmentSource] = useState<EquipmentSource>('inventory');
   const [planView, setPlanView] = useState<PlanViewMode>('top');
+  const planViewRef = useRef(planView);
+  planViewRef.current = planView;
+  /** The 3D view's own Text has the clicks. */
+  const [texting3d, setTexting3d] = useState(false);
   const [addCategory, setAddCategory] = useState('all');
   const [isolationFocusIds, setIsolationFocusIds] = useState<number[] | null>(null);
   const [stageRebuild, setStageRebuild] = useState<import('../../format/stage.js').StageBuild | null>(
@@ -3034,6 +3053,27 @@ export function App() {
   // A new placement starts square: leaving the stamp (Esc, another tool) clears
   // the turn so it never leaks into the next, unrelated item.
   const stampArmed = tool.tool.kind === 'stamp' ? JSON.stringify(tool.tool) : '';
+  const armedStamp = tool.tool.kind === 'stamp' ? tool.tool.stamp : null;
+  const placing3d = useMemo(
+    () =>
+      armedStamp
+        ? { name: armedStamp.what === 'gear' ? armedStamp.description : armedStamp.what === 'inventory' ? armedStamp.name : null, turn: placeTurn }
+        : null,
+    [armedStamp, placeTurn],
+  );
+  // A tool with nothing to do in the view on screen is put down, so it never
+  // looks live while its clicks go nowhere.
+  const viewSeenRef = useRef(planView);
+  useEffect(() => {
+    const opened = viewSeenRef.current !== planView;
+    viewSeenRef.current = planView;
+    if (toolWorksIn(tool.tool, planView)) return;
+    setArmedInventoryId(null);
+    dispatchTool({ type: 'pick', choice: SELECT });
+    if (opened) return;
+    if (tool.tool.kind === 'hand') showStatus(planView === '3d' ? 'Shift-drag or right-drag pans 3D' : 'Drag an empty spot to pan', 4000);
+    else showStatus(tool.tool.kind === 'stamp' && planView !== '3d' ? 'Switch to Top or 3D to place items' : 'Switch to Top to use this tool', 4000);
+  }, [planView, tool.tool, dispatchTool, showStatus]);
   /** What was selected before this item was picked up: turning must leave it alone. */
   const selectedWhenArmedRef = useRef<Set<number>>(new Set());
   const selectedNowRef = useRef(selectedIds);
@@ -3318,6 +3358,11 @@ export function App() {
    */
   const activateTextTool = useCallback(() => {
     if (!doc?.editable) return;
+    // 3D has its own text: click a spot in the room, then type there.
+    if (planViewRef.current === '3d' && seatControl.current) {
+      seatControl.current.setTexting(!seatControl.current.texting);
+      return;
+    }
     const text = annotationDraft.trim() || 'Text';
     const choice = labelChoice(text, hexToColorRef(annotationColor) ?? undefined);
     const wasActive = isPressed(toolRef.current, choice);
@@ -3371,6 +3416,10 @@ export function App() {
   }, [dispatchTool, showStatus]);
 
   const toggleMeasure = useCallback(() => {
+    if (planViewRef.current === '3d' && seatControl.current) {
+      seatControl.current.setMeasuring(!seatControl.current.measuring);
+      return;
+    }
     const { refusal } = dispatchTool({ type: 'toggle', choice: MEASURE });
     if (refusal) notify(refusal);
   }, [dispatchTool, notify]);
@@ -4742,6 +4791,10 @@ export function App() {
     return base.filter((id) => !otherFloorSet.has(id));
   }, [otherFloorSet, isolationFocusIds, doc]);
   const floorBase = useMemo(() => floorBases(floorsInfo), [floorsInfo]);
+  const elevationView = planView === 'front' || planView === 'side';
+  const elevationScene = elevationView ? doc?.scene : undefined;
+  /** Front looks from the audience, whichever side of the page they sit on. */
+  const elevationSide = useMemo(() => (elevationScene ? audienceSide(readRoom(elevationScene)) : 'bottom'), [elevationScene]);
   /** The standing things on the plan, one box per object, for the Front and Side views. */
   const elevationItemsFor = (scene: Scene): ElevationItem[] => {
     const byOwner = new Map<number, ElevationItem>();
@@ -4865,6 +4918,7 @@ export function App() {
       const elevations = sections.includes('elevations')
         ? await elevationPictures({
             items: elevationItemsFor(doc.scene),
+            audience: audienceSide(readRoom(doc.scene)),
             room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
             units: unitSystem,
             inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
@@ -9416,6 +9470,7 @@ export function App() {
         if (!doc) throw new Error('no plan is open');
         const views = await elevationPictures({
           items: elevationItemsFor(doc.scene),
+          audience: audienceSide(readRoom(doc.scene)),
           room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
           units: unitSystem,
           inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
@@ -11169,7 +11224,7 @@ export function App() {
                 label: 'Add text',
                 shortcut: 'T',
                 icon: <IconText size={16} />,
-                active: isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
+                active: texting3d || isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
                 disabled: !doc.editable,
                 onClick: () => {
                   enterMode('canvas');
@@ -11240,7 +11295,7 @@ export function App() {
                   else showStatus('Click where the screen should sit; projector and throw follow', 5000);
                 },
               },
-            ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
+            ].filter((entry) => planView === 'top' || !(planView === '3d' ? FLAT_ONLY_TOOLS : TOP_ONLY_TOOLS).has(entry.id))}
           />
           <div className="rs-show rs-bar" role="region" aria-label="On the plan">
             <button
@@ -12412,7 +12467,13 @@ export function App() {
                     fitToken={fitToken}
                     viewRotation={viewRotation}
                     selectionBar={chrome === 'normal'}
-                    placing={tool.tool.kind === 'stamp'}
+                    placing={placing3d}
+                    onPlaceAt={(x, y) => {
+                      const { effect, refusal } = dispatchTool({ type: 'click', at: { x, y } });
+                      void applyToolEffect(effect, refusal);
+                    }}
+                    onNotice={notify}
+                    onTexting={setTexting3d}
                     lookOnly={chrome === 'present'}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
@@ -12500,6 +12561,9 @@ export function App() {
                 <ElevationCanvas
                   insets={canvasInsets}
                   planView={planView as 'front' | 'side'}
+                  audience={elevationSide}
+                  onMove={doc.editable && !selectedIds.some((id) => lockedObjectIds.has(id)) ? (dx, dy) => void moveSelection(dx, dy) : undefined}
+                  snapStep={snapStep}
                   focusRequest={focusRequest}
                   paper={paper}
                   room={
@@ -13899,7 +13963,7 @@ export function App() {
                       label: 'Add text',
                       shortcut: 'T',
                       icon: <IconText />,
-                      active: isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
+                      active: texting3d || isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
                       disabled: !doc.editable,
                       onClick: () => {
                         setLastCommandId('tool.text');

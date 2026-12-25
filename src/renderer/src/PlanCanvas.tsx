@@ -66,7 +66,7 @@ import {
   twoFingerView,
   bearingDegrees,
 } from './view-rotation.js';
-import type { ViewSpot } from './view-spot.js';
+import { sameSpot, type ViewSpot } from './view-spot.js';
 
 const UNITS_PER_FOOT = 120;
 const UNITS_PER_INCH = 10;
@@ -1376,13 +1376,17 @@ export function PlanCanvas({
       const area = clearArea(width, height, insetsRef.current);
       const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
       const at = screenToFrame(middle, { x: width / 2, y: height / 2 }, targetRotationRef.current);
-      spot.current = {
+      const left: ViewSpot = {
         x: (at.x - v.offsetX) / v.scale,
         y: (v.offsetY - at.y) / v.scale,
         span: area.height / v.scale,
         whole: v === fittedRef.current,
         fit: fittedFor.current,
       };
+      // Not moved since 3D closed: 3D opens again just as it was.
+      const from3d = spot.current;
+      if (from3d?.pose && sameSpot(from3d, left)) left.pose = from3d.pose;
+      spot.current = left;
     };
   }, [spot]);
 

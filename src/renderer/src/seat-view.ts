@@ -484,15 +484,35 @@ export class SeatView {
     this.host.canvas.focus({ preventScroll: true });
   }
 
-  /** Back to the overview, where the camera was before seat view. */
-  exit(): void {
+  /** Escape, one thing at a time: the keys card, a half-made measurement, measuring, text, then the seat. */
+  escape(): boolean {
+    const st = this.state;
+    if (st.help) this.toggleHelp(false);
+    else if (this.first) this.undoMeasurement();
+    else if (st.measuring) this.setMeasuring(false);
+    else if (st.texting) this.setTexting(false);
+    else if (this.active) this.exit();
+    else if (st.hint) this.set({ hint: '' });
+    else return false;
+    return true;
+  }
+
+  /** Back to the overview, where the camera was before seat view (`now`: without the glide). */
+  exit(now = false): void {
     this.clearHover();
     if (this.state.mode === 'off') return;
     const wasSeated = this.seated;
     this.current = null;
     this.set({ mode: 'off', seat: 0, seatName: '', hint: '' });
     const { camera, controls } = this.host;
-    if (wasSeated && this.home) {
+    if (wasSeated && this.home && now) {
+      camera.position.copy(this.home.pos);
+      controls.target.copy(this.home.target);
+      camera.fov = this.home.fov;
+      camera.updateProjectionMatrix();
+      this.glide = null;
+      this.restoreControls();
+    } else if (wasSeated && this.home) {
       const home = this.home;
       const to = this.poseLookingAt(home.pos, home.target, home.fov);
       this.startGlide(to, () => {
@@ -1576,15 +1596,7 @@ export class SeatView {
           else used = false;
           break;
         case 'Escape':
-          // One thing at a time: the keys card, the half-made measurement,
-          // measuring, then seat view.
-          if (st.help) this.toggleHelp(false);
-          else if (this.first) this.undoMeasurement();
-          else if (st.measuring) this.setMeasuring(false);
-          else if (st.texting) this.setTexting(false);
-          else if (this.active) this.exit();
-          else if (st.hint) this.set({ hint: '' });
-          else used = false;
+          used = this.escape();
           break;
         default:
           used = false;
