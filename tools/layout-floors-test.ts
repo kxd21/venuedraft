@@ -20,7 +20,8 @@ import { placeGear } from '../src/format/place.js';
 import { indexDocument } from '../src/format/edit.js';
 import { emptyInventory, mergeItems } from '../src/inventory/model.js';
 import { applyFullLayoutRecipe, layoutOfPlan } from '../src/inventory/apply-layout.js';
-import { UNITS_PER_FOOT as F, UNITS_PER_INCH as IN } from '../src/format/rv.js';
+import { autoNumberTables } from '../src/format/table-ops.js';
+import { UNITS_PER_FOOT as F, UNITS_PER_INCH as IN, walk } from '../src/format/rv.js';
 
 let passed = 0;
 let failed = 0;
@@ -70,6 +71,17 @@ const list = (s: Session) => {
 const put = (s: Session) => applyFullLayoutRecipe(s, layoutOfPlan(s), { inventory: stock(), replaceExistingSeating: true });
 
 async function main(): Promise<void> {
+  {
+    const s = await plan();
+    chairs(s, 'round', 0, 0);
+    const tables = placedItems(s.loaded.document).filter((i) => /Round/.test(i.name)).map((i) => i.nodeId);
+    autoNumberTables(s.loaded.document, s.index, tables, {});
+    s.refresh();
+    const numbers = () => [...walk(s.loaded.document)].filter((n) => n.cls === 'RVLabel' && n.labels.some((l) => /^\d+$/.test(l))).length;
+    const before = numbers();
+    const again = put(s);
+    check('table numbers come back once, not on top of the old ones', again.ok && before === tables.length && numbers() === before, [before, numbers(), again.reason]);
+  }
   for (const stairs of [['front'], ['back'], ['left', 'right']] as const) {
     const s = await plan();
     addStage(s, -8 * F, -20 * F, 16 * F, 8 * F, 24 * IN, { back: { depth: 8 * F, height: 16 * IN }, stairs: [...stairs] });

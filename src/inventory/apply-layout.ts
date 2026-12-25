@@ -35,6 +35,7 @@ import {
   removePieces,
   resolvePlanRoom,
   stagesHere,
+  tableLabels,
 } from '../main/plan-model.js';
 import type { UnitSystem } from '../format/units.js';
 import { containsPoint, deriveRoom, roomArea, roomBounds, type RoomModel } from '../format/room.js';
@@ -565,7 +566,11 @@ function applyOneFloor(
     if (!includeGear) placed.gear.push(...last.ids.gear);
     if (!includeAnnotations) placed.note.push(...last.ids.note);
   }
-  if (options.replaceExistingSeating && includeSeating) removePieces(session, oldSeating);
+  if (options.replaceExistingSeating && includeSeating) {
+    // The numbers standing on the old tables go with them.
+    const doc = session.loaded.document;
+    removePieces(session, [...oldSeating, ...tableLabels(doc, placedItems(doc), new Set(oldSeating))]);
+  }
   if (options.replaceExistingGear && includeGear) clearGearShapes(session);
 
   const kept = stagesHere(session);

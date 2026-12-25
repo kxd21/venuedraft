@@ -2262,7 +2262,7 @@ function labelText(node: RVNode): string {
 }
 
 /** Labels standing on tables that are about to go: their numbers. */
-function tableLabels(doc: RVDocument, items: PlacedItem[], going: Set<number>): number[] {
+export function tableLabels(doc: RVDocument, items: PlacedItem[], going: Set<number>): number[] {
   const tables = items.filter((item) => going.has(item.nodeId) && isTable(item.name));
   if (!tables.length) return [];
   const out: number[] = [];
