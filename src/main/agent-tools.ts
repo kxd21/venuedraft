@@ -3746,7 +3746,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             steps.push('line');
           }
           if (finite(args.rotationDeg) && !straightLine) {
-            const turned = await call('edit:batch', 'orient', [id], args.rotationDeg);
+            const turned = await call('edit:batch', 'orient', [id], args.rotationDeg, 0, { withChairs: args.withChairs !== false });
             if (turned.doc) ctx.showDoc(turned.doc, false);
             if (!turned.ok) return { ok: false, reason: `rotation: ${turned.reason ?? 'refused'}` };
             steps.push('rotation');
@@ -3851,7 +3851,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'rotate_objects': {
           needPlan();
           requireNumbers(args, ['degrees']);
-          return finish(await call('edit:batch', 'rotate-each', idList(args.ids), args.degrees));
+          return finish(await call('edit:batch', 'rotate-each', idList(args.ids), args.degrees, 0, { withChairs: args.withChairs !== false }));
         }
 
         case 'set_height': {

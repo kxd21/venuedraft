@@ -4251,7 +4251,7 @@ export function App() {
   );
 
   /** A table goes with the chairs set around it, unless they are asked to stay. */
-  const deleteSelection = useCallback(async (keepChairs?: unknown) => {
+  const deleteSelection = useCallback(async (keepChairs?: unknown, withLights = false) => {
     if (!selectedIds.length) return;
     if (bulkDeleteWarning > 0 && selectedIds.length >= bulkDeleteWarning) {
       const confirmed = await api.confirm({
@@ -4263,7 +4263,7 @@ export function App() {
       });
       if (confirmed !== true) return;
     }
-    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true })) as { ok: boolean; reason?: string; doc?: Doc };
+    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true, withLights })) as { ok: boolean; reason?: string; doc?: Doc };
     applied(reply);
     if (reply.ok) {
       setSelectedIds([]);
@@ -4317,7 +4317,8 @@ export function App() {
       return;
     }
     setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? doc.name });
-    await deleteSelection();
+    // The lights on a truss were copied with it, so they leave with it.
+    await deleteSelection(false, true);
   }, [deleteSelection, doc?.editable, doc?.name, notify, selectedIds]);
 
   const lastPasteRef = useRef<{ x: number; y: number; count: number } | null>(null);
@@ -5419,7 +5420,7 @@ export function App() {
   const rotateEachSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      const reply = (await api.batch('rotate-each', selectedIds, degrees)) as {
+      const reply = (await api.batch('rotate-each', selectedIds, degrees, 0, { withChairs: true })) as {
         ok: boolean;
         reason?: string;
         doc?: Doc;
@@ -5438,7 +5439,7 @@ export function App() {
   const orientSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      const reply = (await api.batch('orient', selectedIds, degrees)) as {
+      const reply = (await api.batch('orient', selectedIds, degrees, 0, { withChairs: true })) as {
         ok: boolean;
         reason?: string;
         doc?: Doc;
@@ -8526,7 +8527,7 @@ export function App() {
           // then drop the clipboard centred where the selection was.
           const ids = [...selectedIds];
           void (async () => {
-            const removed = (await api.batch('delete', ids, 0, 0, { withChairs: (clip?.count ?? 0) > 1 })) as { ok: boolean; reason?: string; doc?: Doc };
+            const removed = (await api.batch('delete', ids, 0, 0, { withChairs: (clip?.count ?? 0) > 1, withLights: true })) as { ok: boolean; reason?: string; doc?: Doc };
             if (!removed.ok) {
               applied(removed);
               return;
@@ -11382,7 +11383,7 @@ export function App() {
                 )}
                 <button
                   className="object-tools-text-btn is-danger"
-                  onClick={deleteSelection}
+                  onClick={() => void deleteSelection()}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Delete (Backspace)"
                   aria-label="Delete"
@@ -15577,7 +15578,7 @@ export function App() {
                       <button
                         type="button"
                         className="is-danger"
-                        onClick={deleteSelection}
+                        onClick={() => void deleteSelection()}
                         disabled={!doc.editable}
                         title="Delete"
                         aria-label="Delete"
@@ -15664,7 +15665,7 @@ export function App() {
                           Turn each in place
                         </span>
                         <p className="hint">
-                          Each item turns on its own spot. Good for straightening chairs.
+                          Each item turns on its own spot, a table with its chairs. Good for straightening chairs.
                         </p>
                         <div className="text-action-row selection-rotate-row">
                           <button

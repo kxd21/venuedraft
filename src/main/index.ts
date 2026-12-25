@@ -171,7 +171,7 @@ import {
   type LabelStylePatch,
 } from '../format/edit.js';
 import { convertSegmentKind, type EditableSegmentKind } from '../format/path-edit.js';
-import { arrangeUnits, chairOwners, chairsOfTables as tableChairs, completeTableSets, middleOf, mirrorNode, ownRectangle as sidesOf, resizeAnchored, type ResizeOptions } from '../format/table-sets.js';
+import { arrangeUnits, chairOwners, chairsOfTables as tableChairs, completeTableSets, middleOf, mirrorNode, ownRectangle as sidesOf, resizeAnchored, turnInPlace, type ResizeOptions } from '../format/table-sets.js';
 import { arrangeMoves, type ArrangeBounds, type ArrangeMode } from '../format/arrange.js';
 import { addSeating, type SeatingRequest } from '../format/seating.js';
 import {
@@ -1285,21 +1285,46 @@ function chairsOfTables(s: Session, ids: number[]): number[] {
   return tableChairs(s.index.byId, objectLinks, ids);
 }
 
-/** What goes where these go without being picked: chairs round a table, lights hung on a truss. */
-function carriedWith(s: Session, ids: number[]): number[] {
-  const trusses = new Set(ids.filter((id) => {
+/** Each picked table or truss with the chairs and lights that belong to it, picked or not. */
+function carriedByEach(s: Session, ids: number[]): Map<number, RVNode[]> {
+  const picked = new Set(ids);
+  const carried = new Map<number, RVNode[]>();
+  const give = (lead: number, id: number) => {
+    const node = s.index.byId.get(id);
+    if (node) carried.set(lead, [...(carried.get(lead) ?? []), node]);
+  };
+  for (const [chair, table] of chairOwners(s.index.byId, objectLinks)) if (picked.has(table)) give(table, chair);
+  const taken = new Set<number>();
+  for (const truss of trussesAmong(s, ids)) {
+    for (const light of hungOnTrusses(new Set([truss]), standingItems(s))) {
+      if (!taken.has(light)) give(truss, light);
+      taken.add(light);
+    }
+  }
+  return carried;
+}
+
+const trussesAmong = (s: Session, ids: number[]): Set<number> =>
+  new Set(ids.filter((id) => {
     const node = s.index.byId.get(id);
     return !!node && /truss/i.test(shapeCatalogueName(node));
   }));
-  const chairs = chairsOfTables(s, ids);
-  if (!trusses.size) return chairs;
-  const items = placedItems(s.loaded.document).flatMap((item) => {
+
+/** Placed items with their outlines and heights. */
+const standingItems = (s: Session) =>
+  placedItems(s.loaded.document).flatMap((item) => {
     const node = s.index.byId.get(item.nodeId);
     const box = node ? worldAabb(node) : null;
     return box ? [{ ...box, id: item.nodeId, name: item.name, elevation: item.elevation, top: item.top }] : [];
   });
+
+/** What goes where these go without being picked: chairs round a table, lights hung on a truss. */
+function carriedWith(s: Session, ids: number[]): number[] {
+  const trusses = trussesAmong(s, ids);
+  const chairs = chairsOfTables(s, ids);
+  if (!trusses.size) return chairs;
   const picked = new Set(ids);
-  return [...chairs, ...hungOnTrusses(trusses, items).filter((id) => !picked.has(id))];
+  return [...chairs, ...hungOnTrusses(trusses, standingItems(s)).filter((id) => !picked.has(id))];
 }
 
 type EditRunResult = {
@@ -1465,7 +1490,11 @@ function settlePlacedOverlap(
     if (!subject) continue;
     const subjectName = shapeCatalogueName(node);
     const resting = restOf(doc, id, subjectName, subject);
-    const inTheWay = resting?.how === 'from' ? atSameHeight(doc, others, resting.height, resting.height + resting.tall) : others;
+    // Only what is at the same height can be in the way: a truss at 16 ft goes over the tables, a table under it.
+    const itself = placedItems(doc).find((item) => item.nodeId === id);
+    const inTheWay = resting?.how === 'from'
+      ? atSameHeight(doc, others, resting.height, resting.height + resting.tall)
+      : itself && itself.top > itself.elevation ? atSameHeight(doc, others, itself.elevation, itself.top) : others;
     const decision = decideOverlap(subject, inTheWay, placeAt, { ...options, subjectName });
     if (!decision.ok) {
       return {
@@ -1511,7 +1540,7 @@ function resolveMoveDelta(
   let others = onSameFloor(overlapCandidatesFromDocument(doc, { excludeIds: movers }), [nodeId]);
   others = excludeStackOnPairs([nodeId], others, objectLinkKinds);
   const held = placedItems(doc).find((item) => item.nodeId === nodeId);
-  if (held && held.elevation > 0) others = atSameHeight(doc, others, held.elevation, held.top);
+  if (held && held.top > held.elevation) others = atSameHeight(doc, others, held.elevation, held.top);
   const centre = {
     x: (primary.minX + primary.maxX) / 2 + dx,
     y: (primary.minY + primary.maxY) / 2 + dy,
@@ -1724,8 +1753,8 @@ function copyPlanObjects(ids: number[], withChairs = true) {
   // move the source objects after Copy must not silently change what Paste
   // will insert into another show.
   const source = loadBuffer(s.file(), s.path).document;
-  // A table takes the chairs set around it, as when it is dragged.
-  if (withChairs) ids = [...ids, ...chairsOfTables(s, ids)];
+  // A table takes the chairs set around it and a truss its lights, as when they are dragged.
+  if (withChairs) ids = [...ids, ...carriedWith(s, ids)];
   const nodes = snapshotPlanSelection(s.loaded.document, s.index, withDimensionParts(s.loaded.document, ids), source);
   if (!nodes.length) return { ok: false, reason: 'none of the selected items can be copied' };
 
@@ -10608,8 +10637,9 @@ function seedSeatingTemplate(
         const created: number[] = [];
 
         // Linked sets (stage↔stairs, stack-on, groups) travel together on
-        // move / rotate / delete / duplicate. rotate-each and orient spin only
-        // the ids you picked (straighten a bank of chairs without orbiting).
+        // move / rotate / delete / duplicate. rotate-each and orient turn each
+        // picked item on its own spot (straighten a bank of chairs without
+        // orbiting); a table takes its chairs round with it, a truss its lights.
         const flips = kind === 'flip-horizontal' || kind === 'flip-vertical';
         const withChairs =
           !options?.withChairs
@@ -10617,8 +10647,10 @@ function seedSeatingTemplate(
             : flips || kind === 'move' || kind === 'rotate' || kind === 'duplicate'
               ? carriedWith(s, ids)
               : kind === 'delete'
-                ? chairsOfTables(s, ids)
+                ? options.withLights ? carriedWith(s, ids) : chairsOfTables(s, ids)
                 : [];
+        const inPlace = options?.withChairs && (kind === 'rotate-each' || kind === 'orient') ? carriedByEach(s, ids) : null;
+        const goRound = new Set([...(inPlace?.values() ?? [])].flatMap((nodes) => nodes.map((n) => n.id)));
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
             ? expandPartners(s, [...ids, ...withChairs])
@@ -10704,6 +10736,8 @@ function seedSeatingTemplate(
         const mirror = flips && !options?.each ? middleOf(ids.flatMap((id) => s.index.byId.get(id) ?? [])) : null;
 
         for (const node of targets) {
+          // Turned already, with the table or truss it belongs to.
+          if (goRound.has(node.id)) continue;
           let result: { ok: boolean; reason?: string; created?: number[] };
           switch (kind) {
             case 'move':
@@ -10730,7 +10764,7 @@ function seedSeatingTemplate(
               break;
             }
             case 'rotate-each': {
-              result = rotateNode(s.loaded.document, node, clockwiseToPlanRadians(a));
+              result = turnInPlace(s.loaded.document, node, clockwiseToPlanRadians(a), inPlace?.get(node.id));
               break;
             }
             case 'turn-drawing':
@@ -10744,7 +10778,7 @@ function seedSeatingTemplate(
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
               while (delta < -Math.PI) delta += Math.PI * 2;
-              result = rotateNode(s.loaded.document, node, delta);
+              result = turnInPlace(s.loaded.document, node, delta, inPlace?.get(node.id));
               break;
             }
             case 'delete': {

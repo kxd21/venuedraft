@@ -522,7 +522,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
       '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
       'Something drawn with draw or draw_arc also takes lineWeightIn and lineStyle, and a straight line takes lengthFt. ' +
-      'Give only what should change. Moving or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
+      'Give only what should change. Moving, turning or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -597,10 +597,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'rotate_objects',
-    description: 'Rotate each object about its own center, clockwise, in degrees.',
+    description:
+      'Rotate each object about its own center, clockwise, in degrees. A table takes the chairs set around it round with it ' +
+      'and a flown truss its lights; withChairs: false turns only the ids given.',
     inputSchema: {
       type: 'object',
-      properties: { ids, degrees: { type: 'number' } },
+      properties: { ids, degrees: { type: 'number' }, withChairs: { type: 'boolean' } },
       required: ['ids', 'degrees'],
     },
   },
@@ -674,7 +676,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'copy_objects',
     description:
       'Copy objects (ids from get_plan) to the clipboard that every VenueDraft window shares, ready to paste into ' +
-      'this plan or another one (see use_window). Tables bring their chairs (withChairs: false leaves them).',
+      'this plan or another one (see use_window). Tables bring their chairs and a flown truss its lights (withChairs: false leaves them).',
     inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' } }, required: ['ids'] },
   },
   {

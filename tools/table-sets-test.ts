@@ -20,6 +20,7 @@ import {
   mirrorNode,
   ownRectangle,
   resizeAnchored,
+  turnInPlace,
 } from '../src/format/table-sets.js';
 
 const F = 120;
@@ -50,6 +51,26 @@ function plan(columns = 2, seats = 8) {
 }
 const by = (doc: ReturnType<typeof plan>['doc']) => indexDocument(doc).byId;
 const sorted = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
+
+{
+  // Turn each in place: the chairs go round with their table, and face it still.
+  const { doc, tables, chairs } = plan();
+  const ids = by(doc);
+  const table = ids.get(tables[0]!)!;
+  const seats = chairs[0]!.map((id) => ids.get(id)!);
+  const at = { ...nodeCentre(table)! };
+  const before = seats.map((c) => ({ ...nodeCentre(c)! }));
+  const other = { ...nodeCentre(ids.get(chairs[1]![0]!)!)! };
+  check('turns', turnInPlace(doc, table, Math.PI / 2, seats).ok);
+  const mid = nodeCentre(table)!;
+  check('the table stays on its spot', near(mid.x, at.x) && near(mid.y, at.y), { at, mid });
+  check('every chair went a quarter round it', seats.every((c, i) => {
+    const now = nodeCentre(c)!;
+    return near(now.x, at.x - (before[i]!.y - at.y), 4) && near(now.y, at.y + (before[i]!.x - at.x), 4);
+  }));
+  const still = nodeCentre(ids.get(chairs[1]![0]!)!)!;
+  check('the next table kept its chairs', still.x === other.x && still.y === other.y);
+}
 
 {
   const { doc, tables, chairs } = plan();

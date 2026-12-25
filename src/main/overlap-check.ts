@@ -58,6 +58,8 @@ export interface PlaceMoveOverlapOptions {
    * to it than to any other table, so moving a table never strands its seats.
    */
   withChairs?: boolean;
+  /** Delete only: the lights hung on a truss go too, as when it was copied for a cut. */
+  withLights?: boolean;
   /** Place only: draw it on a copy of the plan and return the drawing instead of placing it. */
   outline?: boolean;
   /** Flip only: mirror each item where it stands instead of the selection as one picture. */

@@ -6,7 +6,7 @@
  * it that sit nearer to it than to any other table. Drag, turn, align, delete,
  * duplicate, copy, box select and resize all ask here.
  */
-import { flipNode, measureNode, moveNode, nodeCentre, ownRectangle as ownSides, resizeNode, rotateNode, shapeFacing, type EditResult } from './edit.js';
+import { flipNode, measureNode, moveNode, nodeCentre, ownRectangle as ownSides, resizeNode, rotateNode, rotateNodeAbout, shapeFacing, type EditResult } from './edit.js';
 import type { ArrangeBounds, ArrangeItem } from './arrange.js';
 import { CHAIR_FRONT_UNTURNED } from './footprint.js';
 import type { RVDocument, RVNode } from './rv.js';
@@ -276,6 +276,18 @@ export function resizeAnchored(
     const out = toPlan(shift.x, shift.y);
     const moved = moveNode(doc, chair, by.x + out.x, by.y + out.y);
     if (!moved.ok) return moved;
+  }
+  return { ok: true };
+}
+
+/** Turns an item on its own spot. What belongs to it (a table's chairs, a truss's lights) goes round with it. */
+export function turnInPlace(doc: RVDocument, node: RVNode, radians: number, members: readonly RVNode[] = []): EditResult {
+  const at = nodeCentre(node);
+  if (!members.length || !at) return rotateNode(doc, node, radians);
+  const middle = { ...at };
+  for (const one of [node, ...members]) {
+    const turned = rotateNodeAbout(doc, one, radians, middle);
+    if (!turned.ok) return turned;
   }
   return { ok: true };
 }
