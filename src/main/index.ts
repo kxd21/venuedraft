@@ -250,7 +250,7 @@ import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
-import { scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
+import { ownSizes, scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
 import { planTitle } from '../renderer/src/plan-title.js';
 import { importGearPdf } from '../gear/import-pdf.js';
 import { loadGearFileWithStatus, saveGearFile, GEAR_EXTENSION } from '../gear/store.js';
@@ -2867,7 +2867,7 @@ const agentToolDispatch = createAgentDispatcher({
   scheduleCsv: async () => {
     if (!session) throw new Error('no plan is open');
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    return scheduleToCsv(schedule, placementElevations(session));
+    return scheduleToCsv(schedule, placementElevations(session), ownSizes(session.scene));
   },
   gearState: () => gearState(),
   callSteps: (calls) => agentCallSteps(agentSession(), calls),
@@ -11301,7 +11301,7 @@ function seedSeatingTemplate(
     const elevations = summary ? undefined : placementElevations(session);
     await atomicWriteFile(
       result.filePath,
-      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations),
+      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations, ownSizes(session.scene)),
       {
         backupPath: existsSync(result.filePath) ? `${result.filePath}.bak` : undefined,
       },
@@ -11498,13 +11498,15 @@ function seedSeatingTemplate(
     // The schedule rides along unless asked not to; nobody wants to remember to
     // export it separately.
     const csvPath = chosen.filePath.replace(/\.dxf$/i, '') + ' schedule.csv';
+    let wroteSchedule = false;
     try {
       if (!includeSchedule) throw new Error('skipped by preference');
       const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations), {
+      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations, ownSizes(session.scene)), {
         backupPath: existsSync(csvPath) ? `${csvPath}.bak` : undefined,
       });
       grantPath(csvPath);
+      wroteSchedule = true;
     } catch {
       // A missing schedule should not fail the drawing export.
     }
@@ -11515,6 +11517,7 @@ function seedSeatingTemplate(
       blocks: result.blocks,
       inserts: result.inserts,
       loose: result.loose,
+      schedule: wroteSchedule,
     };
   });
 
@@ -11796,6 +11799,11 @@ function seedSeatingTemplate(
     return connectApp(id, pairingPlaces(), pairingLaunch());
   });
   handle('agent:disconnect-app', async (_event, id: PairingTargetId) => disconnectApp(id, pairingPlaces()));
+
+  handle('catalog:check-update', async () => {
+    await runCatalogUpdate(true);
+    return { ok: true };
+  });
 
   handle('app:check-update', async () => {
     await runAppUpdate(true);

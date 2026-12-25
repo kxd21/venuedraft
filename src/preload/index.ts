@@ -271,6 +271,8 @@ const api = {
     blocks?: number;
     inserts?: number;
     loose?: number;
+    /** True when the schedule CSV was written beside the drawing. */
+    schedule?: boolean;
   }> => ipcRenderer.invoke('export:dxf', layers, includeSchedule),
   printScales: (): Promise<Array<{ id: string; label: string }>> => ipcRenderer.invoke('print:scales'),
   /** What the printed legend lists for these layers, less the items hidden one by one. */
@@ -310,6 +312,7 @@ const api = {
     fits?: boolean;
     pages?: number;
   }> => ipcRenderer.invoke('print:pdf', payload),
+  checkCatalogUpdate: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('catalog:check-update'),
   checkAppUpdate: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:check-update'),
   /** Installs a release from a folder on a USB stick, signature checked. */
   updateFromUsb: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:update-from-usb'),

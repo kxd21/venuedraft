@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 
 import { elevationCategory, elevationProfile, lineArrayHang, nameHeight, type Profile } from '../src/renderer/src/elevation-profiles.js';
 import { lineArrayBoxes, lineArrayFamily, withLineArrayBoxes } from '../src/inventory/mounting.js';
+import { audienceIsAbove, placeItems, turnedRound, type ElevationItem } from '../src/renderer/src/ElevationCanvas.js';
 import { typicalWeightLb } from '../src/format/load-check.js';
 import { catalogSpec } from '../src/format/catalog-specs.js';
 
@@ -111,5 +112,25 @@ assert.equal(weigh('L-Acoustics Kiva II'), 31);
 assert.equal(catalogSpec('L-Acoustics Kiva II Flown Array x4')?.weightLb, 139);
 assert.equal(catalogSpec('L-Acoustics Kiva II Flown Array x8')?.weightLb, 278);
 assert.equal(catalogSpec('L-Acoustics Kiva II x8')?.weightLb, 247.2);
+
+// Front is the audience's view whichever end the stage is at: chairs nearest,
+// then the stage, then the projector behind it (farthest is painted first).
+{
+  const show = (up: 1 | -1): ElevationItem[] => [
+    { id: 1, name: 'Standard 18"x18"', x: 100, y: -20 * FT * up, width: 18 * IN, height: 18 * IN, facing: (Math.PI / 2) * up },
+    { id: 2, name: 'Stage 24\' x 12\' x 24"', x: 0, y: 20 * FT * up, width: 24 * FT, height: 12 * FT },
+    { id: 3, name: 'Barco LC w/1.2 Lens', x: 0, y: 30 * FT * up, width: 18 * IN, height: 24 * IN },
+  ];
+  const order = (items: ElevationItem[], view: 'front' | 'side') => placeItems(items, view, new Set(), 16 * FT).map((p) => p.id);
+  assert.equal(audienceIsAbove(show(1)), false);
+  assert.deepEqual(order(show(1), 'front'), [3, 2, 1]);
+  assert.equal(audienceIsAbove(show(-1)), true);
+  const turned = turnedRound(show(-1), { minX: -10, maxX: 200, minY: -50, maxY: 90 }, undefined);
+  assert.deepEqual(order(turned.items, 'front'), [3, 2, 1]);
+  assert.deepEqual([turned.room?.minX, turned.room?.maxX, turned.room?.minY, turned.room?.maxY], [-200, 10, -90, 50]);
+  // Side: seen from the right of the sheet, so the item farther right is nearer.
+  const across = [{ ...show(1)[0]!, id: 7, x: 500 }, { ...show(1)[0]!, id: 8, x: -500 }];
+  assert.deepEqual(order(across, 'side'), [8, 7]);
+}
 
 console.log('elevation profiles: ok');

@@ -197,7 +197,7 @@ export function summariseAllocation(allocations: Allocation[]): AllocationSummar
 /** The pull sheet, as a spreadsheet. */
 export function allocationCsv(allocations: Allocation[]): string {
   const escape = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
-  const rows = ['Item,Placed,Owned,Remaining,Short,Status,Size'];
+  const rows = ['Item,Placed,Owned,Remaining,Short,Status,Size source'];
 
   for (const line of allocations) {
     rows.push(

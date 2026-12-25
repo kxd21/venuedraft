@@ -321,6 +321,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'agent:pairing',
     'agent:connect-app',
     'agent:disconnect-app',
+    'catalog:check-update', // the Check now button; get_app_info checkForUpdate looks at the catalog too
     'app:restart-to-update',
     'app:revert-info',
     'app:revert-update',

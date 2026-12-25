@@ -19933,6 +19933,11 @@ a,
 /* Side by side while the dock is wide enough, stacking on their own when it is
    not — no breakpoint to keep in step with the dock's resizable width. */
 .brief-pair { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+.brief-pair input[type='date'] {
+  padding-inline: 8px 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
 .brief-triple { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
 
 .brief-toggle {

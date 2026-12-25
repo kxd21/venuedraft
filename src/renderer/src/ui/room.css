@@ -478,6 +478,11 @@
   text-overflow: ellipsis;
 }
 
+.rs-tab-ending {
+  flex: none;
+  white-space: pre;
+}
+
 /* The same dot as Save: yellow means not saved yet. */
 .rs-tab .rs-dot {
   background: var(--rm-warn-fill);

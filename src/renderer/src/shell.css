@@ -1375,6 +1375,14 @@
   font-size: 12px;
 }
 
+/* The drawing runs under the status line, so each text sits on its own patch
+   of sheet. */
+.app[data-theme] .statusbar > span:not(:empty) {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sh-canvas) 88%, transparent);
+}
+
 .app[data-theme] .statusbar .num,
 .app[data-theme] .statusbar span {
   color: var(--sh-ink-4);

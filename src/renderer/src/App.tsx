@@ -3020,6 +3020,8 @@ export function App() {
     // later still auto-saves / dimensions the New Plan file.
     setArmedInventoryId(null);
     dispatchTool({ type: 'pick', choice: SELECT });
+    // The last placing message asks for another click, which now selects.
+    setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
     if (abandonedNewOutline) {
       setAwaitingRoomOutline(true);
       openCreateDialog();
@@ -3614,7 +3616,7 @@ export function App() {
     if (reply.cancelled) return;
     if (reply.ok) {
       showStatus(
-        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements, plus the schedule`,
+        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule ? ', plus a schedule CSV beside it' : ''}`,
         4200,
       );
     } else if (reply.reason) notify(reply.reason);
@@ -6031,6 +6033,7 @@ export function App() {
           e.preventDefault();
           dispatchTool({ type: 'escape' });
           setArmedInventoryId(null);
+          setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
           return;
         }
         // (2) Workspace escape: overlay → leave room → leave mode.
@@ -11951,12 +11954,14 @@ export function App() {
                       </div>
                       {allocationSummary && (
                         <div className="pull-sheet-summary" role="status">
-                          <span className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
+                          <span
+                            title={allocationSummary.short ? 'Kinds of gear you own too few of' : undefined}
+                            className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
                             {allocationSummary.short
                               ? `${allocationSummary.short} short`
                               : 'Nothing short'}
                           </span>
-                          <span className="pull-chip">{allocationSummary.ok} covered</span>
+                          <span className="pull-chip" title="Kinds of gear you own enough of">{allocationSummary.ok} covered</span>
                           {allocationSummary.untracked > 0 && (
                             <span
                               className="pull-chip is-untracked"
@@ -13199,7 +13204,15 @@ export function App() {
                               Use largest that fits
                             </button>
                           ) : (
-                            <button type="button" onClick={() => setPrintScale('fit')}>Fit to page</button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                printScaleChosenRef.current = true;
+                                setPrintScale('fit');
+                              }}
+                            >
+                              Fit to page
+                            </button>
                           )}
                         </span>
                       )}
@@ -13227,7 +13240,10 @@ export function App() {
                             key={String(landscape)}
                             className={printLandscape === landscape ? 'active' : ''}
                             aria-pressed={printLandscape === landscape}
-                            onClick={() => setPrintLandscape(landscape)}
+                            onClick={() => {
+                              printScaleChosenRef.current = true;
+                              setPrintLandscape(landscape);
+                            }}
                           >
                             <span className={`print-orientation-page${landscape ? ' is-landscape' : ''}`} aria-hidden />
                             <span>{landscape ? 'Landscape' : 'Portrait'}</span>

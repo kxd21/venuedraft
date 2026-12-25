@@ -13,7 +13,7 @@
  * Scroll to zoom, drag to pan, double-click to fit, click to select.
  */
 
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
 import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
@@ -141,8 +141,8 @@ export function floorLinkProfile(link: FloorItem, floors: readonly Floor[], span
   const riser = rise / steps;
   if (Math.abs(along) > 0.5) {
     // Seen along the flight: climbing left to right when it runs that way on the sheet.
-    // Side view: the viewer is at +x, so plan +y reads right to left.
-    const rightward = planView === 'front' ? along > 0 : along < 0;
+    // Side view: the viewer is at +x, so plan +y (up the sheet) reads left to right.
+    const rightward = along > 0;
     const treads = Math.max(1, steps - 1);
     const tread = span / treads;
     const xs = (t: number) => (rightward ? t : span - t);
@@ -200,12 +200,46 @@ export function drapeJoins(item: ElevationItem, drapes: readonly ElevationItem[]
   const mine = ends(item);
   const axisY = elevationAxis(planView) === 'y';
   const along = (p: [number, number]) => (axisY ? p[1] - item.y : p[0] - item.x);
-  // Towards the viewer: larger plan y from the front, smaller plan x from the side.
-  const toward = (p: [number, number]) => (axisY ? item.x - p[0] : p[1] - item.y);
+  // Towards the viewer: down the sheet from the front, to its right from the side.
+  const toward = (p: [number, number]) => (axisY ? p[0] - item.x : item.y - p[1]);
   return {
     left: mine.some((p) => along(p) < -1 && meets(p)),
     right: mine.some((p) => along(p) > 1 && meets(p)),
     near: mine.some((p) => toward(p) > 1 && meets(p)),
+  };
+}
+
+/**
+ * The Front view is the audience's: with the seats above the stage on the
+ * sheet, the plan is turned half round first, so the viewer (always at the
+ * bottom) stands behind the seats and not behind the drape.
+ */
+export function audienceIsAbove(items: readonly ElevationItem[]): boolean {
+  let stage: ElevationItem | null = null;
+  const seats: ElevationItem[] = [];
+  for (const item of items) {
+    const category = elevationCategory(item.name);
+    if (category === 'chair') seats.push(item);
+    else if (category === 'riser' && (!stage || item.width * item.height > stage.width * stage.height)) stage = item;
+  }
+  if (!stage || !seats.length) return false;
+  const dx = seats.reduce((sum, s) => sum + s.x, 0) / seats.length - stage.x;
+  const dy = seats.reduce((sum, s) => sum + s.y, 0) / seats.length - stage.y;
+  return dy > 0 && dy >= Math.abs(dx);
+}
+
+/** The plan turned half round. */
+export function turnedRound(items: ElevationItem[], room: ElevationRoom | null | undefined, floors: FloorsInfo | undefined) {
+  return {
+    items: items.map((item) => ({ ...item, x: -item.x, y: -item.y, ...(item.facing != null ? { facing: item.facing + Math.PI } : {}) })),
+    room: room ? { ...room, minX: -room.maxX, maxX: -room.minX, minY: -room.maxY, maxY: -room.minY } : room,
+    floors: floors
+      ? {
+          ...floors,
+          floors: floors.floors.map((f) => (f.area ? { ...f, area: { ...f.area, x: -f.area.x - f.area.width, y: -f.area.y - f.area.height } } : f)),
+          items: floors.items.map((it) => (it.climb != null ? { ...it, climb: it.climb + Math.PI } : it)),
+        }
+      : undefined,
   };
 }
 
@@ -288,8 +322,8 @@ export function placeItems(
       left: along - span / 2,
       bottom: (linkProfile ? 0 : elev - flownAt) + (item.floorBase ?? 0),
       // Front: the viewer stands at the bottom of the plan, so the top of the
-      // plan is farthest. Side: the viewer stands at the right.
-      depth: axis === 'y' ? -item.x : item.y,
+      // plan is farthest (plan y runs up the sheet). Side: at the right.
+      depth: axis === 'y' ? item.x : -item.y,
       profile,
       selected: selected.has(item.id),
     };
@@ -515,7 +549,14 @@ function toScreen(x: number, y: number, view: ViewBox): { x: number; y: number }
   return { x: x * view.scale + view.offsetX, y: -y * view.scale + view.offsetY };
 }
 
-export function ElevationCanvas({ items, planView, selectedIds, units, onSelect, room, paper = false, warningIds, floors, focusRequest, insets = NO_INSETS }: Props) {
+export function ElevationCanvas({ items: planItems, planView, selectedIds, units, onSelect, room: planRoom, paper = false, warningIds, floors: planFloors, focusRequest, insets = NO_INSETS }: Props) {
+  const { items, room, floors } = useMemo(
+    () =>
+      planView === 'front' && audienceIsAbove(planItems)
+        ? turnedRound(planItems, planRoom, planFloors)
+        : { items: planItems, room: planRoom, floors: planFloors },
+    [planView, planItems, planRoom, planFloors],
+  );
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const viewRef = useRef<ViewBox>({ scale: 0.05, offsetX: 0, offsetY: 0 });
@@ -570,7 +611,7 @@ export function ElevationCanvas({ items, planView, selectedIds, units, onSelect,
       if (centre < section.start + 3 * FT || centre > section.end - 3 * FT) return false;
       // Doors in the wall nearest the viewer are cut away with that wall.
       if (room) {
-        const nearWall = planView === 'side' ? -room.minX : room.maxY;
+        const nearWall = planView === 'side' ? room.maxX : -room.minY;
         if (p.depth > nearWall - 3 * FT) return false;
       }
       return true;

@@ -56,7 +56,10 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenM
     <div className="rs-tabs-row">
       <div className="rs-tabs rs-bar">
         <div className="rs-tabs-list" role="tablist" aria-label="Open plans" ref={list}>
-          {tabs.map((tab) => (
+          {tabs.map((tab) => {
+            // "(fixed)" stays readable when a long name is cut short.
+            const ending = /\s*\([^()]{1,16}\)$/.exec(tab.title)?.[0] ?? '';
+            return (
             <div
               key={tab.path}
               role="presentation"
@@ -85,7 +88,8 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenM
                 onKeyDown={(event) => onKeyDown(event, tab)}
               >
                 {tab.dirty && <span className="rs-dot" aria-hidden />}
-                <span className="rs-tab-title">{tab.title}</span>
+                <span className="rs-tab-title">{ending ? tab.title.slice(0, -ending.length) : tab.title}</span>
+                {ending && <span className="rs-tab-ending">{ending}</span>}
               </button>
               <button
                 type="button"
@@ -98,7 +102,8 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenM
                 <IconClose size={12} />
               </button>
             </div>
-          ))}
+            );
+          })}
         </div>
         <button
           type="button"

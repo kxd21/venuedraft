@@ -59,6 +59,7 @@ export function pullSheetRows(session: Session, inventory: InventoryItem[], repo
         name: line.name,
         qty: line.placed,
         sQty: line.shortfall || undefined,
+        stockUnknown: line.owned == null || undefined,
         weightLb: w?.lb,
         estimated: w?.estimated || line.estimated || undefined,
         sourceDepartment: departments.get(key),
