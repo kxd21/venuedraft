@@ -725,7 +725,7 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
       // Atmospheric perspective, as a drafter would ink it: near gear in
       // full-weight ink, far gear in fine, faint line with a slightly toned
       // fill so it sits back behind what is in front of it.
-      ctx.globalAlpha = p.selected ? 1 : 0.22 + 0.78 * near;
+      ctx.globalAlpha = p.selected ? 1 : 0.5 + 0.5 * near;
       const weight = 0.55 + 0.95 * near;
       const tone = mixHex(sheet, ink, (1 - near) * 0.07);
       for (const op of p.profile.ops) {
