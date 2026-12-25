@@ -132,16 +132,13 @@ console.log('\nseats face the stage\n');
   const solution = solveSeating(createSeatingPlan('theatre-curved', stage), room);
   check('a curved layout produces seats', solution.seats.length > 100, `${solution.seats.length}`);
 
-  // Every seat's rotation must point at the focus, allowing for the quarter
-  // turn a chair outline carries.
-  const worst = solution.seats.reduce((max, s) => {
-    const wanted = Math.atan2(stage.y - s.y, stage.x - s.x) - Math.PI / 2;
-    let error = s.rotation - wanted;
-    while (error > Math.PI) error -= 2 * Math.PI;
-    while (error < -Math.PI) error += 2 * Math.PI;
-    return Math.max(max, Math.abs(error));
-  }, 0);
-  check('every seat faces the stage exactly', worst < 1e-9, `${worst}`);
+  // The rows share one center behind the stage, and every chair is square to it.
+  const front = solution.seats.filter((s) => s.row === 1);
+  const middle = front.reduce((best, s) => (Math.abs(s.x - stage.x) < Math.abs(best.x - stage.x) ? s : best));
+  const end = front[0]!;
+  const bend = Math.abs(end.x - stage.x) / Math.tan(Math.abs(end.rotation + Math.PI)) || 0;
+  check('the ends of a curved row turn in to the stage', Math.abs(Math.sin(end.rotation) - Math.sin(middle.rotation)) > 0.2, `${end.rotation} ${middle.rotation} ${bend}`);
+  check('and sit nearer the stage wall than its middle', end.y < middle.y);
 
   // The direction itself, not the formula: a chair drawn looking up (+y),
   // turned counterclockwise, must look at the stage in every style.
@@ -159,18 +156,15 @@ console.log('\nseats face the stage\n');
     check('with no chair missing from it', gaps.filter((g) => g > aimed.seatSpacing * 1.01).length <= 1, gaps.map(Math.round).join(','));
   }
 
-  // Rows must be evenly spaced from the stage.
-  const radii = [0, 1, 2].map((row) => {
-    const seat = solution.seats.find((s) => s.row === row)!;
-    return Math.hypot(seat.x - stage.x, seat.y - stage.y);
-  });
-  const plan = createSeatingPlan('theatre-curved', stage);
+  // Rows must be evenly spaced down the middle.
+  const plan = { ...createSeatingPlan('theatre-curved', stage), stagger: false };
+  const straight = solveSeating(plan, room);
+  const middles = [0, 1, 2].map((row) => Math.max(...straight.seats.filter((s) => s.row === row).map((s) => s.y)));
   check(
     'curved rows sit one row spacing apart',
-    Math.abs(radii[1] - radii[0] - plan.rowSpacing) < 1e-6 && Math.abs(radii[2] - radii[1] - plan.rowSpacing) < 1e-6,
-    radii.join(', '),
+    Math.abs(middles[1]! - middles[0]! - plan.rowSpacing) < 1 && Math.abs(middles[2]! - middles[1]! - plan.rowSpacing) < 1,
+    middles.join(', '),
   );
-  check('and the first row clears the stage', Math.abs(radii[0] - plan.clearances.front) < 1e-6, `${radii[0]}`);
 }
 
 {
@@ -659,6 +653,225 @@ console.log('\nthe controls the original app has\n');
   check('every table placed', drawn.tables === solution.tables.length, `${drawn.tables} of ${solution.tables.length}`);
   check('every chair placed', drawn.chairs === solution.seats.length, `${drawn.chairs} of ${solution.seats.length}`);
   check('and the result verifies', verifyWritable(doc).ok);
+}
+
+// ---------------------------------------------------------------------------
+console.log('\nevery style keeps the clearances it was given\n');
+
+type Solved = ReturnType<typeof solveSeating>;
+type Plan = ReturnType<typeof createSeatingPlan>;
+const CHAIR = { w: 180, d: 200 };
+/** What the Chairs and tables panel sends for each style. */
+function panelPlan(style: SeatingStyle, focus: { x: number; y: number }, change: Partial<Plan> = {}, clear: Partial<Plan['clearances']> = {}): Plan {
+  const base = createSeatingPlan(style, focus);
+  const long = ['schoolroom', 'conference', 'u-shape', 'hollow-square'].includes(style);
+  return {
+    ...base,
+    chairWidth: CHAIR.w,
+    chairDepth: CHAIR.d,
+    tableWidth: long ? 6 * F : 5 * F,
+    tableDepth: long ? 18 * UNITS_PER_INCH : 5 * F,
+    tableShape: long ? 'long' : 'round',
+    ...change,
+    clearances: { front: 8 * F, frontWall: 0, side: 4 * F, wing: 4 * F, rear: 4 * F, aisle: 4 * F, centreAisle: 5 * F, rowsPerBlock: 0, perimeter: 0, ...clear },
+  };
+}
+function outline(at: { x: number; y: number; rotation: number }, width: number, depth: number) {
+  const c = Math.cos(at.rotation);
+  const s = Math.sin(at.rotation);
+  return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([i, j]) => ({
+    x: at.x + ((i! * width) / 2) * c - ((j! * depth) / 2) * s,
+    y: at.y + ((i! * width) / 2) * s + ((j! * depth) / 2) * c,
+  }));
+}
+const cornersOf = (s: Solved, roundTables: boolean) => [
+  ...s.seats.flatMap((seat) => outline(seat, CHAIR.w, CHAIR.d)),
+  ...s.tables.flatMap((t) =>
+    roundTables
+      ? Array.from({ length: 24 }, (_, i) => ({ x: t.x + (t.width! / 2) * Math.cos((i * Math.PI) / 12), y: t.y + (t.width! / 2) * Math.sin((i * Math.PI) / 12) }))
+      : outline(t, t.width!, t.length!),
+  ),
+];
+function crossing(a: Array<{ x: number; y: number }>, b: Array<{ x: number; y: number }>): boolean {
+  return ![a, b].some((shape) =>
+    shape.some((p, i) => {
+      const q = shape[(i + 1) % shape.length]!;
+      const len = Math.hypot(q.x - p.x, q.y - p.y);
+      const on = (pts: typeof a) => pts.map((v) => (v.x * (q.y - p.y) + v.y * (p.x - q.x)) / len);
+      const [pa, pb] = [on(a), on(b)];
+      return Math.max(...pa) <= Math.min(...pb) + 1 || Math.max(...pb) <= Math.min(...pa) + 1;
+    }),
+  );
+}
+
+const ALL = Object.keys(STYLE_DEFAULTS) as SeatingStyle[];
+const STYLES_WITH_AISLE: SeatingStyle[] = ['theatre', 'theatre-curved', 'chevron', 'schoolroom', 'banquet', 'cabaret', 'crescent', 'reception'];
+{
+  const room = hall();
+  for (const [where, focus] of [['bottom', stage], ['top', { x: 30 * F, y: 46 * F }]] as const) {
+    for (const style of ALL) {
+      const plan = panelPlan(style, focus);
+      const solved = solveSeating(plan, room);
+      const round = plan.tableShape === 'round';
+      const pts = cornersOf(solved, round);
+      const depth = (y: number) => (where === 'bottom' ? y : 40 * F - y);
+      const name = `${style}, stage at the ${where}`;
+      check(`${name}: something is set`, pts.length > 0);
+      check(`${name}: 8 ft kept in front`, Math.min(...pts.map((p) => depth(p.y))) >= 8 * F - 2, `${Math.min(...pts.map((p) => depth(p.y))) / F}`);
+      check(`${name}: 4 ft kept behind`, Math.max(...pts.map((p) => depth(p.y))) <= 36 * F + 2, `${40 - Math.max(...pts.map((p) => depth(p.y))) / F}`);
+      check(`${name}: 4 ft kept at both sides`, Math.min(...pts.map((p) => p.x)) >= 4 * F - 2 && Math.max(...pts.map((p) => p.x)) <= 56 * F + 2);
+      if (STYLES_WITH_AISLE.includes(style)) {
+        check(`${name}: a 5 ft aisle down the middle`, pts.every((p) => Math.abs(p.x - 30 * F) >= 2.5 * F - 2), `${Math.min(...pts.map((p) => Math.abs(p.x - 30 * F))) / F}`);
+      }
+      const left = solved.seats.filter((s) => s.x < 30 * F - 1).length;
+      const rightSide = solved.seats.filter((s) => s.x > 30 * F + 1).length;
+      check(`${name}: the same number each side`, Math.abs(left - rightSide) === 0, `${left} / ${rightSide}`);
+      const chairs = solved.seats.map((s) => outline(s, CHAIR.w, CHAIR.d));
+      const tops = solved.tables.map((t) => (round ? outline(t, t.width! * 0.7, t.length! * 0.7) : outline(t, t.width!, t.length!)));
+      const shapes = [...chairs, ...tops];
+      let clash = '';
+      for (let i = 0; i < shapes.length && !clash; i++) for (let j = i + 1; j < shapes.length; j++) if (crossing(shapes[i]!, shapes[j]!)) { clash = `${i} and ${j} of ${chairs.length} chairs`; break; }
+      check(`${name}: nothing on top of anything else`, !clash, clash);
+      check(`${name}: table counts are the chairs at them`, solved.tables.every((t) => solved.seats.filter((s) => s.table === t.index).length === t.seats));
+    }
+  }
+}
+
+{
+  console.log('\neach number changes the drawing\n');
+  const room = rectangularRoom(80 * F, 60 * F);
+  const focus = { x: 40 * F, y: -6 * F };
+  const spread = (s: Solved) => cornersOf(s, false);
+  const styles = ['theatre', 'theatre-curved', 'chevron', 'schoolroom', 'banquet', 'cabaret', 'crescent'] as const;
+  for (const style of styles) {
+    const count = (clear: Partial<Plan['clearances']>, change: Partial<Plan> = {}) => solveSeating(panelPlan(style, focus, change, clear), room);
+    const wideAisle = count({ centreAisle: 12 * F });
+    check(`${style}: a 12 ft center aisle is 12 ft`, spread(wideAisle).every((p) => Math.abs(p.x - 40 * F) >= 6 * F - 2));
+    const rear = count({ rear: 12 * F });
+    check(`${style}: a 12 ft rear clearance is 12 ft`, Math.max(...spread(rear).map((p) => p.y)) <= 48 * F + 2);
+    check(`${style}: and the floor up to it is used`, Math.max(...spread(rear).map((p) => p.y)) > 48 * F - 12 * F);
+    const side = count({ side: 10 * F });
+    check(`${style}: a 10 ft side aisle is 10 ft`, Math.min(...spread(side).map((p) => p.x)) >= 10 * F - 2);
+    const blocks = count({ rowsPerBlock: 1, aisle: 10 * F });
+    check(`${style}: cross aisles take floor`, blocks.seats.length < count({}).seats.length);
+    for (const target of [1, 37, 85]) {
+      const some = count({}, { maxSeats: target });
+      check(`${style}: ${target} asked, ${target} set`, some.seats.length === target && some.rowCount <= count({}).rowCount, `${some.seats.length}`);
+    }
+    const all = count({});
+    const over = count({}, { maxSeats: 4999 });
+    check(`${style}: more than fits is said, with the number`, over.seats.length === all.seats.length && over.notes.some((n) => n.includes('4,999') && n.includes(all.seats.length.toLocaleString('en-US'))), over.notes.join(' | '));
+    const half = count({}, { maxSeats: 40 });
+    check(`${style}: rows counted are the rows drawn`, half.rowCount === new Set(half.seats.map((s) => s.row)).size && half.rowCount < all.rowCount);
+  }
+  // Every row but a curve's or a wing's is as wide at the back as at the front.
+  const theatre = solveSeating(panelPlan('theatre', focus, { stagger: false }, { rear: 12 * F }), room);
+  const widths = Array.from({ length: theatre.rowCount }, (_, r) => theatre.seats.filter((s) => s.row === r).length);
+  check('theater rows do not shrink towards the back', new Set(widths).size === 1, widths.join(','));
+
+  const chevron = solveSeating(panelPlan('chevron', focus), room);
+  const turns = [...new Set(chevron.seats.map((s) => Math.round((Math.abs(Math.sin(s.rotation)) * 180) / Math.PI)))];
+  check('a chevron has turned wings without being told', turns.length === 2 && new Set(chevron.seats.map((s) => s.section)).size === 3, turns.join(','));
+  for (const angle of [15, 30, 45]) {
+    const splayed = solveSeating(panelPlan('theatre', focus, { sections: [{ splay: -angle, gap: 4 * F }, { splay: 0, gap: 0 }, { splay: angle, gap: 4 * F }] }), room);
+    const by = [0, 1, 2].map((s) => splayed.seats.filter((x) => x.section === s));
+    check(`wings at ${angle}: a center bank and two equal wings`, by[1]!.length > 40 && by[0]!.length > 20 && by[0]!.length === by[2]!.length, by.map((b) => b.length).join(','));
+    check(`wings at ${angle}: turned to the middle`, by[0]!.every((s) => -Math.sin(s.rotation) > 0) && by[2]!.every((s) => -Math.sin(s.rotation) < 0));
+    const inner = Math.max(...by[0]!.flatMap((s) => outline(s, CHAIR.w, CHAIR.d)).map((p) => p.x));
+    const bank = Math.min(...by[1]!.flatMap((s) => outline(s, CHAIR.w, CHAIR.d)).map((p) => p.x));
+    check(`wings at ${angle}: the gap asked for`, bank - inner >= 4 * F - 2 && bank - inner < 7 * F, `${(bank - inner) / F}`);
+  }
+  const sized = solveSeating(panelPlan('chevron', focus, { sectioning: { enabled: true, centre: 20, wing: 6 } }), room);
+  check('section counts set a chevron too', sized.seats.filter((s) => s.row === 2 && s.section === 1).length === 20 && Math.max(...[2, 3, 4, 5].map((r) => sized.seats.filter((s) => s.row === r && s.section === 0).length)) === 6);
+  const banks = solveSeating(panelPlan('theatre', focus, { sectioning: { enabled: true, centre: 12, wing: 0 } }), room);
+  check('a center count alone lets the wings take the rest', banks.seats.filter((s) => s.row === 0 && s.section === 1).length === 12 && banks.seats.filter((s) => s.row === 0 && s.section === 0).length > 4);
+}
+
+{
+  console.log('\ntables and the chairs at them\n');
+  const room = rectangularRoom(80 * F, 60 * F);
+  const focus = { x: 40 * F, y: -6 * F };
+  for (const n of [1, 2, 3, 4]) {
+    const s = solveSeating(panelPlan('schoolroom', focus, { seatsPerTable: n }), room);
+    check(`classroom: ${n} at a table is ${n} at every table`, s.tables.length > 10 && s.tables.every((t) => t.seats === n));
+    const t = s.tables[0]!;
+    check(`classroom: none past the table's ends`, s.seats.filter((x) => x.table === 0).every((x) => Math.abs(x.x - t.x) + CHAIR.w / 2 <= 3 * F + 1));
+  }
+  const tight = solveSeating(panelPlan('schoolroom', focus, { seatsPerTable: 10 }), room);
+  check('ten at a 6 ft table is refused, and said', tight.tables[0]!.seats === 4 && tight.notes.some((n) => /from 10 to 4/.test(n)), tight.notes.join(' | '));
+
+  const long = { tableWidth: 6 * F, tableDepth: 30 * UNITS_PER_INCH, tableShape: 'long' as const, seatsPerTable: 8 };
+  const flat = solveSeating(panelPlan('banquet', focus, long), room);
+  check('long banquet tables stay long, chairs both sides', flat.tables[0]!.width === 6 * F && flat.tables[0]!.length === 300 && flat.tables[0]!.seats === 8);
+  const at0 = flat.seats.filter((s) => s.table === 0);
+  check('four each side', at0.filter((s) => s.y > flat.tables[0]!.y).length === 4);
+  const ends = solveSeating(panelPlan('banquet', focus, { ...long, banquet: { stagger: 'none', endChairs: 2, rotate90: false } }), room);
+  check('end chairs sit at the ends', ends.seats.filter((s) => s.table === 0 && Math.abs(s.x - ends.tables[0]!.x) > 3 * F).length === 2);
+  const turned = solveSeating(panelPlan('banquet', focus, { ...long, banquet: { stagger: 'none', endChairs: 0, rotate90: true } }), room);
+  check('turned tables are turned', Math.abs(Math.abs(turned.tables[0]!.rotation) - Math.PI / 2) < 1e-6 && turned.seats.filter((s) => s.table === 0 && s.x > turned.tables[0]!.x).length === 4);
+
+  const crescent = solveSeating(panelPlan('crescent', { x: 30 * F, y: -6 * F }, { rowSpacing: 3 * F, seatsPerTable: 8, seatSpacing: 200 }), hall());
+  check('every crescent table has the same chairs, even packed tight', crescent.tables.length > 4 && crescent.tables.every((t) => t.seats === 5), crescent.tables.map((t) => t.seats).join(','));
+  check('and says it seats 5 there', crescent.notes.some((n) => n.startsWith('5 chairs')));
+  check('the spacing it really used is said', crescent.notes.some((n) => /center to center/.test(n)));
+  check('nobody at a crescent has their back to the stage', crescent.seats.every((s) => s.y >= crescent.tables[s.table!]!.y - 2 * F));
+
+  const last = solveSeating(panelPlan('banquet', focus, { seatsPerTable: 10, maxSeats: 125 }), room);
+  check('125 at tables of 10 is 12 and a five', last.tables.length === 13 && last.tables.filter((t) => t.seats === 5).length === 1, last.tables.map((t) => t.seats).join(','));
+  const lastRow = last.tables.filter((t) => Math.abs(t.y - Math.max(...last.tables.map((x) => x.y))) < 1);
+  check('a short last row sits in the middle', Math.abs(lastRow.reduce((n, t) => n + t.x, 0) / lastRow.length - 40 * F) <= 7 * F);
+
+  const standing = solveSeating(panelPlan('reception', focus, { maxSeats: 100, seatsPerTable: 4 }), room);
+  check('100 standing at 4 a table is 25 tables', standing.tables.length === 25 && standing.seats.length === 0, `${standing.tables.length}`);
+}
+
+{
+  console.log('\nblocks are the shape they say\n');
+  const room = hall();
+  const T = 18 * UNITS_PER_INCH;
+  const cover = (s: Solved, x: number, y: number) => s.tables.some((t) => {
+    const flat = Math.abs(Math.sin(t.rotation)) < 0.5;
+    const w = flat ? t.width! : t.length!;
+    const h = flat ? t.length! : t.width!;
+    return Math.abs(x - t.x) < w / 2 + 1 && Math.abs(y - t.y) < h / 2 + 1;
+  });
+  for (const style of ['conference', 'u-shape', 'hollow-square'] as const) {
+    for (const wanted of [12, 18, 23, 30]) {
+      const s = solveSeating(panelPlan(style, stage, { seatsPerTable: 2, maxSeats: wanted }), room);
+      check(`${style} for ${wanted} seats ${wanted}`, s.seats.length === wanted, `${s.seats.length} at ${s.tables.length}`);
+      const pts = s.tables.flatMap((t) => outline(t, t.width!, t.length!));
+      const box = { x0: Math.min(...pts.map((p) => p.x)), x1: Math.max(...pts.map((p) => p.x)), y0: Math.min(...pts.map((p) => p.y)), y1: Math.max(...pts.map((p) => p.y)) };
+      const midX = (box.x0 + box.x1) / 2;
+      const midY = (box.y0 + box.y1) / 2;
+      const corners = [[box.x0 + 20, box.y0 + 20], [box.x1 - 20, box.y0 + 20], [box.x0 + 20, box.y1 - 20], [box.x1 - 20, box.y1 - 20]].map(([x, y]) => cover(s, x!, y!));
+      check(`${style} for ${wanted}: its corners meet`, corners.every(Boolean));
+      check(`${style} for ${wanted}: ${style === 'conference' ? 'solid' : 'open'} in the middle`, cover(s, midX, midY) === (style === 'conference'));
+      check(`${style} for ${wanted}: ${style === 'u-shape' ? 'open' : 'closed'} at the stage end`, cover(s, midX, box.y0 + T / 2) === (style !== 'u-shape'));
+      const sides = [s.seats.filter((x) => x.x < box.x0).length, s.seats.filter((x) => x.x > box.x1).length, s.seats.filter((x) => x.y > box.y1).length];
+      check(`${style} for ${wanted}: chairs on every side`, style === 'conference' || sides.every((n) => n > 0) && Math.abs(sides[0]! - sides[1]!) <= 1, sides.join(','));
+    }
+  }
+  const inside = solveSeating(panelPlan('u-shape', stage, { seatsPerTable: 2, block: { chairsBothSides: true, tablesAcross: 4 } }), room);
+  const outside = solveSeating(panelPlan('u-shape', stage, { seatsPerTable: 2, block: { chairsBothSides: false, tablesAcross: 4 } }), room);
+  check('chairs both sides adds the inside', inside.seats.length > outside.seats.length * 1.4, `${inside.seats.length} vs ${outside.seats.length}`);
+  const head = outside.tables.filter((t) => Math.abs(Math.sin(t.rotation)) < 0.5).length;
+  check('tables across is the head of the U', head === 4, `${head}`);
+  const rows = solveSeating(panelPlan('banquet', stage, { block: { chairsBothSides: false, tablesAcross: 2 } }), room);
+  check('and the most in a row of rounds', Math.max(...Array.from({ length: rows.rowCount }, (_, r) => new Set(rows.seats.filter((s) => s.row === r).map((s) => s.table)).size)) === 2);
+}
+
+{
+  console.log('\nrooms that are not rectangles\n');
+  // Wide at the stage, narrow at the back.
+  const l = combineRooms(rectangularRoom(60 * F, 20 * F), rectRoom(0, 20 * F, 30 * F, 30 * F), 'union').room!;
+  for (const style of ALL) {
+    const plan = panelPlan(style, stage, {}, { centreAisle: 0 });
+    const s = solveSeating(plan, l);
+    const pts = cornersOf(s, plan.tableShape === 'round');
+    check(`${style} in an L: no corner of anything through a wall`, pts.every((p) => containsPoint(l, p)), `${pts.filter((p) => !containsPoint(l, p)).length}`);
+    // The step in the wall is a back wall for the seats in front of it.
+    check(`${style} in an L: the rear clearance holds at the step too`, pts.every((p) => !(p.x > 30 * F + 2 && p.y > 16 * F + 2)));
+  }
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

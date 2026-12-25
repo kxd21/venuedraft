@@ -1737,11 +1737,15 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
     request.tableWidth && request.tableWidth > 0 ? request.tableWidth : tableFootprint.width;
   plan.tableDepth =
     request.tableDepth && request.tableDepth > 0 ? request.tableDepth : tableFootprint.depth;
-  plan.blockTables = Boolean(request.tableName?.trim());
+  // A table as deep as it is wide is a round unless it says it is square.
+  const lopsided = Math.abs(plan.tableWidth - plan.tableDepth) > Math.max(plan.tableWidth, plan.tableDepth) * 0.1;
+  plan.tableShape = lopsided || /\bsquare\b/i.test(request.tableName ?? '') ? 'long' : 'round';
   if (request.seatSpacing && request.seatSpacing > 0) plan.seatSpacing = request.seatSpacing;
   if (request.rowSpacing && request.rowSpacing > 0) plan.rowSpacing = request.rowSpacing;
   if (request.front != null) plan.clearances.front = Math.max(0, request.front);
-  if (request.perimeter != null) plan.clearances.perimeter = Math.max(0, request.perimeter);
+  // The other clearances are what the person sees and sets. A hidden minimum
+  // under them would leave more floor than the panel says.
+  plan.clearances.perimeter = request.perimeter != null ? Math.max(0, request.perimeter) : 0;
   if (request.aisle != null) plan.clearances.aisle = Math.max(0, request.aisle);
   if (request.rowsPerBlock != null) plan.clearances.rowsPerBlock = Math.max(0, Math.floor(request.rowsPerBlock));
   if (request.centreAisle != null) plan.clearances.centreAisle = Math.max(0, request.centreAisle);
@@ -1751,7 +1755,7 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (request.frontWall != null) plan.clearances.frontWall = Math.max(0, request.frontWall);
   if (request.stagger != null) plan.stagger = request.stagger;
   if (request.tableDiameter && request.tableDiameter > 0) plan.tableDiameter = request.tableDiameter;
-  else if (request.tableName && /\bround\b/i.test(request.tableName)) {
+  else if (request.tableName?.trim()) {
     plan.tableDiameter = Math.max(plan.tableWidth ?? 0, plan.tableDepth ?? 0);
   }
   if (request.seatsPerTable && request.seatsPerTable > 0) plan.seatsPerTable = request.seatsPerTable;
@@ -1761,25 +1765,25 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (!plan.banquet) plan.banquet = { stagger: 'none', endChairs: 0, rotate90: false };
   if (request.banquetEndChairs != null) plan.banquet.endChairs = request.banquetEndChairs ? 2 : 0;
   if (request.banquetRotate90 != null) plan.banquet.rotate90 = request.banquetRotate90;
-  if (request.stagger) plan.banquet.stagger = 'half';
   if (!plan.block) plan.block = { chairsBothSides: false, tablesAcross: 0 };
   if (request.chairsBothSides != null) plan.block.chairsBothSides = request.chairsBothSides;
   if (request.tablesAcross != null && request.tablesAcross > 0) {
     plan.block.tablesAcross = Math.floor(request.tablesAcross);
   }
-  if (request.sectionCentre != null || request.sectionWing != null) {
+  if ((request.sectionCentre ?? 0) > 0 || (request.sectionWing ?? 0) > 0) {
     plan.sectioning = {
       enabled: true,
-      centre: request.sectionCentre != null && request.sectionCentre > 0 ? Math.floor(request.sectionCentre) : 8,
-      wing: request.sectionWing != null && request.sectionWing > 0 ? Math.floor(request.sectionWing) : 4,
+      // Left at zero, a bank takes whatever floor the others leave.
+      centre: Math.max(0, Math.floor(request.sectionCentre ?? 0)),
+      wing: Math.max(0, Math.floor(request.sectionWing ?? 0)),
     };
   }
 
   if (request.splay && Math.abs(request.splay) > 0.5) {
     plan.sections = [
-      { splay: -Math.abs(request.splay), gap: 2 * UNITS_PER_FOOT },
+      { splay: -Math.abs(request.splay), gap: plan.clearances.wing },
       { splay: 0, gap: 0 },
-      { splay: Math.abs(request.splay), gap: 2 * UNITS_PER_FOOT },
+      { splay: Math.abs(request.splay), gap: plan.clearances.wing },
     ];
   }
 
@@ -1789,7 +1793,18 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (state.stage) plan.reserved.push(...stageReservedAreas(state.stage));
   const room = currentRoom(session.loaded.document);
   const bounds = room && roomBounds(room);
-  if (bounds) plan.reserved.push(...audienceLimits(houseMarks(session), bounds, plan.focus));
+  if (bounds) {
+    const gap = plan.clearances.front;
+    const limits = audienceLimits(houseMarks(session), bounds, plan.focus, gap);
+    plan.reserved.push(...limits);
+    // Rows start the asked distance from the stage itself, not from the first
+    // row that happens to clear it.
+    const show = limits.find((area) => area.label === 'Stage area');
+    if (show) {
+      const acrossX = show.height === bounds.maxY - bounds.minY && show.width !== bounds.maxX - bounds.minX;
+      plan.showLine = (acrossX ? show.width : show.height) - gap;
+    }
+  }
   return plan;
 }
 
