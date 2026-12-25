@@ -136,6 +136,8 @@ export interface SeatHost {
    * instead of sitting in it; double-click sits.
    */
   editing?: () => boolean;
+  /** The view is being shown to a room (Present). */
+  presenting?: () => boolean;
 }
 
 interface Pose {
@@ -436,8 +438,9 @@ export class SeatView {
       request: host.request,
       // A picture or a video has no bars on it.
       taken: () => [...(this.onFrame ? [] : this.barBoxes()), ...this.labelBoxes],
-      // From a seat, a wall of screens hides what is written behind it.
-      hidden: (at) => this.seated && this.blocked(at),
+      // From a seat, a wall of screens hides what is written behind it. Shown
+      // to a room it does too, though there the near walls are left open.
+      hidden: (at) => (this.seated ? this.blocked(at) : !!this.host.presenting?.() && this.blocked(at, false)),
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -1291,11 +1294,12 @@ export class SeatView {
     this.onFrame?.();
   }
 
-  private blocked(at: THREE.Vector3): boolean {
+  /** Without walls, the gear a label stands in or beside does not hide it either. */
+  private blocked(at: THREE.Vector3, walls = true): boolean {
     const eye = this.host.camera.position;
     const away = eye.distanceTo(at);
-    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - 0.4));
-    return ray.intersectObjects([...this.host.pick(), ...this.host.surfaces()], false).length > 0;
+    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - (walls ? 0.4 : 1.2)));
+    return ray.intersectObjects([...this.host.pick(), ...(walls ? this.host.surfaces() : [])], false).length > 0;
   }
 
   /** Every bar and panel over the view: a tag behind one could not be read. */
@@ -1935,6 +1939,12 @@ export class SeatView {
     this.noticeTimer = window.setTimeout(() => this.set({ notice: '' }), 6000);
   }
   private noticeTimer = 0;
+
+  /** Work out again which plan labels stand behind something. */
+  recheckLabels(): void {
+    this.tags?.recheck();
+    this.host.request();
+  }
 
   private set(patch: Partial<SeatState>): void {
     if (patch.mode) this.tags?.recheck();

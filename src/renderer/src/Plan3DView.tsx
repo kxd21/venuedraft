@@ -1420,6 +1420,10 @@ export function Plan3DView(props: Props) {
     if (openModal() || isTypingTarget(document.activeElement as HTMLElement | null)) return;
     canvasRef.current?.focus({ preventScroll: true });
   }, [props.lookOnly]);
+  // Labels behind an LED wall are not drawn over it while presenting.
+  useEffect(() => {
+    stateRef.current?.seat.recheckLabels();
+  }, [props.lookOnly]);
   const [wallMode, setWallMode] = useState<WallMode>('auto');
   const stateRef = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -1991,6 +1995,7 @@ export function Plan3DView(props: Props) {
         addText: (text, x, y) => live.current.props.onAddText?.(text, x, y),
         canAddText: () => !!(live.current.props.editable && live.current.props.onAddText),
         editing: () => live.current.editing,
+        presenting: () => !!live.current.props.lookOnly,
         select: (id, extend) => {
           const { onSelect: select, selectedIds: ids } = liveRef.current;
           if (id == null) select([]);
@@ -2328,14 +2333,16 @@ export function Plan3DView(props: Props) {
     stateRef.current?.seat.editChanged();
   }, [editing]);
 
-  // The height field shows the first selected item's height.
+  // The height field shows the height the selected items share. It is left
+  // empty when they stand at different heights, and then an empty box is no edit.
   const selectionKey = selectedIds.join(',');
   const [currentHeight, setCurrentHeight] = useState<number | null>(null);
   // An effect, not a memo: the items have to stand at their new heights first.
   useEffect(() => {
-    const id = selectedIds[0];
-    const lifted = id == null || !editing ? null : props.elevations?.get(id);
-    const height = id == null || !editing ? null : (lifted ?? Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id)));
+    const heightOf = (id: number) => props.elevations?.get(id) ?? Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id));
+    const first = selectedIds[0];
+    const shared = first == null || !editing ? null : heightOf(first);
+    const height = shared != null && selectedIds.some((id) => Math.abs(heightOf(id) - shared) >= 0.5) ? null : shared;
     setCurrentHeight(height);
     // Also when the number is the same: a draft that was not taken goes back.
     setHeightDraft(height == null ? '' : height > 0.5 ? formatLength(height, units) : '0');
@@ -2352,6 +2359,7 @@ export function Plan3DView(props: Props) {
     }
     if (!selectedIds.length || !props.onLift) return;
     const text = heightDraft.trim();
+    if (text === '' && currentHeight == null) return;
     const parsed = text === '' || text === '0' ? 0 : parseLength(text, units);
     if (parsed == null || parsed < 0) return back();
     const refused = heightRefusal(parsed, ceiling, !!stacked, units);
@@ -2757,6 +2765,7 @@ export function Plan3DView(props: Props) {
                 <span>Height</span>
                 <input
                   value={heightDraft}
+                  placeholder={selectedIds.length > 1 && currentHeight == null ? 'Mixed' : undefined}
                   aria-label="Height above floor"
                   onChange={(e) => setHeightDraft(e.target.value)}
                   onBlur={commitHeight}
