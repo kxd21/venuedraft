@@ -177,7 +177,7 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
       rank: rank.get(key) ?? 0,
       x: 0,
       y: 0,
-      h: HEADER_H + rows * PORT_H + 8,
+      h: HEADER_H + rows * PORT_H + 11,
     };
   });
 
@@ -191,8 +191,12 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
   });
 
   const columns = Math.max(1, ...blocks.map((b) => b.rank + 1));
+  const types = [...new Set(edges.map((e) => e.type))];
+  const legendH = 18 + types.length * 18;
+  const LEGEND_TOP = 16;
   const lanes: Array<{ zone: string; y: number; h: number; tint: (typeof ZONE_TINTS)[number] }> = [];
-  let y = TOP;
+  // The legend sits in the top right corner; the areas start below it.
+  let y = types.length ? Math.max(TOP, LEGEND_TOP + legendH + 14) : TOP;
   zones.forEach((zone, zi) => {
     const members = blocks.filter((b) => b.zone === zone);
     const head = zone ? LANE_HEAD : 0;
@@ -204,8 +208,9 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
         .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
       for (const b of inCol) {
         b.x = MARGIN + LANE_PAD + col * (BLOCK_W + COL_GAP);
-        b.y = cy;
-        cy += b.h + ROW_GAP;
+        // On one grid in every column, so an input line and an output line never share a height.
+        b.y = Math.ceil(cy / PORT_H) * PORT_H;
+        cy = b.y + b.h + ROW_GAP;
       }
       laneH = Math.max(laneH, cy - y);
     }
@@ -215,15 +220,12 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
   });
 
   const width = MARGIN * 2 + LANE_PAD * 2 + columns * BLOCK_W + (columns - 1) * COL_GAP + 80;
-  const types = [...new Set(edges.map((e) => e.type))];
-  const legendH = 18 + types.length * 18;
   const height = Math.max(y - LANE_GAP + MARGIN, TOP + legendH + MARGIN);
 
   const byKey = new Map(blocks.map((b) => [b.key, b]));
-  const portY = (b: Block, list: string[], port: string) => {
-    const i = Math.max(0, list.indexOf(port));
-    return b.y + HEADER_H + 4 + i * PORT_H + PORT_H / 2;
-  };
+  const inY = (b: Block, i: number) => b.y + HEADER_H + 4 + Math.max(0, i) * PORT_H + PORT_H / 2;
+  // Half a row lower than the inputs, see the grid above.
+  const outY = (b: Block, i: number) => inY(b, i) + PORT_H / 2;
 
   const out: string[] = [];
   out.push(
@@ -251,21 +253,47 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
   // Cables first, so blocks sit on top of them. Each column gap gets its own
   // set of vertical tracks so parallel cables don't draw on top of each other.
   const tracks = new Map<number, number>();
+  const rows = blocks.flatMap((b) => [...b.inputs.map((_, i) => inY(b, i)), ...b.outputs.map((_, i) => outY(b, i))]);
+  const channels: Array<{ y: number; from: number; to: number }> = [];
+  /** A height a cable can pass the columns between two devices at, clear of their blocks and of other cables. */
+  const channelFor = (from: number, to: number, near: number): number => {
+    const between = blocks.filter((b) => b.rank > from && b.rank < to);
+    const clear = (at: number) =>
+      at > TOP &&
+      !between.some((b) => at > b.y - 5 && at < b.y + b.h + 5) &&
+      !rows.some((r) => Math.abs(r - at) < 2) &&
+      !channels.some((c) => Math.abs(c.y - at) < 4 && c.from < to && c.to > from);
+    for (let step = 0; step < height; step += 2) {
+      for (const at of [near + step, near - step]) {
+        if (!clear(at)) continue;
+        channels.push({ y: at, from, to });
+        return at;
+      }
+    }
+    return near;
+  };
   edges.forEach((e) => {
     const a = byKey.get(e.from);
     const b = byKey.get(e.to);
     if (!a || !b) return;
     const color = patchColor(e.type);
     const x1 = a.x + BLOCK_W;
-    const y1 = portY(a, a.outputs, e.out);
+    const y1 = outY(a, a.outputs.indexOf(e.out));
     const x2 = b.x;
-    const y2 = portY(b, b.inputs, e.in);
+    const y2 = inY(b, b.inputs.indexOf(e.in));
     const gap = Math.round(x1);
     const n = tracks.get(gap) ?? 0;
     tracks.set(gap, n + 1);
     const lane = 8 + (n % 10) * 7;
     let d: string;
-    if (!back.has(e) && x2 > x1 + 4) {
+    if (!back.has(e) && b.rank > a.rank + 1) {
+      // Past other columns: between their blocks, then down to the port in the last gap.
+      const last = b.x - COL_GAP;
+      const m = tracks.get(Math.round(last)) ?? 0;
+      tracks.set(Math.round(last), m + 1);
+      const at = channelFor(a.rank, b.rank, y1);
+      d = `M${x1} ${y1} H${x1 + lane} V${at} H${last + 8 + (m % 10) * 7} V${y2} H${x2}`;
+    } else if (!back.has(e) && x2 > x1 + 4) {
       const mx = Math.min(x1 + lane, x2 - 6);
       d = `M${x1} ${y1} H${mx} V${y2} H${x2}`;
     } else {
@@ -292,14 +320,14 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
       `<text x="${b.x + BLOCK_W / 2}" y="${b.y + 15}" font-size="10" font-weight="700" fill="#ffffff" text-anchor="middle">${esc(clip(b.name.toUpperCase(), BLOCK_W - 10, 10))}</text>`,
     );
     b.inputs.forEach((port, i) => {
-      const py = b.y + HEADER_H + 4 + i * PORT_H + PORT_H / 2;
+      const py = inY(b, i);
       out.push(
         `<circle cx="${b.x}" cy="${py}" r="2" fill="#5f6368"/>`,
         `<text x="${b.x + 6}" y="${py + 3}" font-size="8" fill="#333">${esc(clip(port, BLOCK_W / 2 - 10, 8))}</text>`,
       );
     });
     b.outputs.forEach((port, i) => {
-      const py = b.y + HEADER_H + 4 + i * PORT_H + PORT_H / 2;
+      const py = outY(b, i);
       out.push(
         `<circle cx="${b.x + BLOCK_W}" cy="${py}" r="2" fill="#5f6368"/>`,
         `<text x="${b.x + BLOCK_W - 6}" y="${py + 3}" font-size="8" fill="#333" text-anchor="end">${esc(clip(port, BLOCK_W / 2 - 10, 8))}</text>`,
@@ -312,7 +340,7 @@ export function signalFlowSvg(list: PatchList, options: SignalFlowOptions = {}):
   if (types.length) {
     const lw = 128;
     const lx = width - MARGIN - lw;
-    const ly = 16;
+    const ly = LEGEND_TOP;
     out.push(`<rect x="${lx}" y="${ly}" width="${lw}" height="${legendH}" rx="6" fill="#1d1d1f"/>`);
     types.forEach((t, i) => {
       const yy = ly + 18 + i * 18;
