@@ -194,6 +194,17 @@ function borrowStyle(doc: RVDocument, cls: string): Buffer | null {
  * what the readiness and allocation passes measure.
  */
 export function curveBounds(curve: Point[]): Rect {
+  const box = curveExtent(curve);
+  return {
+    left: Math.round(box.left),
+    top: Math.round(box.top),
+    right: Math.round(box.right),
+    bottom: Math.round(box.bottom),
+  };
+}
+
+/** The same, before rounding to whole units. */
+export function curveExtent(curve: Point[]): Rect {
   const axis = (a: number, b: number, c: number, d: number): [number, number] => {
     let lo = Math.min(a, d);
     let hi = Math.max(a, d);
@@ -227,12 +238,7 @@ export function curveBounds(curve: Point[]): Rect {
   if (curve.length !== 4) return boundsOf(curve);
   const [left, right] = axis(curve[0].x, curve[1].x, curve[2].x, curve[3].x);
   const [top, bottom] = axis(curve[0].y, curve[1].y, curve[2].y, curve[3].y);
-  return {
-    left: Math.round(left),
-    top: Math.round(top),
-    right: Math.round(right),
-    bottom: Math.round(bottom),
-  };
+  return { left, top, right, bottom };
 }
 
 /**

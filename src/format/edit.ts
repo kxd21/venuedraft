@@ -12,7 +12,7 @@
 
 import { labelHalfBox, toLatin1 } from './latin1.js';
 import type { RVDocument, RVNode } from './rv.js';
-import { curveBounds } from './synthesize.js';
+import { curveExtent } from './synthesize.js';
 
 export type EditKind = 'move' | 'delete' | 'duplicate' | 'recolor' | 'relabel' | 'rotate' | 'resize' | 'flip';
 
@@ -522,7 +522,7 @@ function transformGeometry(
 }
 
 /** Bounding box of a subtree's local geometry. */
-function localBounds(node: RVNode, depth = 0, /** Curves by the line they draw, not their control points. */ drawnCurves = false): { minX: number; minY: number; maxX: number; maxY: number } | null {
+function localBounds(node: RVNode, depth = 0): { minX: number; minY: number; maxX: number; maxY: number } | null {
   if (depth > 64) return null;
   let box: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
 
@@ -544,8 +544,10 @@ function localBounds(node: RVNode, depth = 0, /** Curves by the line they draw, 
   // shapes.
   const drawn =
     node.cls === 'RVSegmentArc' && node.points.length >= 4 ? node.points.slice(-4) : node.points;
-  if (drawnCurves && node.cls === 'RVSegmentArc' && drawn.length === 4) {
-    const curve = curveBounds(drawn);
+  // And by the line it draws: control points stand outside the curve, which
+  // made an 8 ft round deck read 10 ft 8 in deep.
+  if (node.cls === 'RVSegmentArc' && drawn.length === 4) {
+    const curve = curveExtent(drawn);
     add(curve.left, curve.top);
     add(curve.right, curve.bottom);
   } else {
@@ -553,7 +555,7 @@ function localBounds(node: RVNode, depth = 0, /** Curves by the line they draw, 
   }
   for (const slot of node.slots) {
     if (slot.kind !== 'object' || !slot.node) continue;
-    const inner = localBounds(slot.node, depth + 1, drawnCurves);
+    const inner = localBounds(slot.node, depth + 1);
     if (inner) {
       add(inner.minX, inner.minY);
       add(inner.maxX, inner.maxY);
@@ -655,13 +657,7 @@ export function orientedExtent(
     for (const child of m.children) consider(child, depth + 1);
   };
   consider(root);
-  // A long outline with no rectangle is measured on its drawn points only: an
-  // arc's leading points are construction data, often feet away.
-  let drawnOnly = false;
-  if (!best) {
-    best = longAxis(node, root);
-    drawnOnly = best != null;
-  }
+  if (!best) best = longAxis(node, root);
   if (!best) return null;
 
   const { angle } = best;
@@ -670,9 +666,14 @@ export function orientedExtent(
   let box: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
   const add = (m: RVNode, depth = 0): void => {
     if (depth > 64) return;
-    for (const q of drawnOnly ? drawnPoints(m) : m.points) {
-      const x = q.x * cos - q.y * sin;
-      const y = q.x * sin + q.y * cos;
+    // Only what is drawn: an arc's leading points are construction data, often
+    // feet away, and gave a 10 ft bar of lights a width of 26 ft.
+    const turned = drawnPoints(m).map((q) => ({ x: q.x * cos - q.y * sin, y: q.x * sin + q.y * cos }));
+    if (m.cls === 'RVSegmentArc' && turned.length === 4) {
+      const curve = curveExtent(turned);
+      turned.splice(0, 4, { x: curve.left, y: curve.top }, { x: curve.right, y: curve.bottom });
+    }
+    for (const { x, y } of turned) {
       box = box
         ? {
             minX: Math.min(box.minX, x),
@@ -769,7 +770,7 @@ function refreshShapeBounds(doc: RVDocument, node: RVNode): void {
   const anchor = node.points[0];
   const geometry = node.children.find((c) => c.cls === 'RVGeometry');
   // Room Viewer's own rects hold the curve as drawn.
-  const box = localBounds(geometry ?? node, 0, true);
+  const box = localBounds(geometry ?? node);
   if (!box || !anchor) return;
 
   if (geometry) setBounds(doc, geometry, box.minX, box.minY, box.maxX, box.maxY);

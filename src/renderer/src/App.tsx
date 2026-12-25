@@ -5586,6 +5586,8 @@ export function App() {
   positionDraftRef.current = positionDraft;
   const sizeDraftRef = useRef(sizeDraft);
   sizeDraftRef.current = sizeDraft;
+  /** The size field typed in last. With W and D locked it decides the other one. */
+  const sizeEditedRef = useRef<'width' | 'height' | null>(null);
   const angleAbsoluteDraftRef = useRef(angleAbsoluteDraft);
   angleAbsoluteDraftRef.current = angleAbsoluteDraft;
   const elevationDraftRef = useRef(elevationDraft);
@@ -5674,25 +5676,26 @@ export function App() {
 
   const commitSelectionSize = useCallback(async () => {
     if (!selection || selectedId == null || selection.nodeId !== selectedId || !doc?.editable) return;
-    const draft = sizeDraftRef.current;
-    let width = parseLength(draft.width, unitSystem);
-    let height = parseLength(draft.height, unitSystem);
-    if (width == null || height == null || width <= 0 || height <= 0) {
+    // Leaving a field that was not changed is not an edit. Its partner may
+    // still show the size from before the last one, which put the item back,
+    // so only the field that was typed in is read.
+    const edited = sizeEditedRef.current;
+    sizeEditedRef.current = null;
+    if (!edited) return;
+    const typed = parseLength(sizeDraftRef.current[edited], unitSystem);
+    if (typed == null || typed <= 0) {
       notify(unitSystem === 'metric' ? 'Enter a positive width and height (for example 1.2m).' : 'Enter a positive width and height (for example 4\' or 4\' 6").');
       return;
     }
-    if (sizeAspectLocked && selection.widthUnits > 0 && selection.heightUnits > 0) {
-      const ratio = selection.widthUnits / selection.heightUnits;
-      const widthChanged = Math.abs(width - selection.widthUnits) >= 1;
-      const heightChanged = Math.abs(height - selection.heightUnits) >= 1;
-      if (widthChanged && !heightChanged) height = width / ratio;
-      else if (heightChanged && !widthChanged) width = height * ratio;
-      else if (widthChanged && heightChanged) {
-        const dw = Math.abs(width / selection.widthUnits - 1);
-        const dh = Math.abs(height / selection.heightUnits - 1);
-        if (dw >= dh) height = width / ratio;
-        else width = height * ratio;
-      }
+    let width = selection.widthUnits;
+    let height = selection.heightUnits;
+    const ratio = sizeAspectLocked && width > 0 && height > 0 ? width / height : null;
+    if (edited === 'width') {
+      width = typed;
+      if (ratio) height = typed / ratio;
+    } else {
+      height = typed;
+      if (ratio) width = typed * ratio;
     }
     if (Math.abs(width - selection.widthUnits) < 1 && Math.abs(height - selection.heightUnits) < 1) return;
     applied((await api.resize(selection.nodeId, width, height)) as { ok: boolean; reason?: string; doc?: Doc });
@@ -8267,7 +8270,10 @@ export function App() {
           // The Array bar is already on screen for one selected item; take the
           // user straight to its first field.
           window.requestAnimationFrame(() => {
-            const field = document.querySelector<HTMLInputElement>('input[aria-label="Array columns"]');
+            // With Properties open the same fields are its "Repeat in rows".
+            const bar = document.querySelector<HTMLInputElement>('input[aria-label="Array columns"]');
+            const field = bar?.offsetParent ? bar : document.querySelector<HTMLInputElement>('#array-cols');
+            field?.scrollIntoView({ block: 'center' });
             field?.focus();
             field?.select();
           });
@@ -15808,6 +15814,7 @@ export function App() {
                                 pixelsPerUnit={2}
                                 onDelta={(d) => {
                                   beginTransformScrub();
+                                  sizeEditedRef.current = 'width';
                                   const delta = d * UNITS_PER_INCH;
                                   setSizeDraft((c) => {
                                     const base = parseLength(c.width, unitSystem);
@@ -15829,6 +15836,7 @@ export function App() {
                                 pixelsPerUnit={2}
                                 onDelta={(d) => {
                                   beginTransformScrub();
+                                  sizeEditedRef.current = 'height';
                                   const delta = d * UNITS_PER_INCH;
                                   setSizeDraft((c) => {
                                     const base = parseLength(c.height, unitSystem);
@@ -15865,9 +15873,10 @@ export function App() {
                                 id="size-w"
                                 className="num"
                                 value={sizeDraft.width}
-                                onChange={(event) =>
-                                  setSizeDraft((current) => ({ ...current, width: event.target.value }))
-                                }
+                                onChange={(event) => {
+                                  sizeEditedRef.current = 'width';
+                                  setSizeDraft((current) => ({ ...current, width: event.target.value }));
+                                }}
                                 disabled={!doc.editable}
                                 onBlur={() => void commitSelectionSize()}
                                 onKeyDown={(e) => {
@@ -15879,9 +15888,10 @@ export function App() {
                               <input
                                 className="num"
                                 value={sizeDraft.height}
-                                onChange={(event) =>
-                                  setSizeDraft((current) => ({ ...current, height: event.target.value }))
-                                }
+                                onChange={(event) => {
+                                  sizeEditedRef.current = 'height';
+                                  setSizeDraft((current) => ({ ...current, height: event.target.value }));
+                                }}
                                 disabled={!doc.editable}
                                 onBlur={() => void commitSelectionSize()}
                                 onKeyDown={(e) => {

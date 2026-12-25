@@ -93,6 +93,16 @@ export function parseDimensions(description: string): Dimensions {
     }
   }
 
+  // `Chair 20.5W X 23.23D`: Room Viewer's own chair names, in inches.
+  const lettered = description.match(/(\d+(?:\.\d+)?)\s*W\s*[xX×]\s*(\d+(?:\.\d+)?)\s*D\b/);
+  if (lettered && Number(lettered[1]) >= 10 && Number(lettered[2]) >= 10) {
+    const width = Number(lettered[1]) * UNITS_PER_INCH;
+    const height = Number(lettered[2]) * UNITS_PER_INCH;
+    if (width >= MIN_SIZE && height >= MIN_SIZE && width <= MAX_SIZE && height <= MAX_SIZE) {
+      return { width, height, source: 'parsed' };
+    }
+  }
+
   const single = description.match(/(\d+(?:\.\d+)?)\s*(['"])/);
   if (single) {
     const size = value(single[1], single[2]);

@@ -5766,12 +5766,12 @@ function insertMenuFromTree(nodes: Array<InsertBranch | InsertLeaf>): MenuItemCo
   return nodes.map((node) => {
     if (isInsertLeaf(node)) {
       return {
-        label: node.label,
+        label: node.label.replace(/&/g, '&&'),
         click: () => focusedPlanWindow()?.webContents.send('menu:insert-leaf', node.id),
       };
     }
     return {
-      label: node.label,
+      label: node.label.replace(/&/g, '&&'),
       submenu: insertMenuFromTree(node.children),
     };
   });
@@ -6016,7 +6016,7 @@ function buildMenu(): void {
         },
         { type: 'separator' },
         {
-          label: 'Panels & Tools',
+          label: 'Panels && Tools',
           submenu: [
             { label: 'Files', click: () => focusedPlanWindow()?.webContents.send('menu:mode-browse') },
             { label: 'Add Gear', click: () => focusedPlanWindow()?.webContents.send('menu:mode-place') },

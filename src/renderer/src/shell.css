@@ -4293,6 +4293,10 @@
 .app[data-theme] .layer-manager .layer-row-actions {
   padding-left: 22px;
 }
+@keyframes layer-actions-open {
+  from { min-height: 0; max-height: 0; padding-block: 0; margin-block: 0; opacity: 0; }
+  to { max-height: 40px; }
+}
 /* Actions show for the layer row you point at, not while you browse its items. */
 .app[data-theme] .layer-manager ul.layers > li > .layer-row-actions {
   display: none !important;
@@ -4301,6 +4305,9 @@
 .app[data-theme] .layer-manager ul.layers > li:has(> .layer-row-actions:hover) > .layer-row-actions,
 .app[data-theme] .layer-manager ul.layers > li:has(> :is(.layer-row-main, .layer-row-actions):focus-within) > .layer-row-actions {
   display: flex !important;
+  /* Only once the pointer rests: rows must not move while it crosses the list. */
+  overflow: hidden;
+  animation: layer-actions-open 120ms ease-out 300ms backwards;
 }
 .app[data-theme] .layer-manager ul.layers > li:hover {
   background: transparent;

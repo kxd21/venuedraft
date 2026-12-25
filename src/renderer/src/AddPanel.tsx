@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { classify, kindForWords, type ItemView } from '../../inventory/classify.js';
+import { gearMatches } from '../../inventory/gear-search.js';
 import { formatLength, type UnitSystem } from '../../format/units.js';
 import { UNITS_PER_INCH } from '../../format/constants.js';
 import {
@@ -292,10 +293,7 @@ export function AddPanel({
     const found = viewItems.filter((item) => {
       if (bucket !== 'all' && itemBucket(item) !== bucket) return false;
       if (!needle) return true;
-      return (
-        item.name.toLowerCase().includes(needle) ||
-        (item.category ?? '').toLowerCase().replace(/-/g, ' ').includes(needle)
-      );
+      return gearMatches(needle, item);
     });
     if (found.length || !needle) return found;
     // Crew words no item is named after ("uplight", "mover"): show that kind of gear.

@@ -152,6 +152,8 @@ export function suggestLayer(name: string): string {
   if (isFlownPipe(name)) return 'rigging';
   // "FOH Drape" and "Tech Drape (FOH)" are drape: FOH only says where they stand.
   if (/\b(tech(nical)?|foh)\b.*\bdrape\b|\bdrape\b.*\bfoh\b/i.test(name)) return 'drape';
+  // A bar of lights is not a bar.
+  if (/\b(leko|led|light(ing)?|par|cyc|strip)\s*bar\b/i.test(name)) return 'lighting';
   const byId = new Map(DEFAULT_LAYERS.map((layer) => [layer.id, layer]));
   for (const id of MATCH_PRECEDENCE) {
     if (byId.get(id)?.match?.test(name)) return id;
