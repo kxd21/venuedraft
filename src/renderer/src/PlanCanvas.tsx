@@ -3935,7 +3935,7 @@ export function PlanCanvas({
                   {sightlineMarkers.filter((seat) => seat.grade === grade).length.toLocaleString('en-US')} {name.toLowerCase()}
                 </span>
               ))
-            : 'Sightlines need chairs, and a screen or a stage to look at'}
+            : 'Sightlines need chairs on this floor, and a screen or a stage to look at'}
         </div>
       )}
       {zoomSlot ? createPortal(zoomCluster, zoomSlot) : zoomCluster}

@@ -15798,6 +15798,7 @@ export function App() {
                       <p className="hint">Arrow keys nudge · Shift fine · Alt 1′</p>
                     </div>
                     {canTransformSelection && (
+                      <>
                       <div className="tool-group">
                         <span className="tool-label">Rotate &amp; mirror</span>
                         <div className="text-action-row selection-rotate-row is-pairs">
@@ -15831,7 +15832,9 @@ export function App() {
                         <p className="hint">
                           Turns the whole bank about its center (positions move). Use this for angled seating wings.
                         </p>
-                        <span className="tool-label" style={{ marginTop: 10 }}>
+                      </div>
+                      <div className="tool-group">
+                        <span className="tool-label">
                           Turn each in place
                         </span>
                         <p className="hint">
@@ -15892,6 +15895,7 @@ export function App() {
                           onChangeEnd={(next) => rotateEachByDraft(next)}
                         />
                       </div>
+                      </>
                     )}
                     <div className="tool-group">
                       <span className="tool-label">Distance from wall</span>

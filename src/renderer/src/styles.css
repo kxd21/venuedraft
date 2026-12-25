@@ -16317,10 +16317,18 @@ a,
   line-height: 1.4;
 }
 
-.stage-caution {
-  margin-top: 4px;
+/* Beside the button, so what a build would do is read before it is pressed. */
+.stage-cautions {
+  flex: 1;
+  min-width: 0;
+}
+.stage-caution,
+.stage-cautions p {
+  margin: 0;
   color: var(--ink);
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.35;
 }
 
 /* Stays in sight however far the form above it runs. */

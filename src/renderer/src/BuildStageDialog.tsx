@@ -443,12 +443,14 @@ export default function BuildStageDialog({
 
           <div className="stage-summary" role="status">
             {summary}
-            {cautions.map((line) => (
-              <div key={line} className="stage-caution">{line}</div>
-            ))}
           </div>
 
           <div className="actions-row stage-actions">
+            <div className="stage-cautions" role="status">
+              {cautions.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
             <button
               type="button"
               className="btn-solid"
