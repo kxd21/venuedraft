@@ -27,11 +27,17 @@ export const SHELL_GAP = 10;
 export const SHELL_STATUS = 24;
 /** Width of the panel on the left (gear library, files, show setup). */
 export const SHELL_LEFT = 300;
+/** The Draw panel in its compact size: icons only. */
+export const SHELL_DRAW_COMPACT = 172;
 
 export interface ShellPanels {
   /** Bars and panels are hidden (Tab, Present, sitting in a seat). */
   clear: boolean;
   leftOpen: boolean;
+  /** Width of the left panel when it is not the usual one. */
+  leftWidth?: number;
+  /** A second panel beside the block on the right (the Draw panel docked there), 0 while closed. */
+  besideRight?: number;
   /** Width of the block on the right, 0 while closed. */
   rightWidth: number;
   /** The row of open plans is showing. */
@@ -40,13 +46,13 @@ export interface ShellPanels {
   dock?: number;
 }
 
-export function shellInsets({ clear, leftOpen, rightWidth, tabs = false, dock = 0 }: ShellPanels): ViewInsets {
+export function shellInsets({ clear, leftOpen, leftWidth = SHELL_LEFT, besideRight = 0, rightWidth, tabs = false, dock = 0 }: ShellPanels): ViewInsets {
   if (clear) return NO_INSETS;
   return {
     top: SHELL_EDGE + (tabs ? SHELL_TABS + SHELL_GAP : 0) + SHELL_TILES + SHELL_GAP + SHELL_ROW + SHELL_GAP,
-    right: rightWidth ? SHELL_EDGE + rightWidth : 0,
+    right: rightWidth || besideRight ? SHELL_EDGE + rightWidth + (rightWidth && besideRight ? SHELL_GAP : 0) + besideRight : 0,
     bottom: SHELL_STATUS + SHELL_ROW + SHELL_GAP + (dock ? dock + SHELL_GAP : 0),
-    left: leftOpen ? SHELL_EDGE + SHELL_LEFT : 0,
+    left: leftOpen ? SHELL_EDGE + leftWidth : 0,
   };
 }
 

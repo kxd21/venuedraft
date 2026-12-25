@@ -778,6 +778,43 @@
   max-height: none;
 }
 
+/* With Draw on the right or floating, nothing is open on the left. */
+:is(.app, :root)[data-theme]:not(#vd) .body.is-draw-apart > .rail {
+  display: none;
+}
+
+/* The Draw panel goes where Settings puts it, in the size picked there. */
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .plan-tool-dock.is-tight {
+  width: 172px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .plan-tool-dock-group {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .plan-tool-dock-group > button {
+  display: grid;
+  grid-template-columns: 1fr;
+  padding: 4px;
+  place-items: center;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .dock-titlebar-sub,
+:is(.app, :root)[data-theme]:not(#vd) .plan-tool-dock.is-tight .plan-tool-colour-copy {
+  display: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .plan-tool-dock.sits-floating {
+  z-index: 17;
+  bottom: auto;
+  height: min(560px, calc(100% - 24px));
+}
+
+.plan-tool-dock.sits-floating .plan-tool-dock-drag {
+  cursor: move;
+  touch-action: none;
+}
+
 :is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock > .inspector {
   position: absolute;
   z-index: 15;
