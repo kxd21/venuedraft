@@ -1353,6 +1353,14 @@ export function PlanCanvas({
   const fitRef = useRef(fit);
   fitRef.current = fit;
   refitRef.current = fit;
+  // Turning the view while the whole room is showing keeps the whole room
+  // showing: a long room turned on end would run off the sheet.
+  const turnedRef = useRef(viewRotation);
+  useLayoutEffect(() => {
+    if (turnedRef.current === viewRotation) return;
+    turnedRef.current = viewRotation;
+    if (fittedRef.current && viewRef.current === fittedRef.current) refitRef.current();
+  }, [viewRotation]);
   const fittedFor = useRef<number | null>(null);
 
   useEffect(() => {
