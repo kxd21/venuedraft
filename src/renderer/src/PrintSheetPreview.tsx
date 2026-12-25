@@ -16,23 +16,25 @@ export function PrintSheetPreview({ sheets }: { sheets: BuiltSheets }) {
   const [page, setPage] = useState(0);
   const total = sheets.layout.pages.length;
   const at = Math.min(page, total - 1);
+  // The sheet buttons get a strip of their own, so they never cover the title block.
+  const strip = total > 1 ? 40 : 0;
 
   useEffect(() => {
     const element = stage.current;
     if (!element) return;
-    const measure = () => setRoom({ width: element.clientWidth - 24, height: element.clientHeight - 24 });
+    const measure = () => setRoom({ width: element.clientWidth - 24, height: element.clientHeight - 24 - strip });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [strip]);
 
   const width = sheets.pageWidth * CSS_INCH;
   const height = sheets.pageHeight * CSS_INCH;
   const scale = Math.max(0.05, Math.min(room.width / width, room.height / height));
 
   return (
-    <div className="print-preview-stage" ref={stage}>
+    <div className="print-preview-stage" ref={stage} style={{ paddingBottom: strip || undefined }}>
       <div className="print-sheet" style={{ width: width * scale, height: height * scale }}>
         <iframe
           title={`Sheet ${at + 1} of ${total}`}

@@ -5529,6 +5529,9 @@ export function App() {
       keepPaneOnSelectRef.current = false;
       return;
     }
+    // Nor does the step's own list (Show on a check, a cable row); its effect
+    // below clears the mark.
+    if (keepStep.current) return;
     if (openPropertiesOnSelect && opensProperties(selectedIds.length, tool)) {
       setInspectorTab('properties');
     }
@@ -6841,6 +6844,10 @@ export function App() {
   // what the user picks after that is theirs.
   const printFittedRef = useRef(false);
   const printScaleChosenRef = useRef(false);
+  // A choice made for one plan is not a choice for the next.
+  useEffect(() => {
+    printScaleChosenRef.current = false;
+  }, [doc?.path]);
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
@@ -6912,7 +6919,7 @@ export function App() {
   const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
     keepStep.current = true;
     setSelectionScope(null);
-    setSelectedIds(row.ids);
+    setSelectedIds([...row.ids]);
     if (row.x != null && row.y != null) {
       const { x, y } = row;
       setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: row.ids }));
@@ -8349,7 +8356,6 @@ export function App() {
 
   // Pick something and its Properties come up; let go and the step returns.
   const picked = selectedIds.length > 0;
-  const pickedKey = selectedIds.length === 1 ? selectedIds[0] : selectedIds.length;
   useEffect(() => {
     if (keepStep.current) {
       keepStep.current = false;
@@ -8357,7 +8363,8 @@ export function App() {
     }
     if (picked) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
     else if (!paneByHand.current) setWorkTab('step');
-  }, [picked, pickedKey]);
+    // selectedIds, not its count: the mark must clear on this very selection.
+  }, [picked, selectedIds]);
   // The Properties tool asks for the panels by name.
   useEffect(() => {
     if (workspace.mode === 'inspect') setWorkTab('panes');
@@ -13123,7 +13130,7 @@ export function App() {
                   <span className="print-dialog-icon" aria-hidden><IconPrint size={18} /></span>
                   <span className="print-dialog-title">
                     <strong id="print-dialog-title">Print plan to PDF</strong>
-                    <small title={doc.name}>{doc.name.replace(/\.[^.]+$/, '')}</small>
+                    <small title={doc.name}>{planTitle(doc.name)}</small>
                   </span>
                   <button
                     type="button"
