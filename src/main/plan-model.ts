@@ -4001,7 +4001,7 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
     floors.push(floor);
     companion.floors = floors;
     state.activeFloor = floor.id;
-    return { ok: true, floor, note: `Added ${floor.name} at ${feetText(floor.elevation)}` };
+    return { ok: true, floor, note: `Added ${floor.name} at ${units === 'metric' ? formatLength(floor.elevation, units) : feetText(floor.elevation)}` };
   }
   const floor = findFloor(floors, edit.floor);
   if (!floor) return { ok: false, reason: 'No such floor.' };
@@ -4197,7 +4197,7 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   return {
     ok: true,
     created: [shape.node.id],
-    note: `${spec.kind === 'stair' ? 'Stairs' : 'Elevator'} from ${lo.name} to ${hi.name} (${feetText(rise)})`,
+    note: `${spec.kind === 'stair' ? 'Stairs' : 'Elevator'} from ${lo.name} to ${hi.name} (${units === 'metric' ? formatLength(rise, units) : feetText(rise)})`,
   };
 }
 

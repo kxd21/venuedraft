@@ -201,8 +201,9 @@ export function roomDimensionOffset(doc: RVDocument, wall: WallSegment, units: U
   }
   const box = labelHalfBox(formatDistance(f.length, units), height);
   // The number is written level, so beside an upright wall it needs half its
-  // width, and beside a level one only half its height.
-  const needs = box.halfWidth * Math.abs(f.n.x) + box.halfHeight * Math.abs(f.n.y) + 60 + doorReach(doc, wall);
+  // width, and beside a level one only half its height. A foot of air keeps it
+  // off the wall on screen, where small text is drawn a little larger.
+  const needs = box.halfWidth * Math.abs(f.n.x) + box.halfHeight * Math.abs(f.n.y) + 120 + doorReach(doc, wall);
   return Math.max(2 * UNITS_PER_FOOT, Math.ceil(needs / 10) * 10);
 }
 
