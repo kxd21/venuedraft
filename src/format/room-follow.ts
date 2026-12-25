@@ -438,6 +438,13 @@ function outlineOf(shape: RVNode): Point[] {
     for (const child of node.children) visit(child, depth + 1);
   };
   for (const child of shape.children) visit(child, 0);
+  // Room Viewer writes a shape's drawing out once and stores the repeats bare,
+  // so three of a ballroom's doors have only the box they fill.
+  const at = shape.points[0];
+  const box = shape.bounds;
+  if (!out.length && at && box && (box.right !== box.left || box.bottom !== box.top)) {
+    for (const x of [box.left, box.right]) for (const y of [box.top, box.bottom]) out.push({ x: x - at.x, y: y - at.y });
+  }
   return out;
 }
 
