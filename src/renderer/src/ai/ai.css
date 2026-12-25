@@ -316,6 +316,19 @@
   font-size: var(--ds-font);
   transform: translateX(-50%);
 }
+/* The controls for what is selected sit where the note does, so it stands over them. */
+.app[data-theme]:not(#vd):has(.selection-repeat-hud, .table-quick-hud) .ai-pill-live {
+  bottom: calc(var(--in-b, 78px) + 68px);
+}
+/* Those controls take two lines in a narrow window. */
+@media (max-width: 1240px) {
+  .app[data-theme]:not(#vd):has(.selection-repeat-hud) .ai-pill-live {
+    bottom: calc(var(--in-b, 78px) + 108px);
+  }
+}
+.app[data-theme]:not(#vd):has(.selection-repeat-hud):has(.table-quick-hud) .ai-pill-live {
+  bottom: calc(var(--in-b, 78px) + 126px);
+}
 :is(.app, :root)[data-theme]:not(#vd) .ai-pill-live button {
   height: 26px;
   min-height: 0;

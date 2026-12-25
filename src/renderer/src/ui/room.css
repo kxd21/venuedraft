@@ -1570,6 +1570,46 @@
 }
 
 
+/* ------------------------------------------------- bars with more than fits */
+
+/* A bar too narrow for its buttons scrolls sideways (ui/bar-scroll.ts). The view
+   and drawing tools give way first, so Snap, Layers, View and Ask stay put. */
+:is(.app, :root)[data-theme]:not(#vd) :is(.rs-steps, .rs-view, .rs-tools > .editor-tool-actions) {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) :is(.rs-steps, .rs-view, .rs-bottom > .rs-tools) {
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .rs-bottom > :is(.rs-show, .rs-ask) {
+  flex: none;
+}
+
+:is(.rs-options, .rs-steps, .rs-view, .rs-view-slot, .rs-view-modes, .editor-tool-actions, .zoom-cluster) > * {
+  flex-shrink: 0;
+}
+
+/* The end with more to see fades out. */
+.app [data-more] {
+  --more-l: 0px;
+  --more-r: 0px;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--more-l), #000 calc(100% - var(--more-r)), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 var(--more-l), #000 calc(100% - var(--more-r)), transparent);
+  scroll-padding-inline: 32px;
+}
+
+.app [data-more~='left'] {
+  --more-l: 32px;
+}
+
+.app [data-more~='right'] {
+  --more-r: 32px;
+}
+
 /* ----------------------------------------------------------- small windows */
 
 /* The state dot says it without the word, and Ask keeps its button. */
@@ -1588,10 +1628,6 @@
 
   :is(.app, :root)[data-theme]:not(#vd) .rs-bottom .rs-bar button:not(.rs-ask button) {
     padding-inline: 10px;
-  }
-
-  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
-    flex-wrap: wrap;
   }
 }
 
@@ -1783,22 +1819,10 @@
 }
 
 @media (max-width: 1180px) {
-  :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options {
-    height: auto;
-    min-height: var(--rm-row);
-  }
-
   :is(.app, :root)[data-theme]:not(#vd) .rs-options-row .rs-options button {
     height: 36px;
     padding: 0 10px;
     font-size: 13px;
-  }
-}
-
-/* The options can take two lines here, so the left panel starts lower. */
-@media (max-width: 940px) {
-  :is(.app, :root)[data-theme]:not(#vd) .body.is-plan-dock.is-right-open > :is(.rail, .plan-tool-dock, .create-setup-pane) {
-    top: calc(var(--rm-under-options) + 38px);
   }
 }
 

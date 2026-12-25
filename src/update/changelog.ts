@@ -28,6 +28,16 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.18',
+    date: '2026-12-25',
+    title: 'Every tool in reach with two plans open',
+    changes: [
+      { kind: 'fixed', text: 'Tool bars scroll when they do not fit, with a trackpad or a mouse wheel. A faded end means there is more.' },
+      { kind: 'fixed', text: 'A large interface size no longer pushes tools off the window when two plans are side by side.' },
+      { kind: 'fixed', text: 'The note about what your AI is doing no longer covers the Array controls.' },
+    ],
+  },
+  {
     version: '1.4.17',
     date: '2026-12-25',
     title: 'Plan tabs, and two plans side by side',

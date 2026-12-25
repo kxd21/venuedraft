@@ -1,0 +1,457 @@
+{
+  "at": "2026-12-25T17:29:26.946Z",
+  "title": "ui-gate — VenueDraft",
+  "tipAudit": {
+    "total": 90,
+    "labeled": 65,
+    "iconOnly": 25,
+    "iconMissingTip": 0,
+    "missingSamples": []
+  },
+  "hoverProbe": {
+    "labeledText": "Files",
+    "iconTip": "Open another plan, in a tab or side by side",
+    "labeledShows": false,
+    "iconShows": true
+  },
+  "timings": [
+    {
+      "id": "step-Gear",
+      "ms": 459,
+      "budget": 900,
+      "ok": true
+    },
+    {
+      "id": "workspace-Gear list",
+      "ms": 248,
+      "budget": 900,
+      "ok": true
+    },
+    {
+      "id": "workspace-Inventory",
+      "ms": 411,
+      "budget": 900,
+      "ok": true
+    },
+    {
+      "id": "open-new-plan",
+      "ms": 1893,
+      "budget": 12000,
+      "ok": true
+    },
+    {
+      "id": "toggle-Files",
+      "ms": 409,
+      "budget": 1000,
+      "ok": true
+    },
+    {
+      "id": "toggle-Properties",
+      "ms": 186,
+      "budget": 1000,
+      "ok": true
+    },
+    {
+      "id": "arm-Line",
+      "ms": 215,
+      "budget": 1000,
+      "ok": true
+    },
+    {
+      "id": "toggle-Assets",
+      "ms": 420,
+      "budget": 1000,
+      "ok": true
+    },
+    {
+      "id": "command-palette",
+      "ms": 466,
+      "budget": 1200,
+      "ok": true
+    },
+    {
+      "id": "canvas-pointer-move",
+      "ms": 314,
+      "budget": 800,
+      "ok": true
+    },
+    {
+      "id": "zoom-out",
+      "ms": 64,
+      "budget": 700,
+      "ok": true
+    },
+    {
+      "id": "zoom-in",
+      "ms": 101,
+      "budget": 700,
+      "ok": true
+    },
+    {
+      "id": "zoom-fit",
+      "ms": 86,
+      "budget": 1000,
+      "ok": true
+    },
+    {
+      "id": "inspector-Room",
+      "ms": 209,
+      "budget": 800,
+      "ok": true
+    },
+    {
+      "id": "inspector-Properties",
+      "ms": 213,
+      "budget": 800,
+      "ok": true
+    },
+    {
+      "id": "ask-ai-open",
+      "ms": 216,
+      "budget": 800,
+      "ok": true
+    },
+    {
+      "id": "toggle-Grid",
+      "ms": 258,
+      "budget": 800,
+      "ok": true
+    },
+    {
+      "id": "toggle-Stack",
+      "ms": 273,
+      "budget": 800,
+      "ok": true
+    },
+    {
+      "id": "toggle-Sight",
+      "ms": 268,
+      "budget": 800,
+      "ok": true
+    }
+  ],
+  "results": [
+    {
+      "id": "shell:app mounted",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "shell:step tiles present",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "nav:step Gear",
+      "ok": true,
+      "detail": "@195,38 Gear"
+    },
+    {
+      "id": "perf:step-Gear",
+      "ok": true,
+      "detail": "459ms (budget 900ms)"
+    },
+    {
+      "id": "nav:workspace Gear list",
+      "ok": true,
+      "detail": "@333,96 Gear list"
+    },
+    {
+      "id": "perf:workspace-Gear list",
+      "ok": true,
+      "detail": "248ms (budget 900ms)"
+    },
+    {
+      "id": "nav:workspace Gear list active",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "nav:workspace Inventory",
+      "ok": true,
+      "detail": "@421,96 Inventory"
+    },
+    {
+      "id": "perf:workspace-Inventory",
+      "ok": true,
+      "detail": "411ms (budget 900ms)"
+    },
+    {
+      "id": "nav:workspace Inventory active",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "nav:back to Plan",
+      "ok": true,
+      "detail": "@1270,38 Plan"
+    },
+    {
+      "id": "plan:welcome New plan",
+      "ok": true,
+      "detail": "@115,175"
+    },
+    {
+      "id": "plan:new-plan-sheet",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "plan:Continue to room",
+      "ok": true,
+      "detail": "clicked"
+    },
+    {
+      "id": "plan:Review plan",
+      "ok": true,
+      "detail": "clicked"
+    },
+    {
+      "id": "plan:Create plan",
+      "ok": true,
+      "detail": "@1050,763 Create plan"
+    },
+    {
+      "id": "perf:open-new-plan",
+      "ok": true,
+      "detail": "1893ms (budget 12000ms)"
+    },
+    {
+      "id": "plan:document open",
+      "ok": true,
+      "detail": "ui-gate — VenueDraft"
+    },
+    {
+      "id": "tips:labeled buttons present",
+      "ok": true,
+      "detail": "65 labeled / 90 visible"
+    },
+    {
+      "id": "tips:icon-only have tip source",
+      "ok": true,
+      "detail": "25 icon-only covered"
+    },
+    {
+      "id": "tips:labeled hover suppressed",
+      "ok": true,
+      "detail": "Files"
+    },
+    {
+      "id": "tips:icon hover shows tip",
+      "ok": true,
+      "detail": "Open another plan, in a tab or side by side"
+    },
+    {
+      "id": "surface:Files",
+      "ok": true,
+      "detail": "@799,628 Files"
+    },
+    {
+      "id": "perf:toggle-Files",
+      "ok": true,
+      "detail": "409ms (budget 1000ms)"
+    },
+    {
+      "id": "surface:Properties",
+      "ok": true,
+      "detail": "@1358,38 Hide inspector"
+    },
+    {
+      "id": "perf:toggle-Properties",
+      "ok": true,
+      "detail": "186ms (budget 1000ms)"
+    },
+    {
+      "id": "tool:Line",
+      "ok": true,
+      "detail": "@598,826 Line"
+    },
+    {
+      "id": "perf:arm-Line",
+      "ok": true,
+      "detail": "215ms (budget 1000ms)"
+    },
+    {
+      "id": "surface:Assets",
+      "ok": true,
+      "detail": "@799,590 Add gear"
+    },
+    {
+      "id": "perf:toggle-Assets",
+      "ok": true,
+      "detail": "420ms (budget 1000ms)"
+    },
+    {
+      "id": "mode:last command id",
+      "ok": true,
+      "detail": "status shows mode.place"
+    },
+    {
+      "id": "mode:status mode chip",
+      "ok": true,
+      "detail": "status mode place"
+    },
+    {
+      "id": "mode:command palette",
+      "ok": true,
+      "detail": "open"
+    },
+    {
+      "id": "perf:command-palette",
+      "ok": true,
+      "detail": "466ms (budget 1200ms)"
+    },
+    {
+      "id": "canvas:present",
+      "ok": true,
+      "detail": "canvas found"
+    },
+    {
+      "id": "perf:canvas-pointer-move",
+      "ok": true,
+      "detail": "314ms (budget 800ms)"
+    },
+    {
+      "id": "canvas:zoom out",
+      "ok": true,
+      "detail": "@68,826 Zoom out"
+    },
+    {
+      "id": "perf:zoom-out",
+      "ok": true,
+      "detail": "64ms (budget 700ms)"
+    },
+    {
+      "id": "canvas:zoom in",
+      "ok": true,
+      "detail": "@162,826 Zoom in"
+    },
+    {
+      "id": "perf:zoom-in",
+      "ok": true,
+      "detail": "101ms (budget 700ms)"
+    },
+    {
+      "id": "canvas:zoom fit",
+      "ok": true,
+      "detail": "@197,826 Zoom to fit"
+    },
+    {
+      "id": "perf:zoom-fit",
+      "ok": true,
+      "detail": "86ms (budget 1000ms)"
+    },
+    {
+      "id": "surface:Properties reopen",
+      "ok": true,
+      "detail": "@1358,38 Show inspector"
+    },
+    {
+      "id": "inspector:Room",
+      "ok": true,
+      "detail": "@1305,97 Room details"
+    },
+    {
+      "id": "perf:inspector-Room",
+      "ok": true,
+      "detail": "209ms (budget 800ms)"
+    },
+    {
+      "id": "inspector:Properties",
+      "ok": true,
+      "detail": "@1208,97 Properties"
+    },
+    {
+      "id": "perf:inspector-Properties",
+      "ok": true,
+      "detail": "213ms (budget 800ms)"
+    },
+    {
+      "id": "inspector:Layers under Properties",
+      "ok": true,
+      "detail": "{\"under\":true,\"tab\":false}"
+    },
+    {
+      "id": "ask-ai:open",
+      "ok": true,
+      "detail": "@1393,826 Ask"
+    },
+    {
+      "id": "perf:ask-ai-open",
+      "ok": true,
+      "detail": "216ms (budget 800ms)"
+    },
+    {
+      "id": "ask-ai:panel",
+      "ok": true,
+      "detail": ""
+    },
+    {
+      "id": "ask-ai:close",
+      "ok": true,
+      "detail": "@1405,447 Close Ask AI"
+    },
+    {
+      "id": "view:menu",
+      "ok": true,
+      "detail": "@977,826 View"
+    },
+    {
+      "id": "view:Grid",
+      "ok": true,
+      "detail": "@1075,272 GridG"
+    },
+    {
+      "id": "perf:toggle-Grid",
+      "ok": true,
+      "detail": "258ms (budget 800ms)"
+    },
+    {
+      "id": "view:menu",
+      "ok": true,
+      "detail": "@977,826 View"
+    },
+    {
+      "id": "view:Stack",
+      "ok": true,
+      "detail": "@1075,304 Stack markers"
+    },
+    {
+      "id": "perf:toggle-Stack",
+      "ok": true,
+      "detail": "273ms (budget 800ms)"
+    },
+    {
+      "id": "view:menu",
+      "ok": true,
+      "detail": "@977,826 View"
+    },
+    {
+      "id": "view:Sight",
+      "ok": true,
+      "detail": "@1075,335 Sightline grades on seats"
+    },
+    {
+      "id": "perf:toggle-Sight",
+      "ok": true,
+      "detail": "268ms (budget 800ms)"
+    },
+    {
+      "id": "dialog:folder-busy-skipped",
+      "ok": true,
+      "detail": "reused CDP without GROUNDPLAN_E2E_FOLDER_DELAY_MS — skip to avoid OS picker"
+    },
+    {
+      "id": "health:no page exceptions",
+      "ok": true,
+      "detail": "clean"
+    },
+    {
+      "id": "health:app not stuck busy",
+      "ok": true,
+      "detail": ""
+    }
+  ],
+  "failed": 0,
+  "passed": 64
+}
