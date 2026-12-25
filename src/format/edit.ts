@@ -1359,7 +1359,7 @@ export function setLabelStyle(
  */
 export function renameNode(doc: RVDocument, node: RVNode, name: string): EditResult {
   const trimmed = toLatin1(name.trim());
-  if (!trimmed) return { ok: false, reason: 'enter a name' };
+  if (!trimmed) return { ok: false, reason: node.cls === 'RVLabel' ? 'type some text, or delete the label' : 'enter a name' };
 
   if (node.cls === 'RVLabel') return relabelNode(doc, node, trimmed);
 

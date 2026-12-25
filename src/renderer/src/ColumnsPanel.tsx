@@ -12,7 +12,8 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import { gridThatFits, type ColumnShape } from '../../format/columns.js';
+import { gridThatFits } from '../../format/column-grid.js';
+import type { ColumnShape } from '../../format/columns.js';
 import type { ColumnView, ColumnsView } from '../../main/columns-view.js';
 import { formatArea, formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import type { Doc } from './App.js';

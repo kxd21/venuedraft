@@ -14,12 +14,12 @@ import {
   addColumn,
   addColumnGrid,
   clearanceToWalls,
-  gridThatFits,
   listColumns,
   readColumn,
   updateColumn,
   validateColumn,
 } from '../src/format/columns.js';
+import { gridThatFits } from '../src/format/column-grid.js';
 import { readLibrary } from '../src/format/library.js';
 import { fixturePlanBuffer } from './test-fixture.js';
 

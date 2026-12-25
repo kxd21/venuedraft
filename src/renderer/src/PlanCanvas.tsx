@@ -2681,7 +2681,7 @@ export function PlanCanvas({
         }
         stackCycleRef.current = cycle;
         const pick = cycle.ids[cycle.index]!;
-        const name = candidates.find((c) => c.id === pick)?.name ?? `Object ${pick}`;
+        const name = candidates.find((c) => c.id === pick)?.name ?? 'Item';
         const next = e.shiftKey
           ? selection.includes(pick)
             ? selection.filter((id) => id !== pick)
@@ -4357,6 +4357,8 @@ function drawMeasurement(
   const y1 = screenY(view, to.y);
 
   const span = Math.hypot(to.x - from.x, to.y - from.y);
+  // Right after a click the pointer is still on the point: nothing to read yet.
+  if (span < 1) return;
   const label = formatLength(span, system);
 
   const red = measureRed(paper, color);

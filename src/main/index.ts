@@ -454,6 +454,7 @@ import {
   type ReportOptions,
   type SeatingRequestView,
 } from './plan-model.js';
+import { shapeWord } from '../format/shape-word.js';
 import { columnsView, outsideNote } from './columns-view.js';
 import {
   addColumn,
@@ -799,6 +800,8 @@ export interface OpenResult {
 export interface SelectionInfo {
   nodeId: number;
   cls: string;
+  /** What it is, in words: Line, Ellipse, Dimension. */
+  kindWord?: string;
   name?: string;
   text?: string;
   color?: number;
@@ -9975,8 +9978,7 @@ function seedSeatingTemplate(
       const elev = selectionElevation(session!, id);
       const name =
         node?.labels.find((s) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(s)) ??
-        node?.cls.replace(/^RV/, '') ??
-        `Object ${id}`;
+        (node ? shapeWord(node.cls, session!.scene.primitives.find((p) => p.selectId === id)) : `Object ${id}`);
       const kind =
         id === primary
           ? 'focus'
@@ -10782,6 +10784,7 @@ function seedSeatingTemplate(
     const info: SelectionInfo = {
       nodeId,
       cls: node.cls,
+      kindWord: shapeWord(node.cls, session.scene.primitives.find((primitive) => primitive.selectId === nodeId)),
       name,
       text: node.cls === 'RVLabel' ? name : undefined,
       color: session.scene.primitives.find((primitive) => primitive.selectId === nodeId)?.color ?? node.color,

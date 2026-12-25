@@ -7,6 +7,7 @@
  */
 
 import type { ScenePrimitive } from '../../format/scene.js';
+import { shapeWord } from '../../format/shape-word.js';
 
 const UNITS_PER_INCH = 10;
 
@@ -164,7 +165,7 @@ export function hitTestCandidates(
     // zoomed-out banquet row does not select the chair next door.
     if (distance > 0 && distance > edgeTolerance) continue;
 
-    const name = p.owner || p.text || `Object ${p.selectId}`;
+    const name = p.owner || p.text || shapeWord(p.cls, p);
     const prev = best.get(p.selectId);
     if (!prev) {
       best.set(p.selectId, {

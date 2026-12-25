@@ -226,6 +226,7 @@ import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItem
 import BackgroundLayerPanel from './BackgroundLayerPanel.js';
 import BackgroundImageDialog from './BackgroundImageDialog.js';
 import { scaleBackgroundToSegment, traceBackground } from './background-calibrate.js';
+import { shapeWord } from '../../format/shape-word.js';
 import { prepareBackgroundFile } from './background-prepare.js';
 import PlanFolderWorkspace from './PlanFolderWorkspace.js';
 import type { SettingsPageId } from './settings-index.js';
@@ -309,16 +310,6 @@ function layerItemIcon(kind: string) {
   return <IconStar size={12} />;
 }
 
-const LAYER_ITEM_KINDS: Record<string, string> = {
-  RVSegmentLine: 'Line',
-  RVSegmentRect: 'Rectangle',
-  RVSegmentPoly: 'Polyline',
-  RVSegmentArc: 'Curve',
-  RVSegmentOle: 'Embedded object',
-  RVDimensionLine: 'Dimension',
-  RVLabel: 'Label',
-};
-
 /** What the Properties chip calls each selection kind; the catch-all shows none. */
 const SELECTION_KIND_WORDS: Record<string, string | undefined> = {
   table: 'Table',
@@ -330,8 +321,7 @@ const SELECTION_KIND_WORDS: Record<string, string | undefined> = {
 };
 
 /** A file class (RVSegmentRect) as a person would say it (Rectangle). */
-const itemKind = (cls: string): string =>
-  LAYER_ITEM_KINDS[cls] ?? cls.replace(/^RV/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+const itemKind = shapeWord;
 
 const LAYER_GROUPS: Array<{
   id: LayerGroupId;
@@ -496,6 +486,8 @@ export interface Doc {
 interface Selection {
   nodeId: number;
   cls: string;
+  /** What it is, in words: Line, Ellipse, Dimension. */
+  kindWord?: string;
   name?: string;
   text?: string;
   color?: number;
@@ -1189,6 +1181,12 @@ export function App() {
   const [traceSetup, setTraceSetup] = useState(false);
   const traceSetupRef = useRef(false);
   traceSetupRef.current = traceSetup;
+  /**
+   * New plan from a site plan: the image's width when it was added, until it
+   * is given a real size. Closing the image panel with this still true starts
+   * the two-point scale, or the room would be traced at a made-up size.
+   */
+  const siteImageRef = useRef<{ width: number | null } | null>(null);
   const [allocationSummary, setAllocationSummary] = useState<{
     short: number;
     ok: number;
@@ -2820,7 +2818,8 @@ export function App() {
           const keepPlacing =
             effect.do === 'placeInventory' ||
             effect.do === 'placeGear' ||
-            effect.do === 'placeLabel' ||
+            // Starter text opens for typing and puts the tool down.
+            (effect.do === 'placeLabel' && effect.text !== 'Text') ||
             effect.do === 'placeSeating';
           if (effect.do === 'placeInventory' || effect.do === 'placeGear') {
             setSetupCompleted((current) => ({ ...current, insert: true }));
@@ -4764,7 +4763,7 @@ export function App() {
       const height = Math.max(120, maxY - minY);
       byOwner.set(id, {
         id,
-        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
+        name: existing?.name ?? (prim.owner || itemKind(prim.cls, prim)),
         x: (minX + maxX) / 2,
         y: (minY + maxY) / 2,
         width,
@@ -6486,10 +6485,10 @@ export function App() {
     for (const primitive of doc?.scene.primitives ?? []) {
       const items = itemsByLayer.get(primitive.discipline);
       if (!items || items.has(primitive.selectId)) continue;
-      const kind = itemKind(primitive.cls);
+      const kind = itemKind(primitive.cls, primitive);
       const owner = primitive.owner?.trim();
       const text = primitive.text?.trim();
-      const label = owner || text || kind || `Object ${primitive.selectId}`;
+      const label = owner || text || kind;
       const x = primitive.pts.length >= 2 ? primitive.pts[0] : undefined;
       const y = primitive.pts.length >= 2 ? primitive.pts[1] : undefined;
       items.set(primitive.selectId, {
@@ -9871,6 +9870,7 @@ export function App() {
               setBgCalibratePoints([]);
               showStatus('Click both ends of a wall you know the length of', 7200);
             } else if (options.openBackground) {
+              siteImageRef.current = { width: null };
               setBackgroundOpen(true);
               showStatus(
                 'Add your site plan or CAD PDF, set a known width, then click corners to trace the room',
@@ -10246,9 +10246,22 @@ export function App() {
           extent={doc.scene.roomExtent ?? doc.scene.extent}
           units={unitSystem}
           onPreview={setPlanBackground}
-          onCommit={(background, message) => void commitPlanBackground(background, message)}
+          onCommit={(background, message) => {
+            const site = siteImageRef.current;
+            if (site && background && site.width == null) site.width = background.width;
+            void commitPlanBackground(background, message);
+          }}
           onError={notify}
-          onClose={() => setBackgroundOpen(false)}
+          onClose={() => {
+            setBackgroundOpen(false);
+            const site = siteImageRef.current;
+            siteImageRef.current = null;
+            if (!site || !planBackground || planBackground.width !== site.width) return;
+            setTraceSetup(true);
+            setBgCalibrateLength('');
+            setBgCalibratePoints([]);
+            showStatus('Click both ends of a wall you know the length of', 7200);
+          }}
           onStartTwoPointScale={() => {
             if (!planBackground) {
               notify('Add a site plan first');
@@ -10258,6 +10271,7 @@ export function App() {
               notify('Unlock the background placement first');
               return;
             }
+            siteImageRef.current = null;
             setBackgroundOpen(false);
             setBgCalibratePoints([]);
             showStatus('Click two ends of a known wall on the site plan', 6000);
@@ -10592,10 +10606,10 @@ export function App() {
               <span
                 className="object-tools-count"
                 aria-live="polite"
-                title={selectedIds.length === 1 && selection ? selection.name ?? itemKind(selection.cls) : undefined}
+                title={selectedIds.length === 1 && selection ? selection.name ?? selection.kindWord ?? itemKind(selection.cls) : undefined}
               >
                 {selectedIds.length === 1 && selection
-                  ? selection.name ?? itemKind(selection.cls)
+                  ? selection.name ?? selection.kindWord ?? itemKind(selection.cls)
                   : `${selectedIds.length} selected`}
               </span>
               {/* Every group has a word on it, so the bar reads left to right
@@ -14191,7 +14205,7 @@ export function App() {
                             : selectedIds.length
                               ? selectionScopeMeta
                                 ? `${selectedIds.length.toLocaleString()} objects will change together`
-                                : selection?.name ?? (selection ? itemKind(selection.cls) : undefined) ?? 'Use the controls below to edit the selection'
+                                : selection?.name ?? (selection ? selection.kindWord ?? itemKind(selection.cls) : undefined) ?? 'Use the controls below to edit the selection'
                               : 'Select a shape on the plan to edit it here'}
                     </small>
                   </span>
@@ -14679,7 +14693,7 @@ export function App() {
                           return;
                         }
                         setPlaceOnParentId(selection.nodeId);
-                        setPlaceOnParentName(selection.name ?? itemKind(selection.cls));
+                        setPlaceOnParentName(selection.name ?? selection.kindWord ?? itemKind(selection.cls));
                         showStatus(
                           `Place on: ${selection.name ?? 'item'}: insert podium, table, mic…`,
                           4500,
@@ -15193,12 +15207,12 @@ export function App() {
                       {selection.cls !== 'RVLabel' && (
                         <div>
                           <dt>Name</dt>
-                          <dd>{selection.name ?? itemKind(selection.cls)}</dd>
+                          <dd>{selection.name ?? selection.kindWord ?? itemKind(selection.cls)}</dd>
                         </div>
                       )}
                       <div>
                         <dt>Type</dt>
-                        <dd>{itemKind(selection.cls)}</dd>
+                        <dd>{selection.kindWord ?? itemKind(selection.cls)}</dd>
                       </div>
                       <div>
                         <dt>Size</dt>
