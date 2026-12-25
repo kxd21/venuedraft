@@ -325,7 +325,7 @@ const api = {
     cancelLabel?: string;
     danger?: boolean;
   }): Promise<boolean> => ipcRenderer.invoke('app:confirm', options),
-  setDocumentState: (state: { path?: string; name?: string; dirty?: boolean }): Promise<void> =>
+  setDocumentState: (state: { path?: string; name?: string; dirty?: boolean; tabs?: boolean }): Promise<void> =>
     ipcRenderer.invoke('app:set-document-state', state),
   recoveryList: (): Promise<RecoveryEntry[]> => ipcRenderer.invoke('recovery:list'),
   recoveryOpen: (
@@ -1413,6 +1413,8 @@ const api = {
       'menu:mode-draw',
       'menu:open-beside',
       'menu:new-beside',
+      'menu:next-tab',
+      'menu:previous-tab',
       'menu:reload-gear',
       'menu:panels-reset',
     ];

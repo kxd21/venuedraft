@@ -18,6 +18,8 @@ export const NO_INSETS: ViewInsets = { top: 0, right: 0, bottom: 0, left: 0 };
 export const SHELL_EDGE = 12;
 /** Step tiles. */
 export const SHELL_TILES = 52;
+/** The row of open plans over the tiles, when there is one (--rm-tabs). */
+export const SHELL_TABS = 36;
 /** The options row under them, and the bar along the bottom. */
 export const SHELL_ROW = 44;
 export const SHELL_GAP = 10;
@@ -32,14 +34,16 @@ export interface ShellPanels {
   leftOpen: boolean;
   /** Width of the block on the right, 0 while closed. */
   rightWidth: number;
+  /** The row of open plans is showing. */
+  tabs?: boolean;
   /** Height of the patch list along the bottom, 0 while closed. */
   dock?: number;
 }
 
-export function shellInsets({ clear, leftOpen, rightWidth, dock = 0 }: ShellPanels): ViewInsets {
+export function shellInsets({ clear, leftOpen, rightWidth, tabs = false, dock = 0 }: ShellPanels): ViewInsets {
   if (clear) return NO_INSETS;
   return {
-    top: SHELL_EDGE + SHELL_TILES + SHELL_GAP + SHELL_ROW + SHELL_GAP,
+    top: SHELL_EDGE + (tabs ? SHELL_TABS + SHELL_GAP : 0) + SHELL_TILES + SHELL_GAP + SHELL_ROW + SHELL_GAP,
     right: rightWidth ? SHELL_EDGE + rightWidth : 0,
     bottom: SHELL_STATUS + SHELL_ROW + SHELL_GAP + (dock ? dock + SHELL_GAP : 0),
     left: leftOpen ? SHELL_EDGE + SHELL_LEFT : 0,

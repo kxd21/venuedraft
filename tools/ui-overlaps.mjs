@@ -26,7 +26,7 @@ const { ev, send, close, shot } = await connectCdp({ base: process.env.GROUNDPLA
 
 /** Everything that floats. A new floating bar belongs in this list. */
 const FLOATING = [
-  '.rs-steps', '.rs-title', '.rs-options-row > *', '.rs-bottom > *', '.rs-cables', '.rail', '.inspector', '.create-setup-pane',
+  '.rs-tabs', '.rs-steps', '.rs-title', '.rs-options-row > *', '.rs-bottom > *', '.rs-cables', '.rail', '.inspector', '.create-setup-pane',
   '.seat-bar', '.plan-3d-hud', '.seat-banner', '.plan-3d-walk', '.plan-3d-note', '.floors-stack', '.floors-panel',
   '.arming', '.room-outline-banner', '.place-on-banner', '.wall-edit-hud', '.selection-repeat-hud', '.table-quick-hud',
   '.canvas-mode-chip', '.ai-pill-live', '.toast', '.whats-new-banner', '.recovered-plan-banner', '.dimension-warning-banner',
@@ -42,12 +42,12 @@ const look = (lights) => ev(`(() => {
     if (r.width < 4 || r.height < 4) continue;
     seen.push({ el, name: '.' + [...el.classList].join('.'), l: r.left, t: r.top, r: r.right, b: r.bottom });
   }
-  if (${lights} && !document.fullscreenElement) seen.push({ el: null, name: 'window buttons', l: 0, t: 0, r: 78 / (window.outerWidth && ${lights} > 1 ? ${lights} : 1), b: 36 });
+  if (${lights} && !document.fullscreenElement) seen.push({ el: null, name: 'window buttons', l: 0, t: 0, r: 78 / (window.outerWidth && ${lights} ? ${lights} : 1), b: 36 });
   const bad = [];
   for (let i = 0; i < seen.length; i++) {
     const a = seen[i];
     if (a.l < -1 || a.t < -1 || a.r > innerWidth + 1 || a.b > innerHeight + 1) bad.push(a.name + ' runs off the window');
-    if (a.el && a.el.matches('.seat-bar, .plan-3d-hud, .rs-options-row > *, .arming, .rs-bottom > *')) {
+    if (a.el && a.el.matches('.rs-tabs, .seat-bar, .plan-3d-hud, .rs-options-row > *, .arming, .rs-bottom > *')) {
       const cut = [...a.el.querySelectorAll('button')].find((b) => { const q = b.getBoundingClientRect(); return q.width > 0 && (q.right > a.r + 2 || q.left < a.l - 2 || q.bottom > a.b + 2); });
       if (cut) bad.push(a.name + ' cuts off "' + (cut.textContent.trim() || cut.getAttribute('aria-label')) + '"');
     }
@@ -82,6 +82,8 @@ const SIZES = [
   [1440, 900],
   [1200, 760],
   [1024, 680],
+  // Half of a laptop screen, where the page is drawn at 75% (side by side).
+  [960, 1150, 0.75],
 ];
 let failed = 0;
 let checked = 0;
@@ -99,12 +101,13 @@ async function settled(lights) {
 }
 
 async function check(state) {
-  for (const [width, height] of SIZES) {
+  for (const [width, height, half] of SIZES) {
     await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
     await sleep(450);
     for (const mac of [false, true]) {
       // The Mac keeps its window buttons over the top left corner.
       const was = await ev(`(() => { const a = document.querySelector('.app'); const w = a.dataset.platform; a.dataset.platform = ${mac ? "'darwin'" : "'win32'"}; return w; })()`);
+      const asWas = half && (await ev(`(() => { const s = document.querySelector('.app').style; const z = s.getPropertyValue('--page-zoom'); s.setProperty('--page-zoom', '${half}'); return z; })()`));
       await sleep(120);
       const zoom = await ev(`Number(getComputedStyle(document.querySelector('.app')).getPropertyValue('--page-zoom')) || 1`);
       const bad = await settled(mac ? zoom + 1e-6 : 0);
@@ -116,6 +119,7 @@ async function check(state) {
         if (only) await shot(path.join(only, `${id.replace(/[^\w]+/g, '-')}.png`)).catch(() => {});
       }
       await ev(`document.querySelector('.app').dataset.platform = ${JSON.stringify(was)}; true`);
+      if (half) await ev(`document.querySelector('.app').style.setProperty('--page-zoom', ${JSON.stringify(asWas)}); true`);
     }
   }
   await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });

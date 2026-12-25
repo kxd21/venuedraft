@@ -7,6 +7,7 @@ import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
 import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
 import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
+import { PlanTabs } from './shell/PlanTabs.js';
 import { NO_INSETS, SHELL_EDGE, SHELL_LEFT, shellInsets } from './shell/insets.js';
 import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
@@ -549,6 +550,8 @@ function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
   return !method || method === 'box' ? `Placed${item} as a sized box` : `Placed${item}`;
 }
+
+type ToolbarMenuKind = 'view' | 'plan' | 'app' | 'help' | 'snap' | 'open' | 'beside' | 'tab';
 
 interface PlanTab {
   path: string;
@@ -1163,9 +1166,11 @@ export function App() {
    * the right-click one, so every menu in the app reads and behaves alike.
    */
   const [toolbarMenu, setToolbarMenu] = useState<{
-    kind: 'view' | 'plan' | 'app' | 'help' | 'snap';
+    kind: ToolbarMenuKind;
     at: { x: number; y: number };
     anchor: HTMLElement;
+    /** The plan a tab's own menu is about. */
+    path?: string;
   } | null>(null);
   const [backgroundOpen, setBackgroundOpen] = useState(false);
   /** Two-point site-plan calibrate: collect plan points, then scale underlay. */
@@ -1693,8 +1698,8 @@ export function App() {
             ? { name: 'Gear inventory', dirty: false }
             : { name: 'VenueDraft', dirty: false };
     document.title = active.name === 'VenueDraft' ? active.name : `${active.name} — VenueDraft`;
-    void api.setDocumentState(active);
-  }, [doc, gear, gearIndex, textEditDirty, view]);
+    void api.setDocumentState({ ...active, tabs: view === 'plan' && !!doc && planTabs.length > 1 });
+  }, [doc, gear, gearIndex, planTabs.length, textEditDirty, view]);
 
   // A tab is a live navigation target, while the active document remains the
   // single byte-safe editing session owned by the main process. Every edit
@@ -4158,6 +4163,19 @@ export function App() {
   const openPlanBeside = useCallback(
     async (kind: 'open' | 'new' | 'empty', path?: string) => {
       if (!(await commitTextEditingRef.current(false))) return false;
+      // This window is about to give up half its width: fit the plan to what is
+      // left once it stops moving (a Mac slides it, and leaves full screen first).
+      let settle = 0;
+      const onResize = () => {
+        window.clearTimeout(settle);
+        settle = window.setTimeout(() => {
+          stop();
+          setFitToken((t) => t + 1);
+        }, 300);
+      };
+      const stop = () => window.removeEventListener('resize', onResize);
+      window.addEventListener('resize', onResize);
+      window.setTimeout(stop, 4000);
       try {
         const reply = await api.openBeside(kind, path);
         if (!reply.ok && !reply.cancelled && reply.reason) notify(reply.reason);
@@ -4168,6 +4186,38 @@ export function App() {
       }
     },
     [notify],
+  );
+
+  /**
+   * Moves a plan from this window's tabs into a window on the other half of the
+   * screen. The plan showing hands over to its neighbor first, which asks about
+   * unsaved work, so the file is never open twice.
+   */
+  const putTabBeside = useCallback(
+    async (path: string) => {
+      if (doc?.path === path) {
+        const index = planTabs.findIndex((tab) => tab.path === path);
+        const next = planTabs[index + 1] ?? planTabs[index - 1];
+        if (!next || !(await switchPlanTab(next.path))) return;
+      }
+      if (await openPlanBeside('open', path)) {
+        setPlanTabs((current) => current.filter((tab) => tab.path !== path));
+      }
+    },
+    [doc?.path, openPlanBeside, planTabs, switchPlanTab],
+  );
+
+  const stepPlanTab = useCallback(
+    (step: 1 | -1) => {
+      const index = planTabs.findIndex((tab) => tab.path === doc?.path);
+      const next = planTabs[(index + step + planTabs.length) % planTabs.length];
+      if (index === -1 || !next || planTabs.length < 2) {
+        notify('Only one plan is open. Open another and it gets its own tab.');
+        return;
+      }
+      void switchPlanTab(next.path);
+    },
+    [doc?.path, notify, planTabs, switchPlanTab],
   );
 
   const focusOtherPlanWindow = useCallback(async () => {
@@ -7312,13 +7362,13 @@ export function App() {
   };
 
   /** Opens (or, on a second click, closes) a top-bar menu under its button. */
-  const toggleToolbarMenu = (kind: 'view' | 'plan' | 'app' | 'help' | 'snap', button: HTMLElement | null) => {
+  const toggleToolbarMenu = (kind: ToolbarMenuKind, button: HTMLElement | null, path?: string) => {
     if (!button) return;
     setToolbarMenu((open) => {
-      if (open?.kind === kind) return null;
+      if (open?.kind === kind && open.path === path) return null;
       const rect = button.getBoundingClientRect();
       // The menu stands beside its button, above or below (menu-place.ts).
-      return { kind, at: { x: rect.left, y: rect.bottom }, anchor: button };
+      return { kind, at: { x: rect.left, y: rect.bottom }, anchor: button, path };
     });
   };
 
@@ -7745,10 +7795,7 @@ export function App() {
                         {
                           id: 'beside',
                           label: 'Open in its own window',
-                          onSelect: () =>
-                            void openPlanBeside('open', tab.path).then((opened) => {
-                              if (opened) setPlanTabs((current) => current.filter((t) => t.path !== tab.path));
-                            }),
+                          onSelect: () => void putTabBeside(tab.path),
                         },
                       ]),
                   { id: 'close', label: 'Close', onSelect: () => void closePlanTab(tab.path) },
@@ -7773,6 +7820,38 @@ export function App() {
             { id: 'reload-gear', label: 'Reload gear', onSelect: () => runCommand('plan.reload-gear') },
           ] as PlanMenuEntry[])
         : []),
+    ];
+  };
+
+  /** The + beside the plans: another plan, here or next to this one. */
+  const openMenuItems = (): PlanMenuEntry[] => [
+    { id: 'new', label: 'New plan…', shortcut: hint('plan.new'), disabled: busy, onSelect: () => runCommand('plan.new') },
+    { id: 'open', label: 'Open…', shortcut: hint('plan.open'), disabled: busy, onSelect: () => runCommand('plan.open') },
+    { id: 'recent', label: 'Recent plans…', disabled: busy, onSelect: () => setOpenPlanChooserOpen(true) },
+    { id: 'sep-beside', separator: true },
+    { id: 'beside-heading', heading: 'Side by side' },
+    { id: 'open-beside', label: 'Open next to this one…', shortcut: hint('window.open-beside'), disabled: busy, onSelect: () => runCommand('window.open-beside') },
+    { id: 'new-beside', label: 'New plan next to this one', shortcut: hint('window.new-beside'), disabled: busy, onSelect: () => runCommand('window.new-beside') },
+  ];
+
+  /** Three or more tabs: which one goes next to the plan showing. */
+  const besideMenuItems = (): PlanMenuEntry[] => [
+    { id: 'beside-heading', heading: 'Show next to this plan' },
+    ...planTabs
+      .filter((tab) => tab.path !== activePlanPath)
+      .map((tab) => ({ id: `beside-${tab.path}`, label: planTitle(tab.name), onSelect: () => void putTabBeside(tab.path) })),
+  ];
+
+  const tabMenuItems = (path?: string): PlanMenuEntry[] => {
+    const tab = planTabs.find((entry) => entry.path === path);
+    if (!tab) return [];
+    return [
+      ...(tab.path === activePlanPath ? [] : [{ id: 'show', label: 'Show', onSelect: () => void switchPlanTab(tab.path) }]),
+      { id: 'beside', label: 'Move to its own window', disabled: planTabs.length < 2, onSelect: () => void putTabBeside(tab.path) },
+      { id: 'rename', label: 'Rename…', onSelect: () => askRename(tab.path, tab.name) },
+      { id: 'reveal', label: REVEAL_LABEL, onSelect: () => revealPath(tab.path) },
+      { id: 'sep-close', separator: true },
+      { id: 'close', label: 'Close', onSelect: () => void closePlanTab(tab.path) },
     ];
   };
 
@@ -8155,11 +8234,14 @@ export function App() {
   const stackColumns = !columnsFit(panelLayout, viewportWidth - (leftShown && chrome === 'normal' ? SHELL_EDGE + SHELL_LEFT : 0));
   const columnsWidth = stackColumns || workTab === 'step' ? COLUMN_WIDTH : inspectorWidthFor(panelLayout);
   const rightWidth = Math.min(Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, columnsWidth), Math.round(viewportWidth * 0.62));
+  /** One plan needs no tab row: its name is in the bar already. */
+  const tabsShown = view === 'plan' && !!doc && planTabs.length > 1 && chrome !== 'present';
   const cableDockShown = cableMode && planDock && chrome === 'normal' && !seatFullBleed;
   const insets = useMemo(
     () =>
       shellInsets({
         dock: cableDockShown ? cableDockHeight : 0,
+        tabs: tabsShown,
         clear: chrome === 'present' || (!planDock && !refineRoomOpen),
         leftOpen: leftShown && chrome === 'normal',
         // Whatever sits on the right now: the block, or a wider panel over it.
@@ -8170,7 +8252,7 @@ export function App() {
               ? 360
               : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
       }),
-    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, cableDockShown, cableDockHeight],
+    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
   );
   const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
   /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
@@ -8790,6 +8872,12 @@ export function App() {
           return;
         case 'window.new-beside':
           void openPlanBeside('new');
+          return;
+        case 'plan.next-tab':
+          stepPlanTab(1);
+          return;
+        case 'plan.previous-tab':
+          stepPlanTab(-1);
           return;
         case 'window.next':
           void focusOtherPlanWindow();
@@ -9642,6 +9730,7 @@ export function App() {
       className={`app${chrome !== 'normal' && doc && view === 'plan' ? ` is-chrome-${chrome}` : ''}`}
       data-platform={api.platform}
       data-fullscreen={fullScreen || undefined}
+      data-plan-tabs={tabsShown || undefined}
       data-theme={darkMode ? 'dark' : 'light'}
       data-density={density}
       aria-busy={busy}
@@ -9658,6 +9747,11 @@ export function App() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="discard-prompt-title"
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape') return;
+              event.stopPropagation();
+              answerDiscard('cancel');
+            }}
           >
             <small>Unsaved work</small>
             <strong id="discard-prompt-title">Save changes to {discardPrompt.work}?</strong>
@@ -10263,6 +10357,22 @@ export function App() {
       )}
       {api.platform === 'darwin' && <div className="rs-strip" aria-hidden />}
       <header className={`rs-top${view === 'plan' && doc ? ' is-over-plan' : ''}`}>
+        {tabsShown && (
+          <PlanTabs
+            tabs={planTabs.map((tab) => ({ path: tab.path, title: planTitle(tab.name), active: tab.path === activePlanPath, dirty: tab.dirty }))}
+            busy={busy}
+            menu={toolbarMenu?.kind === 'open' || toolbarMenu?.kind === 'beside' || toolbarMenu?.kind === 'tab' ? toolbarMenu.kind : null}
+            onShow={(path) => void switchPlanTab(path)}
+            onClose={(path) => void closePlanTab(path)}
+            onTabMenu={(path, tab) => toggleToolbarMenu('tab', tab, path)}
+            onOpenMenu={(button) => toggleToolbarMenu('open', button)}
+            onSideBySide={(button) => {
+              const others = planTabs.filter((tab) => tab.path !== activePlanPath);
+              if (others.length === 1) void putTabBeside(others[0]!.path);
+              else toggleToolbarMenu('beside', button);
+            }}
+          />
+        )}
         <div className="rs-top-row">
           <StepTiles
             active={activeStep}
@@ -10287,9 +10397,22 @@ export function App() {
                 data-tooltip="Save, open and switch plans"
                 onClick={(event) => toggleToolbarMenu('plan', event.currentTarget)}
               >
-                <strong>{titleText}</strong>
-                {planTabs.length > 1 && view === 'plan' && <span className="rs-name-count num" aria-hidden="true">{planTabs.length}</span>}
+                {/* The tab above already says which plan this is. */}
+                <strong>{tabsShown ? 'File' : titleText}</strong>
                 <IconChevronDown size={11} />
+              </button>
+            )}
+            {view === 'plan' && doc && !tabsShown && (
+              <button
+                type="button"
+                className={`rs-icon${toolbarMenu?.kind === 'open' ? ' is-on' : ''}`}
+                aria-label="Open another plan"
+                aria-haspopup="menu"
+                aria-expanded={toolbarMenu?.kind === 'open'}
+                data-tooltip="Open another plan, in a tab or side by side"
+                onClick={(event) => toggleToolbarMenu('open', event.currentTarget)}
+              >
+                <IconPlus size={15} />
               </button>
             )}
             {view === 'plan' && doc && (
@@ -16315,8 +16438,12 @@ export function App() {
             at={toolbarMenu.at}
             anchorEl={toolbarMenu.anchor}
             onClose={() => setToolbarMenu(null)}
-            label={{ view: 'View', help: 'Help', plan: 'Plan', app: 'Menu', snap: 'Snap' }[toolbarMenu.kind]}
-            items={{ view: viewMenuItems, help: helpMenuItems, plan: fileMenuItems, app: appMenuItems, snap: snapMenuItems }[toolbarMenu.kind]()}
+            label={{ view: 'View', help: 'Help', plan: 'Plan', app: 'Menu', snap: 'Snap', open: 'Open another plan', beside: 'Side by side', tab: 'Plan tab' }[toolbarMenu.kind]}
+            items={
+              toolbarMenu.kind === 'tab'
+                ? tabMenuItems(toolbarMenu.path)
+                : { view: viewMenuItems, help: helpMenuItems, plan: fileMenuItems, app: appMenuItems, snap: snapMenuItems, open: openMenuItems, beside: besideMenuItems }[toolbarMenu.kind]()
+            }
           />
         )}
 
