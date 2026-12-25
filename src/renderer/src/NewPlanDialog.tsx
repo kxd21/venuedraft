@@ -509,25 +509,33 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
       const ceilingHeight =
         override?.ceilingHeight ??
         ((parsed.ceiling ?? 0) > 0 ? parsed.ceiling! : undefined);
+      let waiting = true;
+      const making = api.newPlan({
+        name: override?.name ?? planName,
+        room: customPrefs ? undefined : override?.room ?? roomSpec ?? undefined,
+        sheetSize: customPrefs
+          ? { width: customPrefs.guideWidth, depth: customPrefs.guideDepth }
+          : undefined,
+        ceilingHeight,
+        autoDimensions: !customPrefs && autoDimensions,
+        autosave: true,
+      });
+      // A plan made after this gave up waiting is still the open plan: show it.
+      void making.then((late) => {
+        if (!waiting && late.ok && late.doc) onCreated(late.doc, { startRoomOutline: Boolean(customPrefs), customRoom: customPrefs });
+      }, () => undefined);
       const reply = await Promise.race([
-        api.newPlan({
-          name: override?.name ?? planName,
-          room: customPrefs ? undefined : override?.room ?? roomSpec ?? undefined,
-          sheetSize: customPrefs
-            ? { width: customPrefs.guideWidth, depth: customPrefs.guideDepth }
-            : undefined,
-          ceilingHeight,
-          autoDimensions: !customPrefs && autoDimensions,
-          autosave: true,
-        }),
+        making,
         new Promise<{ ok: false; reason: string }>((resolve) => {
           window.setTimeout(
-            () =>
+            () => {
+              waiting = false;
               resolve({
                 ok: false,
                 reason:
                   'Creating the plan took too long. Look for a Save or Discard dialog behind this window, then try again.',
-              }),
+              });
+            },
             45_000,
           );
         }),

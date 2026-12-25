@@ -190,7 +190,7 @@ const api = {
   }): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; doc?: OpenResult }> =>
     ipcRenderer.invoke('file:new', options),
   /** Close and delete an empty new plan that never got a room outline. */
-  discardEmptyPlan: (): Promise<{ ok: boolean; cancelled?: boolean; reason?: string }> =>
+  discardEmptyPlan: (): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; warning?: string }> =>
     ipcRenderer.invoke('file:discard-empty-plan'),
   roomPresets: (): Promise<Array<{ label: string; width: number; depth: number; ceilingFt?: number }>> =>
     ipcRenderer.invoke('plan:room-presets'),
@@ -620,8 +620,9 @@ const api = {
     length: number,
     angleDegrees: number,
   ): Promise<EditReply> => ipcRenderer.invoke('edit:dimension-props', nodeId, length, angleDegrees),
-  fixShow: (): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; changes?: string[]; doc?: unknown; path?: string; warning?: string }> =>
-    ipcRenderer.invoke('plan:fix-show'),
+  /** Repairs the open plan in place, one undo step; `ids` limits it to those items. */
+  fixShow: (ids?: number[]): Promise<{ ok: boolean; reason?: string; changes?: string[]; left?: number; doc?: unknown }> =>
+    ipcRenderer.invoke('plan:fix-show', ids),
   scaleToDimension: (nodeId: number, knownLength: number): Promise<EditReply> =>
     ipcRenderer.invoke('edit:scale-to-dimension', nodeId, knownLength),
   addSeating: (request: unknown): Promise<EditReply & { placed?: number; tableIds?: number[] }> =>
@@ -833,7 +834,7 @@ const api = {
     ipcRenderer.invoke('plan:clear-furniture', kind ?? 'seating'),
   duplicatePlanPath: (
     path: string,
-  ): Promise<{ ok: boolean; reason?: string; doc?: unknown; path?: string }> =>
+  ): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; doc?: unknown }> =>
     ipcRenderer.invoke('file:duplicate-path', path),
   /** Renames a plan in place, with its data files. `doc` comes back when it is the open plan. */
   renamePlan: (

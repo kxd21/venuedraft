@@ -87,7 +87,7 @@ export function planCheckRows(health: ShowHealth | null, warnings: SpaceWarning[
       fix:
         issue.check === 'stacked'
           ? { label: 'Remove copy', run: 'fix-show' }
-          : issue.check === 'drawings'
+          : issue.check === 'drawings' || issue.turnAround
             ? { label: 'Turn around', run: 'fix-show' }
             : undefined,
     });

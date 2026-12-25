@@ -141,9 +141,9 @@ export const COMMAND_CATALOG: CommandDef[] = [
   },
   {
     id: 'plan.fix-show',
-    title: 'Fix this show…',
+    title: 'Fix this show',
     section: 'Plan',
-    keywords: ['repair', 'old', 'room viewer', 'duplicates', 'copy', 'scott'],
+    keywords: ['repair', 'old', 'room viewer', 'duplicates', 'turn around', 'steps', 'scott'],
     when: (c) => c.hasDoc,
   },
   {

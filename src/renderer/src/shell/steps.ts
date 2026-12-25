@@ -246,7 +246,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
   if (step === 'check') {
     return {
       options: [
-        { id: 'fix-show', label: 'Fix this show', hint: 'Turn backward items around and remove copies', disabled: locked, run: cmd('plan.fix-show') },
+        { id: 'fix-show', label: 'Fix this show', hint: 'Turn backward items and steps around, and remove copies', disabled: locked, run: cmd('plan.fix-show') },
         { id: 'calculator', label: 'Calculators', hint: 'Space, projection, screens and more', active: state.calculator, run: cmd('calc.open') },
         { id: 'quick', label: 'Quick math', run: cmd('calc.quick') },
         { id: 'measure', label: 'Measure', run: cmd('tool.measure') },

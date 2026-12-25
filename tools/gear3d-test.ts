@@ -19,7 +19,7 @@ import { showHealth } from '../src/renderer/src/gear3d/show-health.js';
 import { buildGear, drapeFabric, drapeSection, drapeScreen, gearKind, liftTop, treeBarUnder } from '../src/renderer/src/gear3d/recipes.js';
 import { chairElevation, drapeHeight, elevationProfile, restsOnTable, lightTreeStyle, materialLiftTop, mirrorProfile } from '../src/renderer/src/elevation-profiles.js';
 import { gearSize } from '../src/format/place.js';
-import { findBackwardDrawings, findDuplicateItems, fixedCopyName } from '../src/format/fix-show.js';
+import { findBackwardDrawings, findDuplicateItems } from '../src/format/fix-show.js';
 
 const IN = 10;
 const FT = 12 * IN;
@@ -1012,7 +1012,7 @@ for (const deg of [40, 90, 180]) {
   assert.ok(b.max.y <= 15 * 0.3048 && b.min.y >= 0.8, `flown from the arm (${b.min.y.toFixed(2)}..${b.max.y.toFixed(2)})`);
 }
 
-// Fix this show: an item drawn twice on the same spot is found; the copy keeps its folder.
+// Fix this show: an item drawn twice on the same spot is found.
 {
   const sq = (id: number, owner: string, x: number, y: number, w = 180) =>
     ({ id, nodeId: id, selectId: id, type: 'polygon', pts: [x, y, x + w, y, x + w, y + w, x, y + w], color: 0, cls: 'RVShape', layer: 'furniture', discipline: 'Staging', owner }) as ScenePrimitive;
@@ -1025,8 +1025,6 @@ for (const deg of [40, 90, 180]) {
   };
   const fixes = findDuplicateItems(scene);
   assert.deepEqual(fixes.map((f) => [f.id, f.keeps]), [[2, 1]]);
-  assert.equal(fixedCopyName('/a/b/Show.rv4'), '/a/b/Show (fixed).rv4');
-  assert.equal(fixedCopyName('/a/b.c/VD.Show.vd'), '/a/b.c/VD.Show (fixed).vd');
 }
 
 // Consoles that VenueDraft up to 1.4.10 drew upside down are found at any turn,

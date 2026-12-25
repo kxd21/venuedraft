@@ -229,7 +229,7 @@ import PlanFolderWorkspace from './PlanFolderWorkspace.js';
 import type { SettingsPageId } from './settings-index.js';
 import WelcomeHome from './WelcomeHome.js';
 import GuidePanel, { GUIDE_SEEN_KEY, type GuideTab } from './guide/GuidePanel.js';
-import type { GuideContext } from './guide/guide-content.js';
+import { guideDrawn, type GuideContext } from './guide/guide-content.js';
 import { flattenInsertLeaves, matchInsertItem } from '../../inventory/insert-catalog.js';
 import { type PlanIdentityFields, type ShowKitInfo } from './ShowSetupPanel.js';
 import { suggestKit } from '../../format/kit-fit.js';
@@ -1925,7 +1925,9 @@ export function App() {
       }, 30_000);
       try {
         const result = await api.openPath(path);
-        if (generation !== loadGeneration.current) return false;
+        // A plan that did open is always shown, even when another was asked for
+        // meanwhile: it is the one edits now go to. The later one follows it.
+        if (generation !== loadGeneration.current && !(result && 'scene' in result)) return false;
         if (result && 'scene' in result) {
           adopt(result as Doc);
           refreshRecent();
@@ -1964,7 +1966,7 @@ export function App() {
     }, NATIVE_DIALOG_BUSY_MS);
     try {
       const result = await api.openFileDialog();
-      if (generation !== nativeDialogGeneration.current) return;
+      if (generation !== nativeDialogGeneration.current && !(result && 'scene' in result)) return;
       if (result && 'scene' in result) {
         adopt(result as Doc);
         refreshRecent();
@@ -2005,7 +2007,7 @@ export function App() {
       setFolderUnavailable(null);
       dispatchWorkspace({ type: 'browse-source', source: 'folder' });
       setView('plan');
-      enterMode('place');
+      enterMode('browse');
     } catch (err) {
       if (generation !== nativeDialogGeneration.current) return;
       notify(err instanceof Error ? err.message : String(err));
@@ -2211,6 +2213,7 @@ export function App() {
     (path: string) => {
       void (async () => {
         const reply = await api.duplicatePlanPath(path);
+        if (reply.cancelled) return;
         if (!reply.ok) {
           notify(reply.reason ?? 'Could not duplicate that plan');
           return;
@@ -3005,13 +3008,20 @@ export function App() {
     saveNewRoomOutlineRef.current = false;
     setAwaitingRoomOutline(false);
     setCustomRoomPrefs(null);
-    setDoc(null);
-    setActivePlanPath(null);
-    setPlanTabs([]);
-    enterMode('canvas');
-    showStatus('Empty plan discarded', 3200);
+    const gone = doc?.path;
+    const others = planTabs.filter((tab) => tab.path !== gone);
+    setPlanTabs(others);
+    // The other open plans stay open; the last of them comes forward.
+    const next = others[others.length - 1];
+    if (!next || !(await load(next.path))) {
+      setDoc(null);
+      setActivePlanPath(null);
+      enterMode('canvas');
+    }
+    if (reply.warning) notify(reply.warning);
+    else showStatus('Plan discarded', 3200);
     refreshRecent();
-  }, [notify, refreshRecent, showStatus]);
+  }, [doc?.path, load, notify, planTabs, refreshRecent, showStatus]);
 
   const cancelPlacement = useCallback(() => {
     const wasPath = toolRef.current.tool.kind === 'path';
@@ -5242,29 +5252,30 @@ export function App() {
     }
   }, []);
 
-  const fixShow = useCallback(async () => {
+  const fixShow = useCallback(async (ids?: number[]) => {
     if (!doc?.editable) {
       notify('This file is open read-only, so it cannot be fixed.');
       return;
     }
     if (!(await commitTextEditing(false))) return;
-    const reply = await api.fixShow();
-    const changes = reply.changes ?? [];
-    const summary = changes.length
-      ? `${changes.length} fix${changes.length === 1 ? '' : 'es'}: ${[...new Set(changes)].slice(0, 3).join('; ')}${changes.length > 3 ? '…' : ''}`
-      : 'Nothing needed fixing in the file. Drape, lifts, lights and decks are already read correctly in 3D.';
-    if (reply.cancelled) {
-      notify(changes.length ? `Not saved. ${summary} Undo to take them back.` : summary);
+    const reply = await api.fixShow(ids);
+    if (!reply.ok) {
+      notify(reply.reason ?? 'That could not be fixed.');
       return;
     }
-    if (reply.ok && reply.doc) {
-      const nextDoc = reply.doc as Doc;
-      setDoc(nextDoc);
-      showStatus(`Saved ${reply.path?.split(/[\\/]/).pop()}`);
-      notify(`Fixed copy saved. ${summary}`);
-    } else if (reply.reason) {
-      notify(reply.reason);
+    const changes = reply.changes ?? [];
+    const left = reply.left ?? 0;
+    const leftText = left ? ` ${left} ${left === 1 ? 'thing needs' : 'things need'} a person: use Show in the Check list.` : '';
+    if (!changes.length) {
+      notify(left ? `Nothing here can be fixed for you.${leftText}` : 'Nothing needs fixing in this plan.');
+      return;
     }
+    if (reply.doc) setDoc(reply.doc as Doc);
+    const kinds = [...new Set(changes)];
+    showStatus(
+      `${changes.length === 1 ? '' : `${changes.length} fixes. `}${kinds.slice(0, 3).join('. ')}${kinds.length > 3 ? '…' : '.'}${leftText} Undo puts it back.`,
+      8000,
+    );
   }, [commitTextEditing, doc, notify, showStatus]);
 
   const save = useCallback(
@@ -6888,6 +6899,8 @@ export function App() {
     [spaceWarnings, spaceWarningsOpen],
   );
   const runCommandRef = useRef<(id: CommandId) => void>(() => undefined);
+  const fixShowRef = useRef(fixShow);
+  fixShowRef.current = fixShow;
   const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
     keepStep.current = true;
     setSelectionScope(null);
@@ -6901,7 +6914,8 @@ export function App() {
     async (row: PlanCheckRow) => {
       if (!row.fix) return;
       if (row.fix.run === 'fix-show') {
-        runCommandRef.current('plan.fix-show');
+        // Only this row: the button on top fixes everything it can.
+        void fixShowRef.current(row.ids);
         return;
       }
       const reply = await api.setElevations(row.fix.ids, row.fix.heightUnits);
@@ -7816,7 +7830,7 @@ export function App() {
         ? ([
             { id: 'sep-tidy', separator: true },
             { id: 'templates', label: 'Templates…', onSelect: () => runCommand('plan.templates') },
-            { id: 'fix-show', label: 'Fix this show…', disabled: !doc?.editable, onSelect: () => runCommand('plan.fix-show') },
+            { id: 'fix-show', label: 'Fix this show', disabled: !doc?.editable, onSelect: () => runCommand('plan.fix-show') },
             { id: 'reload-gear', label: 'Reload gear', onSelect: () => runCommand('plan.reload-gear') },
           ] as PlanMenuEntry[])
         : []),
@@ -9083,8 +9097,10 @@ export function App() {
       hasRoom: !!doc?.hasRoom,
       revision: doc?.revision ?? 0,
       lastCommandId,
+      planPath: doc?.path,
+      drawn: guideOpen && doc ? guideDrawn(doc.scene.primitives) : undefined,
     }),
-    [doc, lastCommandId],
+    [doc, guideOpen, lastCommandId],
   );
 
   const assistant = useAssistant(doc?.revision ?? 0);

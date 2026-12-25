@@ -227,7 +227,7 @@ import {
   type PlaceMoveOverlapOptions,
 } from './overlap-check.js';
 import { Session, type SideStateHooks } from './session.js';
-import { findBackwardDrawings, findDuplicateItems, fixedCopyName } from '../format/fix-show.js';
+import { applyShowFixes, describeFixes, findShowFixes, fixCount, leftToCheck, type ShowFixes } from './fix-plan.js';
 import { canonicalPath, pathIdentity, samePath } from './paths.js';
 import {
   LEGACY_APP_NAME,
@@ -2204,12 +2204,35 @@ function schedulePlanRecovery(s: Session): void {
   // Never journal a lossy rewrite of a read-only / non-round-trip open.
   if (!s.editable) return;
   if (planRecoveryTimer) clearTimeout(planRecoveryTimer);
+  planRecoveryTimer = null;
+  // Back at the saved plan (undo): there is nothing to bring back, so don't
+  // leave a journal that says otherwise for the time it takes to crash.
+  if (!planNeedsRecovery(s)) {
+    queuePlanRecoveryWrite(s);
+    return;
+  }
   const generation = planRecoveryGeneration;
   planRecoveryTimer = setTimeout(() => {
     planRecoveryTimer = null;
     if (generation !== planRecoveryGeneration || session !== s) return;
     queuePlanRecoveryWrite(s);
   }, 1_500);
+}
+
+/**
+ * Brings the journal up to date with a plan that is about to be let go.
+ *
+ * Undoing back to the saved plan left the last edit's journal on disk until
+ * the timer ran, and switching plans stopped the timer: the next launch then
+ * offered "unsaved changes" that had been undone.
+ */
+async function settlePlanRecovery(): Promise<void> {
+  if (planRecoveryTimer && session) {
+    clearTimeout(planRecoveryTimer);
+    planRecoveryTimer = null;
+    queuePlanRecoveryWrite(session);
+  }
+  await planRecoveryWrite.catch(() => undefined);
 }
 
 /**
@@ -2235,9 +2258,11 @@ function queuePlanRecoveryWrite(s: Session): void {
   planRecoveryWrite = planRecoveryWrite
     .catch(() => undefined)
     .then(async () => {
-      if (generation !== planRecoveryGeneration) return;
       if (!snapshot) {
+        // Right even when a newer request is queued: that one comes after.
         await removeRecovery(recoveryRoot, id);
+      } else if (generation !== planRecoveryGeneration) {
+        return;
       } else {
         await writeRecovery(
           recoveryRoot,
@@ -2393,17 +2418,68 @@ function refuseIfOpenElsewhere(path: string): void {
   throw new Error('that plan is already open in another VenueDraft window');
 }
 
-async function openPath(path: string): Promise<OpenResult> {
+/** One plan change at a time per window, so replies arrive in the order the plans were opened. */
+let planChange: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `work`, which makes another plan the open one, all or nothing.
+ *
+ * The window goes on showing the plan it had until it is handed the new one,
+ * so if `work` fails after it has let go of the old plan (a damaged file, an
+ * unreadable sidecar), the old plan must still be the open one here too:
+ * otherwise the next click edits a plan nobody is looking at.
+ */
+async function replacingPlan<T>(work: () => Promise<T>): Promise<T> {
+  const turn = planChange.catch(() => undefined).then(async () => {
+    const before = {
+      session,
+      planSidecarPending,
+      objectLinks: new Map(objectLinks),
+      objectLinkKinds: new Map(objectLinkKinds),
+      lastTableNumberLabelIds,
+      dimensionAssociations,
+      dimensionAssociationWarning,
+      activePlanRecoveryId,
+      planModel: capturePlanModel(),
+    };
+    try {
+      return await work();
+    } catch (error) {
+      cancelPlanRecoverySchedule();
+      session = before.session;
+      planSidecarPending = before.planSidecarPending;
+      objectLinks = before.objectLinks;
+      objectLinkKinds = before.objectLinkKinds;
+      lastTableNumberLabelIds = before.lastTableNumberLabelIds;
+      dimensionAssociations = before.dimensionAssociations;
+      dimensionAssociationWarning = before.dimensionAssociationWarning;
+      activePlanRecoveryId = before.activePlanRecoveryId;
+      restorePlanModel(before.planModel);
+      if (session && planNeedsRecovery(session)) schedulePlanRecovery(session);
+      throw error;
+    }
+  });
+  planChange = turn;
+  return turn;
+}
+
+function openPath(path: string): Promise<OpenResult> {
+  return replacingPlan(() => openPathNow(path));
+}
+
+async function openPathNow(path: string): Promise<OpenResult> {
   if (planSaving) throw new Error('wait for the current plan save to finish');
   path = grantPath(path);
   refuseIfOpenElsewhere(path);
   await enforceFileSize(path, MAX_PLAN_BYTES);
   const buf = await readFile(path);
+  const next = new Session(path, buf);
+  next.sideState = undoSideState;
+  await settlePlanRecovery();
   clearObjectLinks();
   resetPlanModel();
   planSidecarPending = false;
-  session = new Session(path, buf);
-  session.sideState = undoSideState;
+  session = next;
   const associations = await loadDimensionAssociations(path);
   dimensionAssociations = associations.file;
   dimensionAssociationWarning = associations.warning;
@@ -2598,6 +2674,8 @@ const RESULT_CHANNELS = new Set([
   'plan:linked-set',
   'plan:sightline-markers',
   'plan:background-set',
+  'plan:fix-show',
+  'file:duplicate-path',
   'file:new',
   'file:discard-empty-plan',
   'command:run',
@@ -3533,7 +3611,11 @@ function saveAsFilters(source: string): Electron.FileFilter[] {
   }
   return [
     { name: 'VenueDraft plan', extensions: ['vd'] },
-    { name: 'Room Viewer plan (opens in Room Viewer)', extensions: ['rv4'] },
+    {
+      // Linux's dialog neither adds the ending nor says which type was picked.
+      name: process.platform === 'linux' ? 'Room Viewer plan (end the name in .rv4)' : 'Room Viewer plan (opens in Room Viewer)',
+      extensions: ['rv4'],
+    },
   ];
 }
 
@@ -6246,11 +6328,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       if (recovered.entry.sourcePath && existsSync(recovered.entry.sourcePath)) {
         grantPath(recovered.entry.sourcePath);
       }
+      return replacingPlan(async () => {
+      const next = new Session(planPath, recovered.data);
+      next.sideState = undoSideState;
+      await settlePlanRecovery();
       clearObjectLinks();
       resetPlanModel();
       planSidecarPending = false;
-      session = new Session(planPath, recovered.data);
-      session.sideState = undoSideState;
+      session = next;
       const associations = await loadDimensionAssociations(planPath);
       dimensionAssociations = associations.file;
       dimensionAssociationWarning = associations.warning;
@@ -6301,6 +6386,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       planSidecarPending = true;
       schedulePlanRecovery(session);
       return { kind: 'plan' as const, doc: describe(session) };
+      });
     }
 
     if (gearSaving) throw new Error('wait for the current gear-list save to finish');
@@ -6577,6 +6663,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('file:close-plan', async () => {
     if (!session) return true;
     if (!(await confirmDiscard('plan'))) return false;
+    await planRecoveryWrite;
     cancelPlanRecoverySchedule();
     session = null;
     clearObjectLinks();
@@ -9302,9 +9389,12 @@ function seedSeatingTemplate(
   );
 
   handle('file:duplicate-path', async (_event, sourcePath: string) => {
-    if (!sourcePath || !existsSync(sourcePath)) {
+    if (typeof sourcePath !== 'string' || !sourcePath || !existsSync(sourcePath)) {
       return { ok: false, reason: 'that plan could not be found' };
     }
+    // Asked before the copy is made: Cancel leaves nothing behind, and Save on
+    // the plan being copied puts its newest work in the copy.
+    if (!(await confirmDiscard('plan'))) return { ok: false, cancelled: true };
     try {
       const dir = dirname(sourcePath);
       const extension = extname(sourcePath) || VD_EXTENSION;
@@ -9317,7 +9407,7 @@ function seedSeatingTemplate(
       }
       copyFileSync(sourcePath, target);
       await copyPlanSidecars(sourcePath, target);
-      return openPath(target);
+      return { ok: true, doc: await openPath(target) };
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
@@ -10170,20 +10260,20 @@ function seedSeatingTemplate(
   handle('file:discard-empty-plan', async () => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     const path = session.path;
-    const model = planModelView(session, unitSystem());
-    const walls = model?.room?.walls ?? 0;
-    const hasRoom = walls >= 3 && model?.room?.source !== 'extent' && model?.room?.source !== 'none';
-    if (hasRoom) {
+    // The blank sheet's own frame reads as a four-sided room to the model, so
+    // this asks what the window asks: are there walls on the plan?
+    if (describe(session).hasRoom) {
       return { ok: false, reason: 'this plan already has a room. Close it normally instead' };
     }
-    if (session.dirty) {
+    const drawn = session.scene.primitives.some((p) => p.layer !== 'region' && p.layer !== 'walls');
+    if (session.dirty || drawn) {
       const confirmed = await dialog.showMessageBox(mainWindow!, {
         type: 'warning',
         buttons: ['Discard', 'Keep'],
         defaultId: 1,
         cancelId: 1,
-        title: 'Discard empty plan?',
-        message: 'Delete this empty plan file and close it?',
+        title: 'Discard this plan?',
+        message: drawn ? 'This plan has no walls yet, but there are things on it. Delete it and close it?' : 'Delete this empty plan file and close it?',
         detail: basename(path),
       });
       if (confirmed.response !== 0) return { ok: false, cancelled: true };
@@ -10204,8 +10294,10 @@ function seedSeatingTemplate(
       if (existsSync(path)) await unlink(path);
     } catch (error) {
       console.error('[groundplan] could not delete empty plan:', error);
-      return { ok: false, reason: 'the empty plan was closed but the file could not be deleted' };
+      return { ok: true, warning: 'The plan is closed, but its file could not be deleted.' };
     }
+    // What a plan keeps beside itself goes with it.
+    for (const suffix of PLAN_SIDECAR_SUFFIXES) await unlink(`${path}${suffix}`).catch(() => undefined);
     return { ok: true };
   });
 
@@ -10996,52 +11088,27 @@ function seedSeatingTemplate(
     return result;
   });
 
-  // "Fix this show": repair what an old plan got wrong, then save the result
-  // as a copy. The original file is never overwritten (Prince, Dec 10).
-  async function fixShow(agentTarget?: string) {
+  // "Fix this show": repairs what an old plan got wrong, in the open plan, as
+  // one undo step. It writes no file, so the original on disk stays as it was
+  // until the person saves. It used to save a "(fixed)" copy and carry on in
+  // that copy, which threw away whatever the original had not saved yet.
+  handle('plan:fix-show', (_event, only?: number[]) => {
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
-    const fixes = findDuplicateItems(s.scene);
-    const doubled = new Set(fixes.map((f) => f.id));
-    const backward = findBackwardDrawings(s.scene).filter((b) => !doubled.has(b.id));
-    if (fixes.length || backward.length) {
+    const ids = Array.isArray(only) ? only.filter((id) => typeof id === 'number') : undefined;
+    let fixes: ShowFixes = { removed: [], turnedRound: [], stepsTurned: [] };
+    if (fixCount(findShowFixes(s.scene))) {
       const result = applyEdit((live) => {
-        for (const b of backward) {
-          const node = live.index.byId.get(b.id);
-          if (node) turnDrawingRound(live.loaded.document, node);
-        }
-        let index = indexDocument(live.loaded.document);
-        for (const f of fixes) {
-          const node = index.byId.get(f.id);
-          if (!node) continue;
-          deleteNode(live.loaded.document, index, node);
-          index = indexDocument(live.loaded.document);
-        }
+        fixes = applyShowFixes(live.loaded.document, live.scene, ids);
+        // Nothing done takes no undo step.
+        if (!fixCount(fixes)) return { ok: false, reason: '' };
+        pruneObjectLinks(fixes.removed.map((f) => f.id));
         return { ok: true };
       });
-      if (!result.ok) return { ok: false, reason: result.reason };
+      if (!result.ok && result.reason) return { ok: false, reason: result.reason };
     }
-    const changes = [
-      ...fixes.map((f) => `Removed a second "${f.name}" drawn on top of another`),
-      ...backward.map((b) => `Turned the "${b.name}" drawing the right way round`),
-    ];
-    const filePath = agentTarget
-      ? agentTarget
-      : (
-          await showSaveDialogHere({
-            title: 'Save the fixed show as a copy',
-            defaultPath: fixedCopyName(saveAsDefaultPath(s.path)),
-            filters: saveAsFilters(s.path),
-          })
-        ).filePath;
-    if (!filePath) return { ok: true, cancelled: true, changes };
-    if (samePath(filePath, s.path)) {
-      return { ok: false, reason: 'Pick a new name: the fixed show is saved as a copy, never over the original.', changes };
-    }
-    const saved = await savePlanDocument(true, grantPath(filePath));
-    return { ...saved, changes };
-  }
-  handle('plan:fix-show', () => fixShow());
+    return { ok: true, changes: describeFixes(fixes), fixes, left: leftToCheck(s.scene), doc: describe(s) };
+  });
 
   // --- saving -------------------------------------------------------------
 

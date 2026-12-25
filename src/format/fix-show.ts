@@ -1,10 +1,10 @@
 /**
  * "Fix this show": repairs found in old Room Viewer plans that are worth
- * writing back into a copy of the file (Prince, Dec 10). Everything the 3D
+ * writing into the plan (Prince, Dec 10); main/fix-plan.ts makes them. Everything the 3D
  * view can read correctly as drawn (loose drape, lights over truss, lifts,
  * stage decks, speaker names) is handled when the plan is shown, not here.
  *
- * That leaves two repairs: the same item drawn twice on the same spot, which
+ * That leaves, besides steps facing away from the stage (show-health), two repairs: the same item drawn twice on the same spot, which
  * double-counts gear and seats (the later copy is removed), and consoles,
  * chairs and lecterns placed from drawings that were upside down in the
  * library up to 1.4.10 (the drawing is turned round; the item's turn stays).
@@ -76,10 +76,4 @@ export function findBackwardDrawings(scene: Scene): Array<{ id: number; name: st
     else items.set(id, { name: prim.owner.trim(), paths: [path] });
   }
   return [...items].filter(([, it]) => isDrawnBackwards(it.name, it.paths)).map(([id, it]) => ({ id, name: it.name }));
-}
-
-/** "Plan.rv4" → "Plan (fixed).rv4"; keeps the folder and extension. */
-export function fixedCopyName(path: string): string {
-  const m = /^(.*?)(\.(?:rv4|rs4|se4|vd))?$/i.exec(path)!;
-  return `${m[1]} (fixed)${m[2] ?? ''}`;
 }

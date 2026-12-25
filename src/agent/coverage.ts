@@ -54,7 +54,7 @@ export const AI_FEATURES: readonly string[] = [
   'Room App export: a show folder with every screen (place, size, pixels) and the 3D room, for playing live video on the screens, opened straight in the Room App on a Mac that has it (export_room_app).',
   'Floors: several levels in one plan, linked by stairs and elevators; walk between them in 3D (floors, walk_3d).',
   'Layout kits: apply a saved room setup or save this one (layout_kits).',
-  'Fix old Room Viewer shows: remove items drawn twice and turn backward drawings round (fix_show).',
+  'Fix old Room Viewer shows: remove items drawn twice and turn backward drawings and steps round (fix_show).',
   'Gear list document: departments, packages, prep ticks, compare with the plan (or a pull sheet PDF in one call), CSV (gear_list).',
   'Stacks and stairs that move together (stacks); schedule row fields (schedule_field).',
   'Rescale a plan from one known dimension (scale_plan); saved seating presets (seating_presets).',
@@ -213,7 +213,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
   'reached another way (a tool does this through another handler or the host)': [
     'command:list', // run_command list
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
-    'plan:fix-show', // fix_show finds and removes the doubles; save_plan writes the copy without a dialog
     'plan:space-warnings', // plan_check (the same list), check_space (with detail)
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back

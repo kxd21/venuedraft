@@ -1891,9 +1891,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'fix_show',
     description:
       'Fix this show (Plan menu): finds items drawn twice on the same spot in old Room Viewer plans, which ' +
-      'double-count gear and seats, and consoles, chairs and lecterns drawn backwards by VenueDraft 1.4.10 or older. ' +
-      'apply false (default) lists them; apply true removes the later copies and turns the backward drawings round ' +
-      '(their rotationDeg was right and stays). Then save_plan with a new path to keep the fix as a copy, as the app does.',
+      'double-count gear and seats; consoles, chairs and lecterns drawn backwards by VenueDraft 1.4.10 or older; ' +
+      'and steps that climb away from the stage. apply false (default) lists them; apply true removes the later ' +
+      'copies, turns the backward drawings round (their rotationDeg was right and stays) and turns the steps half round ' +
+      'where they stand, all in the open plan as one undo step. No file is written until save_plan; a new path there ' +
+      'keeps the original as it was. stillNeedsALook counts what show_health lists for a person.',
     inputSchema: { type: 'object', properties: { apply: { type: 'boolean' } } },
   },
   {

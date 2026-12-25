@@ -23,6 +23,8 @@ export interface HealthIssue {
   y: number;
   /** One short line for the list. */
   note: string;
+  /** Steps that only need turning half round: Fix this show can do it. */
+  turnAround?: boolean;
 }
 
 export interface HealthCheck {
@@ -410,6 +412,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
       x: s.x,
       y: s.y,
       note: wrongWay ? 'Steps climb away from the stage: turn them around' : `Steps stop ${Math.round(best / IN)} in short of the stage`,
+      ...(wrongWay ? { turnAround: true } : {}),
     });
   }
 

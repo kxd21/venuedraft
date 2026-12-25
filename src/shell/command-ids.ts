@@ -162,7 +162,7 @@ export const COMMAND_LIST: CommandListEntry[] = [
   { id: 'plan.save-as', title: 'Save as…', section: 'Plan', shortcut: '⇧⌘S' },
   { id: 'plan.rename', title: 'Rename plan…', section: 'Plan' },
   { id: 'plan.close', title: 'Close plan', section: 'Plan' },
-  { id: 'plan.fix-show', title: 'Fix this show…', section: 'Plan' },
+  { id: 'plan.fix-show', title: 'Fix this show', section: 'Plan' },
   { id: 'plan.print', title: 'Print / PDF', section: 'Plan', shortcut: '⌘P' },
   { id: 'plan.export-dxf', title: 'Export DXF', section: 'Plan', shortcut: '⇧⌘D' },
   { id: 'plan.export-svg', title: 'Export SVG', section: 'Plan', shortcut: '⌘E' },
