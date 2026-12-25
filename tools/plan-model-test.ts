@@ -87,7 +87,7 @@ async function open(): Promise<Session> {
 }
 
 /** Mimics `applyEdit` in the main process: mutate, then refresh derived views. */
-function commit(session: Session, run: () => { ok: boolean; reason?: string }): { ok: boolean; reason?: string } {
+function commit<T extends { ok: boolean; reason?: string }>(session: Session, run: () => T): T {
   session.checkpoint();
   const result = run();
   if (result.ok) session.refresh();
@@ -165,6 +165,18 @@ async function main(): Promise<void> {
         second ? `${Math.hypot(second.x - screen.x, second.y - screen.y) / F} ft` : 'missing',
       );
     }
+    check('a projector inside the room gives no warning', !placed.outside, placed.outside);
+    const long = commit(session, () =>
+      placeProjection(session, {
+        projectorName: 'Too far back',
+        body: { width: 200, depth: 300 },
+        throwDistance: 76 * F,
+        screenWidth: 20 * F,
+        screenHeight: 11.25 * F,
+      }),
+    );
+    // Screen 3' off the front wall, lens 76' out, body 2' 6": 1' 6" past an 80' room.
+    check('one that ends past the wall says by how much', /sticks out 1' 6" past the wall/.test(long.outside ?? ''), long.outside);
     const reject = commit(session, () =>
       placeProjection(session, {
         projectorName: 'X',

@@ -5,13 +5,17 @@ import { formatLength, parseLength, type UnitSystem } from '../../format/units.j
 import { IconCalculator } from './icons.js';
 import { SnappySlider } from './SnappySlider.js';
 import LensCalculator, { type ProjectionPlacement, type ScreenSeed } from './calculators/LensCalculator.js';
+import { useKept } from './calculators/kept.js';
 import ScreenCalculator from './calculators/ScreenCalculator.js';
+import { LengthField } from './calculators/shared.js';
 
 interface Props {
   open: boolean;
   units: UnitSystem;
   roomWidth?: number;
   roomHeight?: number;
+  /** The room's ceiling height, for the Screen tab. */
+  roomCeiling?: number;
   onClose: () => void;
   /** Places a projector at a computed throw; omitted when no plan is open. */
   onPlaceProjector?: (placement: ProjectionPlacement) => void;
@@ -19,6 +23,8 @@ interface Props {
   placeProjectorHint?: string;
   /** Counts up each time the Lens tab is asked for by name. */
   lensAsk?: number;
+  /** Counts up each time How many fit? asks for the Seating tab. */
+  seatingAsk?: number;
   /** The screen selected on the plan; its size fills the Lens tab. */
   screenName?: string | null;
   /** Moves the calculator into a window of its own beside the plan. */
@@ -107,52 +113,61 @@ export function evaluateMath(input: string): number | null {
   return value != null && index === source.length && Number.isFinite(value) ? value : null;
 }
 
-export default function SpaceCalculator({ open, units, roomWidth, roomHeight, onClose, onPopOut, standalone, onPlaceProjector, placeProjectorHint, lensAsk, screenName }: Props) {
-  const [mode, setMode] = useState<Mode>('quick');
+export default function SpaceCalculator({ open, units, roomWidth, roomHeight, roomCeiling, onClose, onPopOut, standalone, onPlaceProjector, placeProjectorHint, lensAsk, seatingAsk, screenName }: Props) {
+  const [mode, setMode] = useKept<Mode>('mode', 'quick');
   const [screenSeed, setScreenSeed] = useState<ScreenSeed | null>(null);
   useEffect(() => {
     if (lensAsk) setMode('lens');
   }, [lensAsk]);
   useEffect(() => {
+    if (seatingAsk) setMode('seating');
+  }, [seatingAsk]);
+  // Each tab starts at its top, not where the last one was scrolled to.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (bodyRef.current) bodyRef.current.scrollTop = 0;
+  }, [mode]);
+  useEffect(() => {
     const size = open && screenName ? screenSizeFromName(screenName) : null;
     if (size) setScreenSeed((current) => ({ ...size, key: (current?.key ?? 0) + 1 }));
   }, [open, screenName]);
-  const [expression, setExpression] = useState('60 * 40');
-  const [width, setWidth] = useState(() => roomWidth ? formatLength(roomWidth, units) : units === 'metric' ? '20m' : "60'");
-  const [depth, setDepth] = useState(() => roomHeight ? formatLength(roomHeight, units) : units === 'metric' ? '12m' : "40'");
-  const [aislePercent, setAislePercent] = useState(20);
-  const [areaPerPersonDraft, setAreaPerPersonDraft] = useState('10');
+  const [expression, setExpression] = useKept('expression', '60 * 40');
+  const [width, setWidth] = useKept('width', () => roomWidth ? formatLength(roomWidth, units) : units === 'metric' ? '20m' : "60'");
+  const [depth, setDepth] = useKept('depth', () => roomHeight ? formatLength(roomHeight, units) : units === 'metric' ? '12m' : "40'");
+  const [aislePercent, setAislePercent] = useKept('aislePercent', 20);
+  const [areaPerPersonDraft, setAreaPerPersonDraft] = useKept('areaPerPersonDraft', '10');
   const areaPerPerson = (() => {
     const n = Number(areaPerPersonDraft);
     return Number.isFinite(n) && n > 0 ? n : 10;
   })();
-  const [seatWidth, setSeatWidth] = useState(units === 'metric' ? '50cm' : '20"');
-  const [rowSpacing, setRowSpacing] = useState(units === 'metric' ? '90cm' : '3\'');
-  const [sideAisle, setSideAisle] = useState(units === 'metric' ? '1.2m' : '4\'');
-  const [centreAisle, setCentreAisle] = useState(units === 'metric' ? '1.2m' : '4\'');
-  const [itemWidth, setItemWidth] = useState(units === 'metric' ? '1.8m' : '6\'');
-  const [minimumGap, setMinimumGap] = useState(units === 'metric' ? '60cm' : '2\'');
-  const [spreadCountDraft, setSpreadCountDraft] = useState('8');
+  const [seatWidth, setSeatWidth] = useKept('seatWidth', units === 'metric' ? '50cm' : '20"');
+  const [rowSpacing, setRowSpacing] = useKept('rowSpacing', units === 'metric' ? '90cm' : '3\'');
+  const [sideAisle, setSideAisle] = useKept('sideAisle', units === 'metric' ? '1.2m' : '4\'');
+  const [centreAisle, setCentreAisle] = useKept('centreAisle', units === 'metric' ? '1.2m' : '4\'');
+  const [itemWidth, setItemWidth] = useKept('itemWidth', units === 'metric' ? '1.8m' : '6\'');
+  const [minimumGap, setMinimumGap] = useKept('minimumGap', units === 'metric' ? '60cm' : '2\'');
+  const [spreadCountDraft, setSpreadCountDraft] = useKept('spreadCountDraft', '8');
   const spreadCount = (() => {
     const n = Number(spreadCountDraft);
     return Number.isFinite(n) && n > 0 ? n : 8;
   })();
-  const [spreadMode, setSpreadMode] = useState<SpreadMode>('between');
-  const [stageWidth, setStageWidth] = useState(units === 'metric' ? '9.6m' : '32\'');
-  const [stageDepth, setStageDepth] = useState(units === 'metric' ? '4.8m' : '16\'');
-  const [deckWidth, setDeckWidth] = useState('4\'');
-  const [deckDepth, setDeckDepth] = useState('8\'');
-  const [convertValue, setConvertValue] = useState(units === 'metric' ? '3m' : "10'");
-  const [history, setHistory] = useState<CalculationHistoryEntry[]>([]);
+  const [spreadMode, setSpreadMode] = useKept<SpreadMode>('spreadMode', 'between');
+  const [stageWidth, setStageWidth] = useKept('stageWidth', units === 'metric' ? '9.6m' : '32\'');
+  const [stageDepth, setStageDepth] = useKept('stageDepth', units === 'metric' ? '4.8m' : '16\'');
+  const [deckWidth, setDeckWidth] = useKept('deckWidth', '4\'');
+  const [deckDepth, setDeckDepth] = useKept('deckDepth', '8\'');
+  const [convertValue, setConvertValue] = useKept('convertValue', units === 'metric' ? '3m' : "10'");
+  const [history, setHistory] = useKept<CalculationHistoryEntry[]>('history', []);
   const wasOpen = useRef(false);
 
   useEffect(() => {
-    if (open && !wasOpen.current && roomWidth && roomHeight) {
+    // In its own window the sizes came along with the rest of what was typed.
+    if (open && !wasOpen.current && !standalone && roomWidth && roomHeight) {
       setWidth(formatLength(roomWidth, units));
       setDepth(formatLength(roomHeight, units));
     }
     wasOpen.current = open;
-  }, [open, roomWidth, roomHeight, units]);
+  }, [open, roomWidth, roomHeight, standalone, units]);
 
   const result = useMemo(() => {
     const w = positive(parseLength(width, units));
@@ -216,10 +231,7 @@ export default function SpaceCalculator({ open, units, roomWidth, roomHeight, on
   if (!open) return null;
 
   const lengthInput = (label: string, value: string, setValue: (value: string) => void) => (
-    <label className="calc-field">
-      <span>{label}</span>
-      <input value={value} onChange={(event) => setValue(event.target.value)} />
-    </label>
+    <LengthField label={label} value={value} onChange={setValue} units={units} />
   );
 
   const commitExpression = () => {
@@ -295,7 +307,7 @@ export default function SpaceCalculator({ open, units, roomWidth, roomHeight, on
             <button key={id} className={mode === id ? 'is-active' : ''} onClick={() => setMode(id)}>{label}</button>
           ))}
         </nav>
-        <div className="space-calculator-body">
+        <div className="space-calculator-body" ref={bodyRef}>
           {mode === 'quick' && (
             <>
               <label className="calc-field calc-expression">
@@ -361,7 +373,7 @@ export default function SpaceCalculator({ open, units, roomWidth, roomHeight, on
               <div className="calc-fields two">{lengthInput('Room width', width, setWidth)}{lengthInput('Room depth', depth, setDepth)}</div>
               <div className="calc-fields three">
                 <SnappySlider
-                  label="Aisles / circulation"
+                  label="Aisles"
                   values={[0, 10, 20, 30, 40, 60, 80]}
                   defaultValue={20}
                   min={0}
@@ -377,7 +389,7 @@ export default function SpaceCalculator({ open, units, roomWidth, roomHeight, on
               </div>
               <div className="calc-fields three">{lengthInput('Row spacing', rowSpacing, setRowSpacing)}{lengthInput('Side aisles', sideAisle, setSideAisle)}{lengthInput('Center aisle', centreAisle, setCentreAisle)}</div>
               <div className="calc-results">
-                <article><small>Usable floor</small><strong>{round(result.usableAreaFeet)} ft²</strong><span>after circulation</span></article>
+                <article><small>Usable floor</small><strong>{round(result.usableAreaFeet)} ft²</strong><span>after aisles</span></article>
                 <article><small>Density estimate</small><strong>{result.densityCapacity.toLocaleString()}</strong><span>usable area ÷ ft²/person</span></article>
                 <article><small>Row layout</small><strong>{result.geometryCapacity.toLocaleString()}</strong><span>{result.rows} rows × {result.seatsPerRow} seats</span></article>
               </div>
@@ -429,6 +441,7 @@ export default function SpaceCalculator({ open, units, roomWidth, roomHeight, on
             <ScreenCalculator
               units={units}
               roomDepth={roomHeight}
+              roomCeiling={roomCeiling}
               onSendToLens={(screen) => {
                 setScreenSeed((current) => ({ ...screen, key: (current?.key ?? 0) + 1 }));
                 setMode('lens');

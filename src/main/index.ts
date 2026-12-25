@@ -5973,6 +5973,8 @@ async function closeBesideWindows(contexts: PlanWindowContext[]): Promise<boolea
 
 /** A small window holding only the calculator, so it can sit beside a plan. */
 let calculatorWindow: BrowserWindow | null = null;
+/** The plan window the calculator was moved out of; Place projector goes back there. */
+let calculatorPlan: BrowserWindow | null = null;
 
 /** The calculator's native title bar follows nativeTheme, so match the app's theme. */
 function calculatorTheme(query: string): 'dark' | 'light' | null {
@@ -5981,6 +5983,7 @@ function calculatorTheme(query: string): 'dark' | 'light' | null {
 }
 
 function openCalculatorWindow(anchor: BrowserWindow | null, query: string): void {
+  calculatorPlan = anchor;
   const theme = calculatorTheme(query);
   if (theme) nativeTheme.themeSource = theme;
   if (calculatorWindow && !calculatorWindow.isDestroyed()) {
@@ -6946,7 +6949,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   /** Moves the calculator into a window of its own beside this one. */
   handle('window:calculator', (event, query: string) => {
-    const safe = typeof query === 'string' ? query.replace(/[^\w=&.%-]/g, '').slice(0, 300) : '';
+    const safe = typeof query === 'string' ? query.replace(/[^\w=&.%-]/g, '').slice(0, 8000) : '';
     openCalculatorWindow(BrowserWindow.fromWebContents(event.sender), safe);
     return { ok: true };
   });
@@ -10031,10 +10034,11 @@ function seedSeatingTemplate(
           }
           return placeGear(doc, index, name, x, y, footprint);
         },
+        unitSystem(),
       )),
     );
     const done = outcome as ReturnType<typeof placeProjection> | null;
-    return reply.ok ? { ...reply, note: done?.note, primary: done?.primary } : reply;
+    return reply.ok ? { ...reply, note: done?.note, primary: done?.primary, outside: done?.outside } : reply;
   });
 
   handle('plan:set-elevation', async (_event, key: string, elevation: number | null) => {
@@ -11958,6 +11962,17 @@ function seedSeatingTemplate(
     if (!controlContexts.has(id)) event.sender.once('destroyed', () => controlContexts.delete(id));
     controlContexts.set(id, context as ControlContext);
     publishControlContext();
+  });
+
+  // Place projector in the calculator's own window: the plan it came from does
+  // the placing, with its own selection and undo.
+  ipcMain.on('calculator:place', (event, placement: unknown) => {
+    if (event.sender !== calculatorWindow?.webContents || !placement || typeof placement !== 'object') return;
+    const plan = calculatorPlan && !calculatorPlan.isDestroyed() ? calculatorPlan : focusedPlanWindow();
+    if (!plan || plan.isDestroyed()) return;
+    if (plan.isMinimized()) plan.restore();
+    plan.focus();
+    plan.webContents.send('calculator:place', placement);
   });
 
   handle('control-surface:status', async () => controlSurfaceStatus());

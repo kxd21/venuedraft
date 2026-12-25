@@ -5,7 +5,7 @@
  * the plan has a room, its depth as the first guess at the farthest seat.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { formatLength, type UnitSystem } from '../../../format/units.js';
 import {
@@ -21,6 +21,7 @@ import {
   type ViewingRule,
 } from '../../../format/projection.js';
 import { Dual, LengthField, Segmented, lengthOr } from './shared.js';
+import { useKept } from './kept.js';
 import './calculators.css';
 import { Select } from '../ui/Select.js';
 
@@ -28,6 +29,8 @@ interface Props {
   units: UnitSystem;
   /** Room depth from the plan, used to suggest the farthest seat. */
   roomDepth?: number;
+  /** The room's own ceiling height, when it has one. */
+  roomCeiling?: number;
   /** Hands the image to the lens calculator. */
   onSendToLens?: (screen: { width: number; aspectId: string }) => void;
 }
@@ -35,28 +38,29 @@ interface Props {
 type Audience = 'seated' | 'standing';
 type Floor = 'flat' | 'tiered';
 
-export default function ScreenCalculator({ units, roomDepth, onSendToLens }: Props) {
+export default function ScreenCalculator({ units, roomDepth, roomCeiling, onSendToLens }: Props) {
   const metric = units === 'metric';
-  const [aspectId, setAspectId] = useState('16:9');
-  const [sizeBy, setSizeBy] = useState<SizeBy>('width');
-  const [size, setSize] = useState(metric ? '4m' : "12'");
-  const [closest, setClosest] = useState(metric ? '4m' : "12'");
-  const [farthest, setFarthest] = useState(() => (roomDepth ? formatLength(roomDepth * 0.85, units) : metric ? '20m' : "65'"));
-  const [ceiling, setCeiling] = useState(metric ? '6m' : "20'");
-  const [bottom, setBottom] = useState(metric ? '1.5m' : "5'");
-  const [audience, setAudience] = useState<Audience>('seated');
-  const [rule, setRule] = useState<ViewingRule>('rule-6');
-  const [elementPercent, setElementPercent] = useState('3');
-  const [resolution, setResolution] = useState('1080');
-  const [floor, setFloor] = useState<Floor>('flat');
-  const seededDepth = useRef(roomDepth);
+  const [aspectId, setAspectId] = useKept('screen.aspectId', '16:9');
+  const [sizeBy, setSizeBy] = useKept<SizeBy>('screen.sizeBy', 'width');
+  const [size, setSize] = useKept('screen.size', metric ? '4m' : "12'");
+  const [closest, setClosest] = useKept('screen.closest', metric ? '4m' : "12'");
+  const [farthest, setFarthest] = useKept('screen.farthest', () => (roomDepth ? formatLength(roomDepth * 0.85, units) : metric ? '20m' : "65'"));
+  const [ceiling, setCeiling] = useKept('screen.ceiling', () => roomCeiling ? formatLength(roomCeiling, units) : metric ? '6m' : "20'");
+  const [bottom, setBottom] = useKept('screen.bottom', metric ? '1.5m' : "5'");
+  const [audience, setAudience] = useKept<Audience>('screen.audience', 'seated');
+  const [rule, setRule] = useKept<ViewingRule>('screen.rule', 'rule-6');
+  const [elementPercent, setElementPercent] = useKept('screen.elementPercent', '3');
+  const [resolution, setResolution] = useKept('screen.resolution', '1080');
+  const [floor, setFloor] = useKept<Floor>('screen.floor', 'flat');
+  // The room these two were filled from; a different room fills them again.
+  const [seeded, setSeeded] = useKept<{ depth?: number; ceiling?: number }>('screen.room', { depth: roomDepth, ceiling: roomCeiling });
 
   useEffect(() => {
-    if (roomDepth && roomDepth !== seededDepth.current) {
-      seededDepth.current = roomDepth;
-      setFarthest(formatLength(roomDepth * 0.85, units));
-    }
-  }, [roomDepth, units]);
+    if (roomDepth === seeded.depth && roomCeiling === seeded.ceiling) return;
+    setSeeded({ depth: roomDepth, ceiling: roomCeiling });
+    if (roomDepth && roomDepth !== seeded.depth) setFarthest(formatLength(roomDepth * 0.85, units));
+    if (roomCeiling && roomCeiling !== seeded.ceiling) setCeiling(formatLength(roomCeiling, units));
+  }, [roomDepth, roomCeiling, seeded, units]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const aspect = SCREEN_ASPECTS.find((a) => a.id === aspectId)?.ratio ?? { w: 16, h: 9 };
 
@@ -178,7 +182,7 @@ export default function ScreenCalculator({ units, roomDepth, onSendToLens }: Pro
       <h3 className="calc-subhead">Height in the room</h3>
       <div className="calc-fields two">
         <LengthField label="Bottom of image above floor" value={bottom} onChange={setBottom} units={units} />
-        <LengthField label="Ceiling / trim height" value={ceiling} onChange={setCeiling} units={units} />
+        <LengthField label="Ceiling / trim height" value={ceiling} onChange={setCeiling} units={units} hint={roomCeiling && ceiling === formatLength(roomCeiling, units) ? 'from room' : undefined} />
       </div>
       <div className="calc-results">
         <article className={lengthOr(bottom, units) + 0.5 < calc.check.minimumBottom ? 'is-warning' : ''}>

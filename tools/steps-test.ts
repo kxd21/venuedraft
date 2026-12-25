@@ -28,7 +28,7 @@ function pressAll(over: Partial<StepFacts> = {}): Set<string> {
   const act: StepActions = {
     command: note('command'), hint: () => undefined, room: note('room'), roomPanel: note('roomPanel'), background: note('background'),
     gearPanel: note('gearPanel'), setup: note('setup'), files: note('files'), cable: note('cable'), askToFix: note('askToFix'),
-    switchPlan: note('switchPlan'), view: note('view'), sitInSeat: note('sitInSeat'),
+    switchPlan: note('switchPlan'), view: note('view'), sitInSeat: note('sitInSeat'), howManyFit: note('howManyFit'),
   };
   for (const { id } of STEPS) {
     const step = stepContent(id, { ...facts, ...over }, state, act);
@@ -48,7 +48,7 @@ function pressAll(over: Partial<StepFacts> = {}): Set<string> {
 
 const did = pressAll();
 for (const need of [
-  'room', 'roomPanel', 'background', 'setup', 'files', 'askToFix', 'sitInSeat', 'switchPlan:b',
+  'room', 'roomPanel', 'background', 'setup', 'files', 'askToFix', 'sitInSeat', 'howManyFit', 'switchPlan:b',
   'gearPanel:gear', 'gearPanel:lists', 'gearPanel:pull', 'view:gear', 'view:inventory', 'cable:power', 'cable:signal',
   ...[
     'room.edit', 'room.outline', 'plan.dimension-room', 'plan.dimension-room-corners', 'floors.manage', 'seating.planner',

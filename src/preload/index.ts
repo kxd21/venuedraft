@@ -558,6 +558,13 @@ const api = {
     ipcRenderer.on('calculator:update', listener);
     return () => ipcRenderer.removeListener('calculator:update', listener);
   },
+  /** The calculator's own window asks the plan it came from to place a projector. */
+  placeProjectionInPlan: (placement: unknown): void => ipcRenderer.send('calculator:place', placement),
+  onCalculatorPlace: (fn: (placement: unknown) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, placement: unknown) => fn(placement);
+    ipcRenderer.on('calculator:place', listener);
+    return () => ipcRenderer.removeListener('calculator:place', listener);
+  },
   groupPlanObjects: (ids: number[]): Promise<EditReply> => ipcRenderer.invoke('edit:group', ids),
   ungroupPlanObjects: (ids: number[]): Promise<EditReply> => ipcRenderer.invoke('edit:ungroup', ids),
   attachStairs: (stageId: number, stairsId: number): Promise<EditReply> =>

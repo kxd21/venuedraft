@@ -220,7 +220,7 @@ import BuildLedWallDialog from './BuildLedWallDialog.js';
 import PointEditor, { type EditablePointPath } from './PointEditor.js';
 import SpaceCalculator from './SpaceCalculator.js';
 import type { ProjectionPlacement } from './calculators/LensCalculator.js';
-import { calculatorQuery } from './CalculatorWindow.js';
+import { calculatorQuery } from './calculators/kept.js';
 import RoomRefineWorkspace from './RoomRefineWorkspace.js';
 import ArcEntry from './ArcEntry.js';
 import DrawSizeEntry from './DrawSizeEntry.js';
@@ -4178,6 +4178,7 @@ export function App() {
    * selected screen (or a new one at the head of the room), with a dimension.
    */
   const [lensAsk, setLensAsk] = useState(0);
+  const [seatingAsk, setSeatingAsk] = useState(0);
   const calculatorScreen = useMemo(() => {
     if (selectedId == null || !doc) return null;
     const owner = doc.scene.primitives.find((p) => p.selectId === selectedId && p.owner)?.owner;
@@ -4200,7 +4201,7 @@ export function App() {
         screenWidth: placement.screenWidth,
         screenHeight: placement.screenHeight,
         aspectLabel: placement.aspectLabel,
-      })) as { ok: boolean; reason?: string; note?: string; doc?: Doc; created?: number[]; primary?: number[] };
+      })) as { ok: boolean; reason?: string; note?: string; outside?: string; doc?: Doc; created?: number[]; primary?: number[] };
       if (!reply.ok || !reply.doc) {
         notify(reply.reason ?? 'Could not place the projector');
         return;
@@ -4211,9 +4212,17 @@ export function App() {
         setSelectedIds(focus);
         setSelection(null);
       }
+      if (reply.outside) {
+        notify(reply.outside);
+        return;
+      }
       showStatus(`${reply.note ?? 'Placed the projector'} · ${api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} to undo`, 4200);
     },
     [calculatorScreen, doc, notify, selectedId, showStatus],
+  );
+  useEffect(
+    () => api.onCalculatorPlace((placement) => void placeProjectionFromCalculator(placement as ProjectionPlacement)),
+    [placeProjectionFromCalculator],
   );
 
   /** Places one gear-list line at the drop point without arming repeat placement. */
@@ -4540,10 +4549,11 @@ export function App() {
         extent ? extent.maxX - extent.minX : undefined,
         extent ? extent.maxY - extent.minY : undefined,
         darkMode ? 'dark' : 'light',
+        { roomCeiling: roomCeilingHeight, canPlace: doc?.editable, withTyped: calculatorOpen },
       ),
     );
     closeOverlay('calculator');
-  }, [closeOverlay, darkMode, doc?.scene.roomExtent, unitSystem]);
+  }, [calculatorOpen, closeOverlay, darkMode, doc?.editable, doc?.scene.roomExtent, roomCeilingHeight, unitSystem]);
 
   const groupPlanSelection = useCallback(async () => {
     if (!doc?.editable || selectedIds.length < 2) return;
@@ -9073,6 +9083,10 @@ export function App() {
       switchPlan: (path) => void switchPlanTab(path),
       view: (which) => showWorkspace(which),
       sitInSeat,
+      howManyFit: () => {
+        setSeatingAsk((n) => n + 1);
+        runCommand('calc.open');
+      },
     },
   );
   const stepTitle = STEPS.find((entry) => entry.id === activeStep)?.label ?? '';
@@ -17335,6 +17349,8 @@ export function App() {
           onPlaceProjector={doc?.editable ? (placement) => void placeProjectionFromCalculator(placement) : undefined}
           placeProjectorHint={calculatorScreenHint}
           lensAsk={lensAsk}
+          seatingAsk={seatingAsk}
+          roomCeiling={roomCeilingHeight || undefined}
           screenName={calculatorScreen}
           onPopOut={popOutCalculator}
         />

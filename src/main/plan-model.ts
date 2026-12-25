@@ -2881,7 +2881,8 @@ export function placeProjection(
   session: Session,
   request: ProjectionRequest,
   placeProjector?: (doc: RVDocument, index: DocumentIndex, x: number, y: number) => ModelEdit,
-): ModelEdit & { primary?: number[] } {
+  units: UnitSystem = 'imperial',
+): ModelEdit & { primary?: number[]; outside?: string } {
   const doc = session.loaded.document;
   const throwDistance = Number(request.throwDistance);
   if (!Number.isFinite(throwDistance) || throwDistance <= 0) return { ok: false, reason: 'the throw distance is not set' };
@@ -2958,11 +2959,21 @@ export function placeProjection(
   if (dim.ok && dim.created?.length) created.push(...dim.created);
 
   const feet = (throwDistance / UNITS_PER_FOOT).toFixed(1);
+  // The far end of the body, past the wall behind it.
+  const back = { x: lens.x + facing.x * request.body.depth, y: lens.y + facing.y * request.body.depth };
+  const past = bounds
+    ? Math.max(bounds.minX - back.x, back.x - bounds.maxX, bounds.minY - back.y, back.y - bounds.maxY)
+    : 0;
+  const outside =
+    past > UNITS_PER_INCH
+      ? `The projector sticks out ${formatLength(past, units)} past the wall. Pick a wider lens or a smaller image, or move the screen.`
+      : undefined;
   return {
     ok: true,
     created,
     primary: projector.created,
-    note: `Placed ${request.projectorName} ${feet} ft from ${screen.name} (lens to screen)`,
+    note: `Placed ${request.projectorName} ${feet} ft from ${screen.name} (lens to screen)${outside ? `. ${outside}` : ''}`,
+    outside,
   };
 }
 

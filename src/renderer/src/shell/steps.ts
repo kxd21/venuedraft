@@ -112,6 +112,8 @@ export interface StepActions {
   switchPlan: (path: string) => void;
   view: (which: 'plan' | 'gear' | 'inventory') => void;
   sitInSeat: () => void;
+  /** The space calculator on its Seating tab. */
+  howManyFit: () => void;
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -183,7 +185,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
             { id: 'sight', label: 'Sightlines', on: state.sightlines, run: cmd('view.sight') },
             { id: 'sit', label: 'Sit in a seat', value: '3D', disabled: !facts.chairs, run: act.sitInSeat },
             { id: 'variant', label: 'Save this layout', disabled: locked || !facts.chairs, run: cmd('seating.variant-save') },
-            { id: 'space', label: 'How many fit?', run: cmd('calc.open') },
+            { id: 'space', label: 'How many fit?', run: act.howManyFit },
           ],
         },
       ],
