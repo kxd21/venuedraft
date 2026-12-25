@@ -17,6 +17,7 @@ import {
   createLabel,
 } from '../src/format/annotate.js';
 import {
+  addRoot,
   deleteNode,
   duplicateNode,
   indexDocument,
@@ -41,6 +42,7 @@ import { isLibrary, readLibrary } from '../src/format/library.js';
 import { GRADE, MIN_STROKE_POINTS, pointsToUnits, resolveStyle } from '../src/format/style.js';
 import { buildSchedule, entryKey, scheduleSummaryCsv, scheduleToCsv } from '../src/format/schedule.js';
 import { buildScene } from '../src/format/scene.js';
+import { createSegment } from '../src/format/synthesize.js';
 import { addSeating } from '../src/format/seating.js';
 import { packContainer, roundTrip, serializeArchive, verifyWritable } from '../src/format/write.js';
 import { loadGearFile, saveGearFile } from '../src/gear/store.js';
@@ -591,6 +593,33 @@ async function main(): Promise<void> {
       associatedLine?.points[0]?.x === associationStart.x + 240 &&
         associatedLine.points[1]?.x === associationEnd.x,
     );
+    {
+      // A dimension along a drawn rectangle's left edge, then the rectangle turned.
+      const made = createSegment(associativeDocument, {
+        cls: 'RVSegmentRect',
+        points: [{ x: 0, y: 0 }, { x: 3_600, y: 0 }, { x: 3_600, y: 1_800 }, { x: 0, y: 1_800 }],
+      });
+      addRoot(associativeDocument, made.node!);
+      const live = indexDocument(associativeDocument);
+      const rect = made.node!;
+      const dim = createDimension(associativeDocument, live, 0, 0, 0, 1_800);
+      const edge: DimensionAssociationFile = { format: 'groundplan-dimension-associations', version: 1, entries: [] };
+      registerDimensionAssociation(associativeDocument, live, edge, dim.created!, { x: 0, y: 0, nodeId: rect.id }, { x: 0, y: 1_800, nodeId: rect.id });
+      rotateNode(associativeDocument, rect, Math.PI / 2);
+      updateAssociativeDimensions(associativeDocument, indexDocument(associativeDocument), edge);
+      const line = [...walk(associativeDocument)].find((n) => dim.created!.includes(n.id) && n.cls === 'RVDimensionLine')!;
+      const onEdge = (p: { x: number; y: number }, c: { x: number; y: number }) => Math.hypot(p.x - c.x, p.y - c.y) < 0.01;
+      check(
+        'a dimension on a rectangle turns with it',
+        onEdge(line.points[0]!, rect.points[0]!) && onEdge(line.points[1]!, rect.points[3]!),
+        JSON.stringify([line.points, rect.points]),
+      );
+      for (const id of [...dim.created!, rect.id]) {
+        const index = indexDocument(associativeDocument);
+        const node = index.byId.get(id);
+        if (node) deleteNode(associativeDocument, index, node);
+      }
+    }
     const duplicateIndex = indexDocument(associativeDocument);
     const duplicate = duplicateNode(
       associativeDocument,

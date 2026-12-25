@@ -243,20 +243,27 @@ export function resizeFrom(
   let height = frame.height + sides * sy * localDown;
 
   if (options.lockAspect && frame.width > 0 && frame.height > 0) {
-    // Whichever axis the drag pushed hardest, in proportion, drives both.
-    const ratioX = sx === 0 ? 1 : width / frame.width;
-    const ratioY = sy === 0 ? 1 : height / frame.height;
-    const factor =
-      sx === 0 ? ratioY : sy === 0 ? ratioX : Math.abs(ratioX - 1) >= Math.abs(ratioY - 1) ? ratioX : ratioY;
-    width = frame.width * factor;
-    height = frame.height * factor;
+    // A corner stays as near the pointer as the proportions allow: its nearest
+    // point on the diagonal. Following the axis pushed hardest in proportion
+    // sent a long table's corner 10 ft past a 3 ft pull on its short side.
+    const w = frame.width;
+    const h = frame.height;
+    let factor = sx === 0 ? height / h : sy === 0 ? width / w : (width * w + height * h) / (w * w + h * h);
+    if (options.snapStep > 0) {
+      // One side lands on the step and the other follows it, or rounding both
+      // would lose the proportions this is here to keep.
+      const drives = sx === 0 ? h : sy === 0 || w >= h ? w : h;
+      factor = (Math.round((drives * factor) / options.snapStep) * options.snapStep) / drives;
+    }
+    factor = Math.max(factor, MIN_SIZE / w, MIN_SIZE / h);
+    return { width: w * factor, height: h * factor };
   }
 
   if (options.snapStep > 0) {
     // Only round an axis the handle actually drives, or an edge drag would
     // quietly re-round the other side and drift it off a value the user set.
-    if (sx !== 0 || options.lockAspect) width = Math.round(width / options.snapStep) * options.snapStep;
-    if (sy !== 0 || options.lockAspect) height = Math.round(height / options.snapStep) * options.snapStep;
+    if (sx !== 0) width = Math.round(width / options.snapStep) * options.snapStep;
+    if (sy !== 0) height = Math.round(height / options.snapStep) * options.snapStep;
   }
 
   return { width: Math.max(MIN_SIZE, width), height: Math.max(MIN_SIZE, height) };

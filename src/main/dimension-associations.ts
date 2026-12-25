@@ -23,6 +23,9 @@ interface ObjectAnchor {
   localX: number;
   localY: number;
   angleAt: number;
+  /** On something drawn from its own points: the place in the frame those points make. */
+  u?: number;
+  v?: number;
 }
 
 interface DimensionBinding {
@@ -73,7 +76,36 @@ function validAnchor(value: unknown): ObjectAnchor | undefined {
     localX: raw.localX as number,
     localY: raw.localY as number,
     angleAt: raw.angleAt as number,
+    ...(Number.isFinite(raw.u) && Number.isFinite(raw.v) ? { u: raw.u as number, v: raw.v as number } : {}),
   };
+}
+
+/**
+ * The frame a drawn line, rectangle or curve makes of its own points.
+ *
+ * These have no insertion point and turn, only points, and turning one writes
+ * new points. Reading its corner as an origin and its angle as unchanged left a
+ * dimension on its edge standing upright while the rectangle turned under it.
+ */
+function drawnFrame(node: RVNode): { o: { x: number; y: number }; e: { x: number; y: number }; f: { x: number; y: number } } | null {
+  if (!node.cls.startsWith('RVSegment') || node.points.length < 2) return null;
+  const p = node.points;
+  const o = p[0];
+  const rect = node.cls === 'RVSegmentRect' && p.length >= 4;
+  const far = rect ? p[1] : p.length === 2 ? p[1] : p[Math.floor(p.length / 2)];
+  const e = { x: far.x - o.x, y: far.y - o.y };
+  const f = rect ? { x: p[3].x - o.x, y: p[3].y - o.y } : { x: -e.y, y: e.x };
+  return Math.abs(e.x * f.y - e.y * f.x) < 1 ? null : { o, e, f };
+}
+
+function inFrame(node: RVNode, x: number, y: number): { u: number; v: number } | null {
+  const frame = drawnFrame(node);
+  if (!frame) return null;
+  const { o, e, f } = frame;
+  const across = e.x * f.y - e.y * f.x;
+  const dx = x - o.x;
+  const dy = y - o.y;
+  return { u: (dx * f.y - dy * f.x) / across, v: (e.x * dy - e.y * dx) / across };
 }
 
 function emptyFile(): DimensionAssociationFile {
@@ -164,6 +196,7 @@ function captureAnchor(
     localX: dx * cos - dy * sin,
     localY: dx * sin + dy * cos,
     angleAt: angle,
+    ...inFrame(node, x, y),
   };
 }
 
@@ -213,6 +246,13 @@ function pointFor(node: RVNode, anchor: ObjectAnchor): { x: number; y: number } 
   anchor.lastX = origin.x;
   anchor.lastY = origin.y;
   anchor.angleAt = angle;
+  const frame = anchor.u != null && anchor.v != null ? drawnFrame(node) : null;
+  if (frame) {
+    return {
+      x: frame.o.x + anchor.u! * frame.e.x + anchor.v! * frame.f.x,
+      y: frame.o.y + anchor.u! * frame.e.y + anchor.v! * frame.f.y,
+    };
+  }
   return {
     x: origin.x + anchor.localX * cos - anchor.localY * sin,
     y: origin.y + anchor.localX * sin + anchor.localY * cos,
@@ -366,17 +406,28 @@ export function updateAssociativeDimensions(
     const endNode = binding.end
       ? resolveAnchor(doc, binding.end, presentById, allowRematch)
       : null;
+    // Saved before drawn shapes had a frame: the plan was just opened, so the
+    // ends are where they were left and the frame can still be read.
+    if (allowRematch) {
+      if (startNode && binding.start && binding.start.u == null) {
+        Object.assign(binding.start, inFrame(startNode, binding.last.x1, binding.last.y1));
+      }
+      if (endNode && binding.end && binding.end.u == null) {
+        Object.assign(binding.end, inFrame(endNode, binding.last.x2, binding.last.y2));
+      }
+    }
     const start = startNode && binding.start
       ? pointFor(startNode, binding.start)
       : { x: binding.last.x1, y: binding.last.y1 };
     const end = endNode && binding.end
       ? pointFor(endNode, binding.end)
       : { x: binding.last.x2, y: binding.last.y2 };
+    const still = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
     if (
-      start.x === binding.last.x1 &&
-      start.y === binding.last.y1 &&
-      end.x === binding.last.x2 &&
-      end.y === binding.last.y2
+      still(start.x, binding.last.x1) &&
+      still(start.y, binding.last.y1) &&
+      still(end.x, binding.last.x2) &&
+      still(end.y, binding.last.y2)
     ) {
       // Moved some other way (a wall it marks, the Length box): remember where
       // it is, so the next change does not put a free end back.

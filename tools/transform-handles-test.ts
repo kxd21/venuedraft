@@ -174,6 +174,14 @@ check(
   `${locked.width}x${locked.height}`,
 );
 
+{
+  // An 8 ft x 2 ft 6 in table, its corner pulled 3 ft straight down.
+  const table = { ...square, width: 960, height: 300 };
+  const size = resizeFrom(table, 'se', 0, -360, { lockAspect: true, snapStep: 60 });
+  check('a locked corner does not run ahead of the pointer', size.width - 960 <= 360 && size.width >= 960, `${size.width}x${size.height}`);
+  check('and snapping keeps the proportions', near(size.width / size.height, 3.2), `${size.width}x${size.height}`);
+}
+
 const snapped = resizeFrom(square, 'e', 11.4, 0, { lockAspect: false, snapStep: 10 });
 check('sizes snap to the step', near(snapped.width, 50), String(snapped.width));
 check(
