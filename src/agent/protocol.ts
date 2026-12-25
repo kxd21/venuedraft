@@ -1508,7 +1508,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'number_tables',
-    description: 'Number tables 1, 2, 3… with labels, in reading order or another order.',
+    description: 'Number tables 1, 2, 3… with labels. order says which way the numbers run: left-right (default) goes along each row from the top row down, ' +
+      'right-left the same from the right; top-bottom goes down each column from the left column, bottom-top up each column.',
     inputSchema: {
       type: 'object',
       properties: {
