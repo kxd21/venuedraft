@@ -3933,6 +3933,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (finite(args.ceilingFt)) edit.height = Math.max(0, feetToUnits(args.ceilingFt));
             if (args.wholeRoom === true) edit.area = null;
             else if (args.area != null) edit.area = areaOf(args.area);
+            if (action === 'remove' && args.deleteItems === true) edit.withItems = true;
             if (action !== 'add' && edit.floor == null) throw new Error(`${action} needs floor`);
             return withList(await call('plan:floors-edit', edit));
           }

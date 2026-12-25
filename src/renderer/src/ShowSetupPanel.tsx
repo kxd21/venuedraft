@@ -59,6 +59,7 @@ export interface ShowKitInfo {
   setup?: string;
   description?: string;
   cables?: number;
+  floors?: number;
 }
 
 interface Props {

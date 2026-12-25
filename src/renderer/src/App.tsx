@@ -197,7 +197,7 @@ import {
   IconWarning,
   BrandTile,
 } from './icons.js';
-import { EMPTY_FLOORS, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
+import { EMPTY_FLOORS, FLOOR_STAIR_NAME, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
 import { FloorsControl } from './FloorsControl.js';
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
@@ -2870,6 +2870,7 @@ export function App() {
           api.placeGear(description, x, y, options ?? placeOptions),
         inventoryPlace: (id, x, y, options) =>
           api.inventoryPlace(id, x, y, options ?? placeOptions),
+        addSeating: (request) => api.addSeating({ ...(request as object), rotate: turn }),
       });
       if (effect.do === 'placeLabel' && effect.text === 'Text' && result.ok) {
         typeNextRef.current = result.created?.[0] ?? null;
@@ -3891,6 +3892,8 @@ export function App() {
     [notify, showStatus],
   );
 
+  /** Items of the floors that are not shown in full; set where the floors are read. */
+  const otherFloorRef = useRef<ReadonlySet<number>>(new Set());
   const selectAll = useCallback(() => {
     const focused = document.activeElement as HTMLElement | null;
     if (isTypingTarget(focused)) {
@@ -3910,7 +3913,8 @@ export function App() {
               visible.has(p.discipline) &&
               !lockedLayers.has(p.discipline) &&
               !lockedObjectIds.has(p.selectId) &&
-              !hiddenObjectIds.has(p.selectId),
+              !hiddenObjectIds.has(p.selectId) &&
+              !otherFloorRef.current.has(p.selectId),
           )
           .map((p) => p.selectId),
       ),
@@ -4607,7 +4611,7 @@ export function App() {
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string; created?: number[] };
     applied(reply);
     if (reply.ok) {
-      if (reply.created?.length) setSelectedIds(reply.created);
+      // The tables stay selected, so the numbering options stay in reach.
       showStatus(reply.text ?? 'Numbered tables', 3500);
     } else if (reply.reason) notify(reply.reason);
   }, [
@@ -5091,6 +5095,7 @@ export function App() {
   const multiFloor = floorsInfo.floors.length > 1;
   /** Items on other floors: faded and not pickable on the 2D plan. */
   const otherFloorSet = useMemo(() => new Set(otherFloorIds(floorsInfo)), [floorsInfo]);
+  otherFloorRef.current = otherFloorSet;
   const floorFocusIds = useMemo(() => {
     if (!otherFloorSet.size || !doc) return isolationFocusIds;
     const base = isolationFocusIds ?? [...new Set(doc.scene.primitives.map((p) => p.selectId || p.nodeId))];
@@ -5326,6 +5331,35 @@ export function App() {
     },
     [doc?.editable, notify, refreshFloors, showStatus],
   );
+  /** Removing a floor asks what happens to the things on it. */
+  const removeFloor = useCallback(
+    async (id: string) => {
+      const floor = floorsInfo.floors.find((f) => f.id === id);
+      if (!floor) return;
+      const on = floorsInfo.items.filter((it) => it.floor === id && !it.link).length;
+      const links = floorsInfo.items.filter((it) => it.link && (it.floor === id || it.toFloor === id)).length;
+      if (on || links) {
+        const rest = floorsInfo.floors.filter((f) => f.id !== id);
+        const heir = rest.find((f) => f.id === 'floor-1') ?? rest[0]!;
+        const n = `${on.toLocaleString()} item${on === 1 ? '' : 's'}`;
+        const answer = await api.confirm({
+          title: `Remove ${floor.name}?`,
+          message: on ? `${floor.name} has ${n} on it.` : `Remove ${floor.name}?`,
+          detail: `${on ? `Moved to ${heir.name}, they land among what is already there. ` : ''}${
+            links ? 'Its stairs and elevators go too. ' : ''
+          }You can undo this.`,
+          confirmLabel: on ? 'Delete the items too' : 'Remove floor',
+          ...(on ? { otherLabel: `Move them to ${heir.name}` } : {}),
+          danger: true,
+        });
+        if (!answer) return;
+        await editFloor({ op: 'remove', floor: id, withItems: on > 0 && answer === true });
+        return;
+      }
+      await editFloor({ op: 'remove', floor: id });
+    },
+    [floorsInfo, editFloor],
+  );
   const addFloorLink = useCallback(
     async (kind: 'stair' | 'elevator') => {
       if (!doc?.editable) return;
@@ -5336,7 +5370,7 @@ export function App() {
       const box = doc.scene.roomExtent ?? doc.scene.extent;
       const x = box ? (box.minX + box.maxX) / 2 : 0;
       const y = box ? (box.minY + box.maxY) / 2 : 0;
-      const reply = await api.addFloorLink({ kind, x, y });
+      const reply = await api.addFloorLink({ kind, x, y, findRoom: true });
       applied(reply as { ok: boolean; reason?: string; doc?: Doc; created?: number[] });
       if (reply.ok) {
         await refreshFloors();
@@ -5403,8 +5437,12 @@ export function App() {
   );
 
   /** The drawing of the item in hand, for the picture under the pointer. */
-  const armedWhat = armedStamp?.what === 'gear' || armedStamp?.what === 'inventory' ? armedStamp.what : null;
-  const armedKey = armedStamp?.what === 'gear' ? armedStamp.description : armedStamp?.what === 'inventory' ? armedStamp.id : null;
+  const armedWhat = armedStamp?.what === 'gear' || armedStamp?.what === 'inventory' || armedStamp?.what === 'seating' ? armedStamp.what : null;
+  const armedKey =
+    armedStamp?.what === 'gear' ? armedStamp.description
+    : armedStamp?.what === 'inventory' ? armedStamp.id
+    : armedStamp?.what === 'seating' ? JSON.stringify(armedStamp.request)
+    : null;
   const [armedParts, setArmedParts] = useState<Array<{ type: string; pts: number[]; owner?: string }> | null>(null);
   useEffect(() => {
     setArmedParts(null);
@@ -5509,32 +5547,33 @@ export function App() {
       notify('No saved stage build to edit — use Build stage');
       return;
     }
-    if (model?.stage?.widthFt != null && model.stage.depthFt != null) {
-      // Rebuild in place. The builder takes the stage's centre line and its
-      // FRONT edge (decks run from y to y + depth), so hand it those — the
-      // average of one outline's points put the front edge at the old centre
-      // and the stage jumped half its depth.
-      let best: { minX: number; maxX: number; minY: number; area: number } | null = null;
-      for (const prim of doc.scene.primitives) {
-        if (!/stage/i.test(prim.owner || '') || !prim.pts?.length) continue;
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (let i = 0; i + 1 < prim.pts.length; i += 2) {
-          minX = Math.min(minX, prim.pts[i]!);
-          maxX = Math.max(maxX, prim.pts[i]!);
-          minY = Math.min(minY, prim.pts[i + 1]!);
-          maxY = Math.max(maxY, prim.pts[i + 1]!);
-        }
-        const area = (maxX - minX) * (maxY - minY);
-        if (Number.isFinite(area) && (!best || area > best.area)) best = { minX, maxX, minY, area };
-      }
-      if (best) setStageRebuildOrigin({ x: (best.minX + best.maxX) / 2, y: best.minY });
+    const pieces = model?.stage?.nodeIds ?? [];
+    const picked = selectedIds.filter((id) =>
+      doc.scene.primitives.some((p) => (p.selectId || p.nodeId) === id && /^(?:tiered\s+)?stage\s+\d|^stairs · /i.test(p.owner || '')),
+    );
+    if (picked.length && !picked.some((id) => pieces.includes(id))) {
+      notify('Only the stage built last can be edited. Delete this one and use Build stage to change it.');
+      return;
     }
+    // Rebuild in place. The builder takes the stage's centre line and its
+    // FRONT edge (decks run from y to y + depth), so hand it those — the
+    // average of one outline's points put the front edge at the old centre
+    // and the stage jumped half its depth.
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    for (const prim of doc.scene.primitives) {
+      if ((prim.selectId || prim.nodeId) !== pieces[0] || prim.type === 'text') continue;
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        minX = Math.min(minX, prim.pts[i]!);
+        maxX = Math.max(maxX, prim.pts[i]!);
+        minY = Math.min(minY, prim.pts[i + 1]!);
+      }
+    }
+    if (Number.isFinite(minX)) setStageRebuildOrigin({ x: (minX + maxX) / 2, y: minY });
     setStageRebuild(build);
     setBuildStageOpen(true);
-  }, [doc, notify]);
+  }, [doc, notify, selectedIds]);
 
   const arrangeSelection = useCallback(
     async (mode: ArrangeMode) => {
@@ -6417,6 +6456,14 @@ export function App() {
           dispatchTool({ type: 'escape' });
           setArmedInventoryId(null);
           setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
+          return;
+        }
+        // "Showing only this section" was asked for from the seating panel, and
+        // says Esc shows everything: that comes before closing the panel.
+        if (isolationFocusIds != null && workspace.overlays[workspace.overlays.length - 1] === 'seating') {
+          e.preventDefault();
+          setIsolationFocusIds(null);
+          showStatus('Showing everything');
           return;
         }
         // (2) Workspace escape: overlay → leave room → leave mode.
@@ -7432,7 +7479,9 @@ export function App() {
       const includeStage = options?.includeStage !== false;
       const fresh = options?.assumeOpen && options?.quiet;
       const model = includeSeating && !fresh ? await api.planModel().catch(() => null) : null;
-      const { chairs, tables } = model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
+      // A layout of several floors takes the seating of all of them.
+      const everyFloor = !fresh && (layoutKits.find((k) => k.id === kitId)?.floors ?? 1) > 1;
+      const { chairs, tables } = everyFloor ? furnitureCounts : model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
       let replaceExistingSeating = false;
       if (chairs + tables > 0 && includeSeating && !options?.quiet) {
         const old = model?.kit;
@@ -7500,7 +7549,7 @@ export function App() {
         applyingKitRef.current = false;
       }
     },
-    [doc, furnitureCounts.chairs, notify, showStatus],
+    [doc, furnitureCounts, layoutKits, notify, showStatus],
   );
 
   const seatingLayoutVariants = useMemo(
@@ -8456,7 +8505,8 @@ export function App() {
     // Something is selected.
     const selectedPrims = doc.scene.primitives.filter((p) => selectedIds.includes(p.selectId || p.nodeId));
     const disciplines = [...new Set(selectedPrims.map((p) => p.discipline))];
-    const isStage = selectedPrims.some((p) => /stage|stairs|stair/i.test(p.owner || p.cls || ''));
+    // Stairs between floors belong to no stage.
+    const isStage = selectedPrims.some((p) => /stage|stairs|stair/i.test(p.owner || p.cls || '') && !FLOOR_STAIR_NAME.test(p.owner || ''));
     // Pipe and drape: carry the run on past its free end, or pick up the
     // whole run the section belongs to.
     const drapeRunEntries = (): PlanMenuEntry[] => {
@@ -10682,6 +10732,8 @@ export function App() {
             </header>
             <div className="seating-window-body">
               <RoomPanel
+                // Each floor has its own seating: another floor is read afresh.
+                key={floorsInfo.active ?? 'one-floor'}
                 mode="seating"
                 doc={doc}
                 onDoc={setDoc}
@@ -10768,6 +10820,7 @@ export function App() {
                         description,
                         request: {
                           kind: request.kind,
+                          faceFront: true,
                           chair: request.chair,
                           table: request.table,
                           seats: request.seats,
@@ -12904,7 +12957,7 @@ export function App() {
                   onActive={(id) => void switchFloor(id)}
                   onAdd={() => void editFloor({ op: 'add' })}
                   onUpdate={(id, patch) => void editFloor({ op: 'update', floor: id, ...patch })}
-                  onRemove={(id) => void editFloor({ op: 'remove', floor: id })}
+                  onRemove={(id) => void removeFloor(id)}
                   onAddLink={(kind) => void addFloorLink(kind)}
                   onMoveSelection={(id) => void moveSelectionToFloor(id)}
                   onArea={setFloorArea}
@@ -14953,7 +15006,7 @@ export function App() {
                 {selectedIds.length >= 1 &&
                   selectedIds.some((id) => {
                     const prim = doc.scene.primitives.find((p) => (p.selectId || p.nodeId) === id);
-                    return /stage|stairs|stair/i.test(prim?.owner || prim?.cls || '');
+                    return /stage|stairs|stair/i.test(prim?.owner || prim?.cls || '') && !FLOOR_STAIR_NAME.test(prim?.owner || '');
                   }) && (
                   <div className="tool-group stage-ops-group">
                     <span className="tool-label">Stage</span>

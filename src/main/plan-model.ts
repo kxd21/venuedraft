@@ -221,9 +221,9 @@ interface PlanModelState {
   stageIds: number[];
   /** Multi-floor plans: the floor being edited (new items go on it). */
   activeFloor?: string | null;
-  /** Hand-set heights and aims as they are in the file beside the plan. */
+  /** Hand-set heights, aims, floors and stage sets as they are in the file beside the plan. */
   diskHeights?: string;
-  /** Heights or aims were changed since: they wait for Save, and Discard drops them. */
+  /** Any of them were changed since: they wait for Save, and Discard drops them. */
   heightsHeld?: boolean;
 }
 
@@ -240,8 +240,10 @@ const EMPTY: PlanModelState = {
 let state: PlanModelState = { ...EMPTY };
 
 function heightsOf(companion: CompanionDocument | null): string {
-  const rows = (companion?.overrides ?? []).filter((o) => o.elevation != null || o.aim).map((o) => JSON.stringify([o.key, o.elevation ?? null, o.aim ?? null]));
-  return rows.sort().join('\n');
+  const rows = (companion?.overrides ?? [])
+    .filter((o) => o.elevation != null || o.aim || o.floor || o.toFloor || o.link || o.sets?.length)
+    .map((o) => JSON.stringify([o.key, o.elevation ?? null, o.aim ?? null, o.floor ?? null, o.toFloor ?? null, o.link ?? null, o.sets ?? null]));
+  return [...rows.sort(), JSON.stringify(companion?.floors ?? [])].join('\n');
 }
 
 /** The whole model is on disk now. */
@@ -250,12 +252,12 @@ function heightsSaved(): void {
   state.heightsHeld = false;
 }
 
-/** A height or an aim was set by hand: part of the plan, so it is saved and discarded with it. */
+/** A height, an aim, a floor or a stage set was changed: part of the plan, so it is saved and discarded with it. */
 export function holdHeights(): void {
-  state.heightsHeld = heightsOf(state.companion) !== (state.diskHeights ?? '');
+  state.heightsHeld = heightsOf(state.companion) !== (state.diskHeights ?? heightsOf(null));
 }
 
-/** Whether heights or aims wait for the next Save. */
+/** Whether heights, aims, floors or stage sets wait for the next Save. */
 export function heightsHeld(): boolean {
   return !!state.heightsHeld;
 }
@@ -1059,11 +1061,7 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
       .filter((bank) => bank.chairs || bank.tables),
     seatingToReplace: seatingCounts(items, seatingToReplace(session, items)),
     floorSeating: seatingCounts(items, floorSeating(session)),
-    houseFocus: (() => {
-      const area = seatingRoom(session);
-      const bounds = area && roomBounds(area);
-      return bounds ? houseFocus(houseMarks(session), bounds) : null;
-    })(),
+    houseFocus: houseFocusOf(session)?.focus ?? null,
     kit: (() => {
       const kit = kitOnPlan(session);
       return kit && { name: kit.name, stages: kit.ids.stage.length, gear: kit.ids.gear.length, notes: kit.ids.note.length, cables: kit.cables.length };
@@ -1121,7 +1119,7 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
             // a general session needs.
             ...stageExtent(state.stage),
             build: structuredClone(state.stage),
-            nodeIds: [...state.stageIds],
+            nodeIds: stageNodeIds(session),
           }
         : null,
   };
@@ -1954,6 +1952,17 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
 const BUILT_STAGE = /^(?:tiered\s+)?stage\s+\d/i;
 
 /** What on this floor marks the stage end and front of house, so chairs stay between them. */
+/** Where the audience looks in this room, and the middle of the room it looks from. */
+export function houseFocusOf(session: Session): { focus: { x: number; y: number }; from: { x: number; y: number } } | null {
+  const area = seatingRoom(session);
+  const bounds = area && roomBounds(area);
+  if (!bounds) return null;
+  return {
+    focus: houseFocus(houseMarks(session), bounds),
+    from: { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 },
+  };
+}
+
 function houseMarks(session: Session): HouseMark[] {
   const marks: HouseMark[] = [];
   for (const item of itemsHere(session)) {
@@ -2437,9 +2446,44 @@ export function clearStage(): void {
   if (state.companion) delete state.companion.stage;
 }
 
-/** Ids of the last built stage + stairs (empty if none / unknown). */
-export function stageNodeIds(): number[] {
-  return [...state.stageIds];
+/**
+ * Ids of the last built stage and its stairs, the deck first (empty if none).
+ *
+ * Only the build is saved with a plan, not its ids: after reopening, the deck is
+ * the one of the build's size nearest to where it was built, with the stairs
+ * named after it that stand at it. Another stage on the plan is left alone.
+ */
+export function stageNodeIds(session: Session): number[] {
+  const items = placedItems(session.loaded.document);
+  const live = new Map(items.map((item) => [item.nodeId, item]));
+  const known = state.stageIds.filter((id) => live.has(id));
+  if (known.length && BUILT_STAGE.test(live.get(known[0]!)!.name)) return known;
+  if (!state.stage?.levels.length) return [];
+  const levels = state.stage.levels;
+  const minX = Math.min(...levels.map((l) => l.x));
+  const maxX = Math.max(...levels.map((l) => l.x + l.width));
+  const minY = Math.min(...levels.map((l) => l.y));
+  const maxY = Math.max(...levels.map((l) => l.y + l.depth));
+  const feet = (units: number) => (units / UNITS_PER_FOOT).toFixed(0);
+  const size = `${feet(maxX - minX)}' x ${feet(maxY - minY)}'`;
+  const far = (item: PlacedItem) => Math.hypot(item.x - (minX + maxX) / 2, item.y - (minY + maxY) / 2);
+  const deck = items
+    .filter((item) => BUILT_STAGE.test(item.name) && item.name.replace(/^(?:tiered\s+)?stage\s+/i, '').startsWith(size))
+    .sort((a, b) => far(a) - far(b))[0];
+  if (!deck) return [];
+  const reach = 8 * UNITS_PER_FOOT;
+  const stairs = items.filter(
+    (item) =>
+      item.name === `Stairs · ${deck.name}` &&
+      Math.abs(item.x - deck.x) < deck.width / 2 + reach &&
+      Math.abs(item.y - deck.y) < deck.depth / 2 + reach,
+  );
+  return [deck.nodeId, ...stairs.map((item) => item.nodeId)];
+}
+
+/** The floor an item stands on by itself, on a plan with floors. */
+export function floorOfItem(session: Session, id: number): string | null {
+  return floorsInfo(session).items.find((item) => item.id === id)?.floor ?? null;
 }
 
 /** Current stage build for Edit stage, if any. */
@@ -3978,6 +4022,8 @@ export interface FloorEdit {
   height?: number;
   /** Part of the room it covers; null makes it the whole room. */
   area?: unknown;
+  /** remove: delete what stands on the floor too, instead of moving it to the main floor. */
+  withItems?: boolean;
 }
 
 /**
@@ -3998,6 +4044,8 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
     if (edit.height && edit.height > 0) floor.height = edit.height;
     const area = parseFloorArea(edit.area);
     if (area) floor.area = area;
+    const level = sameLevel(floor, floors);
+    if (level) return { ok: false, reason: level };
     floors.push(floor);
     companion.floors = floors;
     state.activeFloor = floor.id;
@@ -4008,7 +4056,19 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
   const at = floors.findIndex((f) => f.id === floor.id);
   if (edit.op === 'remove') {
     if (floors.length <= 1) return { ok: false, reason: 'A plan keeps at least one floor.' };
-    // Items on it are not deleted: they go to the floor that takes over.
+    // Stairs and elevators to it lead nowhere now.
+    const info = floorsInfo(session);
+    const links = info.items.filter((it) => it.link && (it.floor === floor.id || it.toFloor === floor.id));
+    const linked = new Set(links.map((it) => it.id));
+    const own = edit.withItems ? info.items.filter((it) => it.floor === floor.id && !linked.has(it.id)) : [];
+    const gone = [...linked, ...own.map((it) => it.id)];
+    if (gone.length) {
+      const names = new Set(floorShapes(doc).filter((item) => gone.includes(item.nodeId)).map((item) => item.key));
+      removePieces(session, gone);
+      const left = new Set(floorShapes(doc).map((item) => item.key));
+      companion.overrides = companion.overrides.filter((o) => !names.has(o.key) || left.has(o.key));
+    }
+    // Items on it are not deleted unless asked: they go to the floor that takes over.
     floors.splice(at, 1);
     // Unassigned items stand on the first floor, so items on the removed
     // floor (and on the new first floor) simply lose their floor.
@@ -4037,7 +4097,13 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
       if (heir) companion.seating = heir;
       setSeating(fallback, null);
     } else setSeating(floor.id, null);
-    return { ok: true, note: `Removed ${floor.name}${moved ? `; ${moved} item${moved === 1 ? '' : 's'} moved to ${mainFloor(floors)?.name ?? 'the floor below'}` : ''}` };
+    const s1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    return {
+      ok: true,
+      note: `Removed ${[floor.name, own.length ? `its ${s1(own.length, 'item')}` : '', links.length ? (links.length === 1 ? 'the way up to it' : `${links.length} ways up to it`) : ''].filter(Boolean).join(', ')}${
+        moved ? `; ${s1(moved, 'item')} moved to ${mainFloor(floors)?.name ?? 'the floor below'}` : ''
+      }`,
+    };
   }
   const next: Floor = { ...floor };
   if (typeof edit.name === 'string' && edit.name.trim()) next.name = edit.name.trim().slice(0, 60);
@@ -4052,9 +4118,59 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
     if (!area) return { ok: false, reason: 'That area is too small. Use at least 1 ft by 1 ft.' };
     next.area = area;
   }
+  const level = next.elevation !== floor.elevation || (floor.area && !next.area) ? sameLevel(next, floors) : null;
+  if (level) return { ok: false, reason: level };
   floors[at] = next;
   companion.floors = floors;
-  return { ok: true, floor: next, note: `${next.name} updated` };
+  const stairs = next.elevation !== floor.elevation ? refitStairs(session, floors, next.id, floor.elevation, units) : 0;
+  return { ok: true, floor: next, note: `${next.name} updated${stairs ? `; ${stairs === 1 ? 'its stairs' : `${stairs} stairs`} drawn for the new height` : ''}` };
+}
+
+/** Two whole-room floors at one height are one floor: what stands on them would share the same space. */
+function sameLevel(floor: Floor, floors: readonly Floor[]): string | null {
+  if (floor.area) return null;
+  const twin = floors.find((f) => f.id !== floor.id && !f.area && Math.abs(f.elevation - floor.elevation) < 6 * UNITS_PER_INCH);
+  return twin ? `${twin.name} is already at that height. Give ${floor.name} another height, or make it cover part of the room.` : null;
+}
+
+/** The size in the name this app gives its staircases: "Staircase 4' x 27'6\" (31 steps)". */
+const STAIRCASE = /^Staircase (\d+)'(?:(\d+)")? x (\d+)'(?:(\d+)")? \(/;
+
+/** Draws the staircases at a floor again for its new height, where they stand. */
+function refitStairs(session: Session, floors: Floor[], id: string, was: number, units: UnitSystem): number {
+  const main = mainFloor(floors)!.id;
+  const level = (floor: string) => floors.find((f) => f.id === floor)?.elevation ?? 0;
+  const before = (floor: string) => (floor === id ? was : level(floor));
+  let redrawn = 0;
+  for (const item of placedItems(session.loaded.document)) {
+    const o = state.companion?.overrides.find((row) => row.key === item.key);
+    const size = STAIRCASE.exec(item.name);
+    const from = o?.floor ?? main;
+    if (!size || o?.link !== 'stair' || !o.toFloor || (from !== id && o.toFloor !== id)) continue;
+    const inches = (feet: string, rest?: string) => (Number(feet) * 12 + Number(rest ?? 0)) * UNITS_PER_INCH;
+    const run = inches(size[3]!, size[4]);
+    // A flight somebody gave a length of its own keeps it.
+    const standard = Math.abs(run - stairPlan(before(o.toFloor) - before(from)).run) < UNITS_PER_INCH;
+    const drawn = addFloorLink(
+      session,
+      { kind: 'stair', from, to: o.toFloor, x: item.x, y: item.y, width: inches(size[1]!, size[2]), ...(standard ? {} : { length: run }), rotationDeg: item.rotation },
+      units,
+    );
+    if (!drawn.ok) continue;
+    removePieces(session, [item.nodeId]);
+    if (!placedItems(session.loaded.document).some((other) => other.key === item.key)) {
+      state.companion!.overrides = state.companion!.overrides.filter((row) => row.key !== item.key);
+    }
+    redrawn++;
+  }
+  return redrawn;
+}
+
+/** Whether a floor edit also changes the drawing (stairs to refit, or that lead nowhere now), not only the floor list. */
+export function floorEditDraws(edit: FloorEdit): boolean {
+  if (edit.op === 'add') return false;
+  if (edit.op === 'update' && edit.elevation == null) return false;
+  return edit.withItems === true || (state.companion?.overrides ?? []).some((o) => o.link);
 }
 
 /** Puts items on a floor (one undo step). */
@@ -4145,6 +4261,28 @@ export interface FloorLinkSpec {
   length?: number;
   /** Plan direction of travel going up (stair) or of the door (elevator), degrees clockwise on screen from +x. */
   rotationDeg?: number;
+  /** x and y are only a wish: take the nearest spot that is free on both floors. */
+  findRoom?: boolean;
+}
+
+/** The free spot for a box of this size nearest to a point, or the point when the room is full. */
+function freeSpot(
+  room: { minX: number; minY: number; maxX: number; maxY: number },
+  taken: Array<{ x: number; y: number; width: number; depth: number }>,
+  size: { width: number; depth: number },
+  wish: { x: number; y: number },
+): { x: number; y: number } {
+  const step = 1 * UNITS_PER_FOOT;
+  let best: { x: number; y: number; far: number } | null = null;
+  for (let x = room.minX + size.width / 2; x <= room.maxX - size.width / 2 + 1; x += step) {
+    for (let y = room.minY + size.depth / 2; y <= room.maxY - size.depth / 2 + 1; y += step) {
+      const far = Math.hypot(x - wish.x, y - wish.y);
+      if (best && far >= best.far) continue;
+      if (taken.some((t) => Math.abs(t.x - x) < (t.width + size.width) / 2 && Math.abs(t.y - y) < (t.depth + size.depth) / 2)) continue;
+      best = { x, y, far };
+    }
+  }
+  return best ?? wish;
 }
 
 /** Draws a stair or an elevator between two floors and links it to them. */
@@ -4180,7 +4318,20 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
     outline = turnOutline(elevatorOutline(width, depth), turn);
     name = `Elevator ${feetText(width)} x ${feetText(depth)}`;
   }
-  const shape = createShape(doc, { name, x: spec.x, y: spec.y, outline, angle: -turn });
+  let at = { x: spec.x, y: spec.y };
+  const area = spec.findRoom ? roomBounds(resolvePlanRoom(doc).room) : null;
+  if (area) {
+    const xs = outline.flat().map((p) => p.x);
+    const ys = outline.flat().map((p) => p.y);
+    const size = { width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys) };
+    const membership = floorMembership(session);
+    const taken = placedItems(doc).filter((item) => {
+      const on = membership?.floors.get(item.nodeId);
+      return !on || on.has(lo.id) || on.has(hi.id);
+    });
+    at = freeSpot(area, taken, size, at);
+  }
+  const shape = createShape(doc, { name, x: at.x, y: at.y, outline, angle: -turn });
   if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
   const host = planBody(doc);
   const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);

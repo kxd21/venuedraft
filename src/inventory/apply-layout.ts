@@ -17,8 +17,17 @@ import { verifyWritable } from '../format/write.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH, walk, type RVNode } from '../format/rv.js';
 import type { Session } from '../main/session.js';
 import {
+  addFloorLink,
   addStage,
   createRectangularRoom,
+  currentStageBuild,
+  editFloors,
+  floorItemIds,
+  floorsInfo,
+  placedIdsForFloors,
+  planFloors,
+  setActiveFloor,
+  tagNewItemsWithFloor,
   floorSeating,
   kitOnPlan,
   placedItems,
@@ -42,7 +51,10 @@ import {
   validateLayoutRecipe,
   type LayoutRecipe,
   type LayoutRecipeApplyResult,
+  type LayoutRecipeFloor,
+  type LayoutRecipeGear,
 } from './layout-recipe.js';
+import { exportLayoutRecipe } from './export-layout-recipe.js';
 
 export interface ApplyFullLayoutOptions {
   /** When the plan already has chairs, refuse unless true — and clear seating first. */
@@ -84,6 +96,8 @@ export interface ApplyFullLayoutResult {
   seating?: LayoutRecipeApplyResult['seating'];
   /** Gear the recipe named that is not on the plan. Reported, never fatal. */
   missingGear?: string[];
+  /** What the status adds after the counts. */
+  notes?: string[];
   /** Ids of the cables the replaced template had put on the patch list. */
   retiredCables?: string[];
 }
@@ -227,6 +241,242 @@ export function applyFullLayoutRecipe(
   recipe: LayoutRecipe,
   options: ApplyFullLayoutOptions = {},
 ): ApplyFullLayoutResult {
+  if (isLayoutRecipe(recipe) && (recipe.floors?.length ?? 0) > 1) return applyByFloor(session, recipe, options);
+  return applyOneFloor(session, recipe, options);
+}
+
+type KitIds = { stage: number[]; gear: number[]; note: number[] };
+
+/** The recipe's floors on this plan, main floor first: the ones it has, by name and then by height, or new ones. */
+function floorsFor(session: Session, floors: LayoutRecipeFloor[], units: UnitSystem): string[] | string {
+  const taken = new Set<string>();
+  const out: string[] = [];
+  const area = (f: LayoutRecipeFloor) =>
+    f.areaFt && {
+      x: f.areaFt.xFt * UNITS_PER_FOOT,
+      y: f.areaFt.yFt * UNITS_PER_FOOT,
+      width: f.areaFt.widthFt * UNITS_PER_FOOT,
+      height: f.areaFt.depthFt * UNITS_PER_FOOT,
+    };
+  const plain = planFloors().length < 2;
+  for (const [i, f] of floors.entries()) {
+    const elevation = f.elevationFt * UNITS_PER_FOOT;
+    const here = planFloors().filter((p) => !taken.has(p.id));
+    let hit =
+      i === 0
+        ? here[0]
+        : here.find((p) => p.name.toLowerCase() === f.name.toLowerCase()) ??
+          here.find((p) => p !== here[0] && Math.abs(p.elevation - elevation) < UNITS_PER_FOOT / 2);
+    if (!hit && i > 0) {
+      const added = editFloors(session, { op: 'add', name: f.name, elevation, height: (f.heightFt ?? 0) * UNITS_PER_FOOT, area: area(f) }, units);
+      if (!added.ok || !added.floor) return added.reason ?? `could not add ${f.name}`;
+      hit = added.floor;
+      if (i === 1 && plain) {
+        // The plan had one unnamed floor: it is the layout's first one.
+        const main = planFloors()[0]!;
+        out[0] = main.id;
+        taken.add(main.id);
+        const first = floors[0]!;
+        editFloors(session, { op: 'update', floor: main.id, name: first.name, height: (first.heightFt ?? 0) * UNITS_PER_FOOT, area: area(first) }, units);
+      }
+    }
+    out[i] = hit?.id ?? '';
+    if (hit) taken.add(hit.id);
+  }
+  return out;
+}
+
+/** A layout of several floors: each floor's part goes on its own floor, then what joins them. */
+function applyByFloor(session: Session, recipe: LayoutRecipe, options: ApplyFullLayoutOptions): ApplyFullLayoutResult {
+  const units = options.units ?? 'imperial';
+  const none: ApplyFullLayoutResult = { ok: false, chairsPlaced: 0, gearPlaced: 0, labelsPlaced: 0, dimensionsPlaced: 0, stagesPlaced: 0, created: [] };
+  const floors = recipe.floors!;
+  const on = <T extends { floor?: number }>(rows: T[] | undefined, floor: number) => (rows ?? []).filter((row) => (row.floor ?? 0) === floor);
+  const placed: KitIds = { stage: [], gear: [], note: [] };
+  const kit = { placed, first: true };
+  const total = { ...none, ok: true };
+  const notes: string[] = [];
+  let ids: string[] = [];
+  for (let i = 0; i < floors.length; i++) {
+    if (i === 1) {
+      const found = floorsFor(session, floors, units);
+      if (typeof found === 'string') return { ...none, reason: found };
+      ids = found;
+    } else if (i === 0 && planFloors().length > 1) setActiveFloor(planFloors()[0]!.id);
+    if (i > 0) setActiveFloor(ids[i]!);
+    const seating = on(recipe.seating, i);
+    const part: LayoutRecipe = {
+      ...recipe,
+      floors: undefined,
+      links: undefined,
+      stage: on(recipe.stage, i),
+      seating,
+      gear: on(recipe.gear, i),
+      labels: i === 0 ? recipe.labels : [],
+      dimensions: i === 0 ? recipe.dimensions : [],
+      expectations: { chairs: seating.reduce((n, block) => n + block.expectCount, 0) },
+    };
+    const before = placedIdsForFloors(session);
+    const reply = applyOneFloor(session, part, { ...options, forceRoom: i === 0 && options.forceRoom }, kit);
+    if (!reply.ok) return reply;
+    if (before) tagNewItemsWithFloor(session, before);
+    kit.first = false;
+    total.chairsPlaced += reply.chairsPlaced;
+    total.gearPlaced += reply.gearPlaced;
+    total.labelsPlaced += reply.labelsPlaced;
+    total.dimensionsPlaced += reply.dimensionsPlaced;
+    total.stagesPlaced += reply.stagesPlaced;
+    total.created.push(...reply.created);
+    total.missingGear = [...(total.missingGear ?? []), ...(reply.missingGear ?? [])];
+    if (i === 0) total.retiredCables = reply.retiredCables;
+    notes.push(...(reply.notes ?? []));
+  }
+  if (options.includeGear !== false) {
+    for (const link of fitRecipe(session, recipe, options).working.links ?? []) {
+      const x = link.xFt * UNITS_PER_FOOT;
+      const y = link.yFt * UNITS_PER_FOOT;
+      if (linkAt(session, link.kind, x, y)) continue;
+      const drawn = addFloorLink(
+        session,
+        {
+          kind: link.kind,
+          from: ids[link.from],
+          to: ids[link.to],
+          x,
+          y,
+          width: link.widthFt ? link.widthFt * UNITS_PER_FOOT : undefined,
+          length: link.lengthFt ? link.lengthFt * UNITS_PER_FOOT : undefined,
+          rotationDeg: link.turnDeg,
+        },
+        units,
+      );
+      if (!drawn.ok) continue;
+      placed.gear.push(...(drawn.created ?? []));
+      total.gearPlaced++;
+      session.refresh();
+    }
+  }
+  // Shown from the main floor, so nothing the caller adds next lands upstairs.
+  if (planFloors()[0]) setActiveFloor(planFloors()[0]!.id);
+  recordKit(session, options.name ?? recipe.identity?.event ?? 'Template', placed, []);
+  if (!total.missingGear?.length) total.missingGear = undefined;
+  total.status = [
+    `Layout added on ${floors.length} floors: ${[
+      options.includeSeating !== false ? count(total.chairsPlaced, 'chair') : '',
+      options.includeGear !== false ? `${count(total.gearPlaced, 'piece')} of gear` : '',
+      total.stagesPlaced ? count(total.stagesPlaced, 'stage') : '',
+    ].filter(Boolean).join(', ')}.`,
+    ...new Set(notes),
+  ].join(' ');
+  return total;
+}
+
+const count = (n: number, one: string) => `${n.toLocaleString('en-US')} ${one}${n === 1 ? '' : 's'}`;
+
+/** A staircase or elevator that already stands at a spot. */
+function linkAt(session: Session, kind: 'stair' | 'elevator', x: number, y: number): boolean {
+  const name = kind === 'stair' ? /^Staircase /i : /^Elevator /i;
+  return placedItems(session.loaded.document).some((item) => name.test(item.name) && Math.hypot(item.x - x, item.y - y) < UNITS_PER_FOOT);
+}
+
+/** The open plan as a layout: on a plan with floors, every piece remembers its own. */
+export function layoutOfPlan(session: Session): LayoutRecipe {
+  const doc = session.loaded.document;
+  const items = placedItems(doc);
+  const build = currentStageBuild();
+  const floors = planFloors();
+  if (floors.length < 2) return exportLayoutRecipe(doc, items, build);
+  const at = new Map(floorsInfo(session).items.map((item) => [item.id, item]));
+  const link = (item: { nodeId: number; name: string }) => {
+    const row = at.get(item.nodeId);
+    return row?.link && row.toFloor && /^(Staircase|Elevator) /.test(item.name) ? row : null;
+  };
+  const place = (id: string) => Math.max(0, floors.findIndex((f) => f.id === id));
+  const parts = floors.map((f) => exportLayoutRecipe(doc, items.filter((item) => !link(item) && (at.get(item.nodeId)?.floor ?? floors[0]!.id) === f.id), build));
+  const main = parts[0]!;
+  const chairs = parts.reduce((n, part) => n + part.expectations.chairs, 0);
+  const bounds = roomBounds(deriveRoom(doc).room);
+  const mid = bounds ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 } : { x: 0, y: 0 };
+  const feet = (n: number) => Math.round((n / UNITS_PER_FOOT) * 1000) / 1000;
+  const tag = <T extends object>(rows: T[] | undefined, floor: number) => (rows ?? []).map((row) => (floor ? { ...row, floor } : row));
+  return {
+    ...main,
+    setup: [...parts].sort((a, b) => b.expectations.chairs - a.expectations.chairs)[0]!.setup,
+    identity: { ...main.identity, capacityGuests: chairs || undefined },
+    floors: floors.map((f) => ({
+      name: f.name,
+      elevationFt: feet(f.elevation),
+      ...(f.height ? { heightFt: feet(f.height) } : {}),
+      ...(f.area ? { areaFt: { xFt: feet(f.area.x), yFt: feet(f.area.y), widthFt: feet(f.area.width), depthFt: feet(f.area.height) } } : {}),
+    })),
+    links: items.flatMap((item) => {
+      const row = link(item);
+      if (!row) return [];
+      const size = /(\d+)'(?:(\d+)")? x (\d+)'(?:(\d+)")?/.exec(item.name);
+      const ft = (a?: string, b?: string) => Number(a ?? 0) + Number(b ?? 0) / 12;
+      return [{
+        kind: row.link!,
+        from: place(row.floor),
+        to: place(row.toFloor!),
+        xFt: feet(item.x - mid.x),
+        yFt: feet(item.y - mid.y),
+        ...(size ? { widthFt: ft(size[1], size[2]), lengthFt: ft(size[3], size[4]) } : {}),
+        ...(item.rotation ? { turnDeg: item.rotation } : {}),
+      }];
+    }),
+    stage: parts.flatMap((part, i) => tag(part.stage, i)),
+    seating: parts.flatMap((part, i) => tag(part.seating, i)),
+    gear: parts.flatMap((part, i) => tag(part.gear, i)).slice(0, 2000),
+    expectations: { chairs },
+  };
+}
+
+/** The recipe sized and moved to the room it goes in. */
+function fitRecipe(session: Session, recipe: LayoutRecipe, options: ApplyFullLayoutOptions): { working: LayoutRecipe; fitted: boolean } {
+  let working = recipe;
+  let fitted = false;
+  if (options.fitToExistingRoom === false || !recipe.room) return { working, fitted };
+  const derived = deriveRoom(session.loaded.document);
+  const bounds = derived.source === 'none' ? null : roomBounds(derived.room);
+  if (!bounds) return { working, fitted };
+  const widthFt = (bounds.maxX - bounds.minX) / UNITS_PER_FOOT;
+  const depthFt = (bounds.maxY - bounds.minY) / UNITS_PER_FOOT;
+  if (!layoutRecipeFitsRoom(recipe, widthFt, depthFt)) {
+    working = scaleLayoutRecipeToRoom(recipe, widthFt, depthFt);
+    fitted = true;
+  }
+  // A recipe is measured from the middle of its room; this room may be
+  // drawn anywhere on the sheet.
+  working = moveLayoutRecipe(working, (bounds.minX + bounds.maxX) / 2 / UNITS_PER_FOOT, (bounds.minY + bounds.maxY) / 2 / UNITS_PER_FOOT);
+  return { working, fitted };
+}
+
+/**
+ * The recipe's gear less what already stands there: a layout put back on the
+ * plan it was saved from, or on one that kept its own LED walls, does not
+ * bring a second copy of each.
+ */
+function notHereYet(session: Session, recipe: LayoutRecipe): { gear: LayoutRecipeGear[]; already: number } {
+  const here = floorItemIds(session);
+  const standing = placedItems(session.loaded.document)
+    .filter((item) => !here || here.has(item.nodeId))
+    .map((item) => ({ name: item.name.trim().toLowerCase(), x: item.x / UNITS_PER_FOOT, y: item.y / UNITS_PER_FOOT }));
+  const gear = (recipe.gear ?? []).filter((spot) => {
+    const name = spot.name.trim().toLowerCase();
+    const hit = standing.findIndex((item) => item.name === name && Math.abs(item.x - spot.xFt) < 0.5 && Math.abs(item.y - spot.yFt) < 0.5);
+    if (hit >= 0) standing.splice(hit, 1);
+    return hit < 0;
+  });
+  return { gear, already: (recipe.gear?.length ?? 0) - gear.length };
+}
+
+function applyOneFloor(
+  session: Session,
+  recipe: LayoutRecipe,
+  options: ApplyFullLayoutOptions,
+  /** One of several floors of a layout: what it places is recorded with the rest. */
+  kit?: { placed: KitIds; first: boolean },
+): ApplyFullLayoutResult {
   const empty: ApplyFullLayoutResult = {
     ok: false,
     chairsPlaced: 0,
@@ -292,36 +542,19 @@ export function applyFullLayoutRecipe(
     session.refresh();
   } else if (!hasRoom && recipe.room) {
     return { ...empty, reason: 'plan has no room. Draw or create one before applying this kit' };
-  } else if (
-    hasRoom &&
-    options.fitToExistingRoom !== false &&
-    !options.forceRoom &&
-    recipe.room
-  ) {
-    const derived = deriveRoom(session.loaded.document);
-    const bounds = roomBounds(derived.room);
-    if (bounds) {
-      const widthFt = (bounds.maxX - bounds.minX) / UNITS_PER_FOOT;
-      const depthFt = (bounds.maxY - bounds.minY) / UNITS_PER_FOOT;
-      if (!layoutRecipeFitsRoom(recipe, widthFt, depthFt)) {
-        working = scaleLayoutRecipeToRoom(recipe, widthFt, depthFt);
-        fittedToRoom = true;
-      }
-      // A recipe is measured from the middle of its room; this room may be
-      // drawn anywhere on the sheet.
-      working = moveLayoutRecipe(working, (bounds.minX + bounds.maxX) / 2 / UNITS_PER_FOOT, (bounds.minY + bounds.maxY) / 2 / UNITS_PER_FOOT);
-    }
+  } else if (hasRoom && !options.forceRoom) {
+    ({ working, fitted: fittedToRoom } = fitRecipe(session, recipe, options));
   }
 
   const includeStage = options.includeStage !== false;
   const includeSeating = options.includeSeating !== false;
   const includeGear = options.includeGear !== false;
   const includeAnnotations = options.includeAnnotations !== false;
-  const placed: { stage: number[]; gear: number[]; note: number[] } = { stage: [], gear: [], note: [] };
+  const placed: KitIds = kit?.placed ?? { stage: [], gear: [], note: [] };
 
   // The template this one takes over from goes with everything it brought.
   // What the user added, moved or renamed is theirs and stays.
-  const last = kitOnPlan(session);
+  const last = kit && !kit.first ? null : kitOnPlan(session);
   if (last) {
     removePieces(session, [
       ...(includeStage ? last.ids.stage : []),
@@ -434,9 +667,13 @@ export function applyFullLayoutRecipe(
   }
 
   let gearPlaced = 0;
+  let already = 0;
   /** Named by the template, and not in this library. */
   const missingGear: string[] = [];
   if (includeGear) {
+    const rest = notHereYet(session, working);
+    already = rest.already;
+    working = { ...working, gear: rest.gear };
     const geared = applyLayoutRecipeGear(
       session.loaded.document,
       indexDocument(session.loaded.document),
@@ -523,9 +760,9 @@ export function applyFullLayoutRecipe(
     };
   }
 
-  recordKit(session, options.name ?? recipe.identity?.event ?? 'Template', placed, []);
+  if (!kit) recordKit(session, options.name ?? recipe.identity?.event ?? 'Template', placed, []);
 
-  const n = (count: number, one: string) => `${count.toLocaleString('en-US')} ${one}${count === 1 ? '' : 's'}`;
+  const n = count;
   const parts = [
     includeSeating ? n(seated.chairsPlaced, 'chair') : null,
     includeGear ? n(gearPlaced, 'piece') + ' of gear' : null,
@@ -534,6 +771,7 @@ export function applyFullLayoutRecipe(
   const absent = [...new Set(missingGear)];
   const notes = [
     keepsStage && includeStage ? 'Kept your stage.' : '',
+    already ? `${n(already, 'piece')} of gear already there.` : '',
     trimmed.chairs ? `${n(trimmed.chairs, 'chair')} left out: no room for ${trimmed.chairs === 1 ? 'it' : 'them'} here.` : '',
     absent.length ? `Not in your library: ${absent.slice(0, 3).join(', ')}${absent.length > 3 ? '…' : ''}.` : '',
   ].filter(Boolean);
@@ -542,6 +780,7 @@ export function applyFullLayoutRecipe(
     ok: true,
     missingGear: missingGear.length ? missingGear : undefined,
     status: [said, ...notes].join(' '),
+    notes,
     retiredCables: last?.cables,
     chairsPlaced: seated.chairsPlaced,
     gearPlaced,

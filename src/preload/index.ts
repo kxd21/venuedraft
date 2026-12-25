@@ -336,8 +336,10 @@ const api = {
     confirmLabel?: string;
     /** Names the other answer when it is a real choice, not just Cancel. */
     cancelLabel?: string;
+    /** A second way to go on; the answer is then 'other'. */
+    otherLabel?: string;
     danger?: boolean;
-  }): Promise<boolean> => ipcRenderer.invoke('app:confirm', options),
+  }): Promise<boolean | 'other'> => ipcRenderer.invoke('app:confirm', options),
   setDocumentState: (state: { path?: string; name?: string; dirty?: boolean; tabs?: boolean }): Promise<void> =>
     ipcRenderer.invoke('app:set-document-state', state),
   recoveryList: (): Promise<RecoveryEntry[]> => ipcRenderer.invoke('recovery:list'),
@@ -603,7 +605,7 @@ const api = {
     ipcRenderer.invoke('plan:place-gear', description, x, y, options),
   /** What an item would draw, about the point it is placed at. */
   placementOutline: (
-    what: 'gear' | 'inventory',
+    what: 'gear' | 'inventory' | 'seating',
     key: string,
   ): Promise<Array<{ type: string; pts: number[]; owner?: string }>> => ipcRenderer.invoke('plan:placement-outline', what, key),
   rotate: (nodeId: number, degrees: number): Promise<EditReply> =>
@@ -792,6 +794,7 @@ const api = {
       setup?: string;
       description?: string;
       cables?: number;
+      floors?: number;
     }>
   > => ipcRenderer.invoke('plan:list-layout-kits'),
   deleteLayoutKit: (kitId: string): Promise<{ ok: boolean; reason?: string }> =>
@@ -1125,6 +1128,7 @@ const api = {
     elevation?: number;
     height?: number;
     area?: { x: number; y: number; width: number; height: number } | null;
+    withItems?: boolean;
   }): Promise<EditReply & { note?: string; floor?: Floor }> => ipcRenderer.invoke('plan:floors-edit', edit),
   setActiveFloor: (floor: string | number): Promise<{ ok: boolean; reason?: string; active?: string; note?: string }> =>
     ipcRenderer.invoke('plan:floor-active', floor),
@@ -1140,6 +1144,8 @@ const api = {
     width?: number;
     length?: number;
     rotationDeg?: number;
+    /** Take the nearest free spot to x, y. */
+    findRoom?: boolean;
   }): Promise<EditReply & { note?: string; created?: number[] }> => ipcRenderer.invoke('plan:floor-link-add', spec),
   linkFloors: (id: number, kind: 'stair' | 'elevator', from: string | number, to: string | number | null): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:floor-link', id, kind, from, to),

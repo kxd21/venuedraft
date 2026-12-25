@@ -63,6 +63,8 @@ function LengthField(props: { value: number; units: UnitSystem; label: string; d
     }
     const v = neg ? -parsed : parsed;
     if (v !== props.value) props.onCommit(v);
+    // A height that is turned down shows the old one again.
+    setDraft(text(props.value));
   };
   return (
     <input
