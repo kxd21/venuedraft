@@ -2572,7 +2572,7 @@ export function Plan3DView(props: Props) {
     const measure = () => {
       app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
       app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
-      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 80 : 0));
       // The bars at the bottom take more rows too: what stands over them moves up.
       const extra = (el: HTMLElement | null) => Math.max(0, (el?.offsetHeight ?? 0) - 44);
       const room = extra(roomBar);
@@ -2594,7 +2594,7 @@ export function Plan3DView(props: Props) {
       app?.style.removeProperty('--more-b');
       app?.style.removeProperty('--more-e');
     };
-  }, [failed, seatState.mode, walkState.active, inLeft, inRight, editing]);
+  }, [failed, seatState.mode, walkState.active, inLeft, inRight, editing, stacked]);
 
   // A bar or panel came, went or moved: the labels step out of its way, now and
   // again once it has stopped moving.
