@@ -5648,6 +5648,17 @@ function streamDeckPluginSource(): string {
   return join(app.getAppPath(), 'resources', 'stream-deck', name);
 }
 
+/**
+ * Runs `then` when the window's own page starts to load again. A frame inside
+ * the page (the print preview) loading is not a reload: taken for one, it
+ * opened the plan afresh and closed the print window.
+ */
+function onPageLoad(win: BrowserWindow, then: () => void): void {
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) then();
+  });
+}
+
 function createWindow(): void {
   // Only ever one plan window. On macOS, opening a plan from Finder at launch
   // fires 'open-file' while startup is still loading inventory; its own
@@ -5750,7 +5761,7 @@ function createWindow(): void {
 
   const startupPath = pathFromArgv(process.argv);
   if (startupPath) dispatchOpenPath(startupPath);
-  win.webContents.on('did-start-loading', () => {
+  onPageLoad(win, () => {
     rendererReady = false;
     commandListeners.delete(contentsId);
     ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
@@ -5925,7 +5936,7 @@ function openPlanWindowBeside(
     settleBesideClose(contentsId, true);
     refreshWindowMenu();
   });
-  win.webContents.on('did-start-loading', () => {
+  onPageLoad(win, () => {
     ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
   });
   hardenAndLoad(win);
