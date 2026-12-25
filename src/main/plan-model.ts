@@ -19,6 +19,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { classify } from '../inventory/classify.js';
 import { allocate, summariseAllocation, type Allocation } from '../format/allocation.js';
 import { createDimension } from '../format/annotate.js';
@@ -228,6 +229,10 @@ interface PlanModelState {
   stageIds: number[];
   /** Multi-floor plans: the floor being edited (new items go on it). */
   activeFloor?: string | null;
+  /** Hand-set heights and aims as they are in the file beside the plan. */
+  diskHeights?: string;
+  /** Heights or aims were changed since: they wait for Save, and Discard drops them. */
+  heightsHeld?: boolean;
 }
 
 const EMPTY: PlanModelState = {
@@ -246,6 +251,27 @@ const EMPTY: PlanModelState = {
 };
 
 let state: PlanModelState = { ...EMPTY };
+
+function heightsOf(companion: CompanionDocument | null): string {
+  const rows = (companion?.overrides ?? []).filter((o) => o.elevation != null || o.aim).map((o) => JSON.stringify([o.key, o.elevation ?? null, o.aim ?? null]));
+  return rows.sort().join('\n');
+}
+
+/** The whole model is on disk now. */
+function heightsSaved(): void {
+  state.diskHeights = heightsOf(state.companion);
+  state.heightsHeld = false;
+}
+
+/** A height or an aim was set by hand: part of the plan, so it is saved and discarded with it. */
+export function holdHeights(): void {
+  state.heightsHeld = heightsOf(state.companion) !== (state.diskHeights ?? '');
+}
+
+/** Whether heights or aims wait for the next Save. */
+export function heightsHeld(): boolean {
+  return !!state.heightsHeld;
+}
 
 /** Ceiling entered at New Plan before walls exist (custom / site-plan path). */
 let pendingCeilingHeight: number | undefined;
@@ -326,8 +352,10 @@ export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument
     if (background) next.companion.background = background;
     else delete next.companion.background;
   }
+  next.diskHeights = state.diskHeights;
   const changed = !sameModel(state, next);
   state = next;
+  holdHeights();
   pendingCeilingHeight = saved.pendingCeilingHeight;
   return changed;
 }
@@ -335,6 +363,7 @@ export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument
 function sameModel(a: PlanModelState, b: PlanModelState): boolean {
   const strip = (m: PlanModelState) => ({
     ...m,
+    heightsHeld: undefined,
     companion: m.companion ? { ...m.companion, background: undefined } : null,
   });
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
@@ -396,6 +425,7 @@ export async function openPlanModel(planPath: string, doc: RVDocument, units: Un
         : null,
     stage: loaded.companion.stage ?? null,
     stageIds: [],
+    diskHeights: heightsOf(loaded.companion),
   };
 }
 
@@ -453,9 +483,12 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
     !!companion.showId ||
     companion.overrides.length > 0 ||
     companion.library.length > 0;
-  if (!worthKeeping) return;
-  await saveCompanion(planPath, body, companion);
-  state.freshness = 'fresh';
+  // A file already there still says what was just taken out (the last height).
+  if (worthKeeping || existsSync(companionPathFor(planPath))) {
+    await saveCompanion(planPath, body, companion);
+    state.freshness = 'fresh';
+  }
+  heightsSaved();
 }
 
 /**
@@ -3112,6 +3145,7 @@ const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPin
  * unsaved moves in the plan those positions are not the ones in the file on
  * disk, so writing them now would strand every hand-set height of a moved item
  * if the user then closed without saving. While the plan has unsaved changes
+ * (or heights waiting for Save)
  * only the details that stand on their own go to disk; the rest go with the
  * next save. The fingerprint is always the last saved plan's.
  */
@@ -3120,7 +3154,8 @@ async function persistSidecar(session: Session): Promise<void> {
   if (!companion) return;
   companion.roomIsDerived = state.derived;
   let next = companion;
-  if (session.dirty) {
+  const partly = session.dirty || heightsHeld();
+  if (partly) {
     const saved = await readCompanionFile(session.path);
     next = saved ?? { ...companion, overrides: [], stage: undefined, seating: undefined };
     for (const key of SIDECAR_ONLY) {
@@ -3130,6 +3165,7 @@ async function persistSidecar(session: Session): Promise<void> {
   }
   await saveCompanion(session.path, session.savedArchiveBody(), next);
   state.freshness = 'fresh';
+  if (!partly) heightsSaved();
 }
 
 /* ── Screens for the Room App export ─────────────────────────────────────── */

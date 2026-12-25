@@ -4687,7 +4687,7 @@ export function App() {
       if (!reply.ok) notify(reply.reason ?? 'Could not set height');
       else {
         if (reply.doc) setDoc(reply.doc as Doc);
-        showStatus(reply.note ?? 'Height saved', 2400);
+        showStatus(reply.note ?? 'Height set', 2400);
       }
     },
     [doc?.editable, notify, showStatus],
@@ -5524,7 +5524,7 @@ export function App() {
     if (!reply.ok) notify(reply.reason ?? 'Could not set height');
     else {
       if (reply.doc) setDoc(reply.doc as Doc);
-      showStatus(reply.note ?? 'Height saved', 3000);
+      showStatus(reply.note ?? 'Height set', 3000);
     }
   }, [elevationKey, doc?.editable, unitSystem, notify, showStatus]);
 
