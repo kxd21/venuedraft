@@ -11,6 +11,15 @@ the right installer for your computer. Already installed? Use
 
 ### New in this build
 
+- **Plan tabs:** open a second plan and both show as tabs across the top.
+  Control-Tab moves between them.
+- **Side by side:** a button in the tab row puts two plans next to each other,
+  on a laptop too. The + by the plan name opens another.
+- **Fixes:** Escape cancels the question about unsaved changes, and Ask stays
+  on screen in a narrow window.
+
+### Also in 1.4.16
+
 - **Present in the Room App:** on a Mac with Room App 0.3 or newer, Present
   opens your show there. Press F to present in VenueDraft.
 - **Open in Room App:** a button in Export → Room App.
