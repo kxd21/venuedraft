@@ -39,6 +39,8 @@ export interface LayoutKitInfo {
   /** Setup kind for the template library ("Theater", "Classroom"). */
   setup?: string;
   description?: string;
+  /** Floors the layout covers, when it was saved from a plan with more than one. */
+  floors?: number;
   /** Cables in the template's cable package (0 when it has none). */
   cables?: number;
 }
@@ -161,6 +163,7 @@ function describeKit(id: string, path: string, source: 'bundled' | 'user'): Layo
       setup: recipe.setup ?? setupFromKinds(recipe),
       description: recipe.description,
       cables: recipe.cables?.cables.length ?? 0,
+      floors: recipe.floors?.length,
     };
   } catch {
     return null;

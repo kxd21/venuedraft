@@ -65,6 +65,29 @@ export interface LayoutRecipeSeatingBlock {
   perRow?: number;
   /** Required seat total for this block — apply fails if placement differs. */
   expectCount: number;
+  /** Which of the recipe's floors it is on. Absent: the first. */
+  floor?: number;
+}
+
+/** A level of a layout saved from a plan with more than one. The first is the main floor. */
+export interface LayoutRecipeFloor {
+  name: string;
+  elevationFt: number;
+  heightFt?: number;
+  areaFt?: { xFt: number; yFt: number; widthFt: number; depthFt: number };
+}
+
+/** A staircase or an elevator between two of the recipe's floors. */
+export interface LayoutRecipeLink {
+  kind: 'stair' | 'elevator';
+  from: number;
+  to: number;
+  xFt: number;
+  yFt: number;
+  widthFt?: number;
+  lengthFt?: number;
+  /** Clockwise on screen. */
+  turnDeg?: number;
 }
 
 export interface LayoutRecipeGear {
@@ -77,6 +100,8 @@ export interface LayoutRecipeGear {
   /** Footprint, for a library that does not have the item. */
   widthFt?: number;
   depthFt?: number;
+  /** Which of the recipe's floors it is on. Absent: the first. */
+  floor?: number;
 }
 
 export interface LayoutRecipeStage {
@@ -90,7 +115,10 @@ export interface LayoutRecipeStage {
   levels?: Array<{ depthFt: number; heightIn: number }>;
   ramps?: Array<'left' | 'right' | 'front' | 'back'>;
   rails?: Array<'left' | 'right' | 'front' | 'back'>;
+  /** Edges with steps; the front is the audience side, the edge of greatest y. */
   stairs?: Array<'left' | 'right' | 'front' | 'back'>;
+  /** Which of the recipe's floors it is on. Absent: the first. */
+  floor?: number;
 }
 
 export interface LayoutRecipeLabel {
@@ -120,6 +148,9 @@ export interface LayoutRecipe {
     variantOf?: string;
   };
   room?: { widthFt: number; depthFt: number };
+  /** Two or more when the layout was saved from a plan with floors. */
+  floors?: LayoutRecipeFloor[];
+  links?: LayoutRecipeLink[];
   stage?: LayoutRecipeStage[];
   seating: LayoutRecipeSeatingBlock[];
   gear?: LayoutRecipeGear[];
@@ -217,6 +248,7 @@ export function scaleLayoutRecipeToRoom(
       xFt: spot.xFt * sx,
       yFt: spot.yFt * sy,
     })),
+    links: recipe.links?.map((link) => ({ ...link, xFt: link.xFt * sx, yFt: link.yFt * sy })),
     labels: recipe.labels?.map((label) => ({
       ...label,
       xFt: label.xFt * sx,
@@ -271,6 +303,7 @@ export function moveLayoutRecipe(recipe: LayoutRecipe, dxFt: number, dyFt: numbe
     stage: recipe.stage?.map(move),
     seating: recipe.seating.map(move),
     gear: recipe.gear?.map(move),
+    links: recipe.links?.map(move),
     labels: recipe.labels?.map(move),
     dimensions: recipe.dimensions?.map((d) => ({ x1Ft: d.x1Ft + dxFt, y1Ft: d.y1Ft + dyFt, x2Ft: d.x2Ft + dxFt, y2Ft: d.y2Ft + dyFt })),
   };

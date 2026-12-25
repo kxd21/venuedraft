@@ -55,7 +55,7 @@ import { drawnFromAbove } from '../inventory/match.js';
 import { compactReconcile, notWorthDrawing, pullRows, type ReconcileReport } from '../gear/reconcile.js';
 import { releasesUpTo } from '../update/changelog.js';
 import { AI_FEATURES } from '../agent/coverage.js';
-import { floorMembership, placedItems, planCeiling } from './plan-model.js';
+import { floorMembership, itemLevels, placedItems, planCeiling } from './plan-model.js';
 import { isFlownPipe, pipeName, pipeRating, pipeTrimFt, pipeUndersideFt, pipeWeight, valancePieces } from '../inventory/flown-pipe.js';
 import { CATEGORY_LABELS, classify } from '../inventory/classify.js';
 import { kindForWords } from '../inventory/classify.js';
@@ -1967,7 +1967,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'fix_show': {
           const session = needPlan();
-          const found = findShowFixes(session.scene);
+          const found = findShowFixes(session.scene, itemLevels(session));
           const listed = { duplicates: found.removed, drawnBackwards: found.turnedRound, stepsBackwards: found.stepsTurned };
           if (args.apply !== true || !fixCount(found)) {
             return { ok: true, result: { ...listed, note: fixCount(found) ? 'call again with apply true to fix them' : 'nothing to fix' } };
@@ -3937,6 +3937,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             if (finite(args.ceilingFt)) edit.height = Math.max(0, feetToUnits(args.ceilingFt));
             if (args.wholeRoom === true) edit.area = null;
             else if (args.area != null) edit.area = areaOf(args.area);
+            if (action === 'remove' && args.deleteItems === true) edit.withItems = true;
             if (action !== 'add' && edit.floor == null) throw new Error(`${action} needs floor`);
             return withList(await call('plan:floors-edit', edit));
           }
@@ -4102,7 +4103,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
         case 'show_health': {
           const session = needPlan();
           const frame = frameOf(session);
-          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene), findBackwardDrawings(session.scene));
+          const levels = itemLevels(session);
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene, levels), findBackwardDrawings(session.scene), levels);
           const ft = (u: number) => Math.round(unitsToFeet(u) * 10) / 10;
           const guesses = (await sources(session)).filter((s) => s.source === 'guess');
           return {
@@ -4133,7 +4135,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             x == null || y == null ? {} : { xFt: ft(x - frame.originX), yFt: ft(frame.originY - y) };
           const items = spatialItems(session);
           const warnings = spaceWarnings(spatialCheck(items), 200, items);
-          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene), findBackwardDrawings(session.scene));
+          const levels = itemLevels(session);
+          const health = showHealth(readRoom(session.scene), findDuplicateItems(session.scene, levels), findBackwardDrawings(session.scene), levels);
           const rows: Array<Record<string, unknown>> = [];
           const seats = countFurniture(
             (session.scene as { inventory?: Array<{ name: string; count?: number; category?: string }> }).inventory ?? [],

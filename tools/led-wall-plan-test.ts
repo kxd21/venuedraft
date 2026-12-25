@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { Session } from '../src/main/session.js';
-import { addLedWall, openPlanModel, placedItems, resetPlanModel } from '../src/main/plan-model.js';
+import { addLedWall, builtLedWall, elevationOverrides, replaceLedWall, setElevations, openPlanModel, placedItems, removePieces, resetPlanModel } from '../src/main/plan-model.js';
+import { rotateNode } from '../src/format/edit.js';
 import { walk, UNITS_PER_FOOT, type RVNode } from '../src/format/rv.js';
 import { arcChord, arcSag, ledCurveFromName } from '../src/format/led.js';
 import { fixturePlanBuffer } from './test-fixture.js';
@@ -101,6 +102,32 @@ async function main(): Promise<void> {
     });
     check('curved wings build as one piece each', curved.created?.length === 3);
     check('a tight gap warns', (curved.warnings ?? []).some((w) => /walk-on gap/.test(w)), JSON.stringify(curved.warnings));
+  }
+
+  {
+    // A wall that stands can be read back and built again where it is.
+    const s = await open();
+    s.checkpoint();
+    for (const [curveDeg, turn] of [[0, 0], [30, 90], [-24, 200], [41, -35]] as const) {
+      const made = addLedWall(s, 12 * F, 7 * F, { panel: 'p2.6-500', columns: 9, rows: 6, name: 'Main LED Wall', curveDeg, rotationDeg: turn });
+      s.refresh();
+      const id = made.created![0]!;
+      // Turned by hand after it was built, too.
+      rotateNode(s.loaded.document, nodes(s, [id])[0]!, Math.PI / 6);
+      s.refresh();
+      setElevations(s, [id], 240, 'imperial');
+      const was = builtLedWall(s, id)!;
+      check(`curve ${curveDeg} reads back`, !!was && Math.abs(was.curveDeg - curveDeg) < 0.3 && was.columns === 9 && was.rows === 6 && was.name === 'Main LED Wall', JSON.stringify(was));
+      const next = replaceLedWall(s, { panel: was.panel, columns: 9, rows: 8, name: was.name, curveDeg: was.curveDeg, replace: id });
+      s.refresh();
+      const now = builtLedWall(s, next.created![0]!)!;
+      const turned = (((now.rotationDeg - was.rotationDeg) % 360) + 540) % 360 - 180;
+      check('and stands where it stood, taller', next.ok && now.rows === 8 && Math.hypot(now.x - was.x, now.y - was.y) < 3 && Math.abs(turned) < 0.3 && Math.abs(now.curveDeg - curveDeg) < 0.4, JSON.stringify([was, now]));
+      check('the old wall is gone and its height is kept', !nodes(s, [id])[0] && elevationOverrides(s).some((o) => o.id === next.created![0] && o.elevation === 240));
+      removePieces(s, next.created!);
+    }
+    const wings = addLedWall(s, 0, 0, { panel: 'p2.5-16x9', columns: 8, rows: 8, wings: { columns: 4, curveDeg: 0 } });
+    check('a wing off 16:9 does not speak for the center', (wings.warnings ?? []).some((w) => /^Each wing is/.test(w)) && !(wings.warnings ?? []).some((w) => /^The wall is/.test(w)), JSON.stringify(wings.warnings));
   }
 
   console.log(`\n${passed}/${passed + failed} checks passed`);

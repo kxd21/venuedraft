@@ -1,4 +1,6 @@
 import { startingSeating } from './seating-options.js';
+import type { BuiltLedWall } from '../../format/led.js';
+import type { PlanSeatRating } from './plan-seat-ratings.js';
 import { UpdateProgressCard } from './UpdateProgressCard.js';
 import { ControlSurfaceOffer } from './ControlSurfaceOffer.js';
 import { pickControlContext } from '../../shell/control-surface.js';
@@ -91,7 +93,7 @@ import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } fr
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
 import { readRoom, type Room3D } from './gear3d/placement.js';
-import { hasElevationFront } from './elevation-profiles.js';
+import { deckUnder, hasElevationFront, stageDecks, standsOnDecks } from './elevation-profiles.js';
 import { audienceSide } from './show-side.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 /** Bytes for the main process, which takes only plain values in an answer to an assistant. */
@@ -197,7 +199,7 @@ import {
   IconWarning,
   BrandTile,
 } from './icons.js';
-import { EMPTY_FLOORS, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
+import { EMPTY_FLOORS, FLOOR_STAIR_NAME, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
 import { FloorsControl } from './FloorsControl.js';
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
@@ -219,7 +221,7 @@ import BuildLedWallDialog from './BuildLedWallDialog.js';
 import PointEditor, { type EditablePointPath } from './PointEditor.js';
 import SpaceCalculator from './SpaceCalculator.js';
 import type { ProjectionPlacement } from './calculators/LensCalculator.js';
-import { calculatorQuery } from './CalculatorWindow.js';
+import { calculatorQuery } from './calculators/kept.js';
 import RoomRefineWorkspace from './RoomRefineWorkspace.js';
 import ArcEntry from './ArcEntry.js';
 import DrawSizeEntry from './DrawSizeEntry.js';
@@ -523,6 +525,8 @@ interface Selection {
   /** Actual chairs currently associated with a selected table. */
   squareToPlan?: boolean;
   chairsAround?: number;
+  /** What an LED wall built here was built from. */
+  ledWall?: BuiltLedWall;
   textStyle?: {
     family: string;
     size: number;
@@ -1266,9 +1270,8 @@ export function App() {
   const [elevationKey, setElevationKey] = useState<string | null>(null);
   /** The height box when several items are picked: one height for the lot. */
   const [manyHeightDraft, setManyHeightDraft] = useState('');
-  const [sightlineMarkers, setSightlineMarkers] = useState<
-    Array<{ x: number; y: number; verdict: string }>
-  >([]);
+  /** The seats graded, as Rate seats grades them in 3D; null when Sightlines is off. */
+  const [sightlineMarkers, setSightlineMarkers] = useState<PlanSeatRating[] | null>(null);
   const [setupCompleted, setSetupCompleted] = useState({
     stage: false,
     insert: false,
@@ -2880,6 +2883,7 @@ export function App() {
           api.placeGear(description, x, y, options ?? placeOptions),
         inventoryPlace: (id, x, y, options) =>
           api.inventoryPlace(id, x, y, options ?? placeOptions),
+        addSeating: (request) => api.addSeating({ ...(request as object), rotate: turn }),
       });
       if (effect.do === 'placeLabel' && effect.text === 'Text' && result.ok) {
         typeNextRef.current = result.created?.[0] ?? null;
@@ -3340,6 +3344,38 @@ export function App() {
 
   const [stageRebuildOrigin, setStageRebuildOrigin] = useState<{ x: number; y: number } | null>(
     null,
+  );
+  /** The wall Edit LED wall was opened on; null builds a new one. */
+  const [ledRebuild, setLedRebuild] = useState<(BuiltLedWall & { nodeId: number }) | null>(null);
+  /** What stands in a rectangle of the plan: "12 tables, 96 chairs". */
+  const standingIn = useCallback(
+    (rect: { minX: number; minY: number; maxX: number; maxY: number }) => {
+      const boxes = new Map<number, { name: string; minX: number; minY: number; maxX: number; maxY: number }>();
+      for (const prim of doc?.scene.primitives ?? []) {
+        if (prim.type === 'text' || !prim.owner || prim.discipline === 'measurements' || otherFloorRef.current.has(prim.selectId)) continue;
+        const box = boxes.get(prim.selectId) ?? { name: prim.owner, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+          box.minX = Math.min(box.minX, prim.pts[i]!);
+          box.maxX = Math.max(box.maxX, prim.pts[i]!);
+          box.minY = Math.min(box.minY, prim.pts[i + 1]!);
+          box.maxY = Math.max(box.maxY, prim.pts[i + 1]!);
+        }
+        boxes.set(prim.selectId, box);
+      }
+      let tables = 0;
+      let chairs = 0;
+      let stages = 0;
+      // An inch of overlap is drawing, not a clash.
+      for (const box of boxes.values()) {
+        if (box.maxX <= rect.minX + 10 || box.minX >= rect.maxX - 10 || box.maxY <= rect.minY + 10 || box.minY >= rect.maxY - 10) continue;
+        if (/chair|stool/i.test(box.name)) chairs++;
+        else if (/table|\bround\b|classroom|banquet/i.test(box.name)) tables++;
+        else if (/^(tiered )?stage \d/i.test(box.name)) stages++;
+      }
+      const many = (n: number, word: string) => (n ? [`${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`] : []);
+      return [...many(stages, 'stage'), ...many(tables, 'table'), ...many(chairs, 'chair')].join(', ');
+    },
+    [doc?.scene],
   );
   const stageOrigin = useMemo(() => {
     if (stageRebuildOrigin) return stageRebuildOrigin;
@@ -3899,6 +3935,8 @@ export function App() {
     [notify, showStatus],
   );
 
+  /** Items of the floors that are not shown in full; set where the floors are read. */
+  const otherFloorRef = useRef<ReadonlySet<number>>(new Set());
   const selectAll = useCallback(() => {
     const focused = document.activeElement as HTMLElement | null;
     if (isTypingTarget(focused)) {
@@ -3915,7 +3953,8 @@ export function App() {
         visible.has(p.discipline) &&
         !lockedLayers.has(p.discipline) &&
         !lockedObjectIds.has(p.selectId) &&
-        !hiddenObjectIds.has(p.selectId),
+        !hiddenObjectIds.has(p.selectId) &&
+        !otherFloorRef.current.has(p.selectId),
     );
     // Everything means the items: "154 selected" for 138 pieces of gear counted
     // the dimensions and notes, and moving or turning them all dragged the
@@ -4136,6 +4175,7 @@ export function App() {
    * selected screen (or a new one at the head of the room), with a dimension.
    */
   const [lensAsk, setLensAsk] = useState(0);
+  const [seatingAsk, setSeatingAsk] = useState(0);
   const calculatorScreen = useMemo(() => {
     if (selectedId == null || !doc) return null;
     const owner = doc.scene.primitives.find((p) => p.selectId === selectedId && p.owner)?.owner;
@@ -4158,7 +4198,7 @@ export function App() {
         screenWidth: placement.screenWidth,
         screenHeight: placement.screenHeight,
         aspectLabel: placement.aspectLabel,
-      })) as { ok: boolean; reason?: string; note?: string; doc?: Doc; created?: number[]; primary?: number[] };
+      })) as { ok: boolean; reason?: string; note?: string; outside?: string; doc?: Doc; created?: number[]; primary?: number[] };
       if (!reply.ok || !reply.doc) {
         notify(reply.reason ?? 'Could not place the projector');
         return;
@@ -4169,9 +4209,17 @@ export function App() {
         setSelectedIds(focus);
         setSelection(null);
       }
+      if (reply.outside) {
+        notify(reply.outside);
+        return;
+      }
       showStatus(`${reply.note ?? 'Placed the projector'} · ${api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} to undo`, 4200);
     },
     [calculatorScreen, doc, notify, selectedId, showStatus],
+  );
+  useEffect(
+    () => api.onCalculatorPlace((placement) => void placeProjectionFromCalculator(placement as ProjectionPlacement)),
+    [placeProjectionFromCalculator],
   );
 
   /** Places one gear-list line at the drop point without arming repeat placement. */
@@ -4494,10 +4542,11 @@ export function App() {
         extent ? extent.maxX - extent.minX : undefined,
         extent ? extent.maxY - extent.minY : undefined,
         darkMode ? 'dark' : 'light',
+        { roomCeiling: roomCeilingHeight, canPlace: doc?.editable, withTyped: calculatorOpen },
       ),
     );
     closeOverlay('calculator');
-  }, [closeOverlay, darkMode, doc?.scene.roomExtent, unitSystem]);
+  }, [calculatorOpen, closeOverlay, darkMode, doc?.editable, doc?.scene.roomExtent, roomCeilingHeight, unitSystem]);
 
   const groupPlanSelection = useCallback(async () => {
     if (!doc?.editable || selectedIds.length < 2) return;
@@ -4598,9 +4647,9 @@ export function App() {
       suffix: tableNumberSuffixDraft.trim() || undefined,
       padWidth: padWidth > 0 ? padWidth : undefined,
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string; created?: number[] };
-    applied(reply);
+    // The tables stay selected, not their new numbers, so the numbering options stay in reach.
+    applied({ ...reply, created: undefined });
     if (reply.ok) {
-      if (reply.created?.length) setSelectedIds(reply.created);
       showStatus(reply.text ?? 'Numbered tables', 3500);
     } else if (reply.reason) notify(reply.reason);
   }, [
@@ -5084,6 +5133,7 @@ export function App() {
   const multiFloor = floorsInfo.floors.length > 1;
   /** Items on other floors: faded and not pickable on the 2D plan. */
   const otherFloorSet = useMemo(() => new Set(otherFloorIds(floorsInfo)), [floorsInfo]);
+  otherFloorRef.current = otherFloorSet;
   const floorFocusIds = useMemo(() => {
     if (!otherFloorSet.size || !doc) return isolationFocusIds;
     const base = isolationFocusIds ?? [...new Set(doc.scene.primitives.map((p) => p.selectId || p.nodeId))];
@@ -5094,6 +5144,17 @@ export function App() {
   const elevationScene = elevationView ? doc?.scene : undefined;
   /** Front looks from the audience, whichever side of the page they sit on. */
   const elevationRoom = useMemo(() => (elevationScene ? readRoom(elevationScene) : null), [elevationScene]);
+  /** Heights as the Front view draws them: gear nobody lifted stands on the deck under it, not on the floor. */
+  const standingRef = useRef(<T extends { id: number; elevation: number }>(rows: T[]): T[] => rows);
+  standingRef.current = (rows) => {
+    if (!doc || rows.every((row) => row.elevation > 0)) return rows;
+    const items = new Map(elevationItemsFor(doc.scene).map((item) => [item.id, item] as const));
+    const decks = stageDecks([...items.values()]);
+    return rows.map((row) => {
+      const item = items.get(row.id);
+      return row.elevation > 0 || !item || !standsOnDecks(item.name) ? row : { ...row, elevation: deckUnder(item, decks) };
+    });
+  };
   const elevationSide = elevationRoom ? audienceSide(elevationRoom) : 'bottom';
   /** The standing things on the plan, one box per object, for the Front and Side views. */
   const elevationItemsFor = (scene: Scene, room: Room3D = readRoom(scene)): ElevationItem[] => {
@@ -5182,6 +5243,31 @@ export function App() {
     () => (doc ? { scene: doc.scene, ceiling: roomCeilingHeight, hiddenIds: hidden3dIds, floors: multiFloor ? floorsInfo : undefined } : null),
     [doc, roomCeilingHeight, hidden3dIds, multiFloor, floorsInfo],
   );
+
+  /** Every seat's grade, from the room the 3D view draws and by its rules. */
+  const gradeSeats = useCallback(async (): Promise<PlanSeatRating[]> => {
+    if (!roomAppPlan) return [];
+    const [{ ratePlanSeats }, heights] = await Promise.all([import('./plan-seat-ratings.js'), api.elevationOverrides()]);
+    return ratePlanSeats({ ...roomAppPlan, elevations: new Map(heights.map((row) => [row.id, row.elevation] as const)) });
+  }, [roomAppPlan]);
+  useEffect(() => {
+    if (!showSightlineMarkers || planView !== 'top') {
+      setSightlineMarkers(null);
+      return;
+    }
+    let live = true;
+    // Judging a full house takes a moment: once per edit, not once per step of a drag.
+    const timer = window.setTimeout(() => {
+      void gradeSeats().then(
+        (seats) => live && setSightlineMarkers(seats.filter((seat) => !otherFloorSet.has(seat.id))),
+        () => live && setSightlineMarkers(null),
+      );
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [showSightlineMarkers, planView, gradeSeats, otherFloorSet]);
 
   /** Sends the show to the Room App; the first time, the window asks about its pixels. */
   const openInRoomApp = async () => {
@@ -5319,6 +5405,35 @@ export function App() {
     },
     [doc?.editable, notify, refreshFloors, showStatus],
   );
+  /** Removing a floor asks what happens to the things on it. */
+  const removeFloor = useCallback(
+    async (id: string) => {
+      const floor = floorsInfo.floors.find((f) => f.id === id);
+      if (!floor) return;
+      const on = floorsInfo.items.filter((it) => it.floor === id && !it.link).length;
+      const links = floorsInfo.items.filter((it) => it.link && (it.floor === id || it.toFloor === id)).length;
+      if (on || links) {
+        const rest = floorsInfo.floors.filter((f) => f.id !== id);
+        const heir = rest.find((f) => f.id === 'floor-1') ?? rest[0]!;
+        const n = `${on.toLocaleString()} item${on === 1 ? '' : 's'}`;
+        const answer = await api.confirm({
+          title: `Remove ${floor.name}?`,
+          message: on ? `${floor.name} has ${n} on it.` : `Remove ${floor.name}?`,
+          detail: `${on ? `Moved to ${heir.name}, they land among what is already there. ` : ''}${
+            links ? 'Its stairs and elevators go too. ' : ''
+          }You can undo this.`,
+          confirmLabel: on ? 'Delete the items too' : 'Remove floor',
+          ...(on ? { otherLabel: `Move them to ${heir.name}` } : {}),
+          danger: true,
+        });
+        if (!answer) return;
+        await editFloor({ op: 'remove', floor: id, withItems: on > 0 && answer === true });
+        return;
+      }
+      await editFloor({ op: 'remove', floor: id });
+    },
+    [floorsInfo, editFloor],
+  );
   const addFloorLink = useCallback(
     async (kind: 'stair' | 'elevator') => {
       if (!doc?.editable) return;
@@ -5329,7 +5444,7 @@ export function App() {
       const box = doc.scene.roomExtent ?? doc.scene.extent;
       const x = box ? (box.minX + box.maxX) / 2 : 0;
       const y = box ? (box.minY + box.maxY) / 2 : 0;
-      const reply = await api.addFloorLink({ kind, x, y });
+      const reply = await api.addFloorLink({ kind, x, y, findRoom: true });
       applied(reply as { ok: boolean; reason?: string; doc?: Doc; created?: number[] });
       if (reply.ok) {
         await refreshFloors();
@@ -5396,8 +5511,12 @@ export function App() {
   );
 
   /** The drawing of the item in hand, for the picture under the pointer. */
-  const armedWhat = armedStamp?.what === 'gear' || armedStamp?.what === 'inventory' ? armedStamp.what : null;
-  const armedKey = armedStamp?.what === 'gear' ? armedStamp.description : armedStamp?.what === 'inventory' ? armedStamp.id : null;
+  const armedWhat = armedStamp?.what === 'gear' || armedStamp?.what === 'inventory' || armedStamp?.what === 'seating' ? armedStamp.what : null;
+  const armedKey =
+    armedStamp?.what === 'gear' ? armedStamp.description
+    : armedStamp?.what === 'inventory' ? armedStamp.id
+    : armedStamp?.what === 'seating' ? JSON.stringify(armedStamp.request)
+    : null;
   const [armedParts, setArmedParts] = useState<Array<{ type: string; pts: number[]; owner?: string }> | null>(null);
   useEffect(() => {
     setArmedParts(null);
@@ -5494,6 +5613,12 @@ export function App() {
   );
 
   /** Reopens Build a stage with the plan's saved stage build. */
+  const editLedWall = () => {
+    if (!selection?.ledWall) return;
+    setLedRebuild({ ...selection.ledWall, nodeId: selection.nodeId });
+    setBuildLedWallOpen(true);
+  };
+
   const editStage = useCallback(async () => {
     if (!doc) return;
     const model = await api.planModel();
@@ -5502,32 +5627,33 @@ export function App() {
       notify('No saved stage build to edit — use Build stage');
       return;
     }
-    if (model?.stage?.widthFt != null && model.stage.depthFt != null) {
-      // Rebuild in place. The builder takes the stage's centre line and its
-      // FRONT edge (decks run from y to y + depth), so hand it those — the
-      // average of one outline's points put the front edge at the old centre
-      // and the stage jumped half its depth.
-      let best: { minX: number; maxX: number; minY: number; area: number } | null = null;
-      for (const prim of doc.scene.primitives) {
-        if (!/stage/i.test(prim.owner || '') || !prim.pts?.length) continue;
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (let i = 0; i + 1 < prim.pts.length; i += 2) {
-          minX = Math.min(minX, prim.pts[i]!);
-          maxX = Math.max(maxX, prim.pts[i]!);
-          minY = Math.min(minY, prim.pts[i + 1]!);
-          maxY = Math.max(maxY, prim.pts[i + 1]!);
-        }
-        const area = (maxX - minX) * (maxY - minY);
-        if (Number.isFinite(area) && (!best || area > best.area)) best = { minX, maxX, minY, area };
-      }
-      if (best) setStageRebuildOrigin({ x: (best.minX + best.maxX) / 2, y: best.minY });
+    const pieces = model?.stage?.nodeIds ?? [];
+    const picked = selectedIds.filter((id) =>
+      doc.scene.primitives.some((p) => (p.selectId || p.nodeId) === id && /^(?:tiered\s+)?stage\s+\d|^stairs · /i.test(p.owner || '')),
+    );
+    if (picked.length && !picked.some((id) => pieces.includes(id))) {
+      notify('Only the stage built last can be edited. Delete this one and use Build stage to change it.');
+      return;
     }
+    // Rebuild in place. The builder takes the stage's centre line and its
+    // FRONT edge (decks run from y to y + depth), so hand it those — the
+    // average of one outline's points put the front edge at the old centre
+    // and the stage jumped half its depth.
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    for (const prim of doc.scene.primitives) {
+      if ((prim.selectId || prim.nodeId) !== pieces[0] || prim.type === 'text') continue;
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        minX = Math.min(minX, prim.pts[i]!);
+        maxX = Math.max(maxX, prim.pts[i]!);
+        minY = Math.min(minY, prim.pts[i + 1]!);
+      }
+    }
+    if (Number.isFinite(minX)) setStageRebuildOrigin({ x: (minX + maxX) / 2, y: minY });
     setStageRebuild(build);
     setBuildStageOpen(true);
-  }, [doc, notify]);
+  }, [doc, notify, selectedIds]);
 
   const arrangeSelection = useCallback(
     async (mode: ArrangeMode) => {
@@ -5691,7 +5817,7 @@ export function App() {
     let live = true;
     void api.linkedSet(selectedIds).then((rows) => {
       if (!live) return;
-      setStackSet(rows.length >= 2 ? rows : null);
+      setStackSet(rows.length >= 2 ? standingRef.current(rows) : null);
     });
     return () => {
       live = false;
@@ -6418,6 +6544,14 @@ export function App() {
           dispatchTool({ type: 'escape' });
           setArmedInventoryId(null);
           setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
+          return;
+        }
+        // "Showing only this section" was asked for from the seating panel, and
+        // says Esc shows everything: that comes before closing the panel.
+        if (isolationFocusIds != null && workspace.overlays[workspace.overlays.length - 1] === 'seating') {
+          e.preventDefault();
+          setIsolationFocusIds(null);
+          showStatus('Showing everything');
           return;
         }
         // (2) Workspace escape: overlay → leave room → leave mode.
@@ -7329,7 +7463,13 @@ export function App() {
     () => countFurniture(doc?.scene.inventory ?? []),
     [doc?.scene.inventory],
   );
-  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance);
+  /** How high each item stands, so a chair above another floor's chair is not "drawn twice". */
+  const readLevels = useCallback(async () => {
+    const levels = new Map(floorBase);
+    for (const row of await api.elevationOverrides()) levels.set(row.id, (levels.get(row.id) ?? 0) + row.elevation);
+    return levels;
+  }, [floorBase]);
+  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance, readLevels);
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);
@@ -7486,7 +7626,9 @@ export function App() {
       const includeStage = options?.includeStage !== false;
       const fresh = options?.assumeOpen && options?.quiet;
       const model = includeSeating && !fresh ? await api.planModel().catch(() => null) : null;
-      const { chairs, tables } = model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
+      // A layout of several floors takes the seating of all of them.
+      const everyFloor = !fresh && (layoutKits.find((k) => k.id === kitId)?.floors ?? 1) > 1;
+      const { chairs, tables } = everyFloor ? furnitureCounts : model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
       let replaceExistingSeating = false;
       if (chairs + tables > 0 && includeSeating && !options?.quiet) {
         const old = model?.kit;
@@ -7554,7 +7696,7 @@ export function App() {
         applyingKitRef.current = false;
       }
     },
-    [doc, furnitureCounts.chairs, notify, showStatus],
+    [doc, furnitureCounts, layoutKits, notify, showStatus],
   );
 
   const seatingLayoutVariants = useMemo(
@@ -7565,17 +7707,18 @@ export function App() {
     [layoutKits],
   );
 
-  const saveSeatingLayoutVariant = useCallback(async () => {
-    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    const reply = await api.saveOpenPlanAsKit(`Seating · ${stamp}`);
-    if (!reply.ok) {
-      notify(reply.reason ?? 'Could not save seating variant');
-      return false;
-    }
+  /** The name offered while Save this layout asks for one. */
+  const [namingLayout, setNamingLayout] = useState<string | null>(null);
+  const saveSeatingLayoutVariant = useCallback(() => {
+    if (doc) setNamingLayout(`${planTitle(doc.name)} seating`);
+  }, [doc]);
+  const saveLayoutAs = useCallback(async (name: string): Promise<string | null> => {
+    const reply = await api.saveOpenPlanAsKit(name);
+    if (!reply.ok) return reply.reason ?? 'Could not save the layout';
     refreshLayoutKits();
-    showStatus('Saved layout variant · apply below or from Setup', 4000);
-    return true;
-  }, [notify, refreshLayoutKits, showStatus]);
+    showStatus(`Saved ${name}. Find it in Templates and Show setup.`, 4000);
+    return null;
+  }, [refreshLayoutKits, showStatus]);
 
   const applySeatingLayoutVariant = useCallback(
     async (kitId: string) => {
@@ -7691,18 +7834,11 @@ export function App() {
           : null,
       );
     });
-    if (!showSightlineMarkers) {
-      setSightlineMarkers([]);
-    } else {
-      void api.sightlineMarkers().then((markers) => {
-        if (!cancelled) setSightlineMarkers(Array.isArray(markers) ? markers : []);
-      });
-    }
     return () => {
       cancelled = true;
     };
     // The sizes come back written out, so a change of units asks again.
-  }, [doc?.revision, doc?.path, view, showSightlineMarkers, unitSystem]);
+  }, [doc?.revision, doc?.path, view, unitSystem]);
   const singleIsAnnotation = !!selection && /dimension|text|label/i.test(selection.cls);
   const canTransformSelection = selectedIds.length > 1 || (!!selection && !singleIsAnnotation);
   const canResizeSelection =
@@ -8511,7 +8647,8 @@ export function App() {
     // Something is selected.
     const selectedPrims = doc.scene.primitives.filter((p) => selectedIds.includes(p.selectId || p.nodeId));
     const disciplines = [...new Set(selectedPrims.map((p) => p.discipline))];
-    const isStage = selectedPrims.some((p) => /stage|stairs|stair/i.test(p.owner || p.cls || ''));
+    // Stairs between floors belong to no stage.
+    const isStage = selectedPrims.some((p) => /stage|stairs|stair/i.test(p.owner || p.cls || '') && !FLOOR_STAIR_NAME.test(p.owner || ''));
     // Pipe and drape: carry the run on past its free end, or pick up the
     // whole run the section belongs to.
     const drapeRunEntries = (): PlanMenuEntry[] => {
@@ -8651,6 +8788,9 @@ export function App() {
     }
     if (isStage) {
       entries.push({ id: 'edit-stage', label: 'Edit stage…', disabled: !editable, onSelect: () => void editStage() });
+    }
+    if (selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.ledWall) {
+      entries.push({ id: 'edit-led', label: 'Edit LED wall…', disabled: !editable, onSelect: editLedWall });
     }
     entries.push(
       { id: 'sep-transform', separator: true },
@@ -9012,6 +9152,10 @@ export function App() {
       switchPlan: (path) => void switchPlanTab(path),
       view: (which) => showWorkspace(which),
       sitInSeat,
+      howManyFit: () => {
+        setSeatingAsk((n) => n + 1);
+        runCommand('calc.open');
+      },
     },
   );
   const stepTitle = STEPS.find((entry) => entry.id === activeStep)?.label ?? '';
@@ -9356,7 +9500,7 @@ export function App() {
           }
           return;
         case 'seating.variant-save':
-          void saveSeatingLayoutVariant();
+          saveSeatingLayoutVariant();
           return;
         case 'tool.select':
           dispatchTool({ type: 'pick', choice: SELECT });
@@ -10583,6 +10727,16 @@ export function App() {
         />
       )}
 
+      {namingLayout != null && (
+        <RenamePlanDialog
+          name={namingLayout}
+          title="Save this layout"
+          action="Save"
+          onRename={saveLayoutAs}
+          onClose={() => setNamingLayout(null)}
+        />
+      )}
+
       {openPlanChooserOpen && (
         <OpenPlanChooser
           recent={recent}
@@ -10649,8 +10803,13 @@ export function App() {
       <BuildLedWallDialog
         open={buildLedWallOpen}
         origin={ledWallOrigin}
+        rebuild={ledRebuild}
+        roomWidthFt={doc?.scene.roomExtent ? (doc.scene.roomExtent.maxX - doc.scene.roomExtent.minX) / UNITS_PER_FOOT : 0}
         disabled={!doc?.editable}
-        onClose={() => setBuildLedWallOpen(false)}
+        onClose={() => {
+          setBuildLedWallOpen(false);
+          setLedRebuild(null);
+        }}
         onBuilt={(next, created) => {
           if (next) setDoc(next as Doc);
           enterMode('inspect');
@@ -10670,6 +10829,7 @@ export function App() {
         units={unitSystem}
         origin={stageOrigin}
         rebuild={stageRebuild}
+        standingIn={standingIn}
         wanted={
           stageRebuild
             ? null
@@ -10746,6 +10906,8 @@ export function App() {
             </header>
             <div className="seating-window-body">
               <RoomPanel
+                // Each floor has its own seating: another floor is read afresh.
+                key={floorsInfo.active ?? 'one-floor'}
                 mode="seating"
                 unitSystem={unitSystem}
                 doc={doc}
@@ -10778,6 +10940,7 @@ export function App() {
                   setSelection(null);
                 }}
                 showSightlineMarkers={showSightlineMarkers}
+                gradeSeats={gradeSeats}
                 onShowSightlineMarkersChange={(next) => {
                   setShowSightlineMarkers(next);
                   void api
@@ -10794,7 +10957,7 @@ export function App() {
                   setIsolationFocusIds(ids);
                   showStatus('Showing only this section. Press Esc to show everything.', 3500);
                 }}
-                onSaveSeatingVariant={() => void saveSeatingLayoutVariant()}
+                onSaveSeatingVariant={saveSeatingLayoutVariant}
                 layoutVariants={seatingLayoutVariants}
                 layoutVariantsBusy={kitsBusy}
                 onApplyLayoutVariant={(kitId) => void applySeatingLayoutVariant(kitId)}
@@ -10823,7 +10986,7 @@ export function App() {
                     ? `${request.gridColumns}×${request.gridRows} ${request.table} (${request.seats} seats)`
                     : request.kind === 'round'
                       ? `${request.table} with ${request.seats} seats`
-                      : `${request.rows} × ${request.perRow} ${request.kind}${anglePart}`;
+                      : `${request.rows} × ${request.perRow} ${request.kind === 'theatre' ? 'theater' : 'classroom'}${anglePart}`;
                   const { refusal } = dispatchTool({
                     type: 'pick',
                     choice: {
@@ -10833,6 +10996,7 @@ export function App() {
                         description,
                         request: {
                           kind: request.kind,
+                          faceFront: true,
                           chair: request.chair,
                           table: request.table,
                           seats: request.seats,
@@ -12993,7 +13157,7 @@ export function App() {
                   onActive={(id) => void switchFloor(id)}
                   onAdd={() => void editFloor({ op: 'add' })}
                   onUpdate={(id, patch) => void editFloor({ op: 'update', floor: id, ...patch })}
-                  onRemove={(id) => void editFloor({ op: 'remove', floor: id })}
+                  onRemove={(id) => void removeFloor(id)}
                   onAddLink={(kind) => void addFloorLink(kind)}
                   onMoveSelection={(id) => void moveSelectionToFloor(id)}
                   onArea={setFloorArea}
@@ -13326,7 +13490,7 @@ export function App() {
                 if (items.length < 2) return;
                 const ids = items.map((item) => item.id);
                 void api.selectionElevations(ids).then((rows) => {
-                  const byId = new Map(rows.map((row) => [row.id, row.elevation]));
+                  const byId = new Map(standingRef.current(rows).map((row) => [row.id, row.elevation]));
                   setStackCandidates((current) => {
                     if (
                       current.length !== items.length ||
@@ -15039,10 +15203,25 @@ export function App() {
                   </div>
                 )}
 
+                {selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.ledWall && (
+                  <div className="tool-group stage-ops-group">
+                    <span className="tool-label">LED wall</span>
+                    <p className="hint">
+                      {selection.ledWall.columns} × {selection.ledWall.rows} panels
+                      {selection.ledWall.curveDeg ? ` · curved ${selection.ledWall.curveDeg}°` : ''}
+                    </p>
+                    <div className="text-action-row">
+                      <button type="button" className="text-action" disabled={!doc.editable} onClick={editLedWall}>
+                        Edit LED wall
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {selectedIds.length >= 1 &&
                   selectedIds.some((id) => {
                     const prim = doc.scene.primitives.find((p) => (p.selectId || p.nodeId) === id);
-                    return /stage|stairs|stair/i.test(prim?.owner || prim?.cls || '');
+                    return /stage|stairs|stair/i.test(prim?.owner || prim?.cls || '') && !FLOOR_STAIR_NAME.test(prim?.owner || '');
                   }) && (
                   <div className="tool-group stage-ops-group">
                     <span className="tool-label">Stage</span>
@@ -15714,6 +15893,7 @@ export function App() {
                       <p className="hint">Arrow keys nudge · Shift fine · Alt 1′</p>
                     </div>
                     {canTransformSelection && (
+                      <>
                       <div className="tool-group">
                         <span className="tool-label">Rotate &amp; mirror</span>
                         <div className="text-action-row selection-rotate-row is-pairs">
@@ -15747,7 +15927,9 @@ export function App() {
                         <p className="hint">
                           Turns the whole bank about its center (positions move). Use this for angled seating wings.
                         </p>
-                        <span className="tool-label" style={{ marginTop: 10 }}>
+                      </div>
+                      <div className="tool-group">
+                        <span className="tool-label">
                           Turn each in place
                         </span>
                         <p className="hint">
@@ -15808,6 +15990,7 @@ export function App() {
                           onChangeEnd={(next) => rotateEachByDraft(next)}
                         />
                       </div>
+                      </>
                     )}
                     <div className="tool-group">
                       <span className="tool-label">Distance from wall</span>
@@ -17277,6 +17460,8 @@ export function App() {
           onPlaceProjector={doc?.editable ? (placement) => void placeProjectionFromCalculator(placement) : undefined}
           placeProjectorHint={calculatorScreenHint}
           lensAsk={lensAsk}
+          seatingAsk={seatingAsk}
+          roomCeiling={roomCeilingHeight || undefined}
           screenName={calculatorScreen}
           onPopOut={popOutCalculator}
         />

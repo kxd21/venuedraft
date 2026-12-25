@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { rectangularRoom } from '../src/format/room.js';
 import { seatingCapacity } from '../src/format/seating-plan.js';
-import { QUICK_START_SIZES, quickStartPlan, suggestQuickStartForGuests } from '../src/format/quick-start.js';
+import { QUICK_START_SIZES, quickStartPlan, seatsForPickedRoom, suggestQuickStartForGuests } from '../src/format/quick-start.js';
 import { listLayoutKits } from '../src/inventory/layout-kits.js';
 
 const kits = new Map(listLayoutKits('/nonexistent').map((kit) => [kit.id, kit]));
@@ -36,5 +36,20 @@ for (const layout of [undefined, 'theatre', 'banquet', 'classroom', 'general-ses
 equal(suggestQuickStartForGuests(300).label, 'General session', '300 people do not get an arena');
 equal(suggestQuickStartForGuests(9000).seats, 5000, 'past the most one layout holds, the number on offer is the real one');
 equal(suggestQuickStartForGuests(Number.NaN).label, 'Boardroom');
+
+
+// A room picked by its card seats people the way they said, not the way its card is usually laid out.
+{
+  const hall = rectangularRoom(60 * 120, 90 * 120);
+  const pick = (guests: number, layout?: 'theatre' | 'banquet' | 'custom') => seatsForPickedRoom('bundled:banquet-120', hall, guests, layout);
+  equal(pick(200, 'theatre')?.style, 'theatre', '200 for theater in a ballroom sit in rows');
+  equal(pick(200, 'theatre')?.seats, 200);
+  equal(pick(120, 'banquet'), null, 'the ballroom layout is already a banquet for 120');
+  equal(pick(200, 'banquet')?.seats, 200, 'a banquet for 200 is not the banquet for 120');
+  equal(pick(200), null, 'nothing said about how people sit: the card decides');
+  equal(pick(200, 'custom'), null);
+  const small = seatsForPickedRoom('bundled:boardroom-20', rectangularRoom(30 * 120, 18 * 120), 500, 'theatre')!;
+  ok(small.short && small.seats < 500, 'and a room too small says what it holds');
+}
 
 console.log('quick start: ok');

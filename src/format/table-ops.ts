@@ -262,33 +262,40 @@ export function nearbyChairIds(doc: RVDocument, tableId: number, maxDistance?: n
   return out;
 }
 
+/**
+ * Table ids in the order they are numbered. The order names the way the numbers
+ * run: left to right (and right to left) goes along each row, top row first;
+ * top to bottom (and bottom to top) goes along each column, left column first.
+ * Plan +y is up the page, so the top row has the greatest y. Tables whose
+ * centers nearly line up share a row even when they are not exactly level.
+ */
 export function sortTableIdsForNumbering(
   doc: RVDocument,
   tableIds: number[],
   order: TableNumberOrder,
 ): number[] {
-  const scored = tableIds
-    .map((id) => {
-      const node = findNode(doc, id);
-      const c = node ? nodeCentre(node) : null;
-      return { id, x: c?.x ?? 0, y: c?.y ?? 0 };
-    })
-    .filter((row) => findNode(doc, row.id));
-
-  scored.sort((a, b) => {
-    switch (order) {
-      case 'right-left':
-        return b.x - a.x || a.y - b.y;
-      case 'top-bottom':
-        return a.y - b.y || a.x - b.x;
-      case 'bottom-top':
-        return b.y - a.y || a.x - b.x;
-      case 'left-right':
-      default:
-        return a.x - b.x || a.y - b.y;
-    }
-  });
-  return scored.map((row) => row.id);
+  const scored: Array<{ id: number; x: number; y: number; w: number; h: number }> = [];
+  for (const id of tableIds) {
+    const node = findNode(doc, id);
+    if (!node) continue;
+    const c = nodeCentre(node);
+    const m = measureNode(node);
+    scored.push({ id, x: c?.x ?? 0, y: c?.y ?? 0, w: m.width, h: m.height });
+  }
+  const across = order === 'left-right' || order === 'right-left';
+  const lane = (row: (typeof scored)[number]) => (across ? -row.y : row.x);
+  const step = { 'left-right': 1, 'right-left': -1, 'top-bottom': -1, 'bottom-top': 1 }[order] ?? 1;
+  const along = (row: (typeof scored)[number]) => step * (across ? row.x : row.y);
+  scored.sort((a, b) => lane(a) - lane(b));
+  const lanes: Array<typeof scored> = [];
+  for (const row of scored) {
+    const open = lanes[lanes.length - 1];
+    const first = open?.[0];
+    const slack = first ? Math.min(across ? first.h : first.w, across ? row.h : row.w) / 3 : 0;
+    if (open && first && lane(row) - lane(first) <= slack) open.push(row);
+    else lanes.push([row]);
+  }
+  return lanes.flatMap((rows) => rows.sort((a, b) => along(a) - along(b)).map((row) => row.id));
 }
 
 /** Place (or replace) number labels at table centres. */
@@ -354,12 +361,11 @@ export function tableGridDeltas(
   tableIds: number[],
   spacingX: number,
   spacingY: number,
-  order: TableNumberOrder = 'left-right',
 ): { ok: true; moves: Array<{ id: number; dx: number; dy: number }> } | { ok: false; reason: string } {
   if (!(spacingX > 0) || !(spacingY > 0)) {
     return { ok: false, reason: 'enter table spacing' };
   }
-  const sorted = sortTableIdsForNumbering(doc, tableIds, order);
+  const sorted = sortTableIdsForNumbering(doc, tableIds, 'left-right');
   if (sorted.length < 2) return { ok: false, reason: 'select two or more tables' };
 
   const columns = Math.ceil(Math.sqrt(sorted.length));
@@ -373,14 +379,15 @@ export function tableGridDeltas(
   const meanX = centres.reduce((s, c) => s + c!.x, 0) / centres.length;
   const meanY = centres.reduce((s, c) => s + c!.y, 0) / centres.length;
   const originX = meanX - ((columns - 1) * spacingX) / 2;
-  const originY = meanY - ((rows - 1) * spacingY) / 2;
+  // The first row is the top one: plan +y is up the page.
+  const originY = meanY + ((rows - 1) * spacingY) / 2;
 
   const moves: Array<{ id: number; dx: number; dy: number }> = [];
   sorted.forEach((id, i) => {
     const col = i % columns;
     const row = Math.floor(i / columns);
     const targetX = originX + col * spacingX;
-    const targetY = originY + row * spacingY;
+    const targetY = originY - row * spacingY;
     const c = centres[i]!;
     const dx = targetX - c.x;
     const dy = targetY - c.y;

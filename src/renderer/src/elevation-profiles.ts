@@ -1298,3 +1298,41 @@ function trussRun(x: number, y: number, w: number, h: number, vertical: boolean)
   for (let xx = x + 10 * FT; xx < x + w - 1 * IN; xx += 10 * FT) ops.push(line(xx, y, xx, y + h));
   return ops;
 }
+
+interface StandsHere {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  floorBase?: number;
+}
+
+/** The decks among these items, by their boxes, with how high each stands. */
+export function stageDecks(items: readonly StandsHere[]) {
+  return items
+    .filter((item) => elevationCategory(item.name) === 'riser')
+    .map((item) => ({
+      id: item.id,
+      x0: item.x - item.width / 2,
+      x1: item.x + item.width / 2,
+      y0: item.y - item.height / 2,
+      y1: item.y + item.height / 2,
+      top: nameHeight(item.name) ?? 24 * IN,
+      base: item.floorBase ?? 0,
+    }));
+}
+
+/** How high the deck under this item stands, 0 on the floor. */
+export function deckUnder(item: StandsHere, decks: ReturnType<typeof stageDecks>): number {
+  let top = 0;
+  for (const d of decks) {
+    if (d.id === item.id || d.base !== (item.floorBase ?? 0)) continue;
+    if (item.x > d.x0 && item.x < d.x1 && item.y > d.y0 && item.y < d.y1) top = Math.max(top, d.top);
+  }
+  return top;
+}
+
+/** Whether an item stands on a deck drawn under it (a deck, its stairs and truss stand on the floor). */
+export const standsOnDecks = (name: string): boolean => !['riser', 'stairs', 'truss'].includes(elevationCategory(name));

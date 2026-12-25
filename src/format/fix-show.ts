@@ -20,8 +20,13 @@ export interface ShowFix {
   name: string;
 }
 
-/** Items drawn twice: the same name, the same outline to within half an inch. */
-export function findDuplicateItems(scene: Scene): ShowFix[] {
+/**
+ * Items drawn twice: the same name, the same outline to within half an inch.
+ * `levels` is how high each item stands (its floor and its own height): a chair
+ * right above another floor's chair, or a speaker stacked on its twin, is not a
+ * second drawing of it.
+ */
+export function findDuplicateItems(scene: Scene, levels?: ReadonlyMap<number, number>): ShowFix[] {
   const boxes = new Map<number, { name: string; x0: number; y0: number; x1: number; y1: number }>();
   for (const prim of scene.primitives) {
     if (!prim.owner || prim.layer === 'annotation' || prim.layer === 'region') continue;
@@ -43,7 +48,7 @@ export function findDuplicateItems(scene: Scene): ShowFix[] {
   const fixes: ShowFix[] = [];
   for (const [id, b] of [...boxes.entries()].sort((p, q) => p[0] - q[0])) {
     if (!Number.isFinite(b.x0) || b.x1 - b.x0 + (b.y1 - b.y0) < 1) continue;
-    const key = `${b.name.trim().toLowerCase()}|${Math.round(b.x0 / 60)}|${Math.round(b.y0 / 60)}`;
+    const key = `${b.name.trim().toLowerCase()}|${Math.round(b.x0 / 60)}|${Math.round(b.y0 / 60)}|${Math.round(levels?.get(id) ?? 0)}`;
     const list = seen.get(key) ?? [];
     const twin = list.find((o) => Math.abs(o.x0 - b.x0) <= TOL && Math.abs(o.y0 - b.y0) <= TOL && Math.abs(o.x1 - b.x1) <= TOL && Math.abs(o.y1 - b.y1) <= TOL);
     if (twin) fixes.push({ id, keeps: twin.id, name: b.name.trim() });

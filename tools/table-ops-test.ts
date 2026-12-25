@@ -74,6 +74,32 @@ const check = (n: string, ok: boolean, d?: string) => checks.push([n, ok, d]);
     check('spacing moves some tables', deltas.moves.length >= 1, `${deltas.moves.length}`);
   }
 
+  // Where each number ends up, read back from the plan (+y is up the page).
+  const grid = stampTableGrid(doc, indexDocument(doc), {
+    x: 0,
+    y: 0,
+    columns: 3,
+    rows: 2,
+    spacingX: 10 * F,
+    spacingY: 10 * F,
+    table: '60" Round',
+    chair: 'Chair',
+    seats: 1,
+  });
+  for (const [order, want] of [
+    ['left-right', '1:TL 2:TM 3:TR 4:BL 5:BM 6:BR'],
+    ['right-left', '1:TR 2:TM 3:TL 4:BR 5:BM 6:BL'],
+    ['top-bottom', '1:TL 2:BL 3:TM 4:BM 5:TR 6:BR'],
+    ['bottom-top', '1:BL 2:TL 3:BM 4:TM 5:BR 6:TR'],
+  ] as const) {
+    const numbers = autoNumberTables(doc, indexDocument(doc), grid.tableIds ?? [], { order });
+    const at = (numbers.labelIds ?? []).map((id) => nodeCentre(indexDocument(doc).byId.get(id)!)!);
+    const midX = at.reduce((s, p) => s + p.x, 0) / at.length;
+    const midY = at.reduce((s, p) => s + p.y, 0) / at.length;
+    const got = at.map((p, i) => `${i + 1}:${p.y > midY ? 'T' : 'B'}${Math.abs(p.x - midX) < F ? 'M' : p.x < midX ? 'L' : 'R'}`).join(' ');
+    check(`numbers run ${order}`, got === want, `${got} ${grid.reason ?? ''}`);
+  }
+
   // Centres of a 2×2 stamp should be 12' apart on a side.
   if (stamp.tableIds && stamp.tableIds.length === 4) {
     const centres = stamp.tableIds.map((id) => {

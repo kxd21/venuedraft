@@ -21,11 +21,11 @@ export interface ShowFixes {
 }
 
 /** What Fix this show would do to this plan. */
-export function findShowFixes(scene: Scene): ShowFixes {
-  const removed = findDuplicateItems(scene);
+export function findShowFixes(scene: Scene, levels?: ReadonlyMap<number, number>): ShowFixes {
+  const removed = findDuplicateItems(scene, levels);
   const gone = new Set(removed.map((f) => f.id));
   const turnedRound = findBackwardDrawings(scene).filter((b) => !gone.has(b.id));
-  const stepsTurned = showHealth(readRoom(scene))
+  const stepsTurned = showHealth(readRoom(scene), [], [], levels)
     .issues.filter((issue) => issue.turnAround && !gone.has(issue.ids[0]!))
     .map((issue) => ({ id: issue.ids[0]!, name: issue.name }));
   return { removed, turnedRound, stepsTurned };
@@ -50,10 +50,10 @@ function turnSteps(doc: RVDocument, id: number): boolean {
  * Steps are read again afterwards: any that still do not meet the stage are
  * turned back and left for a person.
  */
-export function applyShowFixes(doc: RVDocument, scene: Scene, only?: readonly number[]): ShowFixes {
+export function applyShowFixes(doc: RVDocument, scene: Scene, only?: readonly number[], levels?: ReadonlyMap<number, number>): ShowFixes {
   const wanted = only ? new Set(only) : null;
   const pick = <T extends { id: number }>(list: T[]) => (wanted ? list.filter((f) => wanted.has(f.id)) : list);
-  const found = findShowFixes(scene);
+  const found = findShowFixes(scene, levels);
   const done: ShowFixes = { removed: [], turnedRound: [], stepsTurned: [] };
 
   for (const fix of pick(found.turnedRound)) {
@@ -62,7 +62,7 @@ export function applyShowFixes(doc: RVDocument, scene: Scene, only?: readonly nu
   }
   const turned = pick(found.stepsTurned).filter((fix) => turnSteps(doc, fix.id));
   if (turned.length) {
-    const left = new Set(showHealth(readRoom(buildScene(doc))).issues.filter((i) => i.check === 'steps').flatMap((i) => i.ids));
+    const left = new Set(showHealth(readRoom(buildScene(doc)), [], [], levels).issues.filter((i) => i.check === 'steps').flatMap((i) => i.ids));
     for (const fix of turned) {
       if (left.has(fix.id)) turnSteps(doc, fix.id);
       else done.stepsTurned.push(fix);
@@ -88,6 +88,6 @@ export function describeFixes(fixes: ShowFixes): string[] {
 }
 
 /** How many things Check would still list for this drawing. */
-export function leftToCheck(scene: Scene): number {
-  return showHealth(readRoom(scene), findDuplicateItems(scene), findBackwardDrawings(scene)).issues.length;
+export function leftToCheck(scene: Scene, levels?: ReadonlyMap<number, number>): number {
+  return showHealth(readRoom(scene), findDuplicateItems(scene, levels), findBackwardDrawings(scene), levels).issues.length;
 }

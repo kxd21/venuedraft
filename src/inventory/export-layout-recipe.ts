@@ -106,9 +106,12 @@ function stagesOf(items: PlacedItem[], centre: { x: number; y: number }, build: 
       const dy = f.y - deck.y;
       if (Math.abs(dx) > deck.width / 2 + 6 * UNITS_PER_FOOT || Math.abs(dy) > deck.depth / 2 + 6 * UNITS_PER_FOOT) continue;
       if (Math.abs(dx) > deck.width / 2) edges.add(dx < 0 ? 'left' : 'right');
-      else edges.add(dy < 0 ? 'front' : 'back');
+      // The builder's front is the audience side, up the page.
+      else edges.add(dy > 0 ? 'front' : 'back');
     }
     const levels = same ? build!.levels.map((l) => ({ depthFt: ft(l.depth), heightIn: Math.round(l.height / UNITS_PER_INCH) })) : [];
+    // Turned half way round, what was its front level is now at the back.
+    if (Math.round(deck.rotation / 90) % 4 === 2) levels.reverse();
     return {
       ...at,
       heightIn: levels[0]?.heightIn ?? (height ? Number(height) : 24),

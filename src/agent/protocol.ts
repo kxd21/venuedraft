@@ -1217,7 +1217,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'area), the active one, and every item on another floor or linking two. "add" makes a floor (name, heightFt; ' +
       'the first add also makes "Floor 1" at 0) and switches to it; new items land on the active floor. "update" ' +
       'renames or moves one (floor, name, heightFt, ceilingFt, area: part of the room only, wholeRoom: true resets ' +
-      'it). "remove" deletes a floor (its items move to the main floor). "switch" shows and edits a floor; the ' +
+      'it); stairs to it are drawn again for a new height. "remove" deletes a floor and the stairs and elevators to it (its items ' +
+      'move to the main floor, or go too with deleteItems: true). "switch" shows and edits a floor; the ' +
       'others fade. "move_items" puts ids on a floor. "add_stairs" / "add_elevator" draw a staircase (7 in risers, ' +
       '11 in treads, length from the height difference) or elevator linking from and to, at xFt/yFt, turned ' +
       'rotationDeg like set_object (0: stairs climb toward +x, the right of the plan). "link" makes an item already drawn (id) a ' +
@@ -1239,6 +1240,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           properties: { xFt: { type: 'number' }, yFt: { type: 'number' }, widthFt: { type: 'number' }, depthFt: { type: 'number' } },
         },
         wholeRoom: { type: 'boolean', description: 'update: the floor covers the whole room again' },
+        deleteItems: { type: 'boolean', description: 'remove: delete what stands on the floor too' },
         ids: { type: 'array', items: { type: 'number' }, description: 'move_items: object ids' },
         id: num('link: the object to link'),
         kind: { type: 'string', enum: ['stair', 'elevator'], description: 'link: what the object is' },
@@ -1510,7 +1512,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'number_tables',
-    description: 'Number tables 1, 2, 3… with labels, in reading order or another order.',
+    description: 'Number tables 1, 2, 3… with labels. order says which way the numbers run: left-right (default) goes along each row from the top row down, ' +
+      'right-left the same from the right; top-bottom goes down each column from the left column, bottom-top up each column.',
     inputSchema: {
       type: 'object',
       properties: {

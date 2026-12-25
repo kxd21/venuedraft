@@ -10,7 +10,7 @@
 import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
-import type { LedWallRequest } from '../format/led.js';
+import type { BuiltLedWall, LedWallRequest } from '../format/led.js';
 import type { InstanceOverride } from '../format/definition.js';
 import {
   deleteVersion,
@@ -313,8 +313,7 @@ import {
 import { repairMissingOutlines, type OutlineRepairSummary } from '../inventory/repair-outlines.js';
 import { inventoryHealth } from '../inventory/health.js';
 import { dxfSymbolItems, readDxfSymbols } from '../inventory/dxf-symbols.js';
-import { applyFullLayoutRecipe, clearGearShapes, clearSeatingShapes } from '../inventory/apply-layout.js';
-import { exportLayoutRecipe } from '../inventory/export-layout-recipe.js';
+import { applyFullLayoutRecipe, layoutOfPlan, clearGearShapes, clearSeatingShapes } from '../inventory/apply-layout.js';
 import {
   deleteBankPreset,
   importLayoutKitFile,
@@ -366,9 +365,9 @@ import {
   avSummary,
   clearStage,
   clearFloorSeating,
+  clearManagedSeating,
   floorItemIds,
   recordKitCables,
-  currentStageBuild,
   companionSnapshot,
   createCircularRoom,
   createPolygonalRoom,
@@ -392,6 +391,8 @@ import {
   placedItems,
   planAllocation,
   addLedWall,
+  builtLedWall,
+  replaceLedWall,
   comparePlanWith,
   planShowBrief,
   setShowBrief,
@@ -436,8 +437,14 @@ import {
   elevationOverrides,
   aimOverrides,
   floorsInfo,
+  houseFocusOf,
   floorMembership,
+  itemLevels,
   editFloors,
+  floorOfItem,
+  activeFloorId,
+  floorEditDraws,
+  type FloorEdit,
   setActiveFloor,
   assignFloor,
   assignSets,
@@ -456,7 +463,6 @@ import {
   planPatchReport,
   setPatchList,
   setPendingCeilingHeight,
-  sightlineMarkers,
   planBackgroundNow,
   updatePlanBackground,
   updateRoomMeta,
@@ -837,6 +843,8 @@ export interface SelectionInfo {
   /** Width and height are of the box square to the plan, not the item's own turned rectangle. */
   squareToPlan?: boolean;
   chairsAround?: number;
+  /** What an LED wall built here was built from. */
+  ledWall?: BuiltLedWall;
   /** Saved typography for an RVLabel. */
   textStyle?: {
     family: string;
@@ -1417,17 +1425,18 @@ function paintNew(s: Session, result: EditRunResult, name: string): EditRunResul
 }
 
 /** Places into a throwaway copy of the plan and says what it drew. The plan itself is not touched. */
-function outlineOf(run: (s: Session) => EditRunResult): EditRunResult {
+function outlineOf(run: (s: Session) => EditRunResult, all = false): EditRunResult {
   if (!session) return { ok: false, reason: 'no plan is open' };
   const copy = new Session(session.path, session.file());
   const placed = run(copy);
   const id = placed.created?.[0];
   if (!placed.ok || id == null) return { ...placed, ok: false };
   copy.refresh();
+  const drawn = new Set(all ? placed.created : [id]);
   return {
     ...placed,
     outline: copy.scene.primitives
-      .filter((p) => p.selectId === id && p.type !== 'text')
+      .filter((p) => p.selectId != null && drawn.has(p.selectId) && p.type !== 'text')
       .map(({ type, pts, owner }) => ({ type, pts, owner })),
   };
 }
@@ -2850,7 +2859,6 @@ const RESULT_CHANNELS = new Set([
   'plan:chairs-of-tables',
   'plan:check-clearance',
   'plan:linked-set',
-  'plan:sightline-markers',
   'plan:background-set',
   'plan:build-group',
   'plan:fix-show',
@@ -3669,7 +3677,7 @@ async function saveSidecarNow(s: Session, what: string): Promise<void> {
   }
 }
 
-/** A height or an aim was set: it is saved with the plan, like a move, and Discard drops it. */
+/** A height, an aim, a floor or a stage set was changed: it is saved with the plan, like a move, and Discard drops it. */
 function heightsChanged(s: Session): void {
   holdHeights();
   planSidecarPending = heightsHeld();
@@ -6008,6 +6016,8 @@ async function closeBesideWindows(contexts: PlanWindowContext[]): Promise<boolea
 
 /** A small window holding only the calculator, so it can sit beside a plan. */
 let calculatorWindow: BrowserWindow | null = null;
+/** The plan window the calculator was moved out of; Place projector goes back there. */
+let calculatorPlan: BrowserWindow | null = null;
 
 /** The calculator's native title bar follows nativeTheme, so match the app's theme. */
 function calculatorTheme(query: string): 'dark' | 'light' | null {
@@ -6016,6 +6026,7 @@ function calculatorTheme(query: string): 'dark' | 'light' | null {
 }
 
 function openCalculatorWindow(anchor: BrowserWindow | null, query: string): void {
+  calculatorPlan = anchor;
   const theme = calculatorTheme(query);
   if (theme) nativeTheme.themeSource = theme;
   if (calculatorWindow && !calculatorWindow.isDestroyed()) {
@@ -6981,7 +6992,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   /** Moves the calculator into a window of its own beside this one. */
   handle('window:calculator', (event, query: string) => {
-    const safe = typeof query === 'string' ? query.replace(/[^\w=&.%-]/g, '').slice(0, 300) : '';
+    const safe = typeof query === 'string' ? query.replace(/[^\w=&.%-]/g, '').slice(0, 8000) : '';
     openCalculatorWindow(BrowserWindow.fromWebContents(event.sender), safe);
     return { ok: true };
   });
@@ -7013,6 +7024,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       detail?: string;
       confirmLabel?: string;
       cancelLabel?: string;
+      otherLabel?: string;
       danger?: boolean;
     }) => {
       if (!options || typeof options.message !== 'string' || typeof options.title !== 'string') {
@@ -7023,7 +7035,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         title: options.title.slice(0, 120),
         message: options.message.slice(0, 500),
         detail: typeof options.detail === 'string' ? options.detail.slice(0, 2_000) : undefined,
-        buttons: [options.cancelLabel?.slice(0, 80) || 'Cancel', options.confirmLabel?.slice(0, 80) || 'Continue'],
+        buttons: [options.cancelLabel?.slice(0, 80) || 'Cancel', options.confirmLabel?.slice(0, 80) || 'Continue', ...(options.otherLabel ? [options.otherLabel.slice(0, 80)] : [])],
         // Naming both answers makes it a choice, and the offer is the first one.
         defaultId: options.cancelLabel ? 1 : 0,
         cancelId: 0,
@@ -7032,7 +7044,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const response = mainWindow
         ? await dialog.showMessageBox(mainWindow, messageOptions)
         : await dialog.showMessageBox(messageOptions);
-      return response.response === 1;
+      return response.response === 2 ? ('other' as const) : response.response === 1;
     },
     false,
   );
@@ -8615,8 +8627,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('plan:place-gear', placeGearLine);
 
   /** The drawing an item would place, about the point it is placed at, for the picture under the pointer. */
-  handle('plan:placement-outline', async (_event, what: 'gear' | 'inventory', key: string) => {
+  handle('plan:placement-outline', async (_event, what: 'gear' | 'inventory' | 'seating', key: string) => {
     if (!session || typeof key !== 'string') return [];
+    if (what === 'seating') {
+      const reply = outlineOf(await seatingBank({ ...(JSON.parse(key) as SeatingRequest), x: 0, y: 0 }), true);
+      return reply.ok ? reply.outline ?? [] : [];
+    }
     const reply = await (what === 'inventory' ? placeInventoryItem : placeGearLine)(null, key, 0, 0, { outline: true });
     return reply.ok ? reply.outline ?? [] : [];
   });
@@ -8654,12 +8670,18 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }, { skipUnchanged: true }),
   );
 
-  handle('plan:add-seating', async (_event, request: SeatingRequest & {
+  type SeatingBankRequest = SeatingRequest & {
     gridColumns?: number;
     gridRows?: number;
     tableSpacingX?: number;
     tableSpacingY?: number;
-  }) => {
+    /** Turn while placing, degrees clockwise on screen. */
+    rotate?: number;
+    /** Rows look where the room's front is, as a filled room does. */
+    faceFront?: boolean;
+  };
+  /** One bank of seats, as an edit that can run on the plan or on a copy of it. */
+  const seatingBank = async (request: SeatingBankRequest, linked = false): Promise<(s: Session) => EditRunResult> => {
     // Create → Place seating must land real inventory silhouettes on a blank
     // plan, not labelled boxes. Equipment placement already resolves symbols;
     // seating used to call placeGear alone, so the first chair synthesized a
@@ -8691,8 +8713,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       gridColumns >= 1 &&
       gridRows >= 1 &&
       gridColumns * gridRows >= 2;
+    const turn = placementTurnRadians({ rotate: request.rotate });
 
-    return applyEdit((s) => {
+    return (s) => {
       const seeds: number[] = [];
       const chairSeed = seedSeatingTemplate(s.loaded.document, s.index, request.chair, chairItem, chairSource, chairChoice?.symbolName);
       let live = chairSeed.live;
@@ -8705,6 +8728,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         if (tableSeedId != null) seeds.push(tableSeedId);
       }
       enriched.templates = { chair: chairSeed.seedId, table: tableSeedId };
+      const house = request.faceFront && request.kind !== 'round' ? houseFocusOf(s) : null;
+      const front = house ? { x: house.focus.x - house.from.x, y: house.focus.y - house.from.y } : { x: 0, y: -1 };
+      // Rows face down the page and turn from there, front row first.
+      const facing = Math.abs(front.x) > Math.abs(front.y) ? (front.x > 0 ? 90 : -90) : front.y > 0 ? 180 : 0;
+      enriched.faceDown = request.faceFront ? true : request.faceDown;
+      enriched.angle = (request.angle ?? 0) + (request.faceFront && request.kind !== 'round' ? facing : 0) + (turn * 180) / Math.PI;
 
       const result = useGrid
         ? stampTableGrid(s.loaded.document, live, {
@@ -8740,9 +8769,17 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
       const seedSet = new Set(seeds);
       const created = result.created?.filter((id) => !seedSet.has(id));
+      if (useGrid && turn) {
+        for (const id of created ?? []) {
+          const node = live.byId.get(id);
+          if (node) rotateNodeAbout(s.loaded.document, node, turn, { x: request.x, y: request.y });
+        }
+      }
 
       // Group each banquet set so move/delete keep table+chairs together.
-      if (useGrid) {
+      if (!linked) {
+        // Only a picture: nothing to keep together.
+      } else if (useGrid) {
         const stamped = result as ReturnType<typeof stampTableGrid>;
         stamped.tableIds?.forEach((tableId, i) => {
           for (const chairId of stamped.chairIdsByTable?.[i] ?? []) {
@@ -8768,8 +8805,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           ? `Stamped ${tables} tables · ${result.placed ?? created?.length ?? 0} pieces`
           : undefined,
       };
-    });
-  });
+    };
+  };
+  handle('plan:add-seating', async (_event, request: SeatingBankRequest) => applyEdit(await seatingBank(request, true)));
 
   handle(
     'plan:set-table-seats',
@@ -8898,7 +8936,6 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           tableIds,
           spacingX,
           spacingY,
-          request?.order ?? 'left-right',
         );
         if (!deltas.ok) return deltas;
 
@@ -9135,7 +9172,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {
-        const result = addLedWall(s, x, y, request);
+        const result = request.replace != null ? replaceLedWall(s, request) : addLedWall(s, x, y, request);
         extra = { wall: result.wall, buildList: result.buildList, warnings: result.warnings };
         return result;
       });
@@ -9631,7 +9668,8 @@ function seedSeatingTemplate(
         // Kit seating is flattened stamps — drop the fill-room spine so Update
         // does not try to replace kit chairs with a stale parametric request.
         if (options?.includeSeating !== false) {
-          clearFloorSeating();
+          if ((layout.floors?.length ?? 0) > 1) clearManagedSeating();
+          else clearFloorSeating();
         }
         let cablesAdded = 0;
         const withCables = options?.includeCables ?? options?.includeGear !== false;
@@ -9658,7 +9696,7 @@ function seedSeatingTemplate(
 
   handle('plan:save-open-as-kit', (_event, fileName?: string) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
-    const recipe = exportLayoutRecipe(session.loaded.document, placedItems(session.loaded.document), currentStageBuild());
+    const recipe = layoutOfPlan(session);
     // The plan's patch list rides along as the template's cable package.
     const patches = planPatchList();
     if (patches.cables.length) recipe.cables = patches;
@@ -9796,7 +9834,7 @@ function seedSeatingTemplate(
 
   handle('plan:export-layout-recipe', async () => {
     if (!session) return { ok: false, reason: 'no plan is open' };
-    const recipe = exportLayoutRecipe(session.loaded.document, placedItems(session.loaded.document), currentStageBuild());
+    const recipe = layoutOfPlan(session);
     const defaultName = `${recipe.identity?.event ?? 'show-kit'}.json`.replace(/[^\w.\- ]+/g, '');
     const picked = await dialog.showSaveDialog(mainWindow!, {
       title: 'Export layout recipe',
@@ -9848,25 +9886,18 @@ function seedSeatingTemplate(
       },
     ) => {
       let extra: { buildList?: unknown; warnings?: string[] } = {};
+      let old: { x: number; y: number; turn: number } | null = null;
+      // A stage that is edited stays on its own floor, whichever one is shown.
+      const rebuilt = more?.replace && session ? stageNodeIds(session)[0] : undefined;
+      const home = rebuilt != null ? floorOfItem(session!, rebuilt) : null;
+      const view = activeFloorId();
+      if (home) setActiveFloor(home);
       const reply = applyEdit((s) => {
         if (more?.replace) {
           let live = s.index;
-          let previous = stageNodeIds();
-          if (!previous.length) {
-            // The ids of the built stage only live in memory. After the plan is
-            // reopened the build is restored from the companion but the ids are
-            // not, so Edit stage drew a second stage beside the first. Find the
-            // decks and stairs the builder made by the names it gives them.
-            previous = [...live.byId.values()]
-              .filter(
-                (node) =>
-                  node.cls === 'RVShape' &&
-                  node.labels.some((label) =>
-                    /^(Stairs · )?(Stage \d+' x \d+' x \d+"|Tiered stage \d+' x \d+')$/.test(label),
-                  ),
-              )
-              .map((node) => node.id);
-          }
+          const previous = stageNodeIds(s);
+          const deck = placedItems(s.loaded.document).find((item) => item.nodeId === previous[0]);
+          if (deck) old = { x: deck.x, y: deck.y, turn: placementTurnRadians({ rotate: deck.rotation }) };
           for (const id of previous) {
             const node = live.byId.get(id);
             if (!node) continue;
@@ -9886,8 +9917,20 @@ function seedSeatingTemplate(
           skirted: more?.skirted,
         });
         extra = { buildList: result.buildList, warnings: result.warnings };
+        if (old?.turn && result.ok) {
+          // A stage that was turned after it was built stays turned, in place.
+          const live = indexDocument(s.loaded.document);
+          const deck = placedItems(s.loaded.document).find((item) => item.nodeId === result.created?.[0]);
+          for (const id of deck ? result.created ?? [] : []) {
+            const node = live.byId.get(id);
+            if (!node) continue;
+            moveNode(s.loaded.document, node, old.x - deck!.x, old.y - deck!.y);
+            rotateNodeAbout(s.loaded.document, node, old.turn, old);
+          }
+        }
         return result;
       });
+      if (home && view) setActiveFloor(view);
       if (reply.ok && reply.created) {
         const [deck, ...flights] = reply.created;
         for (const flight of flights) linkObjects(deck!, flight, 'stage-stairs');
@@ -10042,10 +10085,11 @@ function seedSeatingTemplate(
           }
           return placeGear(doc, index, name, x, y, footprint);
         },
+        unitSystem(),
       )),
     );
     const done = outcome as ReturnType<typeof placeProjection> | null;
-    return reply.ok ? { ...reply, note: done?.note, primary: done?.primary } : reply;
+    return reply.ok ? { ...reply, note: done?.note, primary: done?.primary, outside: done?.outside } : reply;
   });
 
   handle('plan:set-elevation', async (_event, key: string, elevation: number | null) => {
@@ -10153,28 +10197,26 @@ function seedSeatingTemplate(
     if (e.op !== 'add' && e.op !== 'update' && e.op !== 'remove') return { ok: false, reason: 'op must be add, update or remove' };
     let note: string | undefined;
     let floor: unknown;
+    const change: FloorEdit = {
+      op: e.op,
+      floor: typeof e.floor === 'string' || typeof e.floor === 'number' ? e.floor : undefined,
+      name: typeof e.name === 'string' ? e.name : undefined,
+      elevation: typeof e.elevation === 'number' ? e.elevation : undefined,
+      height: typeof e.height === 'number' ? e.height : undefined,
+      area: e.area,
+      withItems: e.withItems === true,
+    };
     const result = applyEdit(
       () => {
-        const r = editFloors(
-          s,
-          {
-            op: e.op as 'add' | 'update' | 'remove',
-            floor: typeof e.floor === 'string' || typeof e.floor === 'number' ? e.floor : undefined,
-            name: typeof e.name === 'string' ? e.name : undefined,
-            elevation: typeof e.elevation === 'number' ? e.elevation : undefined,
-            height: typeof e.height === 'number' ? e.height : undefined,
-            area: e.area,
-          },
-          unitSystem(),
-        );
+        const r = editFloors(s, change, unitSystem());
         note = r.note;
         floor = r.floor;
         return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
       },
-      { sidecarOnly: true },
+      { sidecarOnly: !floorEditDraws(change) },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'floors');
+    heightsChanged(s);
     return { ok: true, note, floor, doc: describe(s) };
   });
 
@@ -10205,7 +10247,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'sets');
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -10224,7 +10266,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'floor');
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -10243,7 +10285,7 @@ function seedSeatingTemplate(
     const result = applyEdit((ss) => {
       const r = addFloorLink(
         ss,
-        { kind: v.kind as 'stair' | 'elevator', from: v.from, to: v.to, x, y, width: num(v.width), length: num(v.length), rotationDeg: num(v.rotationDeg) },
+        { kind: v.kind as 'stair' | 'elevator', from: v.from, to: v.to, x, y, width: num(v.width), length: num(v.length), rotationDeg: num(v.rotationDeg), findRoom: v.findRoom === true },
         unitSystem(),
       );
       note = r.note;
@@ -10251,7 +10293,7 @@ function seedSeatingTemplate(
       return r.ok ? { ok: true, text: r.note, created: r.created } : { ok: false, reason: r.reason };
     });
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'stair');
+    heightsChanged(s);
     return { ...result, ok: true, note, created };
   });
 
@@ -10270,7 +10312,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'floor link');
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -10357,12 +10399,11 @@ function seedSeatingTemplate(
     });
   });
 
-  handle('plan:sightline-markers', () => (session ? sightlineMarkers(session) : []), []);
 
   handle('plan:stage-clear', () => {
     return applyEdit((s) => {
       let live = s.index;
-      const previous = stageNodeIds();
+      const previous = stageNodeIds(s);
       for (const id of previous) {
         const node = live.byId.get(id);
         if (!node) continue;
@@ -10750,6 +10791,11 @@ function seedSeatingTemplate(
             n++;
           }
           if (n > 0) rotatePivot = { x: sx / n, y: sy / n };
+          // A quarter turn of a selection goes about the middle of the blue box,
+          // so it stays where it was. Other angles keep the average of the
+          // items: the box of a tilted set has another middle, and turning it
+          // back would not land where it started.
+          if (ids.length > 1 && a % 90 === 0) rotatePivot = middleOf(targets) ?? rotatePivot;
         }
 
         // Flip mirrors what is selected as one picture, about the middle of the
@@ -11149,6 +11195,7 @@ function seedSeatingTemplate(
       angleDegrees: facing,
       squareToPlan: !own,
       chairsAround,
+      ledWall: builtLedWall(session, nodeId) ?? undefined,
       textStyle:
         node.cls === 'RVLabel'
           ? {
@@ -11422,9 +11469,9 @@ function seedSeatingTemplate(
     if (!s) return { ok: false, reason: 'no plan is open' };
     const ids = Array.isArray(only) ? only.filter((id) => typeof id === 'number') : undefined;
     let fixes: ShowFixes = { removed: [], turnedRound: [], stepsTurned: [] };
-    if (fixCount(findShowFixes(s.scene))) {
+    if (fixCount(findShowFixes(s.scene, itemLevels(s)))) {
       const result = applyEdit((live) => {
-        fixes = applyShowFixes(live.loaded.document, live.scene, ids);
+        fixes = applyShowFixes(live.loaded.document, live.scene, ids, itemLevels(live));
         // Nothing done takes no undo step.
         if (!fixCount(fixes)) return { ok: false, reason: '' };
         pruneObjectLinks(fixes.removed.map((f) => f.id));
@@ -11432,7 +11479,7 @@ function seedSeatingTemplate(
       });
       if (!result.ok && result.reason) return { ok: false, reason: result.reason };
     }
-    return { ok: true, changes: describeFixes(fixes), fixes, left: leftToCheck(s.scene), doc: describe(s) };
+    return { ok: true, changes: describeFixes(fixes), fixes, left: leftToCheck(s.scene, itemLevels(s)), doc: describe(s) };
   });
 
   // --- saving -------------------------------------------------------------
@@ -11976,6 +12023,17 @@ function seedSeatingTemplate(
     if (!controlContexts.has(id)) event.sender.once('destroyed', () => controlContexts.delete(id));
     controlContexts.set(id, context as ControlContext);
     publishControlContext();
+  });
+
+  // Place projector in the calculator's own window: the plan it came from does
+  // the placing, with its own selection and undo.
+  ipcMain.on('calculator:place', (event, placement: unknown) => {
+    if (event.sender !== calculatorWindow?.webContents || !placement || typeof placement !== 'object') return;
+    const plan = calculatorPlan && !calculatorPlan.isDestroyed() ? calculatorPlan : focusedPlanWindow();
+    if (!plan || plan.isDestroyed()) return;
+    if (plan.isMinimized()) plan.restore();
+    plan.focus();
+    plan.webContents.send('calculator:place', placement);
   });
 
   handle('control-surface:status', async () => controlSurfaceStatus());

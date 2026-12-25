@@ -29,7 +29,7 @@ import {
   type RoomModel,
 } from '../../format/room.js';
 import { formatArea, formatLength, parseLength, type UnitSystem } from '../../format/units.js';
-import { suggestQuickStartForGuests, type QuickStartStyle, type QuickStartSuggestion } from '../../format/quick-start.js';
+import { seatsForPickedRoom, suggestQuickStartForGuests, type QuickStartStyle, type QuickStartSuggestion } from '../../format/quick-start.js';
 import { LAYOUT_TYPES, type ShowBrief } from '../../format/show-brief.js';
 import { IconDrawEllipse, IconDrawPolygon, IconDrawRect, IconPlus, IconRuler } from './icons.js';
 import type { CustomRoomAngleLock, CustomRoomPrefs } from './custom-room.js';
@@ -379,7 +379,6 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
     if (startChoice === 'headcount' && suggestion && step === 'start') pickSuggestion(suggestion);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the suggestion itself changes
   }, [suggestion]);
-  const fillSeats = startChoice === 'headcount' ? headcountPick?.fill : undefined;
   const [openBackgroundAfterCreate, setOpenBackgroundAfterCreate] = useState(false);
   /* Drawing a room yourself: an optional picture to trace over. */
   const [traceImage, setTraceImage] = useState<PreparedUnderlay | null>(null);
@@ -493,6 +492,14 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
       ? Boolean((parsed.width ?? 0) > 0 && (parsed.depth ?? 0) > 0) && !guideTooBig
       : Boolean(preview?.ok && preview.room);
   const previewRoom = preview?.room ?? baseRoom?.room;
+  /** A room picked by its card still seats people the way they said, and as many as they said. */
+  const pickedFill = useMemo(
+    () => (startChoice !== 'headcount' && suggestedKitId && previewRoom
+      ? seatsForPickedRoom(suggestedKitId, previewRoom, guestCount, showLayout || undefined)
+      : null),
+    [startChoice, suggestedKitId, previewRoom, guestCount, showLayout],
+  );
+  const fillSeats = startChoice === 'headcount' ? headcountPick?.fill : pickedFill ?? undefined;
   const highlightedWall = curveEligible && wallTreatment === 'curve' ? selectedWall : null;
   const customGuideArea =
     customRoom && (parsed.width ?? 0) > 0 && (parsed.depth ?? 0) > 0
@@ -765,9 +772,14 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
               </small>
             </button>
           )}
-          {presetSeats > 0 && guestCount > presetSeats && (
+          {presetSeats > 0 && guestCount > presetSeats && !pickedFill && (
             <small className="new-plan-short" role="status">
               {QUICK_START.find((item) => item.id === startChoice)!.label} seats {presetSeats}, not {guestCount.toLocaleString('en-US')}.
+            </small>
+          )}
+          {pickedFill?.short && guestCount > 0 && (
+            <small className="new-plan-short" role="status">
+              {QUICK_START.find((item) => item.id === startChoice)!.label} holds {pickedFill.seats.toLocaleString('en-US')} {pickedFill.kind}, not {guestCount.toLocaleString('en-US')}.
             </small>
           )}
           {suggestion && guestCount > suggestion.seats && (
@@ -1364,7 +1376,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                 <div className="new-plan-layout-choice" role="radiogroup" aria-label="Starting layout">
                   <button type="button" role="radio" aria-checked={layoutStart === 'kit'} className={layoutStart === 'kit' ? 'is-on' : ''} onClick={() => setLayoutStart('kit')}>
                     <span className="new-plan-choice-mark" aria-hidden>{layoutStart === 'kit' ? '✓' : ''}</span>
-                    <span><strong>Suggested layout</strong><small>{fillSeats ? `${headcountPick!.seats.toLocaleString('en-US')} ${headcountPick!.kind}, laid out for this room.` : 'Stage, seating and gear sized to the room.'}</small></span>
+                    <span><strong>Suggested layout</strong><small>{fillSeats ? pickedFill?.short ? `${pickedFill.seats.toLocaleString('en-US')} ${pickedFill.kind}, all this room holds.` : `${(pickedFill ?? headcountPick)!.seats.toLocaleString('en-US')} ${(pickedFill ?? headcountPick)!.kind}, laid out for this room.` : 'Stage, seating and gear sized to the room.'}</small></span>
                   </button>
                   <button type="button" role="radio" aria-checked={layoutStart === 'blank'} className={layoutStart === 'blank' ? 'is-on' : ''} onClick={() => setLayoutStart('blank')}>
                     <span className="new-plan-choice-mark" aria-hidden>{layoutStart === 'blank' ? '✓' : ''}</span>
@@ -1452,7 +1464,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
               if (step === 'start') setStep('room');
               else if (step === 'room') setStep('review');
               else void create({
-                applyKitId: layoutStart === 'kit' ? suggestedKitId : undefined,
+                applyKitId: layoutStart === 'kit' && !fillSeats ? suggestedKitId : undefined,
                 fillSeats: layoutStart === 'kit' ? fillSeats : undefined,
                 openBackground: openBackgroundAfterCreate,
               });

@@ -18,13 +18,13 @@ import { seatIssue } from '../../format/readiness.js';
 import type { HealthCheckId, ShowHealth } from './gear3d/show-health.js';
 import './show-health.css';
 
-export async function readShowHealth(scene: Scene): Promise<ShowHealth> {
+export async function readShowHealth(scene: Scene, levels?: ReadonlyMap<number, number>): Promise<ShowHealth> {
   const [{ readRoom }, { showHealth }, { findBackwardDrawings, findDuplicateItems }] = await Promise.all([
     import('./gear3d/placement.js'),
     import('./gear3d/show-health.js'),
     import('../../format/fix-show.js'),
   ]);
-  return showHealth(readRoom(scene), findDuplicateItems(scene), findBackwardDrawings(scene));
+  return showHealth(readRoom(scene), findDuplicateItems(scene, levels), findBackwardDrawings(scene), levels);
 }
 
 /** One row of the list, whichever check found it. */
@@ -103,7 +103,7 @@ export interface PlanCheck {
 }
 
 /** Both checks, re-read a moment after the plan settles. */
-export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWarning[], seats = 0, expected?: number): PlanCheck {
+export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWarning[], seats = 0, expected?: number, readLevels?: () => Promise<ReadonlyMap<number, number>>): PlanCheck {
   const [health, setHealth] = useState<ShowHealth | null>(null);
 
   useEffect(() => {
@@ -113,7 +113,8 @@ export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWar
     }
     let live = true;
     const timer = window.setTimeout(() => {
-      readShowHealth(scene)
+      Promise.resolve(readLevels?.())
+        .then((levels) => readShowHealth(scene, levels))
         .then((h) => live && setHealth(h))
         .catch(() => live && setHealth(null));
     }, 400);
@@ -121,7 +122,7 @@ export function usePlanCheck(scene: Scene | null | undefined, warnings: SpaceWar
       live = false;
       window.clearTimeout(timer);
     };
-  }, [scene]);
+  }, [scene, readLevels]);
 
   const rows = useMemo(() => planCheckRows(health, warnings, seats, expected), [health, warnings, seats, expected]);
   return { ready: !!health || warnings.length > 0, rows, health };

@@ -71,6 +71,7 @@ import {
   twoFingerView,
   bearingDegrees,
 } from './view-rotation.js';
+import { GRADE_COLORS, GRADE_HINTS, GRADE_NAMES, type SeatGrade } from './seat-ratings.js';
 import { sameSpot, type ViewSpot } from './view-spot.js';
 
 const UNITS_PER_FOOT = 120;
@@ -138,7 +139,8 @@ interface Props {
   /** Raster underlay rendered in plan coordinates below the editable geometry. */
   background?: PlanBackground | null;
   /** Seat dots tinted by A/V sightline verdict (clear / blocked / …). */
-  sightlineMarkers?: Array<{ x: number; y: number; verdict: string }>;
+  /** Every seat's grade; null while Sightlines is off. */
+  sightlineMarkers?: Array<{ x: number; y: number; grade: SeatGrade }> | null;
   /** The active floor's part of the room (a balcony, a mezzanine): a dashed outline with its name. */
   floorArea?: { x: number; y: number; width: number; height: number; label: string } | null;
   fitToken: number;
@@ -539,7 +541,7 @@ export function PlanCanvas({
   showGrid = true,
   objectSnap = true,
   background = null,
-  sightlineMarkers = [],
+  sightlineMarkers = null,
   floorArea = null,
   fitToken,
   spot,
@@ -2383,20 +2385,12 @@ export function PlanCanvas({
       ctx.restore();
     }
 
-    if (sightlineMarkers.length) {
+    if (sightlineMarkers) {
       for (const marker of sightlineMarkers) {
         const sx = marker.x * view.scale + view.offsetX;
         const sy = screenY(view, marker.y);
-        const fill =
-          marker.verdict === 'clear'
-            ? 'rgba(46, 160, 67, 0.55)'
-            : marker.verdict === 'blocked'
-              ? 'rgba(207, 34, 46, 0.65)'
-              : marker.verdict === 'too-far' || marker.verdict === 'too-close'
-                ? 'rgba(245, 200, 0, 0.75)'
-                : 'rgba(95, 95, 95, 0.5)';
         ctx.beginPath();
-        ctx.fillStyle = fill;
+        ctx.fillStyle = `${GRADE_COLORS[marker.grade]}bf`;
         ctx.arc(sx, sy, Math.max(3, 4 * view.scale * 12), 0, Math.PI * 2);
         ctx.fill();
       }
@@ -3937,6 +3931,18 @@ export function PlanCanvas({
               );
             })}
           </ul>
+        </div>
+      )}
+      {sightlineMarkers && (
+        <div className="sight-legend" role="status" style={{ left: insets?.left ?? 0, right: insets?.right ?? 0, top: (insets?.top ?? 0) + 34 }}>
+          {sightlineMarkers.length
+            ? GRADE_NAMES.map((name, grade) => (
+                <span key={name} title={GRADE_HINTS[grade]}>
+                  <i style={{ background: GRADE_COLORS[grade] }} aria-hidden="true" />
+                  {sightlineMarkers.filter((seat) => seat.grade === grade).length.toLocaleString('en-US')} {name.toLowerCase()}
+                </span>
+              ))
+            : 'Sightlines need chairs on this floor, and a screen or a stage to look at'}
         </div>
       )}
       {zoomSlot ? createPortal(zoomCluster, zoomSlot) : zoomCluster}

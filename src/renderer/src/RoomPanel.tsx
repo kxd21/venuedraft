@@ -13,7 +13,9 @@
  * mid-edit and does not parse yet.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+
+import { GRADE_NAMES, type SeatGrade } from './seat-ratings.js';
 
 import type { PlanModelView, SeatingPreview } from '../../main/plan-model.js';
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
@@ -80,6 +82,8 @@ interface Props {
   onPreferredWallActionChange?: (action: 'push' | 'curve' | 'length') => void;
   /** Colour seats by A/V sightline grade on the plan canvas. */
   showSightlineMarkers?: boolean;
+  /** Every seat's grade, by the rules of Rate seats in 3D. */
+  gradeSeats?: () => Promise<Array<{ grade: SeatGrade }>>;
   onShowSightlineMarkersChange?: (next: boolean) => void;
   /** Plan path — used to persist seating controls across overlay open/close. */
   planPath?: string | null;
@@ -231,6 +235,7 @@ export default function RoomPanel({
   preferredWallAction,
   onPreferredWallActionChange,
   showSightlineMarkers = false,
+  gradeSeats,
   onShowSightlineMarkersChange,
   planPath = null,
   inventoryVersion = 0,
@@ -607,6 +612,8 @@ export default function RoomPanel({
   /** Most seats to place; empty fills the room. */
   const [howMany, setHowMany] = useState('');
   const [preview, setPreview] = useState<SeatingPreview | null>(null);
+  /** Seats with a good, fair and poor view. */
+  const [seatGrades, setSeatGrades] = useState<number[] | null>(null);
   const [av, setAv] = useState<Awaited<ReturnType<typeof api.avSummary>>>(null);
 
   const styleInfo = model?.seatingStyles.find((s) => s.id === style);
@@ -950,10 +957,13 @@ export default function RoomPanel({
     void api.avSummary().then((result) => {
       if (!cancelled) setAv(result);
     });
+    void gradeSeats?.().then((seats) => {
+      if (!cancelled) setSeatGrades(GRADE_NAMES.map((_, grade) => seats.filter((seat) => seat.grade === grade).length));
+    }).catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [erdTab, doc.revision]);
+  }, [erdTab, doc.revision, gradeSeats]);
 
   const saveRoomMeta = useCallback(async () => {
     const patch: { name?: string; ceilingHeight?: number } = {};
@@ -2505,18 +2515,12 @@ export default function RoomPanel({
                 <dl className="prop-grid">
                   <dt>Screens</dt>
                   <dd>{av.screens}</dd>
-                  <dt>Seats graded</dt>
-                  <dd>{av.seatsGraded}</dd>
-                  <dt>Clear</dt>
-                  <dd>{av.clear}</dd>
-                  <dt>Blocked</dt>
-                  <dd>{av.blocked}</dd>
-                  <dt>Too far</dt>
-                  <dd>{av.tooFar}</dd>
-                  <dt>Too close</dt>
-                  <dd>{av.tooClose}</dd>
-                  <dt>Off-axis</dt>
-                  <dd>{av.offAxis}</dd>
+                  {seatGrades && GRADE_NAMES.map((name, grade) => (
+                    <Fragment key={name}>
+                      <dt>{name} view</dt>
+                      <dd>{seatGrades[grade]!.toLocaleString('en-US')}</dd>
+                    </Fragment>
+                  ))}
                   {av.recommendWidthText ? (
                     <>
                       <dt>Recommended width</dt>
@@ -2524,7 +2528,7 @@ export default function RoomPanel({
                     </>
                   ) : null}
                 </dl>
-                {av.notes.map((note) => (
+                {(av.screens ? [] : av.notes).map((note) => (
                   <p className="hint" key={note}>
                     {note}
                   </p>
@@ -2540,7 +2544,7 @@ export default function RoomPanel({
                   </label>
                 )}
                 <p className="field-hint">
-                  Sightline grades (not packing quality): clear view, blocked, too close, too far, or off-axis from the screen.
+                  Graded as Rate seats does in 3D: how far, how far to the side, and what is in the way of the screens, or of the stage when there are none.
                 </p>
               </>
             ) : (

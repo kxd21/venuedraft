@@ -1287,6 +1287,38 @@ button:disabled {
 }
 
 /* Floating controls sit over the sheet, aligned to the same 12px inset. */
+/* Sightlines on: how many seats have a good, fair and poor view. */
+.sight-legend {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  margin-inline: auto;
+  display: flex;
+  gap: 14px;
+  padding: 7px 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+/* The card for the piece in hand sits in the same place, and it matters more. */
+body:has(.arming) .sight-legend {
+  display: none;
+}
+.sight-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sight-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
 .zoom-cluster {
   position: absolute;
   right: 12px;
@@ -16296,8 +16328,29 @@ a,
   line-height: 1.4;
 }
 
+/* Beside the button, so what a build would do is read before it is pressed. */
+.stage-cautions {
+  flex: 1;
+  min-width: 0;
+}
+.stage-caution,
+.stage-cautions p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* Stays in sight however far the form above it runs. */
 .stage-actions {
-  margin-top: 0;
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 
 /* —— Insert sheet —— */
@@ -17475,6 +17528,9 @@ a,
   gap: 6px;
   margin-top: 8px;
 }
+
+/* Level with the boxes beside it, not stretched to their labels. */
+.calc-fields .snappy-slider { align-self: end; }
 
 .app[data-theme='dark'] .snappy-slider-input {
   color: var(--ink, #f2f2f2);
@@ -19387,6 +19443,7 @@ a,
 
 .show-setup-specialists > button {
   display: grid;
+  white-space: normal;
   justify-items: start;
   gap: 6px;
   min-width: 0;
@@ -19400,7 +19457,7 @@ a,
 }
 
 .show-setup-specialists > button > svg {
-  color: var(--accent-fill);
+  color: var(--ink-2);
 }
 
 .show-setup-specialists > button.is-done {

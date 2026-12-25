@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { DECK_SIZES, type StairEdge, type StageBuild } from '../../format/stage.js';
+import { DECK_SIZES, simpleStage, solveStage, tieredStage, type StairEdge, type StageBuild } from '../../format/stage.js';
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../../format/rv.js';
 import { IconStageDeck } from './icons.js';
@@ -20,6 +20,9 @@ const RISER_PRESETS = [
   { id: 'house-42', label: "House 8′ × 42′", width: 42 * UNITS_PER_FOOT, depth: 8 * UNITS_PER_FOOT },
   { id: 'circ', label: '8′ round', width: 8 * UNITS_PER_FOOT, depth: 8 * UNITS_PER_FOOT },
 ];
+
+/** How much taller a back riser starts: the next deck leg up. */
+const STEP_UP = 8 * UNITS_PER_INCH;
 
 const STAIR_OPTIONS: Array<{ id: string; label: string; short: string; edges: StairEdge[] }> = [
   { id: 'front', label: 'Front', short: 'Front', edges: ['front'] },
@@ -55,6 +58,8 @@ interface Props {
   /** Prefill from companion stage and replace on build. */
   rebuild?: StageBuild | null;
   disabled?: boolean;
+  /** What stands where a stage this size would go, by kind: "2 tables, 16 chairs". */
+  standingIn?: (rect: { minX: number; minY: number; maxX: number; maxY: number }) => string;
   onClose: () => void;
   onBuilt: (doc?: unknown, created?: number[]) => void;
   onError: (message: string) => void;
@@ -68,6 +73,7 @@ export default function BuildStageDialog({
   wanted,
   rebuild = null,
   disabled,
+  standingIn,
   onClose,
   onBuilt,
   onError,
@@ -79,7 +85,7 @@ export default function BuildStageDialog({
   const [depthText, setDepthText] = useState(() => formatLength(16 * UNITS_PER_FOOT, units));
   const [heightText, setHeightText] = useState(() => formatLength(24 * UNITS_PER_INCH, units));
   const [backDepthText, setBackDepthText] = useState(() => formatLength(8 * UNITS_PER_FOOT, units));
-  const [backHeightText, setBackHeightText] = useState(() => formatLength(24 * UNITS_PER_INCH, units));
+  const [backHeightText, setBackHeightText] = useState(() => formatLength(32 * UNITS_PER_INCH, units));
   const [stairs, setStairs] = useState('front');
   const [busy, setBusy] = useState(false);
 
@@ -99,7 +105,7 @@ export default function BuildStageDialog({
         setBackHeightText(formatLength(back.height, units));
       } else {
         setBackDepthText(formatLength(8 * UNITS_PER_FOOT, units));
-        setBackHeightText(formatLength(24 * UNITS_PER_INCH, units));
+        setBackHeightText(formatLength(front.height + STEP_UP, units));
       }
       setStairs(stairsIdFromBuild(rebuild));
       return;
@@ -111,7 +117,7 @@ export default function BuildStageDialog({
     setDepthText(formatLength((wanted?.depthFt ?? 16) * UNITS_PER_FOOT, units));
     setHeightText(formatLength((wanted?.heightIn ?? 24) * UNITS_PER_INCH, units));
     setBackDepthText(formatLength(8 * UNITS_PER_FOOT, units));
-    setBackHeightText(formatLength(24 * UNITS_PER_INCH, units));
+    setBackHeightText(formatLength((wanted?.heightIn ?? 24) * UNITS_PER_INCH + STEP_UP, units));
     setStairs('front');
   }, [open, units, wanted?.widthFt, wanted?.depthFt, wanted?.heightIn, rebuild]);
 
@@ -149,6 +155,37 @@ export default function BuildStageDialog({
     isCircular,
     units,
   ]);
+
+  /** What to know before building: a strip no deck covers, and what the stage would land on. */
+  const cautions = useMemo(() => {
+    const out: string[] = [];
+    const width = parseLength(widthText, units);
+    const depth = parseLength(depthText, units);
+    const height = parseLength(heightText, units);
+    if (!open || !(width && width > 0 && depth && depth > 0 && height && height > 0)) return out;
+    const backDepth = tiered && !isCircular ? parseLength(backDepthText, units) ?? 0 : 0;
+    if (!isCircular) {
+      const leaves = (w: number, front: number, back: number) =>
+        solveStage(back > 0 ? tieredStage(0, 0, w, { depth: front, height }, { depth: back, height }) : simpleStage(0, 0, w, front, height)).notes.length > 0;
+      const FT = UNITS_PER_FOOT;
+      // The sizes just under and just over that decks do cover.
+      const near = (covered: (size: number) => boolean, size: number) => {
+        const under = Array.from({ length: 8 }, (_, i) => Math.ceil(size / FT - 1 - i) * FT).find((n) => n > 0 && covered(n));
+        const over = Array.from({ length: 8 }, (_, i) => Math.floor(size / FT + 1 + i) * FT).find(covered);
+        return [under, over].filter((n): n is number => n != null).map((n) => formatLength(n, units)).join(' or ');
+      };
+      const wide = (w: number) => !leaves(w, 8 * FT, 0);
+      const deep = (d: number) => !leaves(8 * FT, d, 0);
+      if (!wide(width)) out.push(`Stock decks leave a strip open at this width. ${near(wide, width)} tiles fully.`);
+      if (!deep(depth)) out.push(`Stock decks leave a strip open at this ${backDepth ? 'front depth' : 'depth'}. ${near(deep, depth)} tiles fully.`);
+      if (backDepth > 0 && !deep(backDepth)) out.push(`Stock decks leave a strip open at this back depth. ${near(deep, backDepth)} tiles fully.`);
+    }
+    const under = rebuild
+      ? ''
+      : standingIn?.({ minX: origin.x - width / 2, minY: origin.y, maxX: origin.x + width / 2, maxY: origin.y + depth + backDepth });
+    if (under) out.push(`Lands on ${under}. They stay where they are.`);
+    return out;
+  }, [open, widthText, depthText, heightText, backDepthText, tiered, isCircular, units, rebuild, standingIn, origin.x, origin.y]);
 
   if (!open) return null;
 
@@ -241,13 +278,10 @@ export default function BuildStageDialog({
         return;
       }
       const warn = Array.isArray(reply.warnings) ? reply.warnings.filter(Boolean) : [];
-      if (warn.length) {
-        onStatus(`${reply.note ?? 'Stage added'}: ${warn.join(' · ')}`);
-      } else {
-        onStatus(reply.note ?? 'Stage added');
-      }
       onBuilt(reply.doc, reply.created);
       onClose();
+      // Said last, or the note that follows every build covers it.
+      if (warn.length) onStatus(`${reply.note ?? 'Stage added'}: ${warn.join(' · ')}`);
     } finally {
       setBusy(false);
     }
@@ -412,6 +446,11 @@ export default function BuildStageDialog({
           </div>
 
           <div className="actions-row stage-actions">
+            <div className="stage-cautions" role="status">
+              {cautions.map((line) => (
+                <p key={line}>{line}</p>
+              ))}
+            </div>
             <button
               type="button"
               className="btn-solid"

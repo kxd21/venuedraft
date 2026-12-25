@@ -77,6 +77,20 @@
       "yFt": -21.5
     },
     {
+      "name": "Screen Works E-Z Fold 16:9 9' x 16'",
+      "xFt": -30,
+      "yFt": -32.5,
+      "widthFt": 16.33,
+      "depthFt": 0.25
+    },
+    {
+      "name": "Screen Works E-Z Fold 16:9 9' x 16'",
+      "xFt": 30,
+      "yFt": -32.5,
+      "widthFt": 16.33,
+      "depthFt": 0.25
+    },
+    {
       "name": "Camera",
       "xFt": -6,
       "yFt": 24
