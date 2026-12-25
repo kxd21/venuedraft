@@ -1297,6 +1297,10 @@ button:disabled {
   color: var(--ink);
   font-variant-numeric: tabular-nums;
 }
+/* The card for the piece in hand sits in the same place, and it matters more. */
+body:has(.arming) .sight-legend {
+  display: none;
+}
 .sight-legend span {
   display: inline-flex;
   align-items: center;
@@ -17517,6 +17521,9 @@ a,
   gap: 6px;
   margin-top: 8px;
 }
+
+/* Level with the boxes beside it, not stretched to their labels. */
+.calc-fields .snappy-slider { align-self: end; }
 
 .app[data-theme='dark'] .snappy-slider-input {
   color: var(--ink, #f2f2f2);

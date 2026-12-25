@@ -10915,7 +10915,7 @@ export function App() {
                     ? `${request.gridColumns}×${request.gridRows} ${request.table} (${request.seats} seats)`
                     : request.kind === 'round'
                       ? `${request.table} with ${request.seats} seats`
-                      : `${request.rows} × ${request.perRow} ${request.kind}${anglePart}`;
+                      : `${request.rows} × ${request.perRow} ${request.kind === 'theatre' ? 'theater' : 'classroom'}${anglePart}`;
                   const { refusal } = dispatchTool({
                     type: 'pick',
                     choice: {
