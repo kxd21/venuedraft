@@ -90,6 +90,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'plan.fix-show': 'fix_show',
   'plan.save-as': 'save_plan',
   'plan.rename': 'rename_plan',
+  'plan.versions': 'plan_versions',
   'plan.close': 'run_command',
   'plan.print': 'export_plan',
   'plan.export-dxf': 'export_plan',

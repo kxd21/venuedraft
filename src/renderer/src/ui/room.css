@@ -2333,6 +2333,55 @@
   padding: 18px 22px 20px;
 }
 
+:is(.app, :root)[data-theme]:not(#vd) .versions-sheet {
+  width: min(480px, calc(100vw - 32px));
+  padding-bottom: 20px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-keep {
+  display: flex;
+  gap: 8px;
+  padding: 4px 22px 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-keep input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-note {
+  margin: 0;
+  padding: 14px 22px 0;
+  color: var(--rm-ink-2);
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-list {
+  max-height: min(340px, 50vh);
+  margin: 12px 0 0;
+  padding: 0 22px;
+  overflow: auto;
+  list-style: none;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-list li > span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .versions-list small {
+  color: var(--rm-ink-2);
+}
+
 /* Words that were too pale to read. */
 :is(.app, :root)[data-theme]:not(#vd) .seating-window .seating-intent-card:not(.is-active) span {
   color: var(--rm-ink-2);

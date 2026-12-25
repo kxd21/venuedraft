@@ -1342,6 +1342,7 @@ export function PlanCanvas({
   fitRef.current = fit;
   refitRef.current = fit;
   const fittedFor = useRef<number | null>(null);
+  const fittedSpot = useRef(spot);
 
   useEffect(() => {
     if (fittedFor.current === fitToken) return;
@@ -1349,8 +1350,9 @@ export function PlanCanvas({
     // Only record the token once a fit actually happened, so a canvas that has
     // no size yet is fitted on the render that gives it one.
     if (fitRef.current()) {
-      // Back from 3D: the same part of the plan as you left it.
-      const was = fittedFor.current == null ? spot?.current : null;
+      // Back from 3D, or from another plan's tab: the same part as you left it.
+      const was = fittedFor.current == null || fittedSpot.current !== spot ? spot?.current : null;
+      fittedSpot.current = spot;
       const el = wrapRef.current;
       if (was && !was.whole && was.fit === fitToken && el) {
         const area = clearArea(el.clientWidth, el.clientHeight, insetsRef.current);
@@ -1365,7 +1367,7 @@ export function PlanCanvas({
     }
   }, [fitToken, scene, size.width, spot]);
 
-  // Closing (3D, Front, another page): remember what was in view.
+  // Closing (3D, Front, another page, another plan): remember what was in view.
   useLayoutEffect(() => {
     const el = wrapRef.current;
     return () => {

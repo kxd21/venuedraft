@@ -15,6 +15,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   buildNewRoom,
+  MAX_ROOM_SIDE,
+  ROOM_TOO_BIG,
   type NewRoomCurveMethod,
   type NewRoomShape,
   type NewRoomSpec,
@@ -308,6 +310,9 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
   const nameFollowRef = useRef('Untitled plan');
   /** True while a creation is in flight — see `create`. */
   const creatingRef = useRef(false);
+  /** Something was typed or chosen here. */
+  const touched = useRef(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
 
   const [shape, setShape] = useState<RoomChoice>('rectangle');
   const [width, setWidth] = useState(() => formatLength(60 * FT, units));
@@ -454,9 +459,10 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
     () => roomSpec ? buildNewRoom(roomSpec, planName) : null,
     [roomSpec, planName],
   );
+  const guideTooBig = customRoom && Math.max(parsed.width ?? 0, parsed.depth ?? 0) > MAX_ROOM_SIDE;
   const roomReady =
     customRoom
-      ? Boolean((parsed.width ?? 0) > 0 && (parsed.depth ?? 0) > 0)
+      ? Boolean((parsed.width ?? 0) > 0 && (parsed.depth ?? 0) > 0) && !guideTooBig
       : Boolean(preview?.ok && preview.room);
   const previewRoom = preview?.room ?? baseRoom?.room;
   const highlightedWall = curveEligible && wallTreatment === 'curve' ? selectedWall : null;
@@ -627,7 +633,17 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
   const curveMethodMeta = CURVE_METHODS.find((method) => method.id === curveMethod);
 
   return (
-    <div className="sheet-backdrop" role="presentation" onMouseDown={onCancel}>
+    <div
+      className="sheet-backdrop"
+      role="presentation"
+      // A click just outside must not throw away what was typed.
+      onMouseDown={() => {
+        if (!touched.current && step === 'start' && !busy) onCancel();
+      }}
+      onInput={() => {
+        touched.current = true;
+      }}
+    >
       <div
         className={`sheet new-plan-sheet is-${step}`}
         role="dialog"
@@ -731,7 +747,11 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
             </button>
           )}
         </div>
-        <details className="ds-more new-plan-brief-more">
+        <details
+          className="ds-more new-plan-brief-more"
+          open={detailsOpen}
+          onToggle={(e) => setDetailsOpen(e.currentTarget.open)}
+        >
           <summary>Show details <small>Optional. Add them now or later in Show Setup.</small></summary>
         <section className="new-plan-brief" aria-label="Show brief">
           <div className="new-plan-brief-grid">
@@ -1261,10 +1281,10 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                   </dl>
                 )}
 
-                {!customRoom && preview && !preview.ok && (
+                {(guideTooBig || (!customRoom && preview && !preview.ok)) && (
                   <div className="new-plan-geometry-error" role="alert">
                     <strong>Check the room size</strong>
-                    <span>{preview.reason}</span>
+                    <span>{guideTooBig ? ROOM_TOO_BIG : preview?.reason}</span>
                   </div>
                 )}
 

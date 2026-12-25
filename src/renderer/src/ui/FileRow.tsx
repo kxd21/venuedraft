@@ -2,7 +2,7 @@
  * FileRow: one plan file in a list.
  *
  * An outlined rounded card: a file-type icon, the name in bold, a muted
- * "Type · size" line (plus any extra detail), and a ghost "…" button that
+ * "Type · size" line (after any extra detail, such as when it was opened), and a ghost "…" button that
  * opens the file's actions in the app's styled menu (Open, Show in Finder,
  * Copy path, then anything the list adds, with removals last in red).
  *
@@ -145,6 +145,12 @@ export function FileRow({
           <span className="vd-file-title">{display}</span>
           <span className="vd-file-description">
             {badge}
+            {detail ? (
+              <>
+                <span className="vd-file-detail">{detail}</span>
+                <span aria-hidden="true"> · </span>
+              </>
+            ) : null}
             <span>{kind.label}</span>
             {sizeText && (
               <>
@@ -152,12 +158,6 @@ export function FileRow({
                 <span>{sizeText}</span>
               </>
             )}
-            {detail ? (
-              <>
-                <span aria-hidden="true"> · </span>
-                <span className="vd-file-detail">{detail}</span>
-              </>
-            ) : null}
           </span>
         </span>
       </button>

@@ -3,10 +3,10 @@
   "version": 1,
   "setup": "Boardroom",
   "identity": {
-    "event": "Boardroom for 20",
+    "event": "Boardroom for 18",
     "venue": "Small meeting suite",
     "roomLabel": "20' × 16'",
-    "capacityGuests": 20
+    "capacityGuests": 18
   },
   "room": {
     "widthFt": 20,
@@ -32,7 +32,7 @@
     { "name": "6' x 30\"", "xFt": 0, "yFt": -3.5 }
   ],
   "labels": [
-    { "text": "BOARDROOM", "xFt": 0, "yFt": 6.5 }
+    { "text": "MEETING", "xFt": 0, "yFt": 6.5 }
   ],
   "dimensions": [],
   "expectations": {

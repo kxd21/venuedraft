@@ -132,6 +132,14 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc,
   },
   {
+    id: 'plan.versions',
+    title: 'Earlier versions…',
+    subtitle: 'Keep this version, or bring an old one back',
+    section: 'Plan',
+    keywords: ['version', 'history', 'restore', 'revert', 'go back', 'snapshot', 'backup', 'old', 'recover'],
+    when: (c) => c.hasDoc,
+  },
+  {
     id: 'plan.close',
     title: 'Close plan',
     subtitle: 'Back to Home, or to the next open plan',
@@ -1051,6 +1059,21 @@ export function deriveShellMode(flags: {
   return 'none';
 }
 
+/** `typed` is `word` (or its start) with one letter wrong, missing, extra or swapped: "mesure" for "measure". */
+function oneSlip(word: string, typed: string): boolean {
+  if (typed.length < 4) return false;
+  let i = 0;
+  while (i < typed.length && word[i] === typed[i]) i++;
+  // A wrong first letter is another word more often than a slip.
+  if (i === 0 || i === typed.length) return false;
+  return (
+    word.startsWith(typed.slice(i), i + 1) ||
+    word.startsWith(typed.slice(i + 1), i) ||
+    word.startsWith(typed.slice(i + 1), i + 1) ||
+    (typed[i] === word[i + 1] && typed[i + 1] === word[i] && word.startsWith(typed.slice(i + 2), i + 2))
+  );
+}
+
 /**
  * The commands a query finds, best first.
  *
@@ -1071,7 +1094,8 @@ export function filterCommands(
   const parts = q.split(/\s+/).filter(Boolean);
   const wordsOf = (text: string) => text.toLowerCase().split(/[^a-z0-9°/]+/).filter(Boolean);
   const scored: Array<{ cmd: CommandDef; score: number; index: number }> = [];
-  visible.forEach((cmd, index) => {
+  // As typed first; a slip of one letter counts only when nothing else is found.
+  const look = (slips: boolean) => visible.forEach((cmd, index) => {
     const title = cmd.title.toLowerCase();
     const titleWords = wordsOf(cmd.title);
     const keywordText = (cmd.keywords ?? []).join(' ');
@@ -1084,12 +1108,16 @@ export function filterCommands(
       else if (title.includes(part)) score += 25;
       else if (starts(keywordWords) || keywordText.toLowerCase().includes(` ${part}`) || keywordText.toLowerCase().startsWith(part)) score += 15;
       else if (starts(otherWords)) score += 5;
+      else if (slips && titleWords.some((word) => oneSlip(word, part))) score += 4;
+      else if (slips && keywordWords.some((word) => oneSlip(word, part))) score += 2;
       else return;
     }
     if (title.startsWith(q)) score += 60;
     else if (title.includes(q)) score += 20;
     scored.push({ cmd, score, index });
   });
+  look(false);
+  if (!scored.length) look(true);
   return scored.sort((a, b) => b.score - a.score || a.index - b.index).map((row) => row.cmd);
 }
 

@@ -358,6 +358,11 @@ export function InventoryPalette({
           placeholder="Search"
           value={query}
           onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !query) return;
+            e.preventDefault();
+            onQuery('');
+          }}
         />
         <button
           className="icon-btn title-action"

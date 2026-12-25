@@ -1507,6 +1507,13 @@ const api = {
     return () => ipcRenderer.removeListener('command:run', listener);
   },
 
+  /** After a reload: the plan this window still has open. */
+  onPlanResumed: (fn: (doc: unknown) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, doc: unknown) => fn(doc);
+    ipcRenderer.on('plan:resumed', listener);
+    return () => ipcRenderer.removeListener('plan:resumed', listener);
+  },
+
   /** Settings → Stream Deck & Loupedeck. */
   controlSurfaceStatus: (): Promise<ControlSurfaceStatus> => ipcRenderer.invoke('control-surface:status'),
   /** Whether to show the one-time "Groundplan is now VenueDraft" screen. */

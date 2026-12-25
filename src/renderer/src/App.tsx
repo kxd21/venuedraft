@@ -218,6 +218,7 @@ import type { ShowBrief } from '../../format/show-brief.js';
 import { isPlanFile, plainError, planTitle } from './plan-title.js';
 import RecoveryPanel from './RecoveryPanel.js';
 import RenamePlanDialog from './RenamePlanDialog.js';
+import VersionsDialog from './VersionsDialog.js';
 import { isRestoringFocus } from './ui/dialog-focus.js';
 import PlanContextMenu, { type PlanMenuEntry, type PlanMenuItem } from './PlanContextMenu.js';
 import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItemEditor.js';
@@ -632,6 +633,8 @@ installFieldUndoTracking();
 export function App() {
   const [doc, setDoc] = useState<Doc | null>(null);
   const [planTabs, setPlanTabs] = useState<PlanTab[]>([]);
+  const planTabPaths = useRef(new Set<string>());
+  planTabPaths.current = new Set(planTabs.map((tab) => tab.path));
   const [activePlanPath, setActivePlanPath] = useState<string | null>(null);
   const [planClipboard, setPlanClipboard] = useState<{ count: number; sourceName: string } | null>(null);
   const [newPlanOpen, setNewPlanOpen] = useState(false);
@@ -842,8 +845,17 @@ export function App() {
     }
   });
   const [fitToken, setFitToken] = useState(0);
-  /** The part of the plan being worked on, carried between Top and 3D. */
-  const viewSpot = useRef<ViewSpot | null>(null);
+  /** Counts plans opened into this window. */
+  const [planOpened, setPlanOpened] = useState(0);
+  /** The recovered-plan note was read and put away. */
+  const [recoveredHidden, setRecoveredHidden] = useState(false);
+  /** The part of each open plan being worked on, carried between Top and 3D and kept while another tab shows. */
+  const viewSpots = useRef(new Map<string, { current: ViewSpot | null }>());
+  const viewSpotFor = (path: string) => {
+    let spot = viewSpots.current.get(path);
+    if (!spot) viewSpots.current.set(path, (spot = { current: null }));
+    return spot;
+  };
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
   /**
@@ -1010,6 +1022,8 @@ export function App() {
    */
   const controlNeedsHoverTip = useCallback((control: HTMLElement): boolean => {
     if (control.dataset.tooltipForce === 'true') return true;
+    // Its menu is open: the tip would lie over the first line.
+    if (control.hasAttribute('aria-haspopup') && control.getAttribute('aria-expanded') === 'true') return false;
     if (control.hasAttribute('data-no-tooltip') || control.closest('[data-no-tooltip]')) return false;
 
     const isWordy = (value: string) => {
@@ -1839,6 +1853,8 @@ export function App() {
    */
   const adopt = useCallback((result: Doc, landing?: WorkspaceMode) => {
     setDoc(result);
+    setPlanOpened((n) => n + 1);
+    setRecoveredHidden(false);
     setPlanBackground(null);
     setSaveConflict(null);
     setView('plan');
@@ -1868,8 +1884,15 @@ export function App() {
     setBackgroundOpen(false);
     // A newly opened plan starts the right way up.
     turnView(0);
-    viewSpot.current = null;
-    if (autoFitOnOpen) setFitToken((t) => t + 1);
+    // A tab still open shows the part you left it at.
+    const kept = planTabPaths.current.has(result.path) ? viewSpots.current.get(result.path) : undefined;
+    if (!kept) viewSpots.current.delete(result.path);
+    if (autoFitOnOpen || kept?.current) {
+      setFitToken((t) => {
+        if (kept?.current) kept.current = { ...kept.current, fit: t + 1 };
+        return t + 1;
+      });
+    }
 
     // Where the plan lands. A tab you already had open keeps the mode you left
     // it in; anything else follows what the document actually is. This is the
@@ -2069,7 +2092,7 @@ export function App() {
   const exportSvg = useCallback(async () => {
     if (!doc) return;
     const svg = toSvg(doc.scene, printableLayers, printScale, planBackground, { paper: printPaper, landscape: printLandscape });
-    const saved = await api.exportSvg(doc.name.replace(/\.[^.]+$/, '') + '.svg', svg);
+    const saved = await api.exportSvg(planTitle(doc.name) + '.svg', svg);
     if (saved) {
       setStatus(`Exported ${saved.split(/[\\/]/).pop()}`);
       window.setTimeout(() => setStatus(null), 2600);
@@ -2234,6 +2257,7 @@ export function App() {
     [notify],
   );
   /** The plan being renamed, while the Rename box is up. */
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
   const askRename = useCallback((path: string, name: string) => setRenaming({ path, name }), []);
   const renamePlan = useCallback(
@@ -5278,6 +5302,7 @@ export function App() {
     );
   }, [commitTextEditing, doc, notify, showStatus]);
 
+  const savedPaths = useRef(new Set<string>());
   const save = useCallback(
     async (saveAs: boolean) => {
       if (!doc?.editable) {
@@ -5295,7 +5320,11 @@ export function App() {
         }
         setDoc(nextDoc);
         setSaveConflict(null);
-        showStatus(`Saved ${reply.path?.split(/[\\/]/).pop()}`);
+        const parts = reply.path?.split(/[\\/]/) ?? [];
+        // The first time, say where it went: Save does not ask on a new plan.
+        const where = savedPaths.current.has(nextDoc.path) ? '' : parts.at(-2);
+        savedPaths.current.add(nextDoc.path);
+        showStatus(`Saved ${parts.at(-1)}${where ? ` in the ${where} folder` : ''}`, where ? 5000 : undefined);
         if (reply.warning) notify(reply.warning);
       } else if (reply.conflict) {
         setError(null);
@@ -5780,6 +5809,12 @@ export function App() {
           e.preventDefault();
           target.blur();
           void (e.shiftKey ? redo() : undo());
+        }
+        // Escape leaves a search, or a field that only holds what a button
+        // beside it will use. A field that writes to the plan has its own.
+        if (e.key === 'Escape' && !e.defaultPrevented && target.closest('.search, [data-escape-leaves]')) {
+          e.preventDefault();
+          target.blur();
         }
         return;
       }
@@ -7776,6 +7811,7 @@ export function App() {
             { id: 'save', label: 'Save', shortcut: hint('plan.save'), disabled: !doc.editable, onSelect: () => runCommand('plan.save') },
             { id: 'save-as', label: 'Save as…', shortcut: hint('plan.save-as'), onSelect: () => runCommand('plan.save-as') },
             { id: 'rename', label: 'Rename…', onSelect: () => runCommand('plan.rename') },
+            { id: 'versions', label: 'Earlier versions…', onSelect: () => runCommand('plan.versions') },
             { id: 'reveal', label: REVEAL_LABEL, onSelect: () => revealPath(doc.path) },
             {
               id: 'export',
@@ -8328,16 +8364,16 @@ export function App() {
     goToStep(next);
   };
 
-  // A plan with no room starts at Room; any other starts at Seating.
-  const planKey = doc?.path ?? null;
+  // A plan with no room starts at Room; any other starts at Seating. Save As
+  // and Rename give the same plan a new path and leave you where you are.
   useEffect(() => {
-    if (!planKey) return;
+    if (!planOpened) return;
     setStep(doc?.hasRoom ? 'seating' : 'room');
     setWorkTab('step');
     paneByHand.current = false;
     cablesByStep.current = false;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planKey]);
+  }, [planOpened]);
 
   // Pick something and its Properties come up; let go and the step returns.
   const picked = selectedIds.length > 0;
@@ -8622,6 +8658,9 @@ export function App() {
         case 'plan.save-as':
           if (view === 'gear') void saveGear(true);
           else void save(true);
+          return;
+        case 'plan.versions':
+          if (doc) setVersionsOpen(true);
           return;
         case 'plan.rename':
           if (doc) askRename(doc.path, doc.name);
@@ -9459,7 +9498,7 @@ export function App() {
           return { ext, base64: await blobToBase64(blob), views: chosen.map((v) => v.name) };
         }
         if (args.what === 'ratings') {
-          const name = (doc?.name ?? 'Plan').replace(/\.[^.]+$/, '');
+          const name = planTitle(doc?.name ?? 'Plan');
           return { ext: 'pdf', html: seat.reportHtml(name) };
         }
         throw new Error('what must be picture, video or ratings');
@@ -9728,6 +9767,10 @@ export function App() {
     };
   }, [adopt]);
 
+  // The page was reloaded with a plan open: main still has it, unsaved work and
+  // Undo included, so it comes back instead of Home.
+  useEffect(() => api.onPlanResumed((resumed) => adopt(resumed as Doc)), [adopt]);
+
   useEffect(() => {
     return api.onMenu((command, arg) => {
       const mapped = MENU_TO_COMMAND[command];
@@ -9951,6 +9994,27 @@ export function App() {
             setFitToken((t) => t + 1);
             refreshRecent();
           }}
+        />
+      )}
+
+      {versionsOpen && doc && (
+        <VersionsDialog
+          editable={doc.editable}
+          list={() => api.versionList()}
+          onKeep={async (name) => {
+            const kept = await api.versionSave(name);
+            return kept.ok ? null : kept.reason;
+          }}
+          onRestore={async (version) => {
+            const reply = await api.versionRestore(version.id);
+            if (!reply.ok) return reply.reason ?? 'That version could not be brought back.';
+            if (reply.doc) setDoc(reply.doc as Doc);
+            setSelectedIds([]);
+            showStatus(`“${version.name}” is back. Undo returns to what you had.`, 6000);
+            return null;
+          }}
+          when={formatRecentTime}
+          onClose={() => setVersionsOpen(false)}
         />
       )}
 
@@ -12141,7 +12205,7 @@ export function App() {
 
         <main
           className={
-            `stage is-view-${view}${view === 'plan' && doc?.recovered ? ' has-recovery' : ''}` +
+            `stage is-view-${view}${view === 'plan' && doc?.recovered && !recoveredHidden ? ' has-recovery' : ''}` +
             `${view === 'plan' && doc?.dimensionWarning ? ' has-dimension-warning' : ''}`
           }
         >
@@ -12425,7 +12489,7 @@ export function App() {
                   <Plan3DView
                     zoomSlot={zoomSlot}
                     insets={canvasInsets}
-                    spot={viewSpot}
+                    spot={doc ? viewSpotFor(doc.path) : undefined}
                     fitToken={fitToken}
                     viewRotation={viewRotation}
                     selectionBar={chrome === 'normal'}
@@ -12583,7 +12647,7 @@ export function App() {
               background={planBackground}
               sightlineMarkers={sightlineMarkers}
               fitToken={fitToken}
-              spot={viewSpot}
+              spot={doc ? viewSpotFor(doc.path) : undefined}
               zoomRequest={zoomRequest}
               focusRequest={focusRequest}
               viewRotation={viewRotation}
@@ -13008,7 +13072,7 @@ export function App() {
               commandPaletteShortcut={shortcut('K')}
             />
           )}
-          {view === 'plan' && doc?.recovered && (
+          {view === 'plan' && doc?.recovered && !recoveredHidden && (
             <div className="recovered-plan-banner" role="alert">
               <IconWarning size={14} />
               <span>
@@ -13016,6 +13080,9 @@ export function App() {
               </span>
               <button className="btn-outline" onClick={() => void save(true)}>
                 Save a copy…
+              </button>
+              <button className="btn-outline" onClick={() => setRecoveredHidden(true)}>
+                Hide
               </button>
             </div>
           )}
@@ -14428,7 +14495,7 @@ export function App() {
                         </div>
                       </div>
                     )}
-                    <div className="field-row" style={{ marginTop: 8 }}>
+                    <div className="field-row" style={{ marginTop: 8 }} data-escape-leaves>
                       <div className="field">
                         <label htmlFor="table-num-start">Number from</label>
                         <input

@@ -1782,7 +1782,7 @@ async function writeCrewPacket(
     pullSheet: pullSheetInput(session, { inventory: inventory.items, company, printedOn }, report),
   });
   if (!packet.sections.length) return { ok: false, reason: 'nothing to print: pick at least one part that has content' };
-  const show = brief?.name?.trim() || session.loaded.name.replace(/\.[^.]+$/, '');
+  const show = brief?.name?.trim() || planTitle(session.loaded.name);
   let target = typeof request.path === 'string' && request.path ? request.path : '';
   if (!target) {
     const result = await showSaveDialogHere({
@@ -2013,6 +2013,8 @@ interface PlanWindowContext {
   /** For windows opened beside: what to show once the page has loaded. */
   initial?: { kind: 'open'; path: string } | { kind: 'new' } | { kind: 'empty' };
   closeConfirmed: boolean;
+  /** The page reloaded with a plan open; show it again once the page listens. */
+  reloaded?: boolean;
 }
 
 /** Every plan window, by webContents id. Anything else is untrusted. */
@@ -5591,6 +5593,7 @@ function createWindow(): void {
   win.webContents.on('did-start-loading', () => {
     rendererReady = false;
     commandListeners.delete(contentsId);
+    ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
   });
   hardenAndLoad(win);
 }
@@ -5759,6 +5762,9 @@ function openPlanWindowBeside(
     planTabWindows.delete(contentsId);
     restoreAnchor?.();
     settleBesideClose(contentsId, true);
+  });
+  win.webContents.on('did-start-loading', () => {
+    ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
   });
   hardenAndLoad(win);
   return { ok: true, windowId: contentsId };
@@ -9079,7 +9085,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (options?.returnText) return { ok: true, csv };
     let target = typeof options?.path === 'string' ? options.path.trim() : '';
     if (!target) {
-      const base = session.loaded.name.replace(/\.[^.]+$/, '');
+      const base = planTitle(session.loaded.name);
       const result = await showSaveDialogHere({
         title: 'Export patch list',
         defaultPath: `${base} patch list.csv`,
@@ -11388,7 +11394,7 @@ function seedSeatingTemplate(
   handle('schedule:export', async (_event, summary: boolean) => {
     if (!session) return null;
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: summary ? 'Export item counts' : 'Export schedule',
       defaultPath: `${base}${summary ? ' counts' : ' schedule'}.csv`,
@@ -11417,7 +11423,7 @@ function seedSeatingTemplate(
       };
     }
     const csv = hangPlotToCsv(items);
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: 'Export hang plot',
       defaultPath: `${base} hang plot.csv`,
@@ -11438,7 +11444,7 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
     const company = await rememberCompany(options?.company);
     const input = pullSheetInput(session, { inventory: inventory.items, company });
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     let target = typeof options?.path === 'string' && options.path ? options.path : '';
     if (!target) {
       const result = await showSaveDialogHere({
@@ -11481,7 +11487,7 @@ function seedSeatingTemplate(
     const identity = planIdentity(session.loaded.document);
     // A spot marked "guess" is kept with the item's schedule row (evidence tool).
     const rows = await scheduleEntriesById(session.loaded.document, session.path, placedItems(session.loaded.document));
-    const base = session.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+    const base = planTitle(session.loaded.name);
     return {
       show: brief?.name?.trim() || identity?.event?.trim() || base,
       venue: brief?.venue?.trim() || identity?.venue?.trim() || undefined,
@@ -11503,7 +11509,7 @@ function seedSeatingTemplate(
     if (roomApp && roomApp.state !== 'ready') return { ok: false, reason: noRoomApp(roomApp) };
     let folder: string;
     if (roomApp) {
-      const name = s.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+      const name = planTitle(s.loaded.name);
       folder = await roomAppFolder(app.getPath('appData'), name, await roomShowId(s, unitSystem()));
     } else if (typeof request?.path === 'string' && request.path.trim()) {
       folder = request.path.trim();
@@ -11511,7 +11517,7 @@ function seedSeatingTemplate(
       if (!isAbsolute(folder)) throw new Error('path must be a full folder path, e.g. /Users/name/Desktop/Show Room App');
       if (!existsSync(dirname(folder))) throw new Error(`the folder ${dirname(folder)} does not exist`);
     } else {
-      const base = s.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+      const base = planTitle(s.loaded.name);
       const result = await showSaveDialogHere({
         title: 'Export to Room App',
         defaultPath: `${base} Room App`,
@@ -11540,7 +11546,7 @@ function seedSeatingTemplate(
     const { buildPullSheet } = await import('../format/report.js');
     const { lines } = planAllocation(session, Array.isArray(owned) ? owned : [], cableStock());
     const csv = buildPullSheet(lines);
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: 'Export pull sheet',
       defaultPath: `${base} pull sheet.csv`,
@@ -11565,7 +11571,7 @@ function seedSeatingTemplate(
   handle('export:dxf', async (_event, layers?: string[], includeSchedule = true) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
 
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const chosen = await showSaveDialogHere({
       title: 'Export DXF for CAD',
       defaultPath: `${base}.dxf`,
@@ -11664,6 +11670,12 @@ function seedSeatingTemplate(
     const ctx = planContexts.get(event.sender.id)!;
     const start = ctx.initial;
     ctx.initial = undefined;
+    if (ctx.reloaded) {
+      ctx.reloaded = false;
+      void withPlanContext(ctx, () => {
+        if (session && !event.sender.isDestroyed()) event.sender.send('plan:resumed', describe(session));
+      });
+    }
     if (start?.kind === 'open') event.sender.send('menu:open-path', start.path);
     else if (start?.kind === 'new') event.sender.send('menu:new');
     flushPendingControlCommand();
