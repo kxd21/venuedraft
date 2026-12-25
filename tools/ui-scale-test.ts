@@ -30,6 +30,12 @@ for (const [name, width] of [['13"', 1440], ['14"', 1512], ['16"', 1728]] as con
   }
 }
 check('a fixed size stays as asked in a normal window', uiZoomFor(125, 1440, 900, 1200, 900) === 1.25);
+for (const mode of [110, 125, 140] as const) {
+  for (const width of [945, 960, 1100, 1280]) {
+    const zoom = uiZoomFor(mode, 1920, 1040, width, 900);
+    check(`${mode}% never makes a ${width} px window too narrow for its tools`, width / zoom >= 945 && zoom <= mode / 100, `${zoom}`);
+  }
+}
 
 if (failed) {
   console.log(`${failed} failed`);

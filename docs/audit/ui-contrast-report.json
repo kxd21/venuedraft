@@ -1,0 +1,371 @@
+{
+  "at": "2026-12-25T17:33:48.994Z",
+  "thresholds": {
+    "normal": 4.5,
+    "large": 3
+  },
+  "failCount": 0,
+  "fails": [],
+  "checks": [
+    {
+      "id": "theme:light",
+      "ok": true,
+      "detail": "data-theme=light"
+    },
+    {
+      "id": "contrast:light:plan-chrome",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:all-tools",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:all-tools",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:layouts:1",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "open:layouts:2",
+      "ok": true,
+      "detail": "@799,437 Show Setup"
+    },
+    {
+      "id": "contrast:light:layouts",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:properties",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:properties",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-room",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-room",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-seating",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-seating",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-gear",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-gear",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-cables",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-cables",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-check",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-check",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-paperwork",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-paperwork",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-plans",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:step-plans",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:tools",
+      "ok": true,
+      "detail": "@598,826 Line"
+    },
+    {
+      "id": "contrast:light:tools",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:ask-ai",
+      "ok": true,
+      "detail": "@1393,826 Ask"
+    },
+    {
+      "id": "contrast:light:ask-ai",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "theme:dark",
+      "ok": true,
+      "detail": "data-theme=dark"
+    },
+    {
+      "id": "contrast:dark:plan-chrome",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:all-tools",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:all-tools",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:layouts:1",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "open:layouts:2",
+      "ok": true,
+      "detail": "@799,437 Show Setup"
+    },
+    {
+      "id": "contrast:dark:layouts",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:properties",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:properties",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-room",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-room",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-seating",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-seating",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-gear",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-gear",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-cables",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-cables",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-check",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-check",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-paperwork",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-paperwork",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:step-plans",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:step-plans",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:tools",
+      "ok": true,
+      "detail": "@598,826 Line"
+    },
+    {
+      "id": "contrast:dark:tools",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "open:ask-ai",
+      "ok": true,
+      "detail": "@1393,826 Ask"
+    },
+    {
+      "id": "contrast:dark:ask-ai",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "theme:light",
+      "ok": true,
+      "detail": "data-theme=light"
+    },
+    {
+      "id": "open:welcome:1",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "open:welcome:2",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "open:welcome:3",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:light:welcome",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "theme:dark",
+      "ok": true,
+      "detail": "data-theme=dark"
+    },
+    {
+      "id": "open:welcome:1",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "open:welcome:2",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "open:welcome:3",
+      "ok": true,
+      "detail": "via api"
+    },
+    {
+      "id": "contrast:dark:welcome",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "theme:dark",
+      "ok": true,
+      "detail": "data-theme=dark"
+    },
+    {
+      "id": "open:new-plan",
+      "ok": true,
+      "detail": "@115,175 New plan"
+    },
+    {
+      "id": "dialog:dark:new-plan",
+      "ok": true,
+      "detail": "visible sheet via pointer"
+    },
+    {
+      "id": "contrast:dark:new-plan",
+      "ok": true,
+      "detail": "ok"
+    },
+    {
+      "id": "theme:light",
+      "ok": true,
+      "detail": "data-theme=light"
+    },
+    {
+      "id": "open:new-plan-light",
+      "ok": true,
+      "detail": "@115,175 New plan"
+    },
+    {
+      "id": "dialog:light:new-plan",
+      "ok": true,
+      "detail": "visible sheet via pointer"
+    },
+    {
+      "id": "contrast:light:new-plan",
+      "ok": true,
+      "detail": "ok"
+    }
+  ]
+}
