@@ -8746,7 +8746,7 @@ a,
 .app-hover-tip.is-below::before {
   position: absolute;
   top: -5px;
-  left: 50%;
+  left: calc(50% + var(--tip-arrow, 0px));
   width: 8px;
   height: 8px;
   content: '';
@@ -8760,7 +8760,7 @@ a,
   position: absolute;
   top: auto;
   bottom: -5px;
-  left: 50%;
+  left: calc(50% + var(--tip-arrow, 0px));
   width: 8px;
   height: 8px;
   content: '';

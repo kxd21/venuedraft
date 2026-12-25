@@ -3005,13 +3005,18 @@ export function PlanCanvas({
     onStackCandidates?.([]);
   }, [onStackCandidates]);
 
-  // Something in the stack was deleted, hidden or replaced since the pointer
-  // last moved: the list would name an item that is no longer there.
+  // Something in the stack was moved, deleted, hidden or replaced since the
+  // pointer last moved: the list would name an item that is no longer there.
+  const peekPlacesRef = useRef({ ids: '', places: '' });
   useEffect(() => {
-    const listed = [...peekStack, ...(stackPeekItems ?? [])];
+    const listed = [...new Set([...peekStack, ...(stackPeekItems ?? [])].map((item) => item.id))];
     if (!listed.length) return;
-    const here = new Set(prepared.map((item) => item.primitive.selectId));
-    if (listed.some((item) => !here.has(item.id))) clearStackPeek();
+    const at = new Map<number, string>();
+    for (const { primitive } of prepared) if (!at.has(primitive.selectId)) at.set(primitive.selectId, primitive.pts.slice(0, 4).join());
+    const now = { ids: listed.join(), places: listed.map((id) => at.get(id)).join('|') };
+    const moved = now.ids === peekPlacesRef.current.ids && now.places !== peekPlacesRef.current.places;
+    peekPlacesRef.current = now;
+    if (moved || listed.some((id) => !at.has(id))) clearStackPeek();
   }, [prepared, peekStack, stackPeekItems, clearStackPeek]);
 
   const peekCardItems = useMemo(() => {
@@ -3888,6 +3893,7 @@ export function PlanCanvas({
       )}
       {/* Not while clicking out points: the card sits under the pointer and would swallow the next click. */}
       {showStackPeek &&
+        !nudge &&
         pointerMode.mode !== 'span' &&
         pointerMode.mode !== 'path' &&
         peekCardItems.length >= 2 &&

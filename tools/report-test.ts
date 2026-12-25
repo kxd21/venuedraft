@@ -197,8 +197,18 @@ console.log('\nlayers\n');
   const legend = buildLegend(items, defaultLayers(), {});
   check('the legend is built from the drawing', legend.length === 3, `${legend.length}`);
   check('with counts', legend.find((e) => e.name === 'Banquet Chair')!.count === 12);
-  check('grouped by layer', new Set(legend.map((e) => e.layer)).size === 2, [...new Set(legend.map((e) => e.layer))].join(','));
-  check('most numerous first within a layer', legend[0].count >= legend[1].count);
+  check('grouped by layer', new Set(legend.map((e) => e.layer)).size === 3, [...new Set(legend.map((e) => e.layer))].join(','));
+  check('tables are not filed as seating', legend.find((e) => e.name === 'Round 60"')!.layer === 'Tables');
+  const mixed = buildLegend(
+    [...placed('Banquet Chair', 12), ...placed("6' Table", 4), ...placed('Technician', 3), ...placed('Barstool', 2)],
+    defaultLayers(),
+    {},
+  );
+  check(
+    'chairs, tables and technicians each under their own heading, kept together',
+    mixed.map((e) => `${e.layer}:${e.name}`).join('|') === "Seating:Banquet Chair|Seating:Barstool|Tables:6' Table|Crew:Technician",
+    mixed.map((e) => `${e.layer}:${e.name}`).join('|'),
+  );
 }
 
 // ---------------------------------------------------------------------------

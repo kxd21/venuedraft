@@ -63,6 +63,7 @@ import { rotateVector } from './view-rotation.js';
 import { spotFor3d, type SpotPose, type ViewSpot } from './view-spot.js';
 import { dirToWorld, M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
 import { audienceSide, sideDirection } from './show-side.js';
+import { planTitle } from './plan-title.js';
 
 type WallMode = 'auto' | 'up' | 'low';
 
@@ -2423,7 +2424,7 @@ export function Plan3DView(props: Props) {
     const view: SavedView = { id: newViewId(), name: name?.trim() || nextViewName(list), ...seat.capturePose() };
     return (await writeViews([...list, view])) ? view : null;
   };
-  const planName = () => (props.planName || planScene.title || 'Plan').replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+  const planName = () => planTitle(props.planName || planScene.title || 'Plan');
   const shareFailed = (error: unknown) => {
     const seat = stateRef.current?.seat;
     seat?.say(error instanceof Error ? error.message : String(error));

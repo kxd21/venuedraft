@@ -1762,7 +1762,7 @@ function copyPlanObjects(ids: number[], withChairs = true) {
     source,
     nodes,
     sourcePath: s.path,
-    sourceName: s.loaded.name,
+    sourceName: planTitle(s.loaded.name),
     saved: overridesById(source),
     centre: selectionCentre(s, ids),
     pasteCount: 0,
@@ -1770,9 +1770,9 @@ function copyPlanObjects(ids: number[], withChairs = true) {
   // Every plan window shows what Paste would insert, not only this one.
   broadcastToPlanWindows('plan-clipboard:changed', {
     count: nodes.length,
-    sourceName: s.loaded.name,
+    sourceName: planTitle(s.loaded.name),
   });
-  return { ok: true, count: nodes.length, sourceName: s.loaded.name, sourcePath: s.path };
+  return { ok: true, count: nodes.length, sourceName: planTitle(s.loaded.name), sourcePath: s.path };
 }
 
 /** Middle of the drawn extent of `ids`, in plan units. */
@@ -8188,7 +8188,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('gear:new', async () => {
     if (gearSaving) throw new Error('wait for the current gear-list save to finish');
     if (!(await confirmDiscard('gear'))) return null;
-    gear = { lists: [createBlankGearList()], dirty: true };
+    // Nothing in it yet, so nothing to ask about when it is left.
+    gear = { lists: [createBlankGearList()], dirty: false };
     lastRemovedGear = null;
     activeGearRecoveryId = null;
     scheduleGearRecovery();

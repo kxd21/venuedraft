@@ -19,6 +19,8 @@
   border-top: 1px solid var(--ds-border, var(--line));
   background: var(--ds-bg, var(--panel));
   color: var(--ds-fg, var(--ink));
+  /* The plan around it keeps its own ink; on a light dock that was white on white. */
+  --ink: var(--ds-fg);
   font-size: 12px;
 }
 
@@ -328,6 +330,15 @@ tr:hover .cable-del,
 .cable-device-table .picker-trigger,
 .cable-device-table select {
   min-width: 200px;
+}
+
+.cable-device-table select {
+  height: 26px;
+  padding: 0 8px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--ds-input, rgba(0, 0, 0, 0.15));
+  border-radius: var(--ds-radius-sm, 6px);
 }
 
 .cable-empty {

@@ -820,7 +820,7 @@ export function InventoryView({
             className={showAddGear ? 'btn-outline is-active' : 'btn-outline'}
             onClick={() => setShowAddGear((open) => !open)}
             aria-expanded={showAddGear}
-            title="Upload pull sheets, spreadsheets, Spotlight inventories, DXF symbol libraries or Room Viewer shapes"
+            title="Upload pull sheets, spreadsheets, Spotlight inventories, DXF symbol libraries or Room Viewer shapes. Spreadsheets bring name, quantity, width and depth."
           >
             <IconExport size={13} />
             Add gear…

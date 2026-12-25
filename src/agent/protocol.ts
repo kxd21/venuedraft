@@ -1748,7 +1748,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '"clear" (ask first); "import" {csv text or path, mode add|replace}; "export" {path} writes a CSV (without path it ' +
       'returns the CSV text); "pull" lists stock cables to pull by type and length; "devices" lists every device with ' +
       'its ports (seen in the list plus suggestions for common gear) and plan link; "set_device" {name, planName ' +
-      '(the placed item that stands for it), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
+      '(the placed item that stands for it), objectId (that one piece, when several share the name), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1791,6 +1791,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         mode: { type: 'string', enum: ['add', 'replace'], description: 'import: add to the list (default) or replace it' },
         name: str('set_device: the device name as the patch list says it'),
         planName: str('set_device: the placed item name that stands for this device ("" to clear)'),
+        objectId: num('set_device: the one placed object this device is (id from get_plan), when several share its name'),
         zone: str('set_device: area the device works in, e.g. "FOH" or "Video World"'),
         measure: {
           type: 'string',

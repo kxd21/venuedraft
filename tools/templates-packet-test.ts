@@ -171,6 +171,8 @@ async function main(): Promise<void> {
   const bare = buildCrewPacket({ planName: 'Empty.vd', printedOn: 'now', sections: ['plan', 'signal-flow', 'patch', 'info'] });
   check('empty parts are skipped with a reason', bare.skipped.map((s) => s.section).join(',') === 'plan,signal-flow,patch', JSON.stringify(bare.skipped));
   check('show name falls back to the file name', bare.html.includes('Empty'));
+  const saved = buildCrewPacket({ planName: 'VD.Spring Gala.vd', printedOn: 'now', sections: ['plan', 'patch', 'info'] });
+  check('without the VD. the app puts in front of its files', saved.html.includes('Spring Gala') && !saved.html.includes('VD.'));
 
   console.log(`\n${passed} passed, ${failed} failed`);
   if (failed) process.exit(1);

@@ -1474,6 +1474,8 @@ export function App() {
   const [catalogInventory, setCatalogInventory] = useState<InventoryState | null>(null);
   const [libQuery, setLibQuery] = useState('');
   const [invQuery, setInvQuery] = useState('');
+  /** The pull sheet's chips: show only the short, covered or uncounted lines. */
+  const [pullFilter, setPullFilter] = useState<'short' | 'ok' | 'untracked' | null>(null);
   /**
    * What the pointer will do with its next click. One value, and only one.
    *
@@ -3791,8 +3793,8 @@ export function App() {
     if (reply.cancelled) return;
     if (reply.ok) {
       showStatus(
-        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule ? ', plus a schedule CSV beside it' : ''}`,
-        4200,
+        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule && reply.path ? `. The item schedule is beside it: ${reply.path.split(/[\\/]/).pop()?.replace(/\.dxf$/i, '')} schedule.csv` : ''}`,
+        9000,
       );
     } else if (reply.reason) notify(reply.reason);
   }, [doc, printableLayers, dxfVisibleOnly, dxfIncludeSchedule, notify, showStatus]);
@@ -3896,19 +3898,18 @@ export function App() {
     // buckets (p.layer): filtering on p.layer matched only 'annotation', so
     // Select All picked up the notes and nothing else. Locked and hidden
     // things stay out, the same as a rubber band.
-    setSelectedIds([
-      ...new Set(
-        doc.scene.primitives
-          .filter(
-            (p) =>
-              visible.has(p.discipline) &&
-              !lockedLayers.has(p.discipline) &&
-              !lockedObjectIds.has(p.selectId) &&
-              !hiddenObjectIds.has(p.selectId),
-          )
-          .map((p) => p.selectId),
-      ),
-    ]);
+    const open = doc.scene.primitives.filter(
+      (p) =>
+        visible.has(p.discipline) &&
+        !lockedLayers.has(p.discipline) &&
+        !lockedObjectIds.has(p.selectId) &&
+        !hiddenObjectIds.has(p.selectId),
+    );
+    // Everything means the items: "154 selected" for 138 pieces of gear counted
+    // the dimensions and notes, and moving or turning them all dragged the
+    // room's dimensions off its walls. With only notes to take, it takes those.
+    const items = open.filter((p) => p.layer !== 'annotation');
+    setSelectedIds([...new Set((items.length ? items : open).map((p) => p.selectId))]);
   }, [doc, visible, lockedLayers, lockedObjectIds, hiddenObjectIds]);
 
   // What the 3D view leaves out: items on hidden layers and items hidden one
@@ -4303,7 +4304,7 @@ export function App() {
       return;
     }
     const count = reply.count ?? selectedIds.length;
-    const sourceName = reply.sourceName ?? doc?.name ?? 'plan';
+    const sourceName = reply.sourceName ?? (doc ? planTitle(doc.name) : 'plan');
     setPlanClipboard({ count, sourceName });
     showStatus(`Copied ${count} item${count === 1 ? '' : 's'} from ${sourceName}`);
   }, [doc?.name, notify, selectedIds, showStatus]);
@@ -4316,7 +4317,7 @@ export function App() {
       if (reply.reason) notify(reply.reason);
       return;
     }
-    setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? doc.name });
+    setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? planTitle(doc.name) });
     // The lights on a truss were copied with it, so they leave with it.
     await deleteSelection(false, true);
   }, [deleteSelection, doc?.editable, doc?.name, notify, selectedIds]);
@@ -7183,7 +7184,27 @@ export function App() {
   }, [selectionScopeMeta, showStatus]);
 
   const extent = doc?.scene.roomExtent ?? doc?.scene.extent ?? null;
-  const inventoryTotal = doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0;
+  // Doors, technicians and marked-out areas are on the plan but not on the
+  // truck. The printed pull sheet leaves them out, so here they go last, under
+  // their own heading, and out of the total.
+  const pullState = (name: string) => allocationLines.get(name.trim().toLowerCase())?.state;
+  const inventoryTotal =
+    doc?.scene.inventory.reduce((sum, i) => sum + (pullState(i.name) === 'conceptual' ? 0 : i.count), 0) ?? 0;
+  // A filter with nothing left in it is no filter: buying the last short item
+  // must not leave an empty list behind a chip that is gone.
+  const activePullFilter =
+    pullFilter && doc?.scene.inventory.some((item) => pullState(item.name) === pullFilter) ? pullFilter : null;
+  const pullRows = (() => {
+    const wanted = invQuery.trim().toLowerCase();
+    const found = (doc?.scene.inventory ?? []).filter(
+      (item) =>
+        (!wanted || item.name.toLowerCase().includes(wanted) || (item.category ?? '').toLowerCase().includes(wanted)) &&
+        (!activePullFilter || pullState(item.name) === activePullFilter),
+    );
+    const pulled = found.filter((item) => pullState(item.name) !== 'conceptual');
+    const drawnOnly = found.filter((item) => pullState(item.name) === 'conceptual');
+    return [...pulled, ...drawnOnly].map((item, index) => ({ item, first: drawnOnly.length > 0 && index === pulled.length }));
+  })();
   const printPreview = useMemo(() => {
     if (!printSheet || !sheetScene) return null;
     const objects = new Set<number>();
@@ -10249,6 +10270,8 @@ export function App() {
           return;
         }
       }
+      // "Save changes?" has to be answered before anything else.
+      if (discardPrompt) return;
       if (mapped) {
         runCommand(mapped);
         return;
@@ -10256,7 +10279,7 @@ export function App() {
       if (command === 'menu:open-path' && arg) void openAnyPath(arg);
       else if (command === 'menu:insert-leaf' && arg) armInsertLeaf(arg);
     });
-  }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus]);
+  }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus, discardPrompt]);
 
   return (
     <div
@@ -11546,6 +11569,14 @@ export function App() {
           className={`app-hover-tip is-${hoverTip.placement}`}
           role="tooltip"
           style={{ left: hoverTip.left, top: hoverTip.top }}
+          ref={(el) => {
+            // Centered on its control, but never past the window's edge.
+            if (!el) return;
+            const half = el.offsetWidth / 2 + 8;
+            const left = Math.max(half, Math.min(window.innerWidth - half, hoverTip.left));
+            el.style.left = `${left}px`;
+            el.style.setProperty('--tip-arrow', `${hoverTip.left - left}px`);
+          }}
         >
           {hoverTip.text}
         </div>
@@ -11904,6 +11935,7 @@ export function App() {
             report={patchReport}
             editable={doc.editable}
             activeId={activePatchId}
+            selectedId={selectedIds.length === 1 ? selectedIds[0]! : null}
             onActive={(id, row) => {
               setActivePatchId(id);
               // Show the user both ends of the cable on the plan.
@@ -12000,6 +12032,7 @@ export function App() {
               <div className="seg seg-wide">
                 <button
                   className={libGrouping === 'category' ? 'is-on' : ''}
+                  aria-pressed={libGrouping === 'category'}
                   onClick={() => {
                     setLibGrouping('category');
                     setLibDept(null);
@@ -12009,6 +12042,7 @@ export function App() {
                 </button>
                 <button
                   className={libGrouping === 'department' ? 'is-on' : ''}
+                  aria-pressed={libGrouping === 'department'}
                   onClick={() => {
                     setLibGrouping('department');
                     setLibCategory(null);
@@ -12573,21 +12607,33 @@ export function App() {
                       </div>
                       {allocationSummary && (
                         <div className="pull-sheet-summary" role="status">
-                          <span
-                            title={allocationSummary.short ? 'Kinds of gear you own too few of' : undefined}
-                            className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
-                            {allocationSummary.short
-                              ? `${allocationSummary.short} short`
-                              : 'Nothing short'}
-                          </span>
-                          <span className="pull-chip" title="Kinds of gear you own enough of">{allocationSummary.ok} covered</span>
-                          {allocationSummary.untracked > 0 && (
-                            <span
-                              className="pull-chip is-untracked"
-                              title="Placed on the plan but no stock count is recorded in Inventory"
-                            >
-                              {allocationSummary.untracked} no stock count
-                            </span>
+                          {(
+                            [
+                              ['short', allocationSummary.short, `${allocationSummary.short} short`, 'Kinds of gear you own too few of', 'is-short'],
+                              ['ok', allocationSummary.ok, `${allocationSummary.ok} covered`, 'Kinds of gear you own enough of', ''],
+                              [
+                                'untracked',
+                                allocationSummary.untracked,
+                                `${allocationSummary.untracked} no stock count`,
+                                'On the plan, but Inventory has no count for them',
+                                'is-untracked',
+                              ],
+                            ] as const
+                          ).map(([id, count, label, tip, tone]) =>
+                            count > 0 ? (
+                              <button
+                                key={id}
+                                type="button"
+                                className={`pull-chip ${tone}`}
+                                aria-pressed={activePullFilter === id}
+                                title={activePullFilter === id ? 'Show the whole list' : `${tip}. Click to show only these.`}
+                                onClick={() => setPullFilter(activePullFilter === id ? null : id)}
+                              >
+                                {label}
+                              </button>
+                            ) : id === 'short' ? (
+                              <span key={id} className="pull-chip is-ok">Nothing short</span>
+                            ) : null,
                           )}
                         </div>
                       )}
@@ -12602,15 +12648,9 @@ export function App() {
                       </div>
                       {(doc?.scene.inventory.length ?? 0) > 0 ? (
                         <ul className="inventory">
-                          {doc?.scene.inventory
-                            .filter((item) =>
-                              invQuery.trim()
-                                ? item.name.toLowerCase().includes(invQuery.trim().toLowerCase()) ||
-                                  (item.category ?? '').toLowerCase().includes(invQuery.trim().toLowerCase())
-                                : true,
-                            )
-                            .map((item) => (
+                          {pullRows.map(({ item, first }) => (
                               <li key={item.name}>
+                                {first && <div className="pull-drawn-only">Room and people, not pulled</div>}
                                 <button
                                   className="inv-add"
                                   disabled={!doc?.editable}

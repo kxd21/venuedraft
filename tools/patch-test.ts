@@ -132,6 +132,17 @@ check('plan length rounds to shop stock', resolved[2]!.needFt === 113.8 && resol
 check('typed length wins', resolved[3]!.source === 'typed' && resolved[3]!.pullName === "SDI HD- 50'");
 check('alias maps device to plan item', resolved[3]!.fromGear?.key === 'atem@1');
 check('end not on the plan → length to confirm', resolved[4]!.source === 'unknown' && resolved[4]!.pullName === 'SDI cable (length to confirm)');
+// Twelve tables of one name: a device tied to one of them stays on that one.
+{
+  const tables: PlanGear[] = [0, 40, 80].map((x, i) => ({ key: `t${i}`, nodeId: 100 + i, name: 'Round 60"', xFt: x, yFt: 0, elevFt: 0 }));
+  const desk: PlanGear = { key: 'desk', nodeId: 1, name: 'Desk', xFt: 0, yFt: 10, elevFt: 0 };
+  const cables = [{ id: 'a', type: 'SDI', from: { item: 'Desk', port: '' }, to: { item: 'Judges', port: '' } }];
+  const to = (device: object) => resolvePatches(parsePatchList({ cables, devices: [{ name: 'Judges', planName: 'Round 60"', ...device }] })!, [desk, ...tables], [])[0]!.toGear?.nodeId;
+  check('by name alone it is the nearest', to({}) === 100, String(to({})));
+  check('tied to the far one it is that one', to({ planKey: 't2' }) === 102, String(to({ planKey: 't2' })));
+  check('and by name again once that one is gone', to({ planKey: 'gone' }) === 100);
+}
+
 const longHdmi = resolvePatches(
   { cables: [{ id: 'x', type: 'HDMI', from: { item: 'PC', port: '' }, to: { item: 'Projector', port: '' } }] },
   gear,

@@ -1762,7 +1762,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           const session = needPlan();
           type Report = {
             cables: Array<{ id: string; type: string; label?: string; lengthFt?: number; from: { item: string; port: string; key?: string }; to: { item: string; port: string; key?: string }; runKey?: string }>;
-            devices: Array<{ name: string; planName?: string; zone?: string; inputs?: string[]; outputs?: string[] }>;
+            devices: Array<{ name: string; planName?: string; planKey?: string; zone?: string; inputs?: string[]; outputs?: string[] }>;
             rows: Array<{ id: string; fromId: number | null; toId: number | null; needFt: number | null; source: string; stockFt: number | null; pullName: string; guessed: boolean }>;
             pull: Array<{ name: string; type: string; stockFt: number | null; count: number; estimated: number }>;
             runs: Array<{ key: string; id: number; name: string; lengthFt: number }>;
@@ -1844,6 +1844,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               return {
                 name: d.name,
                 planName: own?.planName,
+                onePiece: own?.planKey ? true : undefined,
                 zone: own?.zone,
                 usedOutputs: d.outputs,
                 usedInputs: d.inputs,
@@ -1916,9 +1917,12 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             const k = name.toLowerCase();
             const own = r.devices.find((d) => d.name.toLowerCase() === k) ?? { name };
             const listOf = (v: unknown) => (Array.isArray(v) ? v.map(text).filter(Boolean) : undefined);
+            const one = args.objectId != null ? placedItems(session.loaded.document).find((p) => p.nodeId === Number(args.objectId)) : undefined;
+            if (args.objectId != null && !one) throw new Error(`no placed object with id ${String(args.objectId)}: call get_plan for ids`);
             const next = {
               name: own.name,
-              planName: args.planName != null ? text(args.planName) || undefined : own.planName,
+              planName: one ? one.name : args.planName != null ? text(args.planName) || undefined : own.planName,
+              planKey: one ? one.key : args.planName != null ? undefined : own.planKey,
               zone: args.zone != null ? text(args.zone) || undefined : own.zone,
               inputs: listOf(args.inputs) ?? own.inputs,
               outputs: listOf(args.outputs) ?? own.outputs,

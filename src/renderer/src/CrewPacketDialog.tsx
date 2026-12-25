@@ -10,6 +10,7 @@ import { useEffect, useState } from 'react';
 
 import SheetHeader from './SheetHeader.js';
 import { IconPrint } from './icons.js';
+import { planTitle } from './plan-title.js';
 
 export type PacketPart = 'cover' | 'info' | 'plan' | 'elevations' | 'signal-flow' | 'patch' | 'pull-sheet';
 
@@ -80,7 +81,7 @@ export default function CrewPacketDialog({ planName, cables, busy, onClose, onEx
           eyebrow="Export"
           title="Crew packet"
           titleId="crew-packet-title"
-          subtitle={`One PDF for the crew from ${planName.replace(/\.[^.]+$/, '').replace(/^VD\./, '')}.`}
+          subtitle={`One PDF for the crew from ${planTitle(planName)}.`}
           mark={<IconPrint size={18} />}
           onClose={onClose}
           closeDisabled={busy}
