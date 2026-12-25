@@ -2573,17 +2573,28 @@ export function Plan3DView(props: Props) {
       app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
       app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
       setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
+      // The bars at the bottom take more rows too: what stands over them moves up.
+      const extra = (el: HTMLElement | null) => Math.max(0, (el?.offsetHeight ?? 0) - 44);
+      const room = extra(roomBar);
+      app?.style.setProperty('--more-b', `${room}px`);
+      app?.style.setProperty('--more-e', `${room + extra(wrap.querySelector<HTMLElement>('.plan-3d-edit.is-on'))}px`);
     };
+    const roomBar = wrap.querySelector<HTMLElement>('.plan-3d-hud[role="radiogroup"]');
+    const editBar = wrap.querySelector<HTMLElement>('.plan-3d-edit');
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(wrap);
     if (bar) watch.observe(bar);
+    if (roomBar) watch.observe(roomBar);
+    if (editBar) watch.observe(editBar);
     return () => {
       watch.disconnect();
       app?.style.removeProperty('--own-t');
       app?.style.removeProperty('--own-b');
+      app?.style.removeProperty('--more-b');
+      app?.style.removeProperty('--more-e');
     };
-  }, [failed, seatState.mode, walkState.active, inLeft, inRight]);
+  }, [failed, seatState.mode, walkState.active, inLeft, inRight, editing]);
 
   // A bar or panel came, went or moved: the labels step out of its way, now and
   // again once it has stopped moving.

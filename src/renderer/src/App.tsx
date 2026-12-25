@@ -2324,6 +2324,10 @@ export function App() {
       statusTimer.current = null;
     }, duration);
   }, []);
+  // The hint for editing walls leaves with the walls.
+  useEffect(() => {
+    if (!wallsEditArmed) setStatus((shown) => (shown?.startsWith('Edit walls on') ? null : shown));
+  }, [wallsEditArmed]);
 
   /** File-row actions shared by every list of plans (… menus). */
   const duplicateRecent = useCallback(
@@ -10320,6 +10324,7 @@ export function App() {
         return;
       }
       if (command === 'menu:open-path' && arg) void openAnyPath(arg);
+      else if (command === 'menu:note' && arg) notify(arg);
       else if (command === 'menu:insert-leaf' && arg) {
         if (chrome === 'present') showStatus(PRESENTING, 2500);
         else armInsertLeaf(arg);
@@ -10395,8 +10400,12 @@ export function App() {
         onTab={setGuideTab}
         onClose={() => setGuideOpen(false)}
         context={guideContext}
-        onRunCommand={runCommand}
-        notify={notify}
+        onRunCommand={(id) => {
+          // Chairs and tables opens under the Guide; the Guide makes room.
+          if (id === 'seating.planner') setGuideOpen(false);
+          runCommand(id);
+        }}
+        notify={(message) => showStatus(message, 8000)}
         platform={api.platform}
         onConnectAi={() => {
           setSettingsSection('ai');

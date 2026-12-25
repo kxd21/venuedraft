@@ -2132,6 +2132,8 @@ interface PlanWindowContext {
   planModel: PlanModelSnapshot;
   /** For windows opened beside: what to show once the page has loaded. */
   initial?: { kind: 'open'; path: string } | { kind: 'new' } | { kind: 'empty' };
+  /** Asked to open beside, but the screen has no room for two: say so once. */
+  openedInFront?: boolean;
   closeConfirmed: boolean;
   /** The page reloaded with a plan open; show it again once the page listens. */
   reloaded?: boolean;
@@ -3297,7 +3299,7 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
       result: {
         ok: true,
         windowId: opened.windowId,
-        note: 'Opened beside the current plan. Your next calls go to this window; use_window switches back.',
+        note: `${planContexts.get(opened.windowId)?.openedInFront ? 'Opened in front of the current plan: this screen is too narrow for two side by side.' : 'Opened beside the current plan.'} Your next calls go to this window; use_window switches back.`,
         windows: describePlanWindows(),
       },
     };
@@ -5465,6 +5467,10 @@ let lastFocusedAppWindow: BrowserWindow | null = null;
 app.on('browser-window-focus', (_event, win) => {
   lastFocusedAppWindow = win;
   publishControlContext();
+  // The calculator in its own window stays over the plan being worked on.
+  if (calculatorWindow && win !== calculatorWindow && !calculatorWindow.isDestroyed() && calculatorWindow.isVisible() && !calculatorWindow.isMinimized()) {
+    calculatorWindow.moveTop();
+  }
 });
 
 function handleControlUrl(url: string): void {
@@ -5869,7 +5875,7 @@ function openPlanWindowBeside(
       if (elsewhere.window === anchor) return { ok: false, reason: 'that plan is the one showing in this window' };
       if (elsewhere.window.isMinimized()) elsewhere.window.restore();
       elsewhere.window.focus();
-      return { ok: false, reason: 'that plan is already open in another window' };
+      return { ok: false, reason: 'that plan is already open in the other window, now in front' };
     }
   }
   const bounds = besideBounds(anchor);
@@ -5902,6 +5908,7 @@ function openPlanWindowBeside(
   const win = new BrowserWindow(planWindowOptions(bounds.beside));
   const ctx = freshPlanContext(win, false);
   ctx.initial = initial;
+  ctx.openedInFront = !!anchor && !bounds.anchor;
   const contentsId = win.webContents.id;
   planContexts.set(contentsId, ctx);
 
@@ -6453,6 +6460,8 @@ function buildMenu(): void {
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  // A new menu goes to every window; the calculator keeps none of its own.
+  if (!isMac && calculatorWindow && !calculatorWindow.isDestroyed()) calculatorWindow.removeMenu();
 }
 
 /**
@@ -11904,6 +11913,7 @@ function seedSeatingTemplate(
     }
     if (start?.kind === 'open') event.sender.send('menu:open-path', start.path);
     else if (start?.kind === 'new') event.sender.send('menu:new');
+    if (start && ctx.openedInFront) event.sender.send('menu:note', 'This screen is too narrow for two plans side by side, so this one opened in front.');
     flushPendingControlCommand();
   });
 

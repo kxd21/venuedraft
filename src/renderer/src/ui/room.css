@@ -311,7 +311,8 @@
 :is(.app, :root)[data-theme]:not(#vd) .rs-title {
   height: var(--rm-tiles);
   min-width: 0;
-  flex: 0 1 auto;
+  /* A long plan name is cut before any step is. */
+  flex: 0 1000 auto;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-title > button.rs-name {
@@ -1428,7 +1429,7 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d) :is(.floors-stack, .floors-panel) {
-  bottom: calc(var(--in-b, 0px) + 62px);
+  bottom: calc(var(--in-b, 0px) + 62px + var(--more-b, 0px));
 }
 
 /* 3D: its own bars sit just above the bottom bar. */
@@ -1455,8 +1456,18 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d:not(.is-seated) .seat-banner {
   right: var(--in-r, 0px);
-  bottom: calc(var(--in-b, 0px) + 60px);
+  bottom: calc(var(--in-b, 0px) + 60px + var(--more-b, 0px));
   left: var(--in-l, 0px);
+  max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 28px);
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+/* The floor buttons stand in the same corner: a note keeps to their right. */
+:is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.floors-stack) .plan-3d:not(.is-seated) .seat-banner {
+  left: calc(var(--in-l, 0px) + 72px);
+  max-width: calc(100% - var(--in-l, 0px) - var(--in-r, 0px) - 86px);
+  border-radius: var(--rm-r-lg);
 }
 
 /* ------------------------------------------------------------- room layout */
@@ -1752,6 +1763,10 @@
 
 /* Half of a laptop screen: the bottom bar gives up the scale before it runs off. */
 @media (max-width: 1000px) {
+  :is(.app, :root)[data-theme]:not(#vd) .rs-steps button {
+    width: 59px;
+  }
+
   :is(.app, :root)[data-theme]:not(#vd) .rs-view .zoom-cluster :is(.zoom-level, .view-turn) {
     display: none;
   }
@@ -2085,7 +2100,7 @@
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud.plan-3d-edit.is-on {
   right: auto;
-  bottom: calc(max(var(--in-b, 0px), 12px) + 50px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 50px + var(--more-b, 0px));
   left: calc(max(var(--in-l, 0px), 2px) + 10px);
   max-width: calc(100% - max(var(--in-l, 0px), 2px) - max(var(--in-r, 0px), 2px) - 20px);
   flex-wrap: wrap;
@@ -2201,7 +2216,7 @@
 }
 
 :is(.app, :root)[data-theme]:not(#vd):has(.plan-3d-edit.is-on) .ai-pill-live {
-  bottom: calc(max(var(--in-b, 0px), 78px) + 104px);
+  bottom: calc(max(var(--in-b, 0px), 78px) + 104px + var(--more-e, 0px));
 }
 
 /* Little width beside the panel: the selection bar keeps every button and
@@ -2261,11 +2276,11 @@
 /* Messages in 3D stand over whatever is lowest: the room bar, the Edit row, a
    note, or the seat's bar. */
 .app[data-theme]:not(#vd) .stage:has(.plan-3d) .toast {
-  bottom: calc(max(var(--in-b, 0px), 12px) + 58px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 58px + var(--more-b, 0px));
 }
 
 .app[data-theme]:not(#vd) .stage:has(.plan-3d:not(.is-seated) :is(.plan-3d-edit, .seat-banner)) .toast {
-  bottom: calc(max(var(--in-b, 0px), 12px) + 112px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 112px + var(--more-e, 0px));
 }
 
 .app[data-theme]:not(#vd) .stage:has(.seat-bar.is-seated) .toast {
@@ -2282,11 +2297,11 @@
 
 /* Edit has its own row down there, so a note goes over it, and a message over both. */
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d:not(.is-seated):has(.plan-3d-edit.is-on) .seat-banner {
-  bottom: calc(var(--in-b, 0px) + 114px);
+  bottom: calc(var(--in-b, 0px) + 114px + var(--more-e, 0px));
 }
 
 .app[data-theme]:not(#vd) .stage:has(.plan-3d:not(.is-seated)):has(.plan-3d-edit.is-on):has(.seat-banner) .toast {
-  bottom: calc(max(var(--in-b, 0px), 12px) + 172px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 172px + var(--more-e, 0px));
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d .seat-bar.is-seated {
@@ -2572,15 +2587,15 @@
 
 /* Array and the floor picker stand over the 3D bars, not on them. */
 :is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d) .selection-repeat-hud {
-  bottom: calc(max(var(--in-b, 0px), 12px) + 52px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 52px + var(--more-b, 0px));
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d-edit.is-on) .selection-repeat-hud {
-  bottom: calc(max(var(--in-b, 0px), 12px) + 102px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 102px + var(--more-e, 0px));
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .plan-canvas-host:has(.plan-3d-edit.is-on) :is(.floors-stack, .floors-panel) {
-  bottom: calc(max(var(--in-b, 0px), 12px) + 102px);
+  bottom: calc(max(var(--in-b, 0px), 12px) + 102px + var(--more-e, 0px));
 }
 
 /* 3D has no rulers but a bar of its own at the top. */

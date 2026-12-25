@@ -22,6 +22,7 @@ import {
   BUILT_IN_ASSISTANT,
   activeDrawAssistant,
   planFromPrompt,
+  seatingFromPrompt,
   registerDrawAssistant,
 } from "../src/renderer/src/guide/draw-assist.js";
 
@@ -144,6 +145,9 @@ check(
   '"build a stage"',
   first("Build a stage on the short wall") === "stage.build",
 );
+const asks = (prompt: string) => JSON.stringify(seatingFromPrompt(prompt));
+check("the head count and the layout are read from the words", asks("Seating for 200 guests in rounds") === '{"guests":200,"style":"banquet"}' && asks("1,200 theater") === '{"guests":1200,"style":"theatre"}');
+check("a table size is not a head count", asks('60 inch rounds for 150') === '{"guests":150,"style":"banquet"}' && asks("60\" rounds") === '{"style":"banquet"}');
 check('"add a double door"', first("Add a double door") === "insert.open");
 check('"new ballroom"', first("Start a new ballroom 70 by 132") === "plan.new");
 check("nonsense maps to nothing", planFromPrompt("make it pop").length === 0);

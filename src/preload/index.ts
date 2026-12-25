@@ -1419,6 +1419,7 @@ const api = {
       'menu:select-all',
       'menu:settings',
       'menu:open-path',
+      'menu:note',
       'menu:save',
       'menu:save-as',
       'menu:print',

@@ -42,7 +42,7 @@ import {
   tableShapeOf,
   tableSizeFromName,
 } from './seating-options.js';
-import { loadSeatingSession, saveSeatingSession } from './seating-session.js';
+import { loadSeatingSession, onSeatingAsk, saveSeatingSession, takeSeatingAsk } from './seating-session.js';
 import type { WallEditSession } from './wall-edit.js';
 import { Select } from './ui/Select.js';
 
@@ -772,6 +772,21 @@ export default function RoomPanel({
     setSessionHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- hydrate once per plan open after model loads
   }, [sessionHydrated, mode, planPath, doc.path, model]);
+
+  // "Seating for 200 guests in rounds", asked in the Guide: start from that.
+  useEffect(() => {
+    if (!sessionHydrated || mode !== 'seating') return;
+    const take = () => {
+      const ask = takeSeatingAsk();
+      if (!ask) return;
+      setSeatingWorkMode('fill');
+      if (ask.style) chooseStyle(ask.style);
+      if (ask.guests) setHowMany(String(ask.guests));
+    };
+    take();
+    return onSeatingAsk(take);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sessionHydrated, mode]);
 
   // Persist seating controls while the planner is open.
   useEffect(() => {

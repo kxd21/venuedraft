@@ -28,6 +28,7 @@
 
 import type { CommandId } from '../commands.js';
 import type { GuideContext } from './guide-content.js';
+import { askSeating, type SeatingAsk } from '../seating-session.js';
 
 export interface DrawAssistRequest {
   prompt: string;
@@ -68,7 +69,7 @@ const RULES: Array<{ test: RegExp; action: PlannedAction }> = [
   { test: /\b(outline|room shape|draw (the )?(room|walls))\b/, action: { command: 'room.outline', says: 'Picked the room outline tool: click each corner, then press Enter.', needs: 'doc' } },
   { test: /\bdimension/, action: { command: 'plan.dimension-room', says: 'Added a dimension to every wall.', needs: 'room' } },
   { test: /\b(seat|seating|chairs?|rounds?|tables?|banquet|theatre|theater|classroom|guests?)\b/, action: { command: 'seating.planner', says: 'Opened the Seating planner: enter a head count and style.', needs: 'room' } },
-  { test: /\bstage|riser|deck\b/, action: { command: 'stage.build', says: 'Opened Build stage: choose the deck size and position.', needs: 'room' } },
+  { test: /\bstage|riser|deck\b/, action: { command: 'stage.build', says: 'Opened Build stage: choose the size. It stands at the front wall; move or turn it on the plan after.', needs: 'room' } },
   { test: /\b(door|column|pillar|asset|equipment|speaker|screen|projector)\b/, action: { command: 'insert.open', says: 'Opened the asset library: search for the item, then click the plan.', needs: 'doc' } },
   { test: /\b(label|text|note|name)\b/, action: { command: 'tool.text', says: 'Picked Text: click where the label goes.', needs: 'doc' } },
   { test: /\b(print|pdf)\b/, action: { command: 'plan.print', says: 'Opened Print.', needs: 'doc' } },
@@ -85,11 +86,29 @@ export function planFromPrompt(prompt: string): PlannedAction[] {
   return out;
 }
 
+/** Pure: the head count and layout a seating request names. */
+export function seatingFromPrompt(prompt: string): SeatingAsk {
+  const text = prompt.toLowerCase();
+  // Not a size: "60 inch rounds", "a 40' room", "8 per table".
+  const count = /(?<![\d.])(\d{1,2},\d{3}|\d{1,5})(?![\d.,]*\d)(?!\s*(?:-|"|'|”|’|in\b|inch|ft\b|feet|foot|per\b|(?:to|at) a table|round|table))/.exec(text);
+  const guests = count ? Number(count[1]!.replace(',', '')) : 0;
+  const style = /\b(rounds?|banquet)\b/.test(text)
+    ? 'banquet'
+    : /\b(classroom|schoolroom)\b/.test(text)
+      ? 'schoolroom'
+      : /\b(theat(?:re|er)|rows)\b/.test(text)
+        ? 'theatre'
+        : undefined;
+  return { ...(guests > 0 ? { guests } : {}), ...(style ? { style } : {}) };
+}
+
+const STYLE_WORDS = { banquet: 'at rounds', schoolroom: 'in classroom rows', theatre: 'in theater rows' } as const;
+
 export const BUILT_IN_ASSISTANT: DrawAssistant = {
   id: 'built-in',
   label: 'Quick actions',
   ai: false,
-  async draw({ prompt, context }, { runCommand }) {
+  async draw({ prompt, context }, { runCommand, notify }) {
     const planned = planFromPrompt(prompt);
     if (!planned.length) {
       return {
@@ -108,8 +127,18 @@ export const BUILT_IN_ASSISTANT: DrawAssistant = {
         (action.needs === 'doc' && context.hasDoc) ||
         (action.needs === 'room' && context.hasDoc && context.hasRoom);
       if (ready && !done.length) {
+        let says = action.says;
+        if (action.command === 'seating.planner') {
+          const ask = seatingFromPrompt(prompt);
+          if (ask.guests || ask.style) {
+            askSeating(ask);
+            says = `Set up ${ask.guests ? `${ask.guests} seats` : 'seating'}${ask.style ? ` ${STYLE_WORDS[ask.style]}` : ''}. Check the preview, then press the black button.`;
+          }
+          // The planner opens where the Guide stands, so the words go on the plan.
+          notify(says);
+        }
         runCommand(action.command);
-        done.push(action.says);
+        done.push(says);
       } else {
         blocked.push(
           ready

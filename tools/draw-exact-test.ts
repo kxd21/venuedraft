@@ -14,6 +14,7 @@ import { placeGear } from '../src/format/place.js';
 import { UNITS_PER_FOOT, walk, type RVNode } from '../src/format/rv.js';
 import { seatInWall } from '../src/format/wall-seat.js';
 import { nearestWallSnap } from '../src/format/wall-snap.js';
+import { shapeWord } from '../src/format/shape-word.js';
 import { Session } from '../src/main/session.js';
 import { drawShape, openPlanModel, resolvePlanRoom } from '../src/main/plan-model.js';
 import { editSnapStep, snapPlanPoint } from '../src/renderer/src/snap.js';
@@ -90,6 +91,17 @@ async function main(): Promise<void> {
     resizeNode(s.loaded.document, rect, 1, 2);
     const after = ownRectangle(rect);
     check('one square to the sheet resizes as before', near(after?.width, 20 * F) && near(after?.height, 16 * F), after);
+  }
+
+  console.log('\na drawn ellipse');
+  {
+    const s = await blank();
+    drawShape(s, 'ellipse', 0, 0, 20 * F, 8 * F);
+    const node = only(s, 'RVSegmentPoly');
+    rotateNode(s.loaded.document, node, 0.5);
+    const again = reopen(s);
+    const word = (session: Session) => session.scene.primitives.filter((p) => p.cls === 'RVSegmentPoly').map((p) => shapeWord(p.cls, p));
+    check('is called an ellipse, turned and saved too', word(again).join() === 'Ellipse', word(again));
   }
 
   console.log('\na drawn line');

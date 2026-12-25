@@ -286,7 +286,7 @@ export function AiAssistantSettings({ enabled, onChange }: Props) {
     },
     {
       key: 'restart',
-      title: `Restart ${connected[0]?.label ?? 'your AI app'}`,
+      title: `${connected[0] && !connected[0].installed ? 'Open' : 'Restart'} ${connected[0]?.label ?? 'your AI app'}`,
       icon: 'restart',
       done: heard || (restarted && connected.length > 0),
       description: `It reads its tools when it starts. ${finish}`,
