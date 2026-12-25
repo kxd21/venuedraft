@@ -33,6 +33,8 @@ import {
   placedItems,
   recordKit,
   removePieces,
+  noteKeys,
+  rekeyOverrides,
   resolvePlanRoom,
   stagesHere,
   tableLabels,
@@ -318,8 +320,11 @@ function applyByFloor(session: Session, recipe: LayoutRecipe, options: ApplyFull
       expectations: { chairs: seating.reduce((n, block) => n + block.expectCount, 0) },
     };
     const before = placedIdsForFloors(session);
+    const keyed = noteKeys(session);
     const reply = applyOneFloor(session, part, { ...options, forceRoom: i === 0 && options.forceRoom }, kit);
     if (!reply.ok) return reply;
+    // A chair set where another floor has one can take its key.
+    if (keyed) rekeyOverrides(session, keyed);
     if (before) tagNewItemsWithFloor(session, before);
     kit.first = false;
     total.chairsPlaced += reply.chairsPlaced;

@@ -1865,6 +1865,7 @@ export function clearFloorSeating(): void {
 export function removePieces(session: Session, ids: number[]): number {
   const doc = session.loaded.document;
   let removed = 0;
+  const keyed = noteKeys(session);
   for (const id of new Set(ids)) {
     // Deleting takes children with it, so the index is stale only for them.
     const live = session.index;
@@ -1873,6 +1874,10 @@ export function removePieces(session: Session, ids: number[]): number {
     removed++;
   }
   if (removed) session.refresh();
+  // The chair upstairs on the same spot takes over the key of the one that
+  // went: its floor and height follow it now, not at the end of the edit,
+  // or the rest of the edit takes it for a chair downstairs.
+  if (removed && keyed) rekeyOverrides(session, keyed);
   if (state.stage && !placedItems(doc).some((item) => BUILT_STAGE.test(item.name))) clearStage();
   return removed;
 }
@@ -2598,6 +2603,18 @@ export function setElevations(
  * before an edit and call rekeyOverrides after it, so they follow the item.
  */
 export function overrideKeysById(session: Session): Map<number, string> | null {
+  noted.clear();
+  editKeys = noteKeys(session);
+  return editKeys;
+}
+
+/** The keys noted when the edit began. */
+let editKeys: Map<number, string> | null = null;
+/** Every set of keys noted and not yet settled: a step inside an edit that moves a key moves it in these too. */
+const noted = new Set<Map<number, string>>();
+
+/** The same for one step inside an edit, so the rest of the edit reads each item's own floor and height. */
+export function noteKeys(session: Session): Map<number, string> | null {
   const keys = new Set((state.companion?.overrides ?? []).map((o) => o.key));
   // Patch cables pinned to an item, or to a drawn run, follow it too.
   for (const c of state.companion?.patches?.cables ?? []) {
@@ -2607,28 +2624,54 @@ export function overrideKeysById(session: Session): Map<number, string> | null {
   }
   if (!keys.size) return null;
   const out = new Map<number, string>();
-  for (const item of floorShapes(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
-  return out.size ? out : null;
+  // Every item's, not only those with something saved: one with nothing of its
+  // own must not pick up what a deleted copy on its spot had.
+  let any = false;
+  for (const item of floorShapes(session.loaded.document)) {
+    out.set(item.nodeId, item.key);
+    any ||= keys.has(item.key);
+  }
+  if (!any) return null;
+  noted.add(out);
+  return out;
 }
 
 export function rekeyOverrides(session: Session, before: Map<number, string>): number {
+  noted.delete(before);
   const companion = state.companion;
   if (!companion) return 0;
   const now = new Map(floorShapes(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
-  let moved = 0;
+  // All at once: copies on one spot swap keys among themselves (#2 becomes #3,
+  // the first becomes #2), and one at a time each would land on the next.
+  const moves = new Map<string, string>();
   for (const [id, oldKey] of before) {
     const newKey = now.get(id);
     if (!newKey || newKey === oldKey) continue;
+    moves.set(oldKey, newKey);
+    for (const other of noted) if (other.has(id)) other.set(id, newKey);
+  }
+  let moved = 0;
+  if (moves.size) {
     for (const c of companion.patches?.cables ?? []) {
-      if (c.from.key === oldKey) c.from.key = newKey;
-      if (c.to.key === oldKey) c.to.key = newKey;
-      if (c.runKey === oldKey) c.runKey = newKey;
+      if (c.from.key) c.from.key = moves.get(c.from.key) ?? c.from.key;
+      if (c.to.key) c.to.key = moves.get(c.to.key) ?? c.to.key;
+      if (c.runKey) c.runKey = moves.get(c.runKey) ?? c.runKey;
     }
-    const override = companion.overrides.find((o) => o.key === oldKey);
-    if (!override) continue;
-    companion.overrides = companion.overrides.filter((o) => o.key !== newKey);
-    override.key = newKey;
-    moved++;
+    const taken = new Set(moves.values());
+    companion.overrides = companion.overrides.filter((o) => moves.has(o.key) || !taken.has(o.key));
+    for (const o of companion.overrides) {
+      const newKey = moves.get(o.key);
+      if (!newKey) continue;
+      o.key = newKey;
+      moved++;
+    }
+  }
+  // What was saved for an item the edit took away goes with it. Left behind,
+  // the floor of a deleted chair caught the next chair set on that spot.
+  if (before === editKeys) {
+    const used = new Set(now.values());
+    const gone = new Set([...before].filter(([id, key]) => !now.has(id) && !used.has(key)).map(([, key]) => key));
+    if (gone.size) companion.overrides = companion.overrides.filter((o) => !gone.has(o.key));
   }
   return moved;
 }

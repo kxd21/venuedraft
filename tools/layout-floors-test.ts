@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 
 import { Session } from '../src/main/session.js';
 import {
-  activeFloorId, addFloorLink, addStage, editFloors, floorItemIds, floorsInfo, heightsHeld, holdHeights, itemLevels, openPlanModel, setElevations,
+  activeFloorId, addFloorLink, addStage, editFloors, floorItemIds, floorsInfo, heightsHeld, holdHeights, itemLevels, openPlanModel, overrideKeysById, rekeyOverrides, removePieces, setElevations,
   placedIdsForFloors, placedItems, planFloors, resetPlanModel, setActiveFloor, stageNodeIds, tagNewItemsWithFloor,
 } from '../src/main/plan-model.js';
 import { findShowFixes } from '../src/main/fix-plan.js';
@@ -53,8 +53,10 @@ async function plan(): Promise<Session> {
 /** An edit as the app makes it: what it adds goes on the floor being edited. */
 function edit(s: Session, run: () => unknown): void {
   const before = placedIdsForFloors(s);
+  const keyed = overrideKeysById(s);
   run();
   s.refresh();
+  if (keyed) rekeyOverrides(s, keyed);
   if (before) tagNewItemsWithFloor(s, before);
 }
 const chairs = (s: Session, kind: 'theatre' | 'round', x: number, y: number) =>
@@ -85,6 +87,33 @@ async function main(): Promise<void> {
     const [first] = findShowFixes(s.scene, itemLevels(s)).removed;
     setElevations(s, [first!.id], 3 * F, 'imperial');
     check('nor is one stacked at its own height', findShowFixes(s.scene, itemLevels(s)).removed.length === 9);
+  }
+  {
+    // Chairs right above chairs: replacing the seating downstairs leaves the ones upstairs upstairs.
+    const s = await plan();
+    chairs(s, 'theatre', 0, 0);
+    editFloors(s, { op: 'add', name: 'Balcony', elevation: 14 * F }, 'imperial');
+    setActiveFloor('Balcony');
+    chairs(s, 'theatre', 0, 0);
+    const layout = layoutOfPlan(s);
+    chairs(s, 'theatre', 0, 0); // a third set on the spot, also upstairs
+    setActiveFloor('Floor 1');
+    const down = [...floorItemIds(s)!];
+    const keyed = overrideKeysById(s)!;
+    removePieces(s, down);
+    check('chairs upstairs stay upstairs when the ones below go', down.length === 10 && floorItemIds(s)!.size === 0, [down.length, floorItemIds(s)!.size, list(s)]);
+    rekeyOverrides(s, keyed);
+    check('and still do at the end of the edit', floorItemIds(s)!.size === 0 && list(s).every((x) => x.endsWith('Balcony')), list(s));
+    const all = overrideKeysById(s)!;
+    removePieces(s, placedItems(s.loaded.document).map((i) => i.nodeId));
+    rekeyOverrides(s, all);
+    chairs(s, 'theatre', 0, 0);
+    check('a chair set where an upstairs one was deleted stays downstairs', list(s).length === 10 && list(s).every((x) => x.endsWith('Floor 1')), list(s));
+    setActiveFloor('Balcony');
+    chairs(s, 'theatre', 0, 0);
+    const done = applyFullLayoutRecipe(s, layout, { inventory: stock(), replaceExistingSeating: true });
+    s.refresh();
+    check('a two-floor layout replaces the chairs of both floors', done.ok && list(s).length === 20 && list(s).filter((x) => x.endsWith('Balcony')).length === 10, [done.reason, list(s)]);
   }
   {
     const s = await plan();
