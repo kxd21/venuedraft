@@ -144,6 +144,8 @@ interface Props {
   spot?: { current: ViewSpot | null };
   /** What the bars and panels over the plan cover; fits and jumps use the clear part. */
   insets?: ViewInsets;
+  /** Where the selected lights point: a dashed line from each to its spot. */
+  aimLines?: ReadonlyArray<{ id: number; x: number; y: number }>;
   /** Where the zoom and turn buttons go; over the plan without one. */
   zoomSlot?: HTMLElement | null;
   /** Zoom by `factor` each time `n` changes (deck Zoom In / Zoom Out buttons). */
@@ -532,6 +534,7 @@ export function PlanCanvas({
   fitToken,
   spot,
   insets = NO_INSETS,
+  aimLines,
   zoomSlot,
   zoomRequest,
   focusRequest,
@@ -903,6 +906,16 @@ export function PlanCanvas({
         : preparedAll,
     [preparedAll, hiddenObjectIds],
   );
+
+  /**
+   * Painting order. Filled surfaces (stage decks) go down first, as they do on
+   * the printed sheet, so a deck never paints over a label or a lectern that
+   * happens to come before it in the file.
+   */
+  const paintOrder = useMemo(() => {
+    const surfaces = prepared.filter((item) => item.style.fill);
+    return surfaces.length ? [...surfaces, ...prepared.filter((item) => !item.style.fill)] : prepared;
+  }, [prepared]);
 
   /** What can be clicked: drawn objects minus the ones locked one by one. */
   // Small text draws at a readable minimum, so its box grows with it. Stepped
@@ -1662,7 +1675,7 @@ export function PlanCanvas({
     // 'base' draws everything that sits still into the cached picture;
     // 'live' draws the selected, dragged, stretched and hovered items over it.
     const drawPrimitives = (ctx: CanvasRenderingContext2D, pass: 'base' | 'live') => {
-      for (const item of prepared) {
+      for (const item of paintOrder) {
         const stretch = nudge ? stretchByPrimitive.get(item.primitive.id) : undefined;
         const selectId = item.primitive.selectId;
         const isSelected = selectionSet.has(selectId);
@@ -1892,6 +1905,31 @@ export function PlanCanvas({
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
     if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view);
+    if (aimLines?.length) {
+      ctx.save();
+      ctx.strokeStyle = '#4d94ff';
+      ctx.lineWidth = 1.4;
+      for (const aim of aimLines) {
+        const from = objectBounds.get(aim.id);
+        if (!from) continue;
+        const ax = tx(aim.x);
+        const ay = ty(aim.y);
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(tx((from.minX + from.maxX) / 2 + (nudge?.dx ?? 0)), ty((from.minY + from.maxY) / 2 + (nudge?.dy ?? 0)));
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(ax, ay, 6, 0, Math.PI * 2);
+        ctx.moveTo(ax - 10, ay);
+        ctx.lineTo(ax + 10, ay);
+        ctx.moveTo(ax, ay - 10);
+        ctx.lineTo(ax, ay + 10);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // One editable object in select mode gets the real transform frame; every
     // other case keeps the plain highlight.
@@ -2244,6 +2282,8 @@ export function PlanCanvas({
     levelLabels,
     scene,
     prepared,
+    paintOrder,
+    aimLines,
     objectBounds,
     view,
     size,
@@ -2812,6 +2852,15 @@ export function PlanCanvas({
     }
     onStackCandidates?.([]);
   }, [onStackCandidates]);
+
+  // Something in the stack was deleted, hidden or replaced since the pointer
+  // last moved: the list would name an item that is no longer there.
+  useEffect(() => {
+    const listed = [...peekStack, ...(stackPeekItems ?? [])];
+    if (!listed.length) return;
+    const here = new Set(prepared.map((item) => item.primitive.selectId));
+    if (listed.some((item) => !here.has(item.id))) clearStackPeek();
+  }, [prepared, peekStack, stackPeekItems, clearStackPeek]);
 
   const peekCardItems = useMemo(() => {
     if (peekStack.length < 2) return [];

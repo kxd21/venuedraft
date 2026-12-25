@@ -6,7 +6,7 @@
  * into a top-down plan.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { classify, kindForWords, type ItemView } from '../../inventory/classify.js';
 import { formatLength, type UnitSystem } from '../../format/units.js';
@@ -50,6 +50,9 @@ interface Props {
   planView: PlanViewMode;
   query: string;
   onQuery: (q: string) => void;
+  /** Changes each time the search should take the cursor (Insert, Ctrl+I). */
+  focusSearch?: number;
+  onSearchFocused?: () => void;
   category: string;
   onCategory: (c: string) => void;
   onPlaceInventory: (id: string, name: string) => void;
@@ -244,6 +247,8 @@ export function AddPanel({
   planView,
   query,
   onQuery,
+  focusSearch = 0,
+  onSearchFocused,
   category,
   onPlaceInventory,
   onPlaceStock,
@@ -254,6 +259,13 @@ export function AddPanel({
   units,
   editable,
 }: Props) {
+  const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!focusSearch) return;
+    searchRef.current?.focus();
+    searchRef.current?.select();
+    onSearchFocused?.();
+  }, [focusSearch, onSearchFocused]);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const [draggingKey, setDraggingKey] = useState<string | null>(null);
   const [openGroups, setOpenGroups] = useState<Set<string>>(() => readOpenGroups());
@@ -407,10 +419,18 @@ export function AddPanel({
       <div className="search inventory-palette-search">
         <IconSearch size={13} />
         <input
+          ref={searchRef}
           aria-label="Search items to add"
           placeholder={`Search ${viewItems.length.toLocaleString()} items`}
           value={query}
           onChange={(e) => onQuery(e.target.value)}
+          onKeyDown={(e) => {
+            // First Escape clears the search, the next leaves the field.
+            if (e.key !== 'Escape') return;
+            e.stopPropagation();
+            if (query) onQuery('');
+            else e.currentTarget.blur();
+          }}
         />
       </div>
 

@@ -3,6 +3,7 @@
  * banks move as one piece — not each icon spinning on a fixed grid.
  */
 import { indexDocument, nodeCentre, rotateNode, rotateNodeAbout } from '../src/format/edit.js';
+import { placeTracedIcon } from '../src/format/place.js';
 import { fixtureDocument } from './test-fixture.js';
 
 function check(name: string, ok: boolean, detail?: string) {
@@ -49,6 +50,21 @@ if (shapes.length < 2) {
   const after = nodeCentre(b)!;
   const drift = Math.hypot(before.x - after.x, before.y - after.y);
   check('rotateNode still spins a single item in place', r2.ok && drift < 5, `drift=${drift.toFixed(2)}`);
+}
+
+{
+  // An outline that does not sit evenly round its insertion point, with a curve.
+  const lopsided = fixtureDocument();
+  const placed = placeTracedIcon(lopsided, indexDocument(lopsided), 'Lopsided', 1000, 500, {
+    paths: [{ points: [-100, -40, 220, -40, 220, 130, -60, 170], closed: true }],
+    width: 320,
+    height: 210,
+  });
+  const node = indexDocument(lopsided).byId.get(placed.created![0]!)!;
+  const from = { ...node.bounds };
+  for (let turn = 0; turn < 12; turn++) rotateNode(lopsided, node, Math.PI / 6);
+  const off = Math.max(...(['left', 'top', 'right', 'bottom'] as const).map((k) => Math.abs(node.bounds[k] - from[k])));
+  check('turning all the way round brings X and Y back', off <= 4, `off by ${off}`);
 }
 
 if (!process.exitCode) console.log('all rotate-about checks passed');

@@ -12,6 +12,7 @@
 
 import { labelHalfBox, toLatin1 } from './latin1.js';
 import type { RVDocument, RVNode } from './rv.js';
+import { curveBounds } from './synthesize.js';
 
 export type EditKind = 'move' | 'delete' | 'duplicate' | 'recolor' | 'relabel' | 'rotate' | 'resize' | 'flip';
 
@@ -521,7 +522,7 @@ function transformGeometry(
 }
 
 /** Bounding box of a subtree's local geometry. */
-function localBounds(node: RVNode, depth = 0): { minX: number; minY: number; maxX: number; maxY: number } | null {
+function localBounds(node: RVNode, depth = 0, /** Curves by the line they draw, not their control points. */ drawnCurves = false): { minX: number; minY: number; maxX: number; maxY: number } | null {
   if (depth > 64) return null;
   let box: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
 
@@ -543,10 +544,16 @@ function localBounds(node: RVNode, depth = 0): { minX: number; minY: number; max
   // shapes.
   const drawn =
     node.cls === 'RVSegmentArc' && node.points.length >= 4 ? node.points.slice(-4) : node.points;
-  for (const p of drawn) add(p.x, p.y);
+  if (drawnCurves && node.cls === 'RVSegmentArc' && drawn.length === 4) {
+    const curve = curveBounds(drawn);
+    add(curve.left, curve.top);
+    add(curve.right, curve.bottom);
+  } else {
+    for (const p of drawn) add(p.x, p.y);
+  }
   for (const slot of node.slots) {
     if (slot.kind !== 'object' || !slot.node) continue;
-    const inner = localBounds(slot.node, depth + 1);
+    const inner = localBounds(slot.node, depth + 1, drawnCurves);
     if (inner) {
       add(inner.minX, inner.minY);
       add(inner.maxX, inner.maxY);
@@ -761,14 +768,16 @@ function setBounds(doc: RVDocument, node: RVNode, l: number, t: number, r2: numb
 function refreshShapeBounds(doc: RVDocument, node: RVNode): void {
   const anchor = node.points[0];
   const geometry = node.children.find((c) => c.cls === 'RVGeometry');
-  const box = localBounds(geometry ?? node);
+  // Room Viewer's own rects hold the curve as drawn.
+  const box = localBounds(geometry ?? node, 0, true);
   if (!box || !anchor) return;
 
   if (geometry) setBounds(doc, geometry, box.minX, box.minY, box.maxX, box.maxY);
-  // The shape's own rect is absolute; the geometry's is local to it.
-  const cx = (node.bounds.left + node.bounds.right) / 2;
-  const cy = (node.bounds.top + node.bounds.bottom) / 2;
-  setBounds(doc, node, cx + box.minX, cy + box.minY, cx + box.maxX, cy + box.maxY);
+  // The shape's own rect is absolute; the geometry's is local to the insertion
+  // point. Measuring from the middle of the old rect instead added the
+  // outline's offset again at every turn, so an item drawn off its insertion
+  // point read a new X and Y after turning away and back.
+  setBounds(doc, node, anchor.x + box.minX, anchor.y + box.minY, anchor.x + box.maxX, anchor.y + box.maxY);
 }
 
 /** World-space centre of a placed node (bounds midpoint). */

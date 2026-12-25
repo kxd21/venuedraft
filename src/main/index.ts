@@ -9672,15 +9672,30 @@ function seedSeatingTemplate(
   handle('plan:aims', () => (session ? aimOverrides(session) : []));
   handle('plan:cable-rises', () => (session ? cableRises(session) : []));
 
-  /** Point lights at a plan point and height (one undo step), or clear their aim with null. */
-  handle('plan:set-aim', async (_event, ids: number[], target: { x: number; y: number; z: number } | null) => {
+  /**
+   * Point lights at a plan point and height (one undo step), or clear their aim
+   * with null. Without a height they point at what is under the spot: the
+   * stage deck there, or the floor.
+   */
+  handle('plan:set-aim', async (_event, ids: number[], target: { x: number; y: number; z?: number | null } | null) => {
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
     if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
     if (!Array.isArray(ids) || !ids.length) return { ok: false, reason: 'Nothing selected. Select a light first.' };
+    const under = (x: number, y: number): number =>
+      Math.max(
+        0,
+        ...spatialItems(s)
+          .filter((item) => item.category === 'riser' && x >= item.minX && x <= item.maxX && y >= item.minY && y <= item.maxY)
+          .map((item) => item.top),
+      );
     const clean =
-      target && [target.x, target.y, target.z].every((n) => Number.isFinite(Number(n)))
-        ? { x: Number(target.x), y: Number(target.y), z: Math.max(0, Number(target.z)) }
+      target && [target.x, target.y].every((n) => Number.isFinite(Number(n)))
+        ? {
+            x: Number(target.x),
+            y: Number(target.y),
+            z: target.z == null || !Number.isFinite(Number(target.z)) ? under(Number(target.x), Number(target.y)) : Math.max(0, Number(target.z)),
+          }
         : null;
     let note: string | undefined;
     const result = applyEdit(

@@ -48,6 +48,8 @@ import {
   columnsFit,
   inspectorWidthFor,
   isDefaultPanelLayout,
+  isLayersOpen,
+  putLayersAway,
   isPaneShowing,
   loadPanelLayout,
   movePane,
@@ -573,6 +575,7 @@ interface PlanTab {
  */
 const DOCK_MIN_WIDTH = 280;
 const DOCK_MAX_WIDTH = 560;
+const DOCK_WIDTH = 340;
 
 const FOOT = 120;
 const UNITS_PER_INCH = 10;
@@ -790,7 +793,7 @@ export function App() {
    */
   const [dockWidth, setDockWidth] = useState(() => {
     const saved = Number(localStorage.getItem('groundplan:dock-width'));
-    return Number.isFinite(saved) && saved >= DOCK_MIN_WIDTH && saved <= DOCK_MAX_WIDTH ? saved : 340;
+    return Number.isFinite(saved) && saved >= DOCK_MIN_WIDTH && saved <= DOCK_MAX_WIDTH ? saved : DOCK_WIDTH;
   });
   const dockResizeRef = useRef<HTMLButtonElement | null>(null);
   const [toolDockCompact, setToolDockCompact] = useState(
@@ -1273,6 +1276,8 @@ export function App() {
   const [equipmentSource, setEquipmentSource] = useState<EquipmentSource>('inventory');
   const [planView, setPlanView] = useState<PlanViewMode>('top');
   const [addCategory, setAddCategory] = useState('all');
+  /** Counts up when the catalog is asked for, so its search takes the cursor. */
+  const [addSearchFocus, setAddSearchFocus] = useState(0);
   const [isolationFocusIds, setIsolationFocusIds] = useState<number[] | null>(null);
   const [stageRebuild, setStageRebuild] = useState<import('../../format/stage.js').StageBuild | null>(
     null,
@@ -1351,6 +1356,8 @@ export function App() {
       );
     }
   }, []);
+  /** Where Layers was before it was put away, to bring it back to the same place. */
+  const layersCameFrom = useRef<PanelLayout | null>(null);
   const [draggingPane, setDraggingPane] = useState<PaneId | null>(null);
   const [paneDrop, setPaneDrop] = useState<PaneDropTarget | null>(null);
   const [paneMenu, setPaneMenu] = useState<{ pane: PaneId; at: { x: number; y: number }; anchor?: HTMLElement } | null>(null);
@@ -4087,9 +4094,21 @@ export function App() {
     showStatus(`Copied ${count} item${count === 1 ? '' : 's'} from ${sourceName}`);
   }, [doc?.name, notify, selectedIds, showStatus]);
 
+  const lastPasteRef = useRef<{ x: number; y: number; count: number } | null>(null);
   const pastePlanSelection = useCallback(async () => {
     if (!doc?.editable) return;
-    const reply = await api.pastePlanObjects();
+    // Where the pointer is, as in every drawing app. Off the plan (the menu
+    // bar, a panel) it lands just off the original. Pasting again without
+    // moving steps along, so copies never hide exactly on one another.
+    const pointer = cursorStore.get();
+    const last = lastPasteRef.current;
+    const repeats = pointer && last && last.x === pointer.x && last.y === pointer.y ? last.count : 0;
+    lastPasteRef.current = pointer ? { x: pointer.x, y: pointer.y, count: repeats + 1 } : null;
+    const reply = await api.pastePlanObjects(
+      pointer
+        ? { x: pointer.x + repeats * UNITS_PER_FOOT, y: pointer.y - repeats * UNITS_PER_FOOT }
+        : undefined,
+    );
     applied(reply as { ok: boolean; reason?: string; doc?: Doc; created?: number[] });
     if (reply.ok) {
       if (!planClipboard && reply.text) {
@@ -4102,7 +4121,7 @@ export function App() {
       }
       showStatus(`Pasted ${reply.text ?? 'copied items'}`);
     }
-  }, [applied, doc?.editable, planClipboard, showStatus]);
+  }, [applied, cursorStore, doc?.editable, planClipboard, showStatus]);
 
   // Another plan window copied items: Paste here will insert them.
   useEffect(
@@ -4618,10 +4637,10 @@ export function App() {
     };
   }, [planView, doc]);
 
-  /** Where lights are pointed, read back after every plan change (3D beams). */
+  /** Where lights are pointed, read back after every plan change (3D beams, and the line on the plan). */
   const [aims3d, setAims3d] = useState<ReadonlyMap<number, { x: number; y: number; z: number }>>(() => new Map());
   useEffect(() => {
-    if (planView !== '3d' || !doc) return;
+    if (!doc) return;
     let live = true;
     void api.aims().then((rows) => {
       if (!live) return;
@@ -4639,7 +4658,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [planView, doc]);
+  }, [doc]);
 
   /** Heights along cable runs that climb a truss or drop from gear (3D only). */
   const [cableRises3d, setCableRises3d] = useState<ReadonlyMap<number, readonly number[]>>(() => new Map());
@@ -4658,13 +4677,101 @@ export function App() {
     };
   }, [planView, doc]);
 
+  /** The Nudge pad: each arrow moves the way it points on screen, like the arrow keys. */
+  const nudgeOnScreen = (x: number, y: number) => {
+    const d = nudgeForView({ x: x * nudgeStep, y: y * nudgeStep }, viewRotationRef.current);
+    return moveSelection(d.x, -d.y || 0);
+  };
+
   /** Point lights from the 3D view: one undo step. */
   const aimInThreeD = useCallback(
-    async (ids: number[], target: { x: number; y: number; z: number } | null) => {
+    async (ids: number[], target: { x: number; y: number; z?: number } | null) => {
       if (!doc?.editable || !ids.length) return;
       applied(await api.setAim(ids, target));
     },
     [doc?.editable, applied],
+  );
+
+  /** The lights in the selection: what "Aim" in Properties works on. */
+  const aimableIds = useMemo(() => {
+    if (!doc || !selectedIds.length) return [];
+    const chosen = new Set(selectedIds);
+    const out = new Set<number>();
+    for (const p of doc.scene.primitives) {
+      if (!chosen.has(p.selectId) || p.discipline !== 'lighting') continue;
+      if (/\b(console|dimmer|rack|snake|case|tree|stand)\b/i.test(p.owner ?? '')) continue;
+      out.add(p.selectId);
+    }
+    return [...out];
+  }, [doc, selectedIds]);
+  /** Lights waiting for the click that says where to point. */
+  const [aimPick, setAimPick] = useState<number[] | null>(null);
+  useEffect(() => {
+    if (aimPick && aimPick.join() !== aimableIds.join()) setAimPick(null);
+  }, [aimPick, aimableIds]);
+  const aimLines = useMemo(
+    () => aimableIds.flatMap((id) => (aims3d.has(id) ? [{ id, x: aims3d.get(id)!.x, y: aims3d.get(id)!.y }] : [])),
+    [aimableIds, aims3d],
+  );
+  const [aimHeightDraft, setAimHeightDraft] = useState('');
+  const aimedAt = aimableIds.length ? aims3d.get(aimableIds[0]!) : undefined;
+  useEffect(() => {
+    setAimHeightDraft(aimedAt ? formatLength(aimedAt.z, unitSystem) : '');
+  }, [aimedAt, unitSystem]);
+  const commitAimHeight = () => {
+    if (!aimedAt) return;
+    const z = parseLength(aimHeightDraft, unitSystem);
+    if (z == null || !Number.isFinite(z) || z < 0) {
+      setAimHeightDraft(formatLength(aimedAt.z, unitSystem));
+      return;
+    }
+    if (Math.abs(z - aimedAt.z) < 1) return;
+    void aimInThreeD(aimableIds, { x: aimedAt.x, y: aimedAt.y, z });
+  };
+  const aimControls = aimableIds.length > 0 && planView === 'top' && (
+    <div className="tool-group">
+      <span className="tool-label">Aim</span>
+      <p className="hint">
+        {aimedAt
+          ? `Points at ${formatLength(aimedAt.x, unitSystem)}, ${formatLength(aimedAt.y, unitSystem)}. The 3D view shows the beam.`
+          : 'Not aimed yet. Pick a spot on the plan to point at.'}
+      </p>
+      {aimedAt && (
+        <div className="field">
+          <label htmlFor="aim-height">Height of the spot</label>
+          <input
+            id="aim-height"
+            className="num"
+            value={aimHeightDraft}
+            disabled={!doc?.editable}
+            onChange={(e) => setAimHeightDraft(e.target.value)}
+            onBlur={commitAimHeight}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitAimHeight();
+            }}
+          />
+        </div>
+      )}
+      <div className="text-action-row">
+        <button
+          type="button"
+          className={`text-action${aimPick ? ' is-on' : ''}`}
+          aria-pressed={!!aimPick}
+          disabled={!doc?.editable}
+          onClick={() => {
+            dispatchTool({ type: 'pick', choice: SELECT });
+            setAimPick((current) => (current ? null : aimableIds));
+          }}
+        >
+          Point at a spot
+        </button>
+        {aimedAt && (
+          <button type="button" className="text-action" disabled={!doc?.editable} onClick={() => void aimInThreeD(aimableIds, null)}>
+            Clear aim
+          </button>
+        )}
+      </div>
+    </div>
   );
 
   /** Raise or lower items from the 3D view: one undo step for the lot. */
@@ -5931,6 +6038,11 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
+        if (aimPick) {
+          e.preventDefault();
+          setAimPick(null);
+          return;
+        }
         if (bgCalibratePoints) {
           e.preventDefault();
           endBackgroundCalibrateRef.current(null);
@@ -6208,6 +6320,7 @@ export function App() {
     unitSystem,
     selectedIds.length,
     bgCalibratePoints,
+    aimPick,
     placeOnParentId,
     isolationFocusIds,
     enterMode,
@@ -6570,7 +6683,7 @@ export function App() {
       const ids = [
         ...new Set(
           doc.scene.primitives
-            .filter((primitive) => layerIds.includes(primitive.layer))
+            .filter((primitive) => layerIds.includes(primitive.discipline))
             .map((primitive) => primitive.selectId),
         ),
       ];
@@ -6695,7 +6808,7 @@ export function App() {
     );
     const expected = new Set(
       doc.scene.primitives
-        .filter((primitive) => layerIds.has(primitive.layer))
+        .filter((primitive) => layerIds.has(primitive.discipline))
         .map((primitive) => primitive.selectId),
     );
     if (expected.size !== selectedIds.length || selectedIds.some((id) => !expected.has(id))) {
@@ -7419,10 +7532,10 @@ export function App() {
     return at < 0 ? tabs.length : at;
   };
   const DOCK_SIDE_LABELS: Record<DockSide, string> = {
-    left: 'Dock left',
-    right: 'Dock right',
-    top: 'Dock top',
-    bottom: 'Dock bottom',
+    left: 'Beside, on the left',
+    right: 'Beside, on the right',
+    top: 'Above',
+    bottom: 'Below',
   };
   const groupName = (group: PanelGroup): string => group.panes.map((p) => PANE_LABELS[p]).join(' and ');
   const paneMenuItems = (pane: PaneId): PlanMenuEntry[] => {
@@ -7458,6 +7571,28 @@ export function App() {
       if (!at) return layout;
       return activatePane(movePane(layout, 'layers', sideTarget(at, side)), 'properties');
     });
+  /** Layers off its own panel, and back to the same place the next time it is opened. */
+  const closeLayers = () => {
+    layersCameFrom.current = panelLayout;
+    setPanelLayout(putLayersAway(panelLayout));
+  };
+  const toggleLayers = () => {
+    if (workTab === 'panes' && inspectorShown && isLayersOpen(panelLayout)) {
+      closeLayers();
+      return;
+    }
+    setRightPanel(true);
+    paneByHand.current = true;
+    const before = layersCameFrom.current;
+    layersCameFrom.current = null;
+    // Still where closing put it: nobody has moved it since.
+    if (before && groupName(groupAt(panelLayout, groupOf(panelLayout, 'layers')!)!).includes(PANE_LABELS.properties)) {
+      setWorkTab('panes');
+      setPanelLayout(before);
+    } else {
+      setInspectorTab('layers');
+    }
+  };
   /** Shared by the tab menu and View › Panel layout. */
   const panelLayoutMenuItems = (): PlanMenuEntry[] => {
     const props = groupOf(panelLayout, 'properties');
@@ -7489,7 +7624,7 @@ export function App() {
       {
         id: 'reset-panel-layout',
         label: 'Reset panel layout',
-        disabled: isDefaultPanelLayout(panelLayout),
+        disabled: isDefaultPanelLayout(panelLayout) && dockWidth === DOCK_WIDTH,
         onSelect: () => runCommand('view.panels-reset'),
       },
     ];
@@ -7550,7 +7685,7 @@ export function App() {
                 dropIndex === shownPanes.length && ti === shownPanes.length - 1 ? ' is-drop-after' : ''
               }${draggingPane === pane ? ' is-dragging' : ''}`}
               draggable
-              title="Drag to dock left, right, top or bottom · right-click for layout"
+              title="Drag to put it beside, above or below · right-click for layout"
               onDragStart={(event) => {
                 event.dataTransfer.setData(PANE_DRAG_TYPE, pane);
                 event.dataTransfer.effectAllowed = 'move';
@@ -7578,6 +7713,17 @@ export function App() {
               <span>{PANE_LABELS[pane]}</span>
             </button>
           ))}
+          {!onStep && group.panes.length === 1 && group.panes[0] === 'layers' && (
+            <button
+              type="button"
+              className="dock-attached-action is-close"
+              aria-label="Close Layers"
+              data-tooltip="Close Layers (the Layers button brings it back)"
+              onClick={closeLayers}
+            >
+              <IconClose size={12} />
+            </button>
+          )}
         </nav>
         <div className="dock-group-body">
           {onStep && first && stepBlock}
@@ -8251,6 +8397,13 @@ export function App() {
   // step has one column, so it takes the width of one.
   const stackColumns = !columnsFit(panelLayout, viewportWidth - (leftShown && chrome === 'normal' ? SHELL_EDGE + SHELL_LEFT : 0));
   const columnsWidth = stackColumns || workTab === 'step' ? COLUMN_WIDTH : inspectorWidthFor(panelLayout);
+  // The plan keeps clear of the panels at their full width even while a step
+  // shows one column. Selecting an item brings the other columns back, and
+  // giving their room up in between slid the plan from under the pointer.
+  const reservedWidth = Math.min(
+    Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, stackColumns ? COLUMN_WIDTH : inspectorWidthFor(panelLayout)),
+    Math.round(viewportWidth * 0.62),
+  );
   const rightWidth = Math.min(Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, columnsWidth), Math.round(viewportWidth * 0.62));
   /** One plan needs no tab row: its name is in the bar already. */
   const tabsShown = view === 'plan' && !!doc && planTabs.length > 1 && chrome !== 'present';
@@ -8268,9 +8421,9 @@ export function App() {
             ? 0
             : refineRoomOpen
               ? 360
-              : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
+              : Math.max(inspectorShown ? reservedWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
       }),
-    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
+    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, reservedWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
   );
   const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
   /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
@@ -8282,7 +8435,6 @@ export function App() {
     '--page-zoom': uiZoom.zoom,
   } as CSSProperties;
 
-  const layersShowing = paneShown('layers');
   const activeStep: StepId = welcomeMode ? 'plans' : view !== 'plan' ? 'gear' : step;
   const planEdited = !!doc && (doc.dirty || textEditDirty);
   const titleText =
@@ -8793,6 +8945,7 @@ export function App() {
           return;
         case 'view.panels-reset':
           setPanelLayout((layout) => resetPanelLayout(layout));
+          setDockWidth(DOCK_WIDTH);
           setRightPanel(true);
           showStatus('Panel layout reset', 2200);
           return;
@@ -8853,6 +9006,7 @@ export function App() {
           setShellMode('place');
           setEquipmentSource('inventory');
           setAddCategory('all');
+          setAddSearchFocus((n) => n + 1);
           return;
         case 'shape.wizard':
           setShapeWizardSeed(null);
@@ -11273,13 +11427,9 @@ export function App() {
             </button>
             <button
               type="button"
-              className={workTab === 'panes' && inspectorShown && layersShowing ? 'is-on' : ''}
+              className={workTab === 'panes' && inspectorShown && isLayersOpen(panelLayout) ? 'is-on' : ''}
               data-tooltip="Show, hide and lock parts of the plan"
-              onClick={() => {
-                setRightPanel(true);
-                paneByHand.current = true;
-                setInspectorTab('layers');
-              }}
+              onClick={toggleLayers}
             >
               Layers
             </button>
@@ -11928,6 +12078,8 @@ export function App() {
                       planView={planView === '3d' ? 'top' : planView}
                       query={paletteQuery}
                       onQuery={setPaletteQuery}
+                      focusSearch={addSearchFocus}
+                      onSearchFocused={() => setAddSearchFocus(0)}
                       category={addCategory}
                       onCategory={setAddCategory}
                       editable={!!doc?.editable}
@@ -12650,8 +12802,8 @@ export function App() {
               snapStep={snapStep}
               units={unitSystem}
               pointerMode={
-                bgCalibratePoints
-                  ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints.length ? 'end' : 'start' }
+                bgCalibratePoints || aimPick
+                  ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints?.length ? 'end' : 'start' }
                   : pointerMode
               }
               directPaths={tool.tool.kind === 'direct-select' ? selection?.pointPaths ?? [] : []}
@@ -12784,9 +12936,15 @@ export function App() {
                   setBgCalibratePoints(next);
                   return;
                 }
+                if (aimPick) {
+                  setAimPick(null);
+                  void aimInThreeD(aimPick, { x: at.x, y: at.y });
+                  return;
+                }
                 const { effect, refusal } = dispatchTool({ type: 'click', at });
                 void applyToolEffect(effect, refusal);
               }}
+              aimLines={aimLines}
               onToggleHand={() => {
                 const { refusal } = dispatchTool({ type: 'toggle', choice: HAND });
                 if (refusal) notify(refusal);
@@ -12873,6 +13031,20 @@ export function App() {
                   </div>
                 </div>
               ) : null}
+              {aimPick && (
+                <div className="room-outline-banner" role="status">
+                  <IconFit size={16} />
+                  <span>
+                    <strong>Click where {aimPick.length === 1 ? 'the light' : `the ${aimPick.length} lights`} should point</strong>
+                    <small>On a stage it aims at the deck, elsewhere at the floor · Esc cancels</small>
+                  </span>
+                  <div className="room-outline-banner-actions">
+                    <button type="button" className="link-btn is-danger" onClick={() => setAimPick(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
               {bgCalibratePoints && (
                 <div className="room-outline-banner calibrate-banner" role="status">
                   <IconRuler size={16} />
@@ -14442,6 +14614,11 @@ export function App() {
                           value={tableNumberStartDraft}
                           disabled={!doc.editable}
                           onChange={(e) => setTableNumberStartDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Escape') return;
+                            e.stopPropagation();
+                            e.currentTarget.blur();
+                          }}
                         />
                       </div>
                       <div className="field">
@@ -14938,17 +15115,18 @@ export function App() {
                         </div>
                       </div>
                     </div>
+                    {aimControls}
                     <div className="tool-group layer-scope-move">
                       <span className="tool-label">Nudge</span>
                       <div className="layer-nudge-control" aria-label="Move selected group">
                         <span />
-                        <button type="button" onClick={() => void moveSelection(0, -nudgeStep)} disabled={!doc.editable} aria-label="Move up">↑</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(0, -1)} disabled={!doc.editable} aria-label="Move up">↑</button>
                         <span />
-                        <button type="button" onClick={() => void moveSelection(-nudgeStep, 0)} disabled={!doc.editable} aria-label="Move left">←</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(-1, 0)} disabled={!doc.editable} aria-label="Move left">←</button>
                         <strong>{formatLength(nudgeStep, unitSystem)}</strong>
-                        <button type="button" onClick={() => void moveSelection(nudgeStep, 0)} disabled={!doc.editable} aria-label="Move right">→</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(1, 0)} disabled={!doc.editable} aria-label="Move right">→</button>
                         <span />
-                        <button type="button" onClick={() => void moveSelection(0, nudgeStep)} disabled={!doc.editable} aria-label="Move down">↓</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(0, 1)} disabled={!doc.editable} aria-label="Move down">↓</button>
                         <span />
                       </div>
                       <p className="hint">Arrow keys nudge · Shift fine · Alt 1′</p>
@@ -15784,6 +15962,8 @@ export function App() {
 
                       </div>
                     )}
+
+                    {aimControls}
 
                     {!selectionIsMarkup && (
                     <div className="tool-group repeat-group">
