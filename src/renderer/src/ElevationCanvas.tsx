@@ -20,7 +20,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import { UNITS_PER_INCH, formatLength, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, elevationCategory, estimatedCeiling, frontOnRight, hasElevationFront, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, standDisplay, type Profile } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, PIPE_OD, SCISSOR_LIFT, chairElevation, deckUnder, elevationCategory, estimatedCeiling, frontOnRight, hasElevationFront, elevationProfile, materialLiftTop, mirrorProfile, nameHeight, restsOnTable, stageDecks, standDisplay, standsOnDecks, type Profile } from './elevation-profiles.js';
 import { displayStand } from '../../format/display-stand.js';
 import { isFlownPipe } from '../../inventory/flown-pipe.js';
 import { snapDragDelta } from './snap.js';
@@ -231,25 +231,7 @@ export function placeItems(
   const links = new Map((floors?.items ?? []).filter((it) => it.toFloor && it.link).map((it) => [it.id, it] as const));
   const axis = elevationAxis(planView);
   // Gear standing on a stage sits on its deck, not on the floor.
-  const decks = items
-    .filter((item) => elevationCategory(item.name) === 'riser')
-    .map((item) => ({
-      id: item.id,
-      x0: item.x - item.width / 2,
-      x1: item.x + item.width / 2,
-      y0: item.y - item.height / 2,
-      y1: item.y + item.height / 2,
-      top: nameHeight(item.name) ?? 24 * IN,
-      base: item.floorBase ?? 0,
-    }));
-  const deckUnder = (item: ElevationItem): number => {
-    let top = 0;
-    for (const d of decks) {
-      if (d.id === item.id || d.base !== (item.floorBase ?? 0)) continue;
-      if (item.x > d.x0 && item.x < d.x1 && item.y > d.y0 && item.y < d.y1) top = Math.max(top, d.top);
-    }
-    return top;
-  };
+  const decks = stageDecks(items);
   // A material lift (Genie Superlift) carries a speaker on its forks.
   const lifts = items
     .filter((item) => elevationCategory(item.name) === 'lift' && !SCISSOR_LIFT.test(item.name))
@@ -279,10 +261,10 @@ export function placeItems(
     const given = item.elevation != null && Number.isFinite(item.elevation) ? item.elevation : 0;
     const category = elevationCategory(item.name);
     const onLift = given ? null : liftUnder(item);
-    const onDeck = category === 'riser' || category === 'stairs' || category === 'truss' ? 0 : deckUnder(item);
+    const onDeck = standsOnDecks(item.name) ? deckUnder(item, decks) : 0;
     // A display's set height is its picture's underside: the stand still reaches the floor.
     const display = given ? standDisplay(item.name) : null;
-    const held = display ? displayStand(item.name, display, given, deckUnder(item), onTable(item)) : undefined;
+    const held = display ? displayStand(item.name, display, given, deckUnder(item, decks), onTable(item)) : undefined;
     const elev = held ? held.base : given || (onLift ?? onDeck);
     const link = links.get(item.id);
     const linkProfile = link && floors ? floorLinkProfile(link, floors.floors, span, planView) : null;

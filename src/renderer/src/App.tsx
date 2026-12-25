@@ -93,7 +93,7 @@ import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } fr
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
 import { readRoom, type Room3D } from './gear3d/placement.js';
-import { hasElevationFront } from './elevation-profiles.js';
+import { deckUnder, hasElevationFront, stageDecks, standsOnDecks } from './elevation-profiles.js';
 import { audienceSide } from './show-side.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 /** Bytes for the main process, which takes only plain values in an answer to an assistant. */
@@ -5141,6 +5141,17 @@ export function App() {
   const elevationScene = elevationView ? doc?.scene : undefined;
   /** Front looks from the audience, whichever side of the page they sit on. */
   const elevationRoom = useMemo(() => (elevationScene ? readRoom(elevationScene) : null), [elevationScene]);
+  /** Heights as the Front view draws them: gear nobody lifted stands on the deck under it, not on the floor. */
+  const standingRef = useRef(<T extends { id: number; elevation: number }>(rows: T[]): T[] => rows);
+  standingRef.current = (rows) => {
+    if (!doc || rows.every((row) => row.elevation > 0)) return rows;
+    const items = new Map(elevationItemsFor(doc.scene).map((item) => [item.id, item] as const));
+    const decks = stageDecks([...items.values()]);
+    return rows.map((row) => {
+      const item = items.get(row.id);
+      return row.elevation > 0 || !item || !standsOnDecks(item.name) ? row : { ...row, elevation: deckUnder(item, decks) };
+    });
+  };
   const elevationSide = elevationRoom ? audienceSide(elevationRoom) : 'bottom';
   /** The standing things on the plan, one box per object, for the Front and Side views. */
   const elevationItemsFor = (scene: Scene, room: Room3D = readRoom(scene)): ElevationItem[] => {
@@ -5803,7 +5814,7 @@ export function App() {
     let live = true;
     void api.linkedSet(selectedIds).then((rows) => {
       if (!live) return;
-      setStackSet(rows.length >= 2 ? rows : null);
+      setStackSet(rows.length >= 2 ? standingRef.current(rows) : null);
     });
     return () => {
       live = false;
@@ -13359,7 +13370,7 @@ export function App() {
                 if (items.length < 2) return;
                 const ids = items.map((item) => item.id);
                 void api.selectionElevations(ids).then((rows) => {
-                  const byId = new Map(rows.map((row) => [row.id, row.elevation]));
+                  const byId = new Map(standingRef.current(rows).map((row) => [row.id, row.elevation]));
                   setStackCandidates((current) => {
                     if (
                       current.length !== items.length ||
