@@ -62,6 +62,7 @@ import {
   readableDegrees,
   readsUpsideDown,
   rotateVector,
+  rulerAxes,
   screenToFrame,
   snapDegrees,
   visibleFrameBox,
@@ -70,7 +71,7 @@ import {
   twoFingerView,
   bearingDegrees,
 } from './view-rotation.js';
-import type { ViewSpot } from './view-spot.js';
+import { sameSpot, type ViewSpot } from './view-spot.js';
 
 const UNITS_PER_FOOT = 120;
 const UNITS_PER_INCH = 10;
@@ -633,8 +634,16 @@ export function PlanCanvas({
   targetRotationRef.current = normalizeDegrees(viewRotation);
   /** Set while the compass or a trackpad drives the angle: follow it directly. */
   const followRotationRef = useRef(false);
+  const turnedTo = useRef(normalizeDegrees(viewRotation));
   useEffect(() => {
     const target = normalizeDegrees(viewRotation);
+    // Still the whole room as it was fitted: fit it again the way it now lies,
+    // or a wide room turned on end runs off the sheet. A drag of the compass
+    // or a twist follows the fingers and leaves the zoom alone.
+    if (turnedTo.current !== target) {
+      turnedTo.current = target;
+      if (!followRotationRef.current && fittedRef.current && viewRef.current === fittedRef.current) refitRef.current();
+    }
     const from = rotationRef.current;
     const delta = normalizeDegrees(target - from);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -1364,10 +1373,10 @@ export function PlanCanvas({
     sheetSizeRef.current = { width, height };
 
     // A turned view is fitted by the room's footprint as it shows on screen,
-    // and centred on the point the view turns about. Rulers are hidden while
-    // turned, so their gutter is not reserved.
+    // and centred on the point the view turns about. Rulers are hidden at an
+    // odd angle, so their gutter is not reserved then.
     const turned = targetRotationRef.current;
-    const gutter = turned ? 0 : RULER;
+    const gutter = turned % 90 ? 0 : RULER;
     const area = clearArea(width, height, insetsRef.current);
     const frame = rulerFrame(width, height, insetsRef.current);
     const gutterX = gutter ? frame.x + gutter - area.x : 0;
@@ -1505,7 +1514,11 @@ export function PlanCanvas({
     const el = wrapRef.current;
     return () => {
       const now = spot && el ? spotNow() : null;
-      if (now) spot!.current = now;
+      if (!now) return;
+      // Not moved since 3D closed: 3D opens again just as it was.
+      const from3d = spot!.current;
+      if (from3d?.pose && sameSpot(from3d, now)) now.pose = from3d.pose;
+      spot!.current = now;
     };
   }, [spot, spotNow]);
 
@@ -2392,10 +2405,11 @@ export function PlanCanvas({
     restoreText?.();
     ctx.restore();
 
-    // Rulers measure along the screen edges, which no longer run along the
-    // plan's axes once the view is turned, so they step aside until it is
-    // turned back. The compass in the zoom cluster says which way is north.
-    if (!rotation) drawRulers(ctx, rulers, view, paper, units);
+    // Rulers measure along the screen edges. At a quarter turn those still run
+    // along the plan's axes, only the other way or the other axis; at an odd
+    // angle they do not, so the rulers step aside. The compass in the zoom
+    // cluster says which way is north.
+    drawRulers(ctx, rulers, view, paper, units, rotation, pivot);
   }, [
     insets,
     rotation,
@@ -5160,7 +5174,12 @@ function drawRulers(
   view: View,
   paper: boolean,
   system: UnitSystem,
+  rotation = 0,
+  pivot = { x: 0, y: 0 },
 ): void {
+  const axes = rulerAxes(view, pivot, rotation);
+  if (!axes) return;
+  const { across, down } = axes;
   const bg = paper ? '#ffffff' : '#000000';
   const line = paper ? 'rgba(25,25,25,0.16)' : 'rgba(255,255,255,0.18)';
   const text = paper ? 'rgba(25,25,25,0.72)' : 'rgba(235,235,235,0.78)';
@@ -5199,9 +5218,9 @@ function drawRulers(
   // Horizontal ruler.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const firstX = Math.ceil((inX - view.offsetX) / gap) * gap + view.offsetX;
+  const firstX = Math.ceil((inX - across.zero) / gap) * gap + across.zero;
   for (let x = firstX; x < right; x += gap) {
-    const logical = Math.round((x - view.offsetX) / view.scale / step) * step;
+    const logical = across.sign * Math.round((x - across.zero) / view.scale / step) * step || 0;
     ctx.beginPath();
     ctx.moveTo(Math.round(x) + 0.5, inY - 5);
     ctx.lineTo(Math.round(x) + 0.5, inY);
@@ -5210,9 +5229,9 @@ function drawRulers(
   }
 
   // Vertical ruler, labels rotated to read along the edge.
-  const firstY = Math.ceil((inY - view.offsetY) / gap) * gap + view.offsetY;
+  const firstY = Math.ceil((inY - down.zero) / gap) * gap + down.zero;
   for (let y = firstY; y < bottom; y += gap) {
-    const logical = Math.round(planY(view, y) / step) * step;
+    const logical = down.sign * Math.round((y - down.zero) / view.scale / step) * step || 0;
     ctx.beginPath();
     ctx.moveTo(inX - 5, Math.round(y) + 0.5);
     ctx.lineTo(inX, Math.round(y) + 0.5);

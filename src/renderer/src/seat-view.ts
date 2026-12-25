@@ -434,7 +434,10 @@ export class SeatView {
       texts: () => host.labels?.() ?? [],
       addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
       request: host.request,
-      taken: () => [...this.barBoxes(), ...this.labelBoxes],
+      // A picture or a video has no bars on it.
+      taken: () => [...(this.onFrame ? [] : this.barBoxes()), ...this.labelBoxes],
+      // From a seat, a wall of screens hides what is written behind it.
+      hidden: (at) => this.seated && this.blocked(at),
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -484,15 +487,35 @@ export class SeatView {
     this.host.canvas.focus({ preventScroll: true });
   }
 
-  /** Back to the overview, where the camera was before seat view. */
-  exit(): void {
+  /** Escape, one thing at a time: the keys card, a half-made measurement, measuring, text, then the seat. */
+  escape(): boolean {
+    const st = this.state;
+    if (st.help) this.toggleHelp(false);
+    else if (this.first) this.undoMeasurement();
+    else if (st.measuring) this.setMeasuring(false);
+    else if (st.texting) this.setTexting(false);
+    else if (this.active) this.exit();
+    else if (st.hint) this.set({ hint: '' });
+    else return false;
+    return true;
+  }
+
+  /** Back to the overview, where the camera was before seat view (`now`: without the glide). */
+  exit(now = false): void {
     this.clearHover();
     if (this.state.mode === 'off') return;
     const wasSeated = this.seated;
     this.current = null;
     this.set({ mode: 'off', seat: 0, seatName: '', hint: '' });
     const { camera, controls } = this.host;
-    if (wasSeated && this.home) {
+    if (wasSeated && this.home && now) {
+      camera.position.copy(this.home.pos);
+      controls.target.copy(this.home.target);
+      camera.fov = this.home.fov;
+      camera.updateProjectionMatrix();
+      this.glide = null;
+      this.restoreControls();
+    } else if (wasSeated && this.home) {
       const home = this.home;
       const to = this.poseLookingAt(home.pos, home.target, home.fov);
       this.startGlide(to, () => {
@@ -964,6 +987,7 @@ export class SeatView {
     if (!g || !rect.width) return;
     g.drawImage(src, 0, 0, out.width, out.height);
     const k = out.width / rect.width;
+    this.tags.paint(g, rect, k);
     for (const l of this.labels) {
       if (l.el.style.display === 'none') continue;
       const r = l.el.getBoundingClientRect();
@@ -1265,6 +1289,13 @@ export class SeatView {
     this.placeLabels();
     this.tags.place();
     this.onFrame?.();
+  }
+
+  private blocked(at: THREE.Vector3): boolean {
+    const eye = this.host.camera.position;
+    const away = eye.distanceTo(at);
+    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - 0.4));
+    return ray.intersectObjects([...this.host.pick(), ...this.host.surfaces()], false).length > 0;
   }
 
   /** Every bar and panel over the view: a tag behind one could not be read. */
@@ -1576,15 +1607,7 @@ export class SeatView {
           else used = false;
           break;
         case 'Escape':
-          // One thing at a time: the keys card, the half-made measurement,
-          // measuring, then seat view.
-          if (st.help) this.toggleHelp(false);
-          else if (this.first) this.undoMeasurement();
-          else if (st.measuring) this.setMeasuring(false);
-          else if (st.texting) this.setTexting(false);
-          else if (this.active) this.exit();
-          else if (st.hint) this.set({ hint: '' });
-          else used = false;
+          used = this.escape();
           break;
         default:
           used = false;
@@ -1914,6 +1937,7 @@ export class SeatView {
   private noticeTimer = 0;
 
   private set(patch: Partial<SeatState>): void {
+    if (patch.mode) this.tags?.recheck();
     this.state = { ...this.state, ...patch };
     // Outside seat view a hint answers one click, so it leaves on its own.
     if (patch.hint !== undefined) {

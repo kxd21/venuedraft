@@ -427,6 +427,8 @@ import {
   emptyPlanModel,
   type PlanModelSnapshot,
   savePlanModel,
+  heightsHeld,
+  holdHeights,
   scaleCompanionBackground,
   selectionElevation,
   setInstanceElevation,
@@ -1373,6 +1375,7 @@ function restOf(
 /** Puts a new item at the height restOf found for it, and says so. */
 function restNewItem(rest: ReturnType<typeof restOf>): string | null {
   if (!session || !rest || !setInstanceElevation(session, rest.key, rest.height, unitSystem()).ok) return null;
+  holdHeights();
   planSidecarPending = true;
   return rest.how === 'from' ? 'hangs from the truss' : 'on the table';
 }
@@ -1621,7 +1624,10 @@ const undoSideState: SideStateHooks = {
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
     const image = planBackgroundNow();
+    const waiting = heightsHeld();
     const model = restoreModelFromUndo(saved.model, session?.loaded.document);
+    // Undone back to the heights on disk: nothing waits for Save any more.
+    if (heightsHeld() !== waiting) planSidecarPending = heightsHeld();
     sideRestored = {
       background: planBackgroundNow() !== image || !!sideRestored?.background,
       links: links || !!sideRestored?.links,
@@ -1643,14 +1649,14 @@ function persistRestoredSide(s: Session): void {
   sideRestored = null;
   if (!restored) return;
   if (restored.links) scheduleObjectLinkPersist();
-  if (restored.background && !s.dirty && !(session === s && buildGroups.has(s))) {
+  if (restored.background && !s.dirty && !heightsHeld() && !(session === s && buildGroups.has(s))) {
     // The trace image does not wait for a plan save, so neither does undoing it.
     if (session === s) planSidecarPending = false;
     void persistSavedViews(s);
   } else if (restored.background) {
     // On an unsaved plan it goes to disk with the drawing, so Discard drops both.
     if (session === s) planSidecarPending = true;
-  } else if (restored.model && !s.dirty) {
+  } else if (restored.model && !s.dirty && !heightsHeld()) {
     // Written with the drawing, so back at the saved drawing nothing waits.
     if (session === s) planSidecarPending = false;
     void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
@@ -3605,6 +3611,12 @@ function agentConnectionInfo() {
 
 /** Writes the sidecar straight away after a sidecar-only edit (heights, floors), like the height setters do. */
 async function saveSidecarNow(s: Session, what: string): Promise<void> {
+  // Heights wait for Save, and one file holds both.
+  if (heightsHeld()) {
+    planSidecarPending = true;
+    schedulePlanRecovery(s);
+    return;
+  }
   try {
     await savePlanModel(s.path, s.savedArchiveBody());
     planSidecarPending = false;
@@ -3613,6 +3625,13 @@ async function saveSidecarNow(s: Session, what: string): Promise<void> {
     schedulePlanRecovery(s);
     console.error(`[groundplan] could not save ${what}:`, error);
   }
+}
+
+/** A height or an aim was set: it is saved with the plan, like a move, and Discard drops it. */
+function heightsChanged(s: Session): void {
+  holdHeights();
+  planSidecarPending = heightsHeld();
+  schedulePlanRecovery(s);
 }
 
 function applyEdit(
@@ -3658,7 +3677,10 @@ function applyEdit(
         const override = typeof from === 'number' ? saved.get(from) : from;
         if (override) carried.set(to, override);
       }
-      if (carryOverrides(s, carried, unitSystem())) planSidecarPending = true;
+      if (carryOverrides(s, carried, unitSystem())) {
+        holdHeights();
+        planSidecarPending = true;
+      }
     }
     if (result.ok && beforeFloors) tagNewItemsWithFloor(s, beforeFloors);
     if (!result.ok) {
@@ -7182,10 +7204,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       { sidecarOnly: true },
     );
     if (reply.ok && elevated) {
-      void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
-        planSidecarPending = true;
-        console.error('[groundplan] could not save stack elevation:', error);
-      });
+      heightsChanged(s);
+      return { ...reply, doc: describe(s) };
     }
     return reply;
   });
@@ -9266,6 +9286,10 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
+    if (heightsHeld()) {
+      await saveSidecarNow(session, 'room details');
+      return { ok: true, note: 'Room details changed', doc: describe(session) };
+    }
     // Companion-only: persist immediately so name/ceiling survive quit without a
     // plan-body edit marking the session dirty. Fingerprint the last-saved
     // archive so a dirty RV body cannot make the sidecar look fresher than disk.
@@ -9982,14 +10006,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    try {
-      await savePlanModel(s.path, s.savedArchiveBody());
-      planSidecarPending = false;
-    } catch (error) {
-      planSidecarPending = true;
-      schedulePlanRecovery(s);
-      console.error('[groundplan] could not save elevation:', error);
-    }
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -10013,14 +10030,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    try {
-      await savePlanModel(s.path, s.savedArchiveBody());
-      planSidecarPending = false;
-    } catch (error) {
-      planSidecarPending = true;
-      schedulePlanRecovery(s);
-      console.error('[groundplan] could not save elevation:', error);
-    }
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -10065,14 +10075,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    try {
-      await savePlanModel(s.path, s.savedArchiveBody());
-      planSidecarPending = false;
-    } catch (error) {
-      planSidecarPending = true;
-      schedulePlanRecovery(s);
-      console.error('[groundplan] could not save aim:', error);
-    }
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 

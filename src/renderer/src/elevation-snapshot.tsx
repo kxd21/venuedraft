@@ -10,6 +10,7 @@
 import { createRoot } from 'react-dom/client';
 
 import type { UnitSystem } from '../../format/units.js';
+import type { PlanSide } from './show-side.js';
 import { ElevationCanvas, type ElevationItem, type ElevationRoom } from './ElevationCanvas.js';
 
 const nextPaint = () =>
@@ -26,6 +27,8 @@ export async function elevationPictures(options: {
   items: ElevationItem[];
   room: ElevationRoom | null;
   units: UnitSystem;
+  /** The side of the page the audience is on, as in the Front and Side tabs. */
+  audience: PlanSide;
   inventory?: Array<{ name: string; view?: string | null }>;
   width?: number;
   height?: number;
@@ -45,6 +48,7 @@ export async function elevationPictures(options: {
           items={items}
           planView={view}
           paper
+          audience={options.audience}
           room={options.room}
           selectedIds={[]}
           units={options.units}

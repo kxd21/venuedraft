@@ -223,6 +223,30 @@ export function chairElevation(front: number, view: 'front' | 'side'): { view: '
   return { view: 'side', mirror: along > 0 };
 }
 
+/** The side profiles of a lectern and an LED wall have their front on the right, not the left. */
+export function frontOnRight(name: string): boolean {
+  return LED_WALL.test(name) || elevationCategory(name) === 'podium';
+}
+
+/** Gear whose picture or front counts: turned across the view, it shows its edge. */
+export function hasElevationFront(name: string): boolean {
+  return frontOnRight(name) || ['screen', 'flat-panel'].includes(elevationCategory(name));
+}
+
+/**
+ * How high the walls stand when the plan does not say: 18 feet, or 3 feet over
+ * the tallest piece, flown gear at its set height included. 3D, Front and Side
+ * all ask here, so a room is the same height in each. Plan units.
+ */
+export function estimatedCeiling(items: Iterable<{ name: string; set?: number }>): number {
+  let tallest = 15 * FT;
+  for (const { name, set } of items) {
+    const stands = elevationCategory(name) === 'drape' ? drapeHeight(name) : (nameHeight(name) ?? 0);
+    tallest = Math.max(tallest, stands, set ? set + Math.max(stands, 1 * FT) : 0);
+  }
+  return Math.ceil((tallest + 3 * FT) / FT) * FT;
+}
+
 /** The profile flipped left to right within its span. */
 export function mirrorProfile(p: Profile, span: number): Profile {
   const flip = (pts: number[]) => pts.map((v, i) => (i % 2 === 0 ? span - v : v));
@@ -769,6 +793,8 @@ export function elevationProfile(input: ProfileInput): Profile {
         ops.push({ k: 'shape', fill: clear ? undefined : 'sheet', pts: [0, 0, span, 0, span, h, 0, h - 5 * IN] });
         ops.push(thin(2 * IN, 3 * IN, span - 2 * IN, 3 * IN));
         ops.push(line(-0.5 * IN, h - 5.5 * IN, 2 * IN, h - 5.2 * IN)); // pencil ledge
+        // The same gooseneck mic, leaning back to the presenter.
+        ops.push(thin(mid, h - 1 * IN, mid - 2 * IN, h + 10 * IN, mid - 5 * IN, h + 14 * IN), circle(mid - 5.5 * IN, h + 14.5 * IN, 1 * IN));
       }
       break;
     }

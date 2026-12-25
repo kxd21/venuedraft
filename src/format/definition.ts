@@ -562,6 +562,29 @@ export function resolveInstances(
 }
 
 /**
+ * Lines, rectangles and arcs drawn straight on the plan: not items from the
+ * library, not the walls. They have no name of their own, so their key is the
+ * kind of line and where its middle is.
+ */
+export function drawnShapes(doc: RVDocument): Array<{ nodeId: number; key: string; name: string }> {
+  const out: Array<{ nodeId: number; key: string; name: string }> = [];
+  const unique = keyCounter();
+  const stack = [...doc.roots].reverse();
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.cls === 'RVShape' || node.cls === 'RVWalls' || node.cls === 'RVRegion') continue;
+    if (/^RVSegment(Line|Rect|Poly|Arc)$/.test(node.cls) && node.points.length) {
+      const xs = node.points.map((p) => p.x);
+      const ys = node.points.map((p) => p.y);
+      const mid = (v: number[]) => (v.reduce((a, b) => Math.min(a, b)) + v.reduce((a, b) => Math.max(a, b))) / 2;
+      out.push({ nodeId: node.id, key: unique(instanceKey(`drawn ${node.cls.slice(9)}`, mid(xs), mid(ys))), name: 'Drawing' });
+    }
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!);
+  }
+  return out;
+}
+
+/**
  * A placement key that survives reopening the file.
  *
  * Deliberately the same scheme the schedule already uses — name plus position

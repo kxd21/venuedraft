@@ -19,6 +19,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { classify } from '../inventory/classify.js';
 import { allocate, summariseAllocation, type Allocation } from '../format/allocation.js';
 import { createDimension } from '../format/annotate.js';
@@ -36,7 +37,7 @@ import {
 import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
-import { instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
+import { drawnShapes, instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
 import {
   angleDimension,
   arcDimension,
@@ -220,6 +221,10 @@ interface PlanModelState {
   stageIds: number[];
   /** Multi-floor plans: the floor being edited (new items go on it). */
   activeFloor?: string | null;
+  /** Hand-set heights and aims as they are in the file beside the plan. */
+  diskHeights?: string;
+  /** Heights or aims were changed since: they wait for Save, and Discard drops them. */
+  heightsHeld?: boolean;
 }
 
 const EMPTY: PlanModelState = {
@@ -233,6 +238,27 @@ const EMPTY: PlanModelState = {
 };
 
 let state: PlanModelState = { ...EMPTY };
+
+function heightsOf(companion: CompanionDocument | null): string {
+  const rows = (companion?.overrides ?? []).filter((o) => o.elevation != null || o.aim).map((o) => JSON.stringify([o.key, o.elevation ?? null, o.aim ?? null]));
+  return rows.sort().join('\n');
+}
+
+/** The whole model is on disk now. */
+function heightsSaved(): void {
+  state.diskHeights = heightsOf(state.companion);
+  state.heightsHeld = false;
+}
+
+/** A height or an aim was set by hand: part of the plan, so it is saved and discarded with it. */
+export function holdHeights(): void {
+  state.heightsHeld = heightsOf(state.companion) !== (state.diskHeights ?? '');
+}
+
+/** Whether heights or aims wait for the next Save. */
+export function heightsHeld(): boolean {
+  return !!state.heightsHeld;
+}
 
 /** Ceiling entered at New Plan before walls exist (custom / site-plan path). */
 let pendingCeilingHeight: number | undefined;
@@ -317,8 +343,10 @@ export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument
     if (background) next.companion.background = background;
     else delete next.companion.background;
   }
+  next.diskHeights = state.diskHeights;
   const changed = !sameModel(state, next) || planBackgroundNow() !== background;
   state = next;
+  holdHeights();
   pendingCeilingHeight = saved.pendingCeilingHeight;
   return changed;
 }
@@ -331,6 +359,7 @@ export function planBackgroundNow(): PlanBackground | undefined {
 function sameModel(a: PlanModelState, b: PlanModelState): boolean {
   const strip = (m: PlanModelState) => ({
     ...m,
+    heightsHeld: undefined,
     companion: m.companion ? { ...m.companion, background: undefined } : null,
   });
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
@@ -380,6 +409,7 @@ export async function openPlanModel(planPath: string, doc: RVDocument, units: Un
     rendered: loaded.companion.rooms[0] ?? null,
     stage: loaded.companion.stage ?? null,
     stageIds: [],
+    diskHeights: heightsOf(loaded.companion),
   };
 }
 
@@ -442,9 +472,12 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
     !!companion.showId ||
     companion.overrides.length > 0 ||
     companion.library.length > 0;
-  if (!worthKeeping) return;
-  await saveCompanion(planPath, body, companion);
-  state.freshness = 'fresh';
+  // A file already there still says what was just taken out (the last height).
+  if (worthKeeping || existsSync(companionPathFor(planPath))) {
+    await saveCompanion(planPath, body, companion);
+    state.freshness = 'fresh';
+  }
+  heightsSaved();
 }
 
 /**
@@ -1143,6 +1176,11 @@ function describeSource(source: 'walls' | 'region' | 'extent' | 'none'): string 
 export function placedItems(doc: RVDocument): PlacedItem[] {
   const library = new SpecLibrary(state.companion?.library ?? []);
   return resolveInstances(doc, library, state.companion?.overrides ?? []);
+}
+
+/** Everything that stands on one floor: placed items, and lines and shapes drawn on the plan. */
+function floorShapes(doc: RVDocument): Array<{ nodeId: number; key: string; name: string; rotation?: number }> {
+  return [...placedItems(doc), ...drawnShapes(doc)];
 }
 
 // ---------------------------------------------------------------------------
@@ -2515,14 +2553,14 @@ export function overrideKeysById(session: Session): Map<number, string> | null {
   }
   if (!keys.size) return null;
   const out = new Map<number, string>();
-  for (const item of placedItems(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
+  for (const item of floorShapes(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
   return out.size ? out : null;
 }
 
 export function rekeyOverrides(session: Session, before: Map<number, string>): number {
   const companion = state.companion;
   if (!companion) return 0;
-  const now = new Map(placedItems(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
+  const now = new Map(floorShapes(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
   let moved = 0;
   for (const [id, oldKey] of before) {
     const newKey = now.get(id);
@@ -3420,6 +3458,7 @@ const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPin
  * unsaved moves in the plan those positions are not the ones in the file on
  * disk, so writing them now would strand every hand-set height of a moved item
  * if the user then closed without saving. While the plan has unsaved changes
+ * (or heights waiting for Save)
  * only the details that stand on their own go to disk; the rest go with the
  * next save. The fingerprint is always the last saved plan's.
  */
@@ -3428,7 +3467,8 @@ async function persistSidecar(session: Session): Promise<void> {
   if (!companion) return;
   companion.roomIsDerived = state.derived;
   let next = companion;
-  if (session.dirty) {
+  const partly = session.dirty || heightsHeld();
+  if (partly) {
     const saved = await readCompanionFile(session.path);
     next = saved ?? { ...companion, overrides: [], stage: undefined, seating: undefined };
     for (const key of SIDECAR_ONLY) {
@@ -3438,6 +3478,7 @@ async function persistSidecar(session: Session): Promise<void> {
   }
   await saveCompanion(session.path, session.savedArchiveBody(), next);
   state.freshness = 'fresh';
+  if (!partly) heightsSaved();
 }
 
 /* ── Screens for the Room App export ─────────────────────────────────────── */
@@ -3879,7 +3920,7 @@ export function floorsInfo(session: Session): FloorsInfo {
   const byKey = new Map<string, InstanceOverride>();
   for (const o of state.companion?.overrides ?? []) if (o.floor || o.toFloor || o.link) byKey.set(o.key, o);
   const items: FloorItem[] = [];
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of floorShapes(session.loaded.document)) {
     const o = byKey.get(item.key);
     const floor = o?.floor && known.has(o.floor) ? o.floor : main;
     const row: FloorItem = { id: item.nodeId, floor };
@@ -3888,7 +3929,7 @@ export function floorsInfo(session: Session): FloorsInfo {
       row.link = o.link ?? 'stair';
       // Stairs climb along their own +x: the drawn arrow (elevators: the door is
       // on their −y). Room Viewer stores the turn with the opposite sign (see rotateNode).
-      row.climb = (-item.rotation * Math.PI) / 180;
+      row.climb = (-(item.rotation ?? 0) * Math.PI) / 180;
     }
     items.push(row);
   }
@@ -4045,7 +4086,7 @@ export function assignFloor(session: Session, ids: number[], key: unknown, units
   const floor = findFloor(floors, key);
   if (!floor) return { ok: false, reason: 'No such floor.' };
   const wanted = new Set(ids);
-  const items = placedItems(session.loaded.document).filter((item) => wanted.has(item.nodeId));
+  const items = floorShapes(session.loaded.document).filter((item) => wanted.has(item.nodeId));
   if (!items.length) return { ok: false, reason: 'Nothing selected can go on a floor. Walls belong to every floor.' };
   if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
   const main = mainFloor(floors)!.id;
@@ -4073,14 +4114,14 @@ export function assignFloor(session: Session, ids: number[], key: unknown, units
 export function placedIdsForFloors(session: Session): Set<number> | null {
   const active = activeFloorId();
   if (!active || active === mainFloor(planFloors())?.id) return null;
-  return new Set(placedItems(session.loaded.document).map((item) => item.nodeId));
+  return new Set(floorShapes(session.loaded.document).map((item) => item.nodeId));
 }
 
 export function tagNewItemsWithFloor(session: Session, before: Set<number>): number {
   const active = activeFloorId();
   if (!active || !state.companion) return 0;
   let tagged = 0;
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of floorShapes(session.loaded.document)) {
     if (before.has(item.nodeId)) continue;
     const prior = state.companion.overrides.find((o) => o.key === item.key);
     if (prior?.floor || prior?.toFloor) continue;
