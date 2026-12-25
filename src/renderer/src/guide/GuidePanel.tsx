@@ -158,8 +158,9 @@ export default function GuidePanel({ open, tab, onTab, onClose, context, onRunCo
   // Arriving on a step records the editor state it is measured against.
   useEffect(() => {
     stepStart.current = context;
-    // Only on step or plan change: `context` here is the value at arrival.
-  }, [stepIndex, plan]);
+    // Only on arrival: `context` here is the value then. Opening the Guide is
+    // arriving too, or work done while it was closed would tick a step.
+  }, [stepIndex, plan, open]);
 
   const markDone = useCallback((id: string) => {
     setDone((prev) => {
