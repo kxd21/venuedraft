@@ -93,7 +93,7 @@ export interface AgentHostContext {
   /** Checks and normalises a path an assistant wants written, adding the extension. */
   outputPath?(path: unknown, extension: string): string;
   writeFile?(path: string, data: string | Buffer): Promise<void>;
-  printPdf?(request: Record<string, unknown>, path: string): Promise<{ fits: boolean; overBy: number; pages?: number }>;
+  printPdf?(request: Record<string, unknown>, path: string): Promise<{ fits: boolean; pages: number }>;
   /** Prints a self-contained HTML page to PDF. */
   printHtml?(html: string, path: string): Promise<void>;
   dxf?(): { text: string; blocks?: number; inserts?: number; loose?: number };
@@ -1404,6 +1404,9 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             'loadOut',
             'venueContact',
             'productionContact',
+            'sheetNote',
+            'drawnBy',
+            'revision',
             'notes',
           ];
           const patch: Record<string, unknown> = {};
@@ -2904,7 +2907,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               path,
               pages: fit.pages,
               layers: drawn.layers,
-              warning: fit.fits ? undefined : 'the room is larger than the sheet at this scale; use a smaller scale or "fit"',
+              warning: fit.fits ? undefined : `the drawing is larger than one sheet at this scale, so it is split over ${fit.pages} sheets with the joining edges marked; use a smaller scale, "largest" or "fit" for one sheet`,
             },
           };
         }

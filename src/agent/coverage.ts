@@ -244,6 +244,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'edit:dimension-props', // add_dimension
     'export:dxf', // export_plan dxf (host dxf())
     'export:svg', // export_plan svg
+    'print:legend', // export_plan pdf (the window asks for it while laying out the sheet)
     'print:pdf', // export_plan pdf (host printPdf())
     'print:scales', // export_plan scale
     'schedule:build', // get_report counts

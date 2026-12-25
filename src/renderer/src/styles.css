@@ -4331,10 +4331,11 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .print-preview-stage {
+  position: relative;
   display: grid;
   min-height: 310px;
   flex: 1;
-  padding: 16px;
+  padding: 12px;
   place-items: center;
   overflow: hidden;
   background:
@@ -4345,107 +4346,52 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .print-sheet {
-  display: flex;
-  /* The sheet carries its page ratio as an inline `aspect-ratio`. A fixed
-     350px height fought that: at Tabloid landscape the ratio wanted ~541px of
-     width, the container offered ~465px, and the sheet overflowed to the right
-     with the title block's scale field cut off. Letting one axis stay auto and
-     capping both lets the ratio letterbox the sheet inside the stage instead. */
-  width: 100%;
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
-  flex-direction: column;
-  padding: 8px;
+  flex: none;
+  overflow: hidden;
   background: #fff;
   border: 1px solid #d2d2d2;
   box-shadow: 0 10px 28px rgba(36, 36, 36, 0.18), 0 1px 3px rgba(36, 36, 36, 0.1);
 }
 
-.print-sheet-frame {
-  position: relative;
-  display: grid;
-  min-height: 0;
-  flex: 1;
-  place-items: center;
-  overflow: hidden;
-  background:
-    linear-gradient(rgba(83, 83, 83, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(83, 83, 83, 0.055) 1px, transparent 1px),
-    #fff;
-  background-size: 12px 12px;
-  border: 1px solid #a5a5a5;
+/* The page itself, at its real size and then shrunk to the stage. */
+.print-sheet iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 
-.print-plan-footprint {
+.print-pager {
   position: absolute;
-  display: grid;
-  min-width: 18px;
-  min-height: 14px;
-  place-items: center;
-  color: rgba(74, 74, 74, 0.42);
-  font-size: 7px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  background:
-    repeating-linear-gradient(0deg, transparent 0 6px, rgba(84, 84, 84, 0.13) 6px 7px),
-    repeating-linear-gradient(90deg, transparent 0 10px, rgba(84, 84, 84, 0.11) 10px 11px),
-    rgba(154, 154, 154, 0.09);
-  border: 1px solid rgba(91, 91, 91, 0.58);
-}
-
-.print-plan-footprint.is-cropped {
-  color: rgba(165, 72, 29, 0.6);
-  background:
-    repeating-linear-gradient(135deg, rgba(221, 129, 71, 0.12) 0 5px, transparent 5px 10px),
-    rgba(221, 129, 71, 0.08);
-  border-color: #db7c45;
-}
-
-.print-title-block {
+  bottom: 8px;
+  left: 50%;
   display: flex;
-  height: 36px;
-  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
   color: #323232;
-  border: 1px solid #a5a5a5;
-  border-top: 0;
-}
-
-.print-title-block > span {
-  display: grid;
-  min-width: 0;
-  padding: 4px 6px;
-  align-content: center;
-  border-left: 1px solid #cbcbcb;
-}
-
-.print-title-block > span:first-child {
-  border-left: 0;
-}
-
-.print-title-plan {
-  flex: 1;
-}
-
-.print-title-block small,
-.print-title-block strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cfcfcf;
+  border-radius: 999px;
+  transform: translateX(-50%);
 }
 
-.print-title-block small {
-  color: #838383;
-  font-size: 5.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.print-pager button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
 }
 
-.print-title-block strong {
-  max-width: 145px;
-  font-size: 6.5px;
-  font-weight: 650;
-}
+.print-pager button:hover:not(:disabled) { background: rgba(0, 0, 0, 0.08); }
+.print-pager button:disabled { opacity: 0.35; }
 
 .print-preview-meta {
   display: grid;
@@ -4749,10 +4695,6 @@ button.text-action.is-danger:hover:not(:disabled) {
 
   .print-preview-stage {
     min-height: 230px;
-  }
-
-  .print-sheet {
-    height: min(260px, 100%);
   }
 }
 
@@ -17866,21 +17808,6 @@ a,
   --line: rgba(255, 255, 255, 0.14);
   --danger: #ff6b6b;
   color-scheme: dark;
-}
-
-/* The sheet preview draws the plan itself (see `printPreviewSvg`). The exported
-   SVG carries its own width/height for the chosen scale; here it is stretched to
-   the footprint box, which already encodes how the drawing lands on the page. */
-.print-plan-render {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.print-plan-render svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 /* Setup panel, finished state.

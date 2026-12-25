@@ -1061,6 +1061,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         venueContact: { type: 'string' },
         productionContact: { type: 'string' },
         targetAttendance: num('People expected'),
+        sheetNote: str('Line for this issue on the printed title block, e.g. "For approval"'),
+        drawnBy: str('Who drew it, on the title block (default: Settings, print, drawnBy)'),
+        revision: str('Revision of this plan, e.g. "B"'),
         notes: { type: 'string' },
       },
     },
@@ -1964,8 +1967,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'get_settings',
     description:
-      'Read the app\'s Settings: units, snapping, grid, sheet color, print defaults (scale, paper, drawn by, ' +
-      'revision), DXF export, default colors for measurements and screens, catalog and update checks, inventory ' +
+      'Read the app\'s Settings: units, snapping, grid, sheet color, print defaults (scale, paper, drawn by), ' +
+      'DXF export, default colors for measurements and screens, catalog and update checks, inventory ' +
       'and Stream Deck / Loupedeck options. Give section to read one part.',
     inputSchema: { type: 'object', properties: { section: str('One section, e.g. "drawing", "print", "colors"') } },
   },

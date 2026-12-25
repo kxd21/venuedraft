@@ -101,6 +101,12 @@ export interface ShowBrief {
   egressNotes?: string;
   productionNotes?: string;
 
+  /* The printed sheet ---------------------------------------------------- */
+  /** A line for this issue of the drawing ("For approval"), on its title block. */
+  sheetNote?: string;
+  drawnBy?: string;
+  revision?: string;
+
   /** ISO timestamp of the last edit, for the summary line. */
   updatedAt?: string;
 }
@@ -219,6 +225,10 @@ export function parseShowBrief(input: unknown): ShowBrief | null {
   assign('powerNotes', str(value.powerNotes));
   assign('egressNotes', str(value.egressNotes));
   assign('productionNotes', str(value.productionNotes));
+
+  assign('sheetNote', str(value.sheetNote));
+  assign('drawnBy', str(value.drawnBy));
+  assign('revision', str(value.revision));
 
   assign('updatedAt', str(value.updatedAt));
 

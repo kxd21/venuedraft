@@ -10,59 +10,49 @@
  * Pure, so tools/print-fit-test.ts can check it without a renderer.
  */
 
-/** Plan units per foot (Room Viewer stores tenths of an inch). */
-const UNITS_PER_FOOT = 120;
-/** Sheet margin, and the title block's extra height, in inches. */
-const MARGIN_WIDTH = 1;
-const MARGIN_HEIGHT = 1.85;
+import { layoutSheets, type SheetLegendEntry } from '../../format/print-sheet.js';
 
 export type PrintScaleChoice = { id: string; inchesPerFoot: number };
 
-export function printFits(
-  drawingWidth: number,
-  drawingHeight: number,
-  paper: { width: number; height: number },
-  inchesPerFoot: number,
-  landscape: boolean,
-): boolean {
-  if (!inchesPerFoot) return true;
-  const pageWidth = landscape ? paper.height : paper.width;
-  const pageHeight = landscape ? paper.width : paper.height;
-  const frameWidth = Math.max(0.1, pageWidth - MARGIN_WIDTH);
-  const frameHeight = Math.max(0.1, pageHeight - MARGIN_HEIGHT);
-  const width = (drawingWidth / UNITS_PER_FOOT) * inchesPerFoot;
-  const height = (drawingHeight / UNITS_PER_FOOT) * inchesPerFoot;
-  return Math.max(width / frameWidth, height / frameHeight) <= 1.001;
+interface PrintSetupOptions {
+  /** Room the drawing needs at a scale. Notes keep a readable size, so a smaller scale needs more of it. */
+  drawing: (scaleId: string, landscape: boolean) => { width: number; height: number };
+  /** Paper id, as in PAPER_SIZES. */
+  paper: string;
+  legend?: SheetLegendEntry[];
+  scales: readonly PrintScaleChoice[];
+  landscape: boolean;
 }
 
-export function fittingPrintSetup(options: {
-  drawingWidth: number;
-  drawingHeight: number;
-  paper: { width: number; height: number };
-  scales: readonly PrintScaleChoice[];
-  scaleId: string;
-  landscape: boolean;
-}): { scaleId: string; landscape: boolean } {
-  const { drawingWidth, drawingHeight, paper, scales, scaleId, landscape } = options;
+/** Whether the whole drawing and its legend come out on one sheet: the same layout the PDF is made with. */
+export function printFits(options: Omit<PrintSetupOptions, 'scales'>, scaleId: string): boolean {
+  const { drawing, paper, legend, landscape } = options;
+  return layoutSheets({ drawing: drawing(scaleId, landscape), paper, landscape, scale: scaleId, legend }).onePage;
+}
+
+export function fittingPrintSetup(options: PrintSetupOptions & { scaleId: string }): { scaleId: string; landscape: boolean } {
+  const { scales, scaleId, landscape } = options;
+  const fits = (id: string, turned: boolean) => printFits({ ...options, landscape: turned }, id);
   const chosen = scales.find((scale) => scale.id === scaleId);
   // Fit to page always fits; a saved scale that fits is the user's to keep.
   if (!chosen || !chosen.inchesPerFoot) return { scaleId, landscape };
-  if (printFits(drawingWidth, drawingHeight, paper, chosen.inchesPerFoot, landscape)) {
+  if (fits(scaleId, landscape)) {
     return { scaleId, landscape };
   }
   // The same scale on the sheet turned the other way keeps the drawing measurable at the size they chose.
-  if (printFits(drawingWidth, drawingHeight, paper, chosen.inchesPerFoot, !landscape)) {
+  if (fits(scaleId, !landscape)) {
     return { scaleId, landscape: !landscape };
   }
   // Otherwise the largest fixed scale that fits, preferring the orientation that matches the drawing's shape.
-  const wide = drawingWidth >= drawingHeight;
+  const size = options.drawing(scaleId, landscape);
+  const wide = size.width >= size.height;
   const orientations = wide === landscape ? [landscape, !landscape] : [!landscape, landscape];
   const fixed = scales
     .filter((scale) => scale.inchesPerFoot > 0 && scale.inchesPerFoot < chosen.inchesPerFoot)
     .sort((a, b) => b.inchesPerFoot - a.inchesPerFoot);
   for (const scale of fixed) {
     for (const turned of orientations) {
-      if (printFits(drawingWidth, drawingHeight, paper, scale.inchesPerFoot, turned)) {
+      if (fits(scale.id, turned)) {
         return { scaleId: scale.id, landscape: turned };
       }
     }
@@ -77,21 +67,16 @@ export function fittingPrintSetup(options: {
  * room fills its sheet instead of sitting on 40% of it. Null when no fixed
  * scale fits (Fit to page is the answer then).
  */
-export function largestPrintSetup(options: {
-  drawingWidth: number;
-  drawingHeight: number;
-  paper: { width: number; height: number };
-  scales: readonly PrintScaleChoice[];
-  landscape: boolean;
-}): { scaleId: string; landscape: boolean } | null {
-  const { drawingWidth, drawingHeight, paper, scales, landscape } = options;
-  const wide = drawingWidth >= drawingHeight;
+export function largestPrintSetup(options: PrintSetupOptions): { scaleId: string; landscape: boolean } | null {
+  const { scales, landscape } = options;
+  const size = options.drawing('1/8', landscape);
+  const wide = size.width >= size.height;
   // Same scale either way: the sheet that matches the drawing's shape, then the one already chosen.
   const orientations = wide === landscape ? [landscape, !landscape] : [wide, landscape];
   const fixed = scales.filter((scale) => scale.inchesPerFoot > 0).sort((a, b) => b.inchesPerFoot - a.inchesPerFoot);
   for (const scale of fixed) {
     for (const turned of orientations) {
-      if (printFits(drawingWidth, drawingHeight, paper, scale.inchesPerFoot, turned)) {
+      if (printFits({ ...options, landscape: turned }, scale.id)) {
         return { scaleId: scale.id, landscape: turned };
       }
     }

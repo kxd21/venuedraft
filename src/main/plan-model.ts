@@ -47,7 +47,7 @@ import {
   type DimensionDrawing,
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
-import { buildLegend, defaultLayers, summariseLoad, titleBlockFor } from '../format/layers.js';
+import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
 import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
@@ -2808,8 +2808,16 @@ export function planReport(session: Session, options: ReportOptions): string {
  * source and the main process is the one holding it. The report has had this
  * for a while; the printed sheet went without.
  */
-export function planLegend(session: Session): Array<{ layer: string; name: string; count: number }> {
-  const items = placedItems(session.loaded.document);
+export function planLegend(
+  session: Session,
+  /** Only what this sheet shows: the layers printed on it, less what is hidden one by one. */
+  shown: { layers?: string[]; hiddenIds?: number[] } = {},
+): Array<{ layer: string; name: string; count: number }> {
+  const layers = shown.layers ? new Set(shown.layers) : null;
+  const hidden = new Set(shown.hiddenIds ?? []);
+  const items = placedItems(session.loaded.document).filter(
+    (item) => !hidden.has(item.nodeId) && (!layers || layers.has(suggestLayer(item.name))),
+  );
   return buildLegend(items, defaultLayers(), {}).map(({ layer, name, count }) => ({
     layer,
     name,
