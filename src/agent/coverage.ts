@@ -83,6 +83,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'window.open-beside': 'open_plan_beside',
   'window.new-beside': 'open_plan_beside',
   'window.next': 'use_window',
+  'window.join': 'run_command',
   'plan.next-tab': 'run_command',
   'plan.previous-tab': 'run_command',
   'plan.open-folder': 'list_recent_plans',
@@ -304,6 +305,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'file:discard-empty-plan',
     'file:duplicate-path',
     'window:calculator',
+    'window:join', // run_command window.join
     'window:drop-selection',
     'shell:reveal',
     'inventory:thumbnails',

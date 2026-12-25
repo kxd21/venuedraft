@@ -8932,6 +8932,11 @@ export function App() {
         case 'plan.previous-tab':
           stepPlanTab(-1);
           return;
+        case 'window.join':
+          void api.joinWindows().then((reply) => {
+            if (!reply.ok) notify('Only one plan window is open.');
+          });
+          return;
         case 'window.next':
           void focusOtherPlanWindow();
           return;
@@ -9769,6 +9774,17 @@ export function App() {
 
   // The page was reloaded with a plan open: main still has it, unsaved work and
   // Undo included, so it comes back instead of Home.
+  // Side by side closed: that window's plan is a tab here now.
+  useEffect(
+    () =>
+      api.onPlanTabAdded((path) => {
+        const name = path.split(/[\\/]/).pop() ?? path;
+        setPlanTabs((current) =>
+          current.some((tab) => tab.path === path) ? current : [...current, { path, name, dirty: false, editable: true }],
+        );
+      }),
+    [],
+  );
   useEffect(() => api.onPlanResumed((resumed) => adopt(resumed as Doc)), [adopt]);
 
   useEffect(() => {

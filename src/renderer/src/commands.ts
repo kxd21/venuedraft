@@ -97,6 +97,13 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc,
   },
   {
+    id: 'window.join',
+    title: 'Back to one window',
+    subtitle: 'Close the plan windows beside the first; their plans become its tabs',
+    section: 'Plan',
+    keywords: ['side by side', 'split', 'single', 'merge', 'close', 'tabs'],
+  },
+  {
     id: 'window.next',
     title: 'Switch to the other plan window',
     section: 'Plan',

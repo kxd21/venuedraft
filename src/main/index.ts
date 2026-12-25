@@ -5694,6 +5694,7 @@ function openPlanWindowBeside(
   if (initial.kind === 'open') {
     const elsewhere = planOpenElsewhere(initial.path, null);
     if (elsewhere) {
+      if (elsewhere.window === anchor) return { ok: false, reason: 'that plan is the one showing in this window' };
       if (elsewhere.window.isMinimized()) elsewhere.window.restore();
       elsewhere.window.focus();
       return { ok: false, reason: 'that plan is already open in another window' };
@@ -5762,6 +5763,7 @@ function openPlanWindowBeside(
     planTabWindows.delete(contentsId);
     restoreAnchor?.();
     settleBesideClose(contentsId, true);
+    refreshWindowMenu();
   });
   win.webContents.on('did-start-loading', () => {
     ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
@@ -5826,11 +5828,13 @@ function openCalculatorWindow(anchor: BrowserWindow | null, query: string): void
     backgroundColor: theme === 'light' ? '#ffffff' : '#141414',
   });
   const win = calculatorWindow;
+  refreshWindowMenu();
   // A small tool window: the app menu stays in the plan windows (and the Mac menu bar).
   if (process.platform !== 'darwin') win.removeMenu();
   win.on('ready-to-show', () => win.show());
   win.on('closed', () => {
     if (calculatorWindow === win) calculatorWindow = null;
+    refreshWindowMenu();
   });
   // The calculator page makes no plan calls; it is not in planContexts, so any
   // IPC it attempted would be refused like any other untrusted page.
@@ -5887,6 +5891,51 @@ function insertMenuFromTree(nodes: Array<InsertBranch | InsertLeaf>): MenuItemCo
       submenu: insertMenuFromTree(node.children),
     };
   });
+}
+
+/** Every VenueDraft window, by its title, so one behind another can be brought up. */
+function windowMenuList(): MenuItemConstructorOptions[] {
+  const windows = [...planContexts.values()].map((ctx) => ctx.window);
+  if (calculatorWindow) windows.push(calculatorWindow);
+  const rows = windows
+    .filter((win) => !win.isDestroyed())
+    .map((win) => ({
+      label: win.getTitle().replace(/ — VenueDraft$/, '').replace(/&/g, '&&'),
+      click: () => {
+        if (win.isDestroyed()) return;
+        if (win.isMinimized()) win.restore();
+        win.focus();
+      },
+    }));
+  return rows.length ? [{ type: 'separator' }, ...rows] : [];
+}
+
+let windowMenuShown = '';
+let windowMenuTimer: ReturnType<typeof setTimeout> | null = null;
+/** Rebuilds the menu once the open windows or their names have changed. */
+function refreshWindowMenu(): void {
+  if (windowMenuTimer) return;
+  windowMenuTimer = setTimeout(() => {
+    windowMenuTimer = null;
+    const now = JSON.stringify([besidePlanContexts().length, windowMenuList().map((row) => row.label)]);
+    if (now === windowMenuShown) return;
+    windowMenuShown = now;
+    buildMenu();
+  }, 200);
+}
+
+/** Closes the plan windows opened beside the first and leaves their plans as tabs in it. */
+async function joinPlanWindows(): Promise<void> {
+  const primary = primaryPlanContext();
+  const beside = besidePlanContexts();
+  if (!primary || !beside.length) return;
+  for (const ctx of beside) {
+    const path = (ctx === liveContext ? session : ctx.session)?.path;
+    // Each asks about its own unsaved work; Cancel keeps it and stops here.
+    if (!(await closeBesideWindows([ctx]))) return;
+    if (path && existsSync(path) && !primary.window.isDestroyed()) primary.window.webContents.send('plan:tab-added', path);
+  }
+  if (!primary.window.isDestroyed()) primary.window.focus();
 }
 
 function buildMenu(): void {
@@ -6150,7 +6199,19 @@ function buildMenu(): void {
         { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' },
+    {
+      label: '&Window',
+      role: 'window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        ...(isMac ? [{ role: 'front' as const }] : [{ role: 'close' as const }]),
+        { type: 'separator' },
+        { label: 'Back to One Window', enabled: besidePlanContexts().length > 0, click: () => void joinPlanWindows() },
+        // The Mac lists its windows here itself.
+        ...(isMac ? [] : windowMenuList()),
+      ],
+    },
     {
       label: '&Help',
       submenu: [
@@ -6645,6 +6706,13 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return openPlanWindowBeside(anchor, { kind: 'open', path: chosen });
   });
 
+  /** Side by side back to one window. Not awaited: closing the others waits for this call to end. */
+  handle('window:join', () => {
+    if (!besidePlanContexts().length) return { ok: false, reason: 'only one plan window is open' };
+    setImmediate(() => void joinPlanWindows());
+    return { ok: true };
+  });
+
   /** The plan windows that are open, for the window menu and AI assistants. */
   handle('window:list', (event) => {
     return [...planContexts.entries()]
@@ -6744,6 +6812,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
     const name = state?.name?.trim().slice(0, 240) || 'VenueDraft';
     mainWindow.setTitle(name === 'VenueDraft' ? name : `${name} — VenueDraft`);
+    refreshWindowMenu();
     if (process.platform === 'darwin') {
       mainWindow.setDocumentEdited(!!state.dirty);
       const represented =

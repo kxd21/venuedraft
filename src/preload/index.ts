@@ -1507,6 +1507,14 @@ const api = {
     return () => ipcRenderer.removeListener('command:run', listener);
   },
 
+  /** Side by side back to one window; the other plans become tabs in it. */
+  joinWindows: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('window:join'),
+  onPlanTabAdded: (fn: (path: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, path: string) => fn(path);
+    ipcRenderer.on('plan:tab-added', listener);
+    return () => ipcRenderer.removeListener('plan:tab-added', listener);
+  },
+
   /** After a reload: the plan this window still has open. */
   onPlanResumed: (fn: (doc: unknown) => void): (() => void) => {
     const listener = (_event: IpcRendererEvent, doc: unknown) => fn(doc);
