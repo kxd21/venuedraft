@@ -686,6 +686,7 @@ async function main(): Promise<void> {
     const targetX = 12345.678901234567;
     const targetY = -9876.543210987654;
     const imported = importSymbol(host, indexDocument(host), donor, 'Import Probe', targetX, targetY);
+    check('an imported symbol is one object, not its lines', imported.created?.length === 1, String(imported.created?.length));
     check('it imports into another plan', imported.ok, imported.reason);
 
     const brought = [...walk(host)].find(

@@ -1448,6 +1448,7 @@ function settlePlacedOverlap(
   result: EditRunResult,
   placeAt: { x: number; y: number },
   options?: PlaceMoveOverlapOptions,
+  seat: ReturnType<typeof wallSeatFor> = null,
 ): EditRunResult {
   if (!result.ok || !result.created?.length) return result;
   const created = result.created;
@@ -1464,6 +1465,15 @@ function settlePlacedOverlap(
     const subject = worldAabb(node);
     if (!subject) continue;
     const subjectName = shapeCatalogueName(node);
+    if (seat) {
+      // A door belongs in its wall, whatever stands in its swing: pushed clear
+      // of a chair it straddled a wall that was no longer open.
+      const decision = decideOverlap(subject, others, placeAt, { subjectName });
+      if (!decision.ok && !result.text) {
+        return { ...result, text: `set in the wall. ${decision.overlaps[0]?.name ?? 'Something'} stands in its way` };
+      }
+      continue;
+    }
     const resting = restOf(doc, id, subjectName, subject);
     const inTheWay = resting?.how === 'from' ? atSameHeight(doc, others, resting.height, resting.height + resting.tall) : others;
     const decision = decideOverlap(subject, inTheWay, placeAt, { ...options, subjectName });
@@ -1516,6 +1526,8 @@ function resolveMoveDelta(
     x: (primary.minX + primary.maxX) / 2 + dx,
     y: (primary.minY + primary.maxY) / 2 + dy,
   };
+  // A door slid along its wall stays in it, past whatever stands in its swing.
+  if (wallSeatFor(shapeCatalogueName(node), centre.x, centre.y)) return { ok: true, dx, dy };
   const decision = decideOverlap(subject, others, centre, {
     ...options,
     subjectName: shapeCatalogueName(node),
@@ -8038,6 +8050,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           seatPlaced(s.loaded.document, paintNew(s, run(s), item.name), item.name, seat, placementTurnRadians(options)),
           placeAt,
           options,
+          seat,
         ),
       );
     const placeAsBox = () =>
@@ -8444,7 +8457,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         }
         // Placing, turning and setting it in its wall are one edit, so one undo.
         const seated = seatPlaced(s.loaded.document, paintNew(s, placed, desc), desc, seat, placementTurnRadians(options));
-        return settlePlacedOverlap(s.loaded.document, seated, placeAt, options);
+        return settlePlacedOverlap(s.loaded.document, seated, placeAt, options, seat);
       });
 
     const match = inventory.items.find(
@@ -8490,6 +8503,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     };
 
     if (match) return placeMatched(match);
+
+    // An opening is a gap with nothing hung in it; the nearest door symbol
+    // would put two leaves there.
+    if (/\bopening\b/i.test(desc) && prefersDoorSynthesis(desc) && !/\bdoors?\b/i.test(desc)) {
+      return guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY));
+    }
 
     // Exact miss — resolve under the fidelity contract. Ambiguous names
     // (Mixer vs Bottle - Mixer, Fastfold sizes) must not silently pick first.
