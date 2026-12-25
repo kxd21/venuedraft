@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-import type { ColumnShape } from '../../format/columns.js';
+import { gridThatFits, type ColumnShape } from '../../format/columns.js';
 import type { ColumnView, ColumnsView } from '../../main/columns-view.js';
 import { formatArea, formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import type { Doc } from './App.js';
@@ -180,7 +180,7 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
     onSelect([column.id]);
   };
 
-  const apply = async (label: string, call: () => Promise<{ ok: boolean; reason?: string; created?: number[]; doc?: unknown }>) => {
+  const apply = async (label: string, call: () => Promise<{ ok: boolean; reason?: string; text?: string; created?: number[]; doc?: unknown }>) => {
     if (!editable) return;
     setBusy(true);
     try {
@@ -194,7 +194,7 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
         if (reply.created.length === 1) setSelectedId(reply.created[0]!);
         onSelect(reply.created);
       }
-      onStatus(label);
+      onStatus(reply.text ? `${label}. ${reply.text}.` : label);
       await refresh();
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
@@ -287,6 +287,30 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
     if (!room && !addY.text) addY.setValue(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roomKey, units]);
+
+  /**
+   * The position is the first column of a grid, or the one column. Left where
+   * it started (the middle of the room), it moves with the switch, so the
+   * offered grid stands in the room rather than running off one side of it.
+   */
+  const switchGrid = (on: boolean) => {
+    setGridOn(on);
+    if (!room) return;
+    const width = room.maxX - room.minX;
+    const depth = room.maxY - room.minY;
+    const spacing = gridSpacingX.value ?? 30 * FT;
+    const grid = gridThatFits(width, depth, spacing);
+    const near = (a: number | null, b: number) => a != null && Math.abs(a - b) < 1;
+    const from = on ? { x: width / 2, y: depth / 2 } : grid;
+    if (!near(addX.value, from.x) || !near(addY.value, from.y)) return;
+    const to = on ? grid : { x: width / 2, y: depth / 2 };
+    addX.setValue(to.x);
+    addY.setValue(to.y);
+    if (on) {
+      setGridCols(String(grid.columns));
+      setGridRows(String(grid.rows));
+    }
+  };
 
   const addSpec = () => {
     const rotation = Number(addRotation);
@@ -392,7 +416,9 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
                   </span>
                   <span className="columns-list-meta">
                     {describe(column, units)}
-                    {column.clearance != null
+                    {column.outside
+                      ? ' · outside the room'
+                      : column.clearance != null
                       ? ` · ${formatLength(column.clearance, units)} clear to wall ${column.nearestWall}`
                       : ''}
                   </span>
@@ -576,7 +602,7 @@ export default function ColumnsPanel({ doc, onDoc, onStatus, onError, onSelect }
           </div>
         )}
         <label className="check-row">
-          <input type="checkbox" checked={gridOn} disabled={!editable} onChange={(event) => setGridOn(event.target.checked)} />
+          <input type="checkbox" checked={gridOn} disabled={!editable} onChange={(event) => switchGrid(event.target.checked)} />
           <span>Set out a grid of columns at a bay spacing</span>
         </label>
         {gridOn && (

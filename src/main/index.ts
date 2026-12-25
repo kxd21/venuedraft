@@ -454,7 +454,7 @@ import {
   type ReportOptions,
   type SeatingRequestView,
 } from './plan-model.js';
-import { columnsView } from './columns-view.js';
+import { columnsView, outsideNote } from './columns-view.js';
 import {
   addColumn,
   addColumnGrid,
@@ -9563,12 +9563,17 @@ function seedSeatingTemplate(
     return columnsView(s.loaded.document);
   });
 
+  const withOutsideNote = <R extends { ok: boolean; created?: number[] }>(s: Session, result: R): R & { text?: string } => {
+    const text = result.ok ? outsideNote(s.loaded.document, result.created ?? []) : null;
+    return text ? { ...result, text } : result;
+  };
+
   handle('plan:column-add', (_event, spec: ColumnSpec) =>
-    applyEdit((s) => addColumn(s.loaded.document, spec)),
+    applyEdit((s) => withOutsideNote(s, addColumn(s.loaded.document, spec))),
   );
 
   handle('plan:column-grid', (_event, grid: ColumnGridSpec) =>
-    applyEdit((s) => addColumnGrid(s.loaded.document, grid)),
+    applyEdit((s) => withOutsideNote(s, addColumnGrid(s.loaded.document, grid))),
   );
 
   handle('plan:column-update', (_event, ids: number[], patch: ColumnPatch) =>
@@ -9583,7 +9588,7 @@ function seedSeatingTemplate(
         if (!result.ok) return result;
         created.push(...(result.created ?? [id]));
       }
-      return { ok: true, created };
+      return withOutsideNote(s, { ok: true, created });
     }),
   );
 
