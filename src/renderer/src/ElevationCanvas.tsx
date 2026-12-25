@@ -52,6 +52,10 @@ export interface ElevationItem {
   floorBase?: number;
   /** Plan direction of the front (radians): a chair's from its saved turn, a screen's or lectern's as 3D shows it. */
   facing?: number;
+  /** Drape: how tall its whole run stands, where that is not what the section's own name says. */
+  tall?: number;
+  /** Not gear but a picture let into a run of drape for a projector aimed at it, as 3D shows it: bottom and top above the floor. */
+  picture?: { bottom: number; top: number };
 }
 
 export interface ElevationInventoryHint {
@@ -229,6 +233,16 @@ export function drapeJoins(item: ElevationItem, drapes: readonly ElevationItem[]
   };
 }
 
+/** A projection picture in its drape: the sheet inside a frame. Edge-on it is the drape's own thickness. */
+function pictureProfile(span: number, at: { bottom: number; top: number }): Profile {
+  const ops: Profile['ops'] = [];
+  if (span > 2 * FT) {
+    const box = (inset: number) => [inset, at.bottom + inset, span - inset, at.bottom + inset, span - inset, at.top - inset, inset, at.top - inset];
+    ops.push({ k: 'shape', pts: box(0), fill: 'sheet' }, { k: 'shape', pts: box(3 * IN), fill: 'sheet' });
+  }
+  return { category: 'screen', ops, minX: 0, maxX: span, height: at.top };
+}
+
 export function placeItems(
   items: ElevationItem[],
   planView: 'front' | 'side',
@@ -287,7 +301,8 @@ export function placeItems(
     const given = item.elevation != null && Number.isFinite(item.elevation) ? item.elevation : 0;
     const category = elevationCategory(item.name);
     const onLift = given ? null : liftUnder(item);
-    const onDeck = category === 'riser' || category === 'stairs' || category === 'truss' ? 0 : deckUnder(item);
+    // A run of drape stands on the floor behind the stage, as in 3D, even where a section's box touches the deck.
+    const onDeck = category === 'riser' || category === 'stairs' || category === 'truss' || category === 'drape' || item.picture ? 0 : deckUnder(item);
     // A display's set height is its picture's underside: the stand still reaches the floor.
     const display = given ? standDisplay(item.name) : null;
     const held = display ? displayStand(item.name, display, given, deckUnder(item), onTable(item)) : undefined;
@@ -299,8 +314,8 @@ export function placeItems(
     const turned = category === 'chair' || category === 'stairs' ? item.facing : hasElevationFront(item.name) ? (item.facing ?? -Math.PI / 2) : null;
     const seen = turned != null ? chairElevation(turned, planView) : null;
     const seat = seen && seen.view === 'side' && frontOnRight(item.name) ? { ...seen, mirror: !seen.mirror } : seen;
-    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given), held, ...(category === 'drape' ? { joined: drapeJoins(item, drapes, planView) } : {}) });
-    const profile = linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
+    const drawn = elevationProfile({ name: item.name, span, across, facing: seat?.view ?? planView, trimHeight, mounted: onLift != null || restsOnTable(category, given), held, tall: item.tall, ...(category === 'drape' ? { joined: drapeJoins(item, drapes, planView) } : {}) });
+    const profile = item.picture ? pictureProfile(span, item.picture) : linkProfile ?? (seat?.mirror ? mirrorProfile(drawn, span) : drawn);
     // A set height is where the underside goes, as in 3D. Truss and flown
     // speakers draw themselves at trim, so they move down by that much rather
     // than stacking the set height on top of trim.
@@ -312,7 +327,7 @@ export function placeItems(
       bottom: (linkProfile ? 0 : elev - flownAt) + (item.floorBase ?? 0),
       // Front: the viewer stands at the bottom of the plan, so the top of the
       // plan is farthest. Side: the viewer stands at the right.
-      depth: axis === 'y' ? item.x : -item.y,
+      depth: (axis === 'y' ? item.x : -item.y) + (item.picture ? 1 * FT : 0),
       profile,
       selected: selected.has(item.id),
     };

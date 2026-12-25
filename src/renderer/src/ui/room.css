@@ -670,6 +670,11 @@
   overflow: auto;
 }
 
+:is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop.is-one-column {
+  width: 220px;
+  grid-template-columns: 1fr;
+}
+
 :is(.app, :root)[data-theme]:not(#vd) .editor-rail-pop :is(.editor-tool-rest, .editor-workspace-actions) {
   display: flex;
   flex-direction: column;

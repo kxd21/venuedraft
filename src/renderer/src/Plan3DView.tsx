@@ -34,9 +34,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { displayStand, USUAL_UNDERSIDE, type DisplayStand } from '../../format/display-stand.js';
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, estimatedCeiling, restsOnTable } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, estimatedCeiling, restsOnTable } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { behindDrape, ledTowerColumns, readRoom, segmentsOf, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { behindDrape, drapeRunHeight, ledTowerColumns, readRoom, segmentsOf, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize, type RecipeInput } from './gear3d/recipes.js';
@@ -838,18 +838,12 @@ export function buildScene(
     if (runLen < 0.1) continue;
     const ux = (b[0] - a[0]) / (runLen / M);
     const uy = (b[1] - a[1]) / (runLen / M);
-    // The height the drape's name gives (tech drape 4′, other drape 8′ unless named).
-    const named = run.sectionNames.length ? Math.max(...run.sectionNames.map((n) => drapeHeight(n))) * M : 8 * FT;
     const openings = run.openings.map((o) => {
       // A screen moved up or down takes its opening with it.
       const at = o.screenId != null && stands.has(o.screenId) ? underside.get(o.screenId)! - runBase : o.bottom * M;
       return { at: o.at * M, width: o.width * M, bottom: at, top: at + (o.top - o.bottom) * M };
     });
-    const tallestScreen = openings.reduce((t, o) => Math.max(t, o.top), 0);
-    // With screens cut in, the drape line stands 12″ over the tallest one so
-    // a 12″ valance dresses its top; otherwise the name's height, or 8′.
-    // Drape stands DRAPE_MAX (30′) at most, and 1′ under the ceiling.
-    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, DRAPE_MAX, ceiling - 1 * FT);
+    const h = drapeRunHeight(run, openings.map((o) => o.top / M), ceiling / M) * M;
     // Turn the run's local +x onto its direction; +z (drape face) to the audience.
     const turn = yawAlong(Math.atan2(uy, ux));
     const rot = new THREE.Quaternion().setFromAxisAngle(up, turn);

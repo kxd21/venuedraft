@@ -10684,23 +10684,14 @@ function seedSeatingTemplate(
         }
         const newByOld = new Map<number, number>();
 
-        // Multi-select rotate orbits the selection about its collective centre
-        // so a bank of chairs turns as one piece (angled wings), not each icon
-        // spinning on a fixed grid. Single-item rotate still spins in place.
-        let rotatePivot: { x: number; y: number } | null = null;
-        if (kind === 'rotate' && targets.length > 1) {
-          let sx = 0;
-          let sy = 0;
-          let n = 0;
-          for (const target of targets) {
-            const centre = nodeCentre(target);
-            if (!centre) continue;
-            sx += centre.x;
-            sy += centre.y;
-            n++;
-          }
-          if (n > 0) rotatePivot = { x: sx / n, y: sy / n };
-        }
+        // Multi-select rotate turns the selection as one piece about the middle
+        // of the box drawn round it (of the table, when its chairs come along),
+        // so what fits the room still fits it turned. The average of the items'
+        // centres sat feet off on a banquet: a stage is many small pieces.
+        const rotatePivot =
+          kind === 'rotate' && targets.length > 1
+            ? (middleOf(ids.flatMap((id) => s.index.byId.get(id) ?? [])) ?? middleOf(targets))
+            : null;
 
         // Flip mirrors what is selected as one picture, about the middle of the
         // selection (of the table, when its chairs come along).

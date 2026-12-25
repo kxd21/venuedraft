@@ -90,7 +90,7 @@ import { draftRoomApp, finishRoomApp, openPlanInRoomApp, type RoomAppPlan } from
 import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
-import { readRoom, type Room3D } from './gear3d/placement.js';
+import { drapeRunHeight, readRoom, type Room3D } from './gear3d/placement.js';
 import { hasElevationFront } from './elevation-profiles.js';
 import { audienceSide } from './show-side.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
@@ -5196,7 +5196,35 @@ export function App() {
       const item = byOwner.get(it.id);
       if (item && hasElevationFront(it.name)) item.facing = it.facing;
     }
-    return [...byOwner.values()];
+    // A joined run of drape stands as one, with the pictures 3D lets into it.
+    const pictures: ElevationItem[] = [];
+    for (const run of room.drapes) {
+      const tall = drapeRunHeight(run, run.openings.map((o) => o.top), roomCeilingHeight);
+      for (const id of run.sectionIds) {
+        const item = byOwner.get(id);
+        if (item) item.tall = tall;
+      }
+      const a = run.joints[0]!;
+      const b = run.joints[run.joints.length - 1]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const id = run.sectionIds[0];
+      if (!(length > 0) || id == null) continue;
+      const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      for (const o of run.openings) {
+        if (!o.implied) continue;
+        pictures.push({
+          id,
+          name: 'Projection screen',
+          x: a[0] + ux * o.at,
+          y: a[1] + uy * o.at,
+          width: Math.max(120, Math.abs(ux) * o.width),
+          height: Math.max(120, Math.abs(uy) * o.width),
+          floorBase: floorBase.get(id) ?? 0,
+          picture: { bottom: o.bottom, top: Math.min(o.top, tall - 20) },
+        });
+      }
+    }
+    return [...byOwner.values(), ...pictures];
   };
 
   // Crew packet and pull sheet PDF. The window draws the plan and the Front and
