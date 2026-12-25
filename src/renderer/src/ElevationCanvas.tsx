@@ -538,6 +538,12 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
   const viewRef = useRef<ViewBox>({ scale: 0.05, offsetX: 0, offsetY: 0 });
   const placedRef = useRef<Placed[]>([]);
   const fittedRef = useRef(false);
+  /** The view as it was last fitted; once you pan or zoom, `viewRef` is another one. */
+  const restRef = useRef<ViewBox | null>(null);
+  /** A panel or the window changed size: fit again, unless you moved the view yourself. */
+  const refitAtRest = () => {
+    if (viewRef.current === restRef.current) fittedRef.current = false;
+  };
   const insetsRef = useRef(insets);
   insetsRef.current = insets;
   const focusSeen = useRef(focusRequest?.n ?? 0);
@@ -612,6 +618,7 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
       // A jump stays framed through a refit (the panel beside it resizing).
       const framed = focusIdsRef.current ? frameItems(placed, focusIdsRef.current, area, fit.scale) : null;
       viewRef.current = framed ? { scale: framed.scale, offsetX: framed.offsetX, offsetY: framed.offsetY } : fit;
+      restRef.current = viewRef.current;
       fittedRef.current = true;
       if (jumped && framed) setPulse({ n: focus!.n, x: area.x + area.width / 2, y: area.y + area.height / 2, d: Math.max(36, framed.ring + 24) });
     }
@@ -973,7 +980,7 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
     paintRef.current();
   }, [planView, roomKey]);
   useEffect(() => {
-    fittedRef.current = false;
+    refitAtRest();
     paintRef.current();
   }, [insets.top, insets.right, insets.bottom, insets.left]);
 
@@ -985,7 +992,7 @@ export function ElevationCanvas({ items: planItems, planView, selectedIds, units
     const wrap = wrapRef.current;
     if (!wrap || typeof ResizeObserver === 'undefined') return;
     const ro = new ResizeObserver(() => {
-      fittedRef.current = false;
+      refitAtRest();
       paint();
     });
     ro.observe(wrap);
