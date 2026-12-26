@@ -347,6 +347,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, openPlanItems =
       const result = await buildFoundation(api as never, foundation, {
         newPlan: !(intoOpenPlan && canReplaceRoom),
         name: name.trim() || baseName(file.name),
+        units,
         room: true,
         underlay: include.underlay,
         dividers: include.dividers,
@@ -494,7 +495,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, openPlanItems =
               <section className="pdf-import-step">
                 <h3>1. Room</h3>
                 {foundation?.room ? (
-                  <p className="pdf-import-found" role="status">{describeFoundation(foundation)}</p>
+                  <p className="pdf-import-found" role="status">{describeFoundation(foundation, units)}</p>
                 ) : null}
                 <p className="pdf-import-hint">
                   {clicks.length

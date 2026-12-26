@@ -137,7 +137,7 @@ import {
   tieredStage,
   type StageBuild,
 } from '../format/stage.js';
-import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
+import { formatArea, formatLength, inUnits, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
 import { UNITS_PER_FOOT, walk, type Point, type RVDocument, type RVNode, UNITS_PER_INCH } from '../format/rv.js';
 import { addRoot, appendChild, deleteNode, indexDocument, nodeCentre, relabelNode, renameNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex, type EditResult } from '../format/edit.js';
@@ -1383,7 +1383,7 @@ function commitRoomEdit(
   edited: RoomEditResult,
   units: UnitSystem,
 ): ModelEdit {
-  if (!edited.ok || !edited.room) return { ok: false, reason: edited.reason };
+  if (!edited.ok || !edited.room) return { ok: false, reason: edited.reason && inUnits(edited.reason, units) };
   const drawn = findDrawnRoom(session.loaded.document, current);
   const lost = drawn.missing.filter((wall) => current.walls.includes(wall)).length;
   if (lost && (drawn.strays.length || (state.derived && state.derivedSource === 'extent'))) {
@@ -2116,7 +2116,7 @@ export interface SeatingPreview {
 }
 
 /** Solves without drawing, so the panel can show the count as sliders move. */
-export function previewSeating(session: Session, request: SeatingRequestView): SeatingPreview {
+export function previewSeating(session: Session, request: SeatingRequestView, units: UnitSystem = 'imperial'): SeatingPreview {
   const room = seatingRoom(session);
   const emptyClearances = {
     front: 0,
@@ -2163,7 +2163,7 @@ export function previewSeating(session: Session, request: SeatingRequestView): S
     tables: solution.tables.length,
     rows: solution.rowCount,
     dropped: solution.dropped,
-    notes: solution.notes,
+    notes: solution.notes.map((note) => inUnits(note, units)),
     capacity: {
       maxTables: capacity.maxTables,
       maxSeats: capacity.maxSeats,
@@ -3027,7 +3027,7 @@ export function placeProjection(
     ok: true,
     created,
     primary: projector.created,
-    note: `Placed ${request.projectorName} ${feet} ft from ${screen.name} (lens to screen)${outside ? `. ${outside}` : ''}`,
+    note: `Placed ${request.projectorName} ${units === 'metric' ? formatLength(throwDistance, units) : `${feet} ft`} from ${screen.name} (lens to screen)${outside ? `. ${outside}` : ''}`,
     outside,
   };
 }
@@ -4451,7 +4451,7 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   let outline: Array<Array<{ x: number; y: number }>>;
   let name: string;
   if (spec.kind === 'stair') {
-    if (rise < 6 * UNITS_PER_INCH) return { ok: false, reason: 'Those floors are less than 6" apart. Use a ramp or a step instead.' };
+    if (rise < 6 * UNITS_PER_INCH) return { ok: false, reason: `Those floors are less than ${units === 'metric' ? '15 cm' : '6"'} apart. Use a ramp or a step instead.` };
     const plan = stairPlan(rise);
     const width = spec.width && spec.width > 0 ? spec.width : STAIR_WIDTH;
     const run = spec.length && spec.length > 0 ? spec.length : plan.run;

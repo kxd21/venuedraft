@@ -72,7 +72,7 @@ import {
   type PanelLayout,
 } from './panel-layout.js';
 
-import { formatLength, parseLength } from '../../format/units.js';
+import { formatLength, inUnits, parseLength } from '../../format/units.js';
 import { UNITS_PER_FOOT } from '../../format/rv.js';
 import { PlanCanvas } from './PlanCanvas.js';
 import { CablePanel } from './CablePanel.js';
@@ -1510,7 +1510,10 @@ export function App() {
     editable: !!doc?.editable,
   });
   const pointerMode = useMemo(() => pointerSpec(tool), [tool]);
-  const toolBannerState = useMemo(() => toolBanner(tool), [tool]);
+  const toolBannerState = useMemo(() => {
+    const banner = toolBanner(tool);
+    return banner && { ...banner, message: inUnits(banner.message, unitSystem) };
+  }, [tool, unitSystem]);
   // The tool's own next step, shown in the status bar so the tool row's
   // controls (Snap) never shift when the words change.
   const toolHintText =
@@ -2960,6 +2963,7 @@ export function App() {
           }
         }
         if (result.status) {
+          if (effect.do === 'placeCable') result.status = inUnits(result.status, unitSystem);
           const keepPlacing =
             effect.do === 'placeInventory' ||
             effect.do === 'placeGear' ||
@@ -3037,7 +3041,7 @@ export function App() {
       }
       dispatchTool({ type: 'settled', epoch: effect.epoch, ok: result.ok });
     },
-    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, awaitingRoomOutline, customRoomPrefs, attachPlacedToParent, snapPlacedDrape, placeOnParentId],
+    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, awaitingRoomOutline, customRoomPrefs, attachPlacedToParent, snapPlacedDrape, placeOnParentId, unitSystem],
   );
 
   const finishRoomOutline = useCallback(() => {
@@ -10701,7 +10705,11 @@ export function App() {
             setPdfImportOpen(false);
             if (result.doc) {
               if (result.newPlan) adopt(result.doc as Doc, 'canvas');
-              else setDoc(result.doc as Doc);
+              else {
+                setDoc(result.doc as Doc);
+                // The room is a new one, seldom the size of the last.
+                setFitToken((t) => t + 1);
+              }
             }
             showStatus(result.notes.join(' '), 8000);
           }}
@@ -12249,6 +12257,7 @@ export function App() {
         {cableDockShown && doc && (
           <div className="rs-cables">
             <CablePanel
+            units={unitSystem}
             onHeight={setCableDockHeight}
             report={patchReport}
             editable={doc.editable}

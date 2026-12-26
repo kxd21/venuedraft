@@ -19,7 +19,7 @@
  */
 
 import { findPdfBlocks, guessScaleFromChairs, type PdfBlock } from './pdf-symbols.js';
-import { UNITS_PER_FOOT, UNITS_PER_INCH, parseLength } from './units.js';
+import { formatLength, UNITS_PER_FOOT, UNITS_PER_INCH, parseLength, type UnitSystem } from './units.js';
 import type { PdfPageVectors, PdfPath, PdfPoint, PdfTextRun } from './pdf-vectors.js';
 
 export interface FoundationPoint {
@@ -1263,9 +1263,10 @@ export function foundationSeatCount(f: PdfFoundation): number {
 }
 
 /** One-line summary, e.g. "66′ 8″ × 102′ 6″ room, 22 rounds (132 seats), 1 stage". */
-export function describeFoundation(f: PdfFoundation): string {
+export function describeFoundation(f: PdfFoundation, units: UnitSystem = 'imperial'): string {
   if (!f.room || !f.scale.unitsPerPoint) return f.reason ?? 'Nothing found.';
   const feet = (u: number) => {
+    if (units === 'metric') return formatLength(u, units);
     const inches = Math.round(u / UNITS_PER_INCH);
     const ft = Math.floor(inches / 12);
     const inch = inches - ft * 12;

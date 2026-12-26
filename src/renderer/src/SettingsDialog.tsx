@@ -536,12 +536,12 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
 
   const drawing = settings.drawing;
   const colors: DefaultColors = { ...COLOR_DEFAULTS, ...(settings.colors ?? {}) };
-  const snapLabel = SNAP_STEPS.find(([value]) => value === drawing.snapStep)?.[1] ?? 'Custom';
   // Steps are kept in tenths of an inch; people read inches or centimeters.
   const lengthUnit = drawing.units === 'metric' ? { perUnit: 10 / 2.54, suffix: ' cm' } : { perUnit: 10, suffix: ' in' };
   const spokenLength = (value: number) =>
     (drawing.units === 'metric' ? undefined : SNAP_STEPS.find(([step]) => step === value)?.[1]) ??
     (value === 0 ? 'Off' : `${shownAmount(value, 1, lengthUnit.perUnit)}${lengthUnit.suffix}`);
+  const snapLabel = spokenLength(drawing.snapStep);
   const page = settingsPage(section);
   const searching = query.trim().length > 0;
 

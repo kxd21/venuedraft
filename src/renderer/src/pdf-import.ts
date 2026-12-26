@@ -23,7 +23,7 @@ import {
 import { readPdfPageVectors, type PdfPageVectors, type PdfPoint, type PdfTextRun } from '../../format/pdf-vectors.js';
 import { parseScaleText, type PdfBlock } from '../../format/pdf-symbols.js';
 import { pickRasterRoom, type PixelPoint, type RasterRoomResult } from '../../format/raster-room.js';
-import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../../format/units.js';
+import { formatLength, UNITS_PER_FOOT, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
 import { markedPage } from './pdf-marked-page.js';
 import { filterSeatingAssets, pickPreferredSeatingName, PREFERRED_SEATING_CHAIRS } from './seating-options.js';
 
@@ -205,6 +205,8 @@ export interface BuildChoices {
   /** Start a new plan (true) or redraw the open plan's room (false). */
   newPlan: boolean;
   name: string;
+  /** The units its notes are written in; feet when left out. */
+  units?: UnitSystem;
   room: boolean;
   underlay: boolean;
   dividers: boolean;
@@ -231,7 +233,8 @@ export interface BuildResult {
   newPlan: boolean;
 }
 
-const feetText = (units: number) => {
+const feetText = (units: number, system?: UnitSystem) => {
+  if (system === 'metric') return formatLength(units, system);
   const inches = Math.round(units / UNITS_PER_INCH);
   const ft = Math.floor(inches / 12);
   const inch = inches - ft * 12;
@@ -311,7 +314,7 @@ async function buildContents(
     const reply = keep(await api.roomCreatePolygon(wholeInchRoom(f.room)));
     if (!reply.ok) notes.push(`Walls: ${reply.reason ?? 'refused'}.`);
   }
-  notes.push(`Room ${feetText(f.roomWidth)} × ${feetText(f.roomDepth)}.`);
+  notes.push(`Room ${feetText(f.roomWidth, choices.units)} × ${feetText(f.roomDepth, choices.units)}.`);
 
   if (choices.underlay && choices.underlayDataUrl && f.underlay) {
     const background: PlanBackground = {
@@ -426,10 +429,11 @@ async function buildContents(
         const across = (units: number) => `${Math.round(units / UNITS_PER_FOOT)}'`;
         keep(await api.relabel(deck, `${stage.riser} ${across(width)} x ${across(depth)} x 24"`));
       }
+      const riser24 = choices.units === 'metric' ? '61 cm' : '24 in';
       notes.push(
         stage.riser
-          ? `${stage.riser} ${feetText(stage.width)} × ${feetText(stage.depth)}: not labeled as the stage, height guessed at 24 in; check it.`
-          : `Stage ${feetText(stage.width)} × ${feetText(stage.depth)}${stage.label ? ` (${stage.label})` : ''}, 24 in high unless you change it.`,
+          ? `${stage.riser} ${feetText(stage.width, choices.units)} × ${feetText(stage.depth, choices.units)}: not labeled as the stage, height guessed at ${riser24}; check it.`
+          : `Stage ${feetText(stage.width, choices.units)} × ${feetText(stage.depth, choices.units)}${stage.label ? ` (${stage.label})` : ''}, ${riser24} high unless you change it.`,
       );
     }
   }

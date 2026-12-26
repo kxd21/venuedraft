@@ -83,6 +83,11 @@ type RoomChoice = NewRoomShape | 'custom';
 type WallTreatment = 'straight' | 'curve';
 type NewPlanStep = 'start' | 'room' | 'review';
 
+const startDetail = (item: { detail: string; width?: number; depth?: number }, units: UnitSystem): string =>
+  item.width && item.depth
+    ? `${formatLength(item.width * FT, units, { precision: 1 })} × ${formatLength(item.depth * FT, units, { precision: 1 })} · ${item.detail}`
+    : item.detail;
+
 const QUICK_START: Array<{
   id: string;
   label: string;
@@ -98,7 +103,7 @@ const QUICK_START: Array<{
   {
     id: 'boardroom',
     label: 'Boardroom',
-    detail: "30' × 18' · seats 20",
+    detail: 'seats 20',
     width: 30,
     depth: 18,
     ceilingFt: 10,
@@ -107,7 +112,7 @@ const QUICK_START: Array<{
   {
     id: 'meeting',
     label: 'Meeting',
-    detail: "36' × 24' · seats 20, with space around",
+    detail: 'seats 20, with space around',
     width: 36,
     depth: 24,
     ceilingFt: 12,
@@ -116,7 +121,7 @@ const QUICK_START: Array<{
   {
     id: 'ballroom',
     label: 'Ballroom',
-    detail: "60' × 40' · seats 120",
+    detail: 'seats 120',
     width: 60,
     depth: 40,
     ceilingFt: 18,
@@ -125,7 +130,7 @@ const QUICK_START: Array<{
   {
     id: 'concert',
     label: 'Concert floor',
-    detail: "200' × 120' · seats 664",
+    detail: 'seats 664',
     width: 200,
     depth: 120,
     ceilingFt: 40,
@@ -737,7 +742,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
               onClick={() => quickStart(item)}
             >
               <strong>{item.label}</strong>
-              <small>{item.detail}</small>
+              <small>{startDetail(item, units)}</small>
             </button>
           ))}
         </div>
@@ -869,7 +874,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                         }}
                       >
                         <IconForShape kind={item.icon} />
-                        <span><strong>{item.label}</strong><small>{item.detail}</small></span>
+                        <span><strong>{item.label}</strong><small>{startDetail(item, units)}</small></span>
                       </button>
                     ))}
                   </div>
@@ -900,7 +905,7 @@ export default function NewPlanDialog({ units, onCreated, onCancel, onError }: P
                           }}
                         >
                           <IconForShape kind={item.icon} />
-                          <span><strong>{item.label}</strong><small>{item.detail}</small></span>
+                          <span><strong>{item.label}</strong><small>{startDetail(item, units)}</small></span>
                         </button>
                       ))}
                     </div>

@@ -524,6 +524,7 @@ function gridStepUnits(scale: number, targetPx: number, system: UnitSystem): num
 function rulerLabel(logical: number, system: UnitSystem): string {
   if (system === 'metric') {
     const metres = logical / UNITS_PER_METRE;
+    if (Math.abs(metres) < 1e-6) return '0m';
     if (Math.abs(metres) < 1) return `${Math.round(metres * 100)}cm`;
     return Number.isInteger(metres) ? `${metres}m` : `${metres.toFixed(1)}m`;
   }

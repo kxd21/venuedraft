@@ -77,6 +77,19 @@ export function formatLength(units: number, system: UnitSystem = 'imperial', opt
   return `${sign}${feet}' ${inchText}"`;
 }
 
+/**
+ * A message written in feet ("12.5 ft", "4' 6\" center to center") as a metric
+ * plan says it. Only for the app's own sentences: an item called "10' truss"
+ * keeps its name, so the quote mark alone is not enough to convert.
+ */
+export function inUnits(text: string, system: UnitSystem): string {
+  if (system !== 'metric') return text;
+  return text
+    .replace(/(\d[\d,]*(?:\.\d+)?) ft\b(?!\.? ?\d)/g, (_all, feet: string) => formatLength(Number(feet.replace(/,/g, '')) * UNITS_PER_FOOT, system))
+    .replace(/(\d+)'(?: (\d+)")?(?= center to center)/g, (_all, feet: string, inches?: string) =>
+      formatLength(Number(feet) * UNITS_PER_FOOT + Number(inches ?? 0) * UNITS_PER_INCH, system));
+}
+
 /** Renders an area in the system's usual unit. */
 export function formatArea(squareUnits: number, system: UnitSystem = 'imperial'): string {
   if (!Number.isFinite(squareUnits)) return '—';

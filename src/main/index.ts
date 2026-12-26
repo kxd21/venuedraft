@@ -191,7 +191,7 @@ import {
   setDimensionLengthAngle,
   type AnnotationCapabilities,
 } from '../format/annotate.js';
-import { formatLength, type UnitSystem } from '../format/units.js';
+import { formatLength, inUnits, type UnitSystem } from '../format/units.js';
 import { INSERT_TREE, isInsertLeaf, type InsertBranch, type InsertLeaf } from '../inventory/insert-catalog.js';
 import { UNITS_PER_FOOT, walk, type RVDocument, type RVNode } from '../format/rv.js';
 import { importDetachedObject, listSymbols, importSymbol } from '../format/symbol.js';
@@ -1476,7 +1476,7 @@ function seatPlaced(
   }
   if (!wantsWallSnap(name)) return result;
   if (!seat) {
-    return { ...result, text: result.text ?? 'not in a wall. Click within 5 ft of a wall to set it in one' };
+    return { ...result, text: result.text ?? inUnits('not in a wall. Click within 5 ft of a wall to set it in one', unitSystem()) };
   }
   const seated = seatInWall(doc, node, name, seat.snap, seat.inside);
   return seated.ok ? result : seated;
@@ -9568,7 +9568,7 @@ function seedSeatingTemplate(
   handle(
     'plan:seating-preview',
     (_event, request: SeatingRequestView) =>
-      session ? previewSeating(session, enrichSeatingRequestView(request)) : null,
+      session ? previewSeating(session, enrichSeatingRequestView(request), unitSystem()) : null,
     null,
   );
 

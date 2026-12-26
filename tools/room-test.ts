@@ -44,6 +44,7 @@ import {
   parseLength,
   toSquareFeet,
   UNITS_PER_METRE,
+  inUnits,
 } from '../src/format/units.js';
 import { fixturePlanBuffer } from './test-fixture.js';
 import { buildNewRoom, type NewRoomCurveMethod } from '../src/format/new-room.js';
@@ -82,6 +83,10 @@ check('a negative length parses', parseLength("-12'") === -1440);
 check('nonsense is refused rather than guessed', parseLength('about a metre') === null);
 check('an empty box is refused', parseLength('   ') === null);
 
+check('a message in feet reads in metres on a metric plan', inUnits('Placed cable · 25 ft · Enter finishes', 'metric') === 'Placed cable · 7.62 m · Enter finishes');
+check('table spacing too', inUnits(`Tables are 9' 6" center to center: closer`, 'metric') === 'Tables are 2.90 m center to center: closer');
+check('an item keeps its name', inUnits("Deleted Truss 10' box", 'metric') === "Deleted Truss 10' box");
+check('and a plan in feet is left alone', inUnits('25 ft', 'imperial') === '25 ft');
 check('whole feet print without inches', formatLength(4800) === "40'");
 check('feet and inches print', formatLength(4800 + 60) === `40' 6"`);
 check('ten inches stay ten when whole inches are asked for', formatLength(30 * 120 + 100, 'imperial', { precision: 0 }) === `30' 10"`);
