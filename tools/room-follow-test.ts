@@ -221,6 +221,31 @@ async function main(): Promise<void> {
     );
     check('a new outline replaces the old walls', drawn.ok && walls(s).length === 3, outline(s));
     check('and moves nothing else', doors(s).map((d) => at(d.points[0])).join() === count);
+    check('the old outline takes its dimensions with it, also ones drawn by hand', !numbers(s).some((n) => /^(60|40) ft/.test(n)), numbers(s));
+  }
+  {
+    const s = await legacyPlan();
+    dimensionTheRoom(s, 'imperial');
+    const room = planModelView(s, 'imperial').room!;
+    // One measurement in the middle of the room, between nothing in particular.
+    const free = createDimension(s.loaded.document, indexDocument(s.loaded.document), room.x + 20 * F, room.y + 10 * F, room.x + 32 * F, room.y + 10 * F);
+    check('a loose measurement is drawn', free.ok, free);
+    createPolygonalRoom(
+      s,
+      [
+        { x: room.x, y: room.y },
+        { x: room.x + 70 * F, y: room.y },
+        { x: room.x + 70 * F, y: room.y + 30 * F },
+        { x: room.x + 35 * F, y: room.y + 30 * F },
+        { x: room.x + 35 * F, y: room.y + 50 * F },
+        { x: room.x, y: room.y + 50 * F },
+      ],
+      'imperial',
+    );
+    const now = numbers(s);
+    check('a dimensioned room is dimensioned again', now.filter((n) => /^(70|50|35|30|20) ft/.test(n)).length === 6, now);
+    check('with nothing of the old one', !now.some((n) => /^(60|40) ft/.test(n)), now);
+    check('and the measurement inside stays', now.some((n) => /^12 ft/.test(n)), now);
   }
   {
     const s = await legacyPlan();

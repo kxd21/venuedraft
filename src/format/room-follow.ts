@@ -784,6 +784,57 @@ function followRoomDimensions(
 }
 
 /**
+ * The loose dimensions that measure a room's outline: the ones standing outside
+ * along a wall, and the ones inside that run from wall to wall.
+ */
+function outlineDimensions(
+  doc: RVDocument,
+  room: RoomModel,
+  skip: ReadonlySet<RVNode>,
+): { nodes: RVNode[]; walls: Set<WallSegment> } {
+  const inShapes = new Set<RVNode>();
+  const byId = new Map<number, RVNode>();
+  const lines: RVNode[] = [];
+  for (const node of walk(doc)) {
+    if (node.cls === 'RVShape' || inShapes.has(node)) for (const child of node.children) inShapes.add(child);
+    if (inShapes.has(node)) continue;
+    byId.set(node.id, node);
+    if (node.cls === 'RVDimensionLine' && node.points.length === 2 && !skip.has(node)) lines.push(node);
+  }
+  const walls = new Set<WallSegment>();
+  const ids: number[] = [];
+  for (const line of lines) {
+    const [p, q] = line.points;
+    const f = frame(p, q);
+    if (!f) continue;
+    const mid = middle(p, q);
+    if (containsPoint(room, mid)) {
+      if ([p, q].every((end) => nearestWall(end, room.walls, TOUCH))) ids.push(line.id);
+      continue;
+    }
+    let host: WallSegment | null = null;
+    let closest = DIMENSION_REACH;
+    for (const wall of room.walls) {
+      const g = frame(wall.start, wall.end);
+      if (!g || wall.bulge || Math.abs(dot(f.u, g.n)) > 0.02) continue;
+      const out = Math.abs(dot(sub(mid, wall.start), g.n));
+      const on = [p, q].every((end) => {
+        const along = dot(sub(end, wall.start), g.u);
+        return along >= -TOUCH && along <= g.length + TOUCH;
+      });
+      if (!on || out > closest) continue;
+      host = wall;
+      closest = out;
+    }
+    if (!host) continue;
+    walls.add(host);
+    ids.push(line.id);
+  }
+  const nodes = withDimensionParts(doc, ids).flatMap((id) => byId.get(id) ?? []);
+  return { nodes: nodes.filter((n) => !skip.has(n)), walls };
+}
+
+/**
  * After the whole outline is drawn anew: the old outline's dimensions go, and
  * a room that was dimensioned all round is dimensioned again. Nothing else on
  * the plan moves.
@@ -792,10 +843,13 @@ export function redimensionRoom(doc: RVDocument, before: RoomModel, after: RoomM
   const loose = looseParts(doc);
   const taken = new Set<RVNode>();
   const found = before.walls.map((wall) => ({ wall, drawn: dimensionsOfWall(wall, loose, units, taken) }));
-  const nodes = [...found.flatMap(({ drawn }) => drawn.flatMap((d) => d.nodes)), ...drawnCornerAngles(before, loose)];
+  const own = [...found.flatMap(({ drawn }) => drawn.flatMap((d) => d.nodes)), ...drawnCornerAngles(before, loose)];
+  // Room Viewer's dimensions, and ones drawn by hand along the old walls.
+  const others = outlineDimensions(doc, before, new Set(own));
+  const nodes = [...own, ...others.nodes];
   if (!nodes.length) return;
   const color = nodes[0].color;
-  const allRound = found.every(({ wall, drawn }) => drawn.length || wall.virtual);
+  const allRound = found.every(({ wall, drawn }) => drawn.length || wall.virtual || others.walls.has(wall));
   removeNodes(doc, nodes);
   if (!allRound) return;
   for (const wall of after.walls) {
