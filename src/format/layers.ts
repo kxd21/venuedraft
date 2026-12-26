@@ -167,6 +167,9 @@ export function suggestLayer(name: string): string {
   if (/\b(l-?acoustics|kiva|qsc|d&b|shure|sennheiser|meyer sound|jbl)\b/i.test(name)) return 'audio';
   const category = classify(name).category;
   if (category === 'door') return 'architecture';
+  // Stairs and elevators between floors go with the other stairs: hiding the
+  // chairs must not hide them, and Architecture is locked, so they could not be moved.
+  if (/\b(staircases?|elevators?)\b/i.test(name)) return 'staging';
   // Likewise a lectern stands on the stage plot, not in the seat count.
   if (category === 'podium') return 'staging';
   // Model names ("Martin MAC Aura PXL", "L-Acoustics SB15m", "Yamaha QL5") say
