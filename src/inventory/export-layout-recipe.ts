@@ -4,11 +4,12 @@
  * room, so the layout lands right in a room drawn anywhere on the sheet.
  */
 
-import type { RVDocument } from '../format/rv.js';
+import type { RVDocument, RVNode } from '../format/rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH, walk } from '../format/rv.js';
 import { planIdentity } from '../format/plan-skeleton.js';
 import { deriveRoom, roomBounds } from '../format/room.js';
 import type { PlacedItem } from '../format/definition.js';
+import { frontFromTurn, minAreaRect } from '../format/footprint.js';
 import { classify } from './classify.js';
 import { isChairName } from '../format/table-ops.js';
 import type { StageBuild } from '../format/stage.js';
@@ -32,6 +33,40 @@ const ft = (units: number) => Math.round((units / UNITS_PER_FOOT) * 1000) / 1000
 type Spot = [number, number, number];
 /** Plans keep a clockwise turn; recipes turn the way angles do on paper. */
 const turnOf = (item: PlacedItem) => (Math.round((360 - item.rotation) * 10) / 10) % 360;
+
+/**
+ * Pieces drawn at another angle than their saved turn says: plans built by AI
+ * before 1.4 kept the turn mirrored. The layout goes by the drawing, or chairs
+ * set round a table come back facing away from it. Chairs drawn at a table
+ * face the table.
+ */
+function drawnTurns(doc: RVDocument, items: PlacedItem[]): PlacedItem[] {
+  const nodes = new Map<number, RVNode>();
+  for (const node of walk(doc)) nodes.set(node.id, node);
+  const tables = items.filter((item) => kindOf(item.name) === 'table');
+  return items.map((item) => {
+    if (Math.round(item.rotation * 10) % 900 === 0) return item;
+    const node = nodes.get(item.nodeId);
+    const points: Array<[number, number]> = [];
+    for (const part of node ? walk({ ...doc, roots: [node] }) : []) {
+      if (part === node) continue;
+      for (const q of part.cls === 'RVSegmentArc' ? part.points.slice(-4) : part.points) points.push([q.x, q.y]);
+    }
+    if (points.length < 4) return item;
+    const along = minAreaRect(points).angle;
+    const turn = (-item.rotation * Math.PI) / 180;
+    if (frontFromTurn(turn, along, 0) != null || frontFromTurn(-turn, along, 0) == null) return item;
+    let rotation = 360 - item.rotation;
+    if (kindOf(item.name) === 'chair') {
+      const near = tables
+        .map((t) => ({ dx: t.x - item.x, dy: t.y - item.y, gap: Math.hypot(t.x - item.x, t.y - item.y) - Math.max(t.width, t.depth) / 2 }))
+        .sort((a, b) => a.gap - b.gap)[0];
+      const facing = (rotation * Math.PI) / 180;
+      if (near && near.gap < 3 * UNITS_PER_FOOT && Math.sin(facing) * near.dx + Math.cos(facing) * near.dy < 0) rotation = (rotation + 180) % 360;
+    }
+    return { ...item, rotation };
+  });
+}
 
 /** What kind of piece a name is, as far as seating goes. */
 function kindOf(name: string): 'chair' | 'table' | 'other' {
@@ -137,6 +172,7 @@ function setupOf(blocks: LayoutRecipeSeatingBlock[]): string | undefined {
 export type GearExtras = Pick<LayoutRecipeGear, 'led' | 'elevationFt'>;
 
 export function exportLayoutRecipe(doc: RVDocument, items: PlacedItem[], build?: StageBuild | null, extras?: Map<number, GearExtras>): LayoutRecipe {
+  items = drawnTurns(doc, items);
   const identity = planIdentity(doc) ?? { event: '', venue: '', date: '', contact: '' };
   const derived = deriveRoom(doc);
   const bounds = derived.source !== 'none' ? roomBounds(derived.room) : null;

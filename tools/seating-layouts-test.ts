@@ -30,7 +30,7 @@ import { createBlankPlan } from '../src/format/blank.js';
 import { addSeating } from '../src/format/seating.js';
 import { createLabel } from '../src/format/annotate.js';
 import { placeGear } from '../src/format/place.js';
-import { indexDocument, measureNode } from '../src/format/edit.js';
+import { indexDocument, measureNode, rotateNode } from '../src/format/edit.js';
 import { emptyInventory, mergeItems } from '../src/inventory/model.js';
 import { recipeCatalogueStub, type LayoutRecipe } from '../src/inventory/layout-recipe.js';
 import { applyFullLayoutRecipe, type ApplyFullLayoutOptions } from '../src/inventory/apply-layout.js';
@@ -298,6 +298,22 @@ async function main(): Promise<void> {
     const back = applyFullLayoutRecipe(t, saved, { inventory: emptyInventory() });
     const lift = placedItems(t.loaded.document).find((i) => /elevator/i.test(i.name));
     check('a plan with an elevator comes back', back.ok && !!lift && Math.abs(lift.width - 7 * F) < 20, back.reason ?? lift?.width);
+  }
+
+  {
+    // Older AI plans saved a chair's turn mirrored to its drawing: the chair
+    // below and right of a table still has to come back facing the table.
+    const s = await plan();
+    placeGear(s.loaded.document, s.index, 'Round 60"', 0, 0, { width: 5 * F, height: 5 * F });
+    s.refresh();
+    const chair = placeGear(s.loaded.document, s.index, CHAIR, 1.1 * F, -3.4 * F, { width: 1.5 * F, height: 1.5 * F }).created![0]!;
+    s.refresh();
+    rotateNode(s.loaded.document, s.index.byId.get(chair)!, (18 * Math.PI) / 180);
+    s.refresh();
+    const items = placedItems(s.loaded.document);
+    const turn = (rotation?: number) =>
+      exportLayoutRecipe(s.loaded.document, items.map((i) => (rotation != null && i.nodeId === chair ? { ...i, rotation } : i))).seating[0]!.chairsAt![0]![2];
+    check('a saved layout keeps a chair facing its table', Math.abs(turn() - 18) < 0.5 && Math.abs(turn(198) - 18) < 0.5, `${turn()} ${turn(198)}`);
   }
 }
 
