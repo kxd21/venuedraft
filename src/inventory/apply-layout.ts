@@ -44,6 +44,7 @@ import {
   tableLabels,
 } from '../main/plan-model.js';
 import type { UnitSystem } from '../format/units.js';
+import { classify } from './classify.js';
 import { containsPoint, deriveRoom, roomArea, roomBounds, type RoomModel } from '../format/room.js';
 import type { Inventory } from './model.js';
 import {
@@ -461,6 +462,16 @@ function gearExtras(session: Session, items: ReturnType<typeof placedItems>): Ma
   return out;
 }
 
+/** The layout less what belongs to the room it was drawn in: its doors, and the names written on or outside its walls. */
+function withoutRoom(recipe: LayoutRecipe, widthFt: number, depthFt: number): LayoutRecipe {
+  const inside = (at: { xFt: number; yFt: number }) => Math.abs(at.xFt) < widthFt / 2 - 1 && Math.abs(at.yFt) < depthFt / 2 - 1;
+  return {
+    ...recipe,
+    ...(recipe.gear ? { gear: recipe.gear.filter((item) => classify(item.name).category !== 'door') } : {}),
+    ...(recipe.labels ? { labels: recipe.labels.filter(inside) } : {}),
+  };
+}
+
 /** The recipe sized and moved to the room it goes in. */
 function fitRecipe(session: Session, recipe: LayoutRecipe, options: ApplyFullLayoutOptions): { working: LayoutRecipe; fitted: boolean } {
   let working = recipe;
@@ -472,7 +483,7 @@ function fitRecipe(session: Session, recipe: LayoutRecipe, options: ApplyFullLay
   const widthFt = (bounds.maxX - bounds.minX) / UNITS_PER_FOOT;
   const depthFt = (bounds.maxY - bounds.minY) / UNITS_PER_FOOT;
   if (!layoutRecipeFitsRoom(recipe, widthFt, depthFt)) {
-    working = scaleLayoutRecipeToRoom(recipe, widthFt, depthFt);
+    working = withoutRoom(scaleLayoutRecipeToRoom(recipe, widthFt, depthFt), widthFt, depthFt);
     fitted = true;
   }
   // A recipe is measured from the middle of its room; this room may be

@@ -301,6 +301,26 @@ async function main(): Promise<void> {
   }
 
   {
+    // A layout fitted to another room brings its show, not its own doors and room names.
+    const s = await plan();
+    const laid = applyFullLayoutRecipe(s, {
+      ...(exportLayoutRecipe(s.loaded.document, placedItems(s.loaded.document))),
+      room: { widthFt: 200, depthFt: 200 },
+      gear: [
+        { name: 'Door - Double', xFt: 99, yFt: 0, widthFt: 6, depthFt: 6 },
+        { name: 'Lectern', xFt: 0, yFt: 0, widthFt: 2, depthFt: 2 },
+      ],
+      labels: [
+        { text: 'OLD FOYER', xFt: 105, yFt: 0 },
+        { text: 'FOH', xFt: 10, yFt: 10 },
+      ],
+    } as LayoutRecipe, { inventory: emptyInventory() });
+    const text = [...walk(s.loaded.document)].filter((n) => n.cls === 'RVLabel').flatMap((n) => n.labels).join(' ');
+    const names = placedItems(s.loaded.document).map((i) => i.name).join(' ');
+    check('a layout fitted to another room leaves its old doors and room names behind', laid.ok && /Lectern/.test(names) && !/Door/.test(names) && /FOH/.test(text) && !/FOYER/.test(text), `${laid.reason} ${names} ${text}`);
+  }
+
+  {
     // Older AI plans saved a chair's turn mirrored to its drawing: the chair
     // below and right of a table still has to come back facing the table.
     const s = await plan();
