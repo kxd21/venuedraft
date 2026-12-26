@@ -25,8 +25,8 @@
  */
 
 import { existsSync } from 'node:fs';
-import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
 
 export const SERVER_NAME = 'venuedraft';
 /**
@@ -218,6 +218,20 @@ function jsonServer(text: string, name = SERVER_NAME): LaunchCommand | null | 'u
   }
 }
 
+/**
+ * The app has a settings folder of its own. One that holds nothing but the file
+ * VenueDraft wrote was made by connecting, not by the app (a file that was there
+ * before has a backup beside it).
+ */
+async function appIsHere(file: string, connected: boolean): Promise<boolean> {
+  try {
+    const names = await readdir(dirname(file));
+    return !(connected && names.length === 1 && names[0] === basename(file));
+  } catch {
+    return false;
+  }
+}
+
 /** Every app VenueDraft can pair with, and whether it already is. */
 export async function pairingStates(places: PairingPlaces, launch: LaunchCommand): Promise<PairingState[]> {
   const states: PairingState[] = [];
@@ -232,14 +246,15 @@ export async function pairingStates(places: PairingPlaces, launch: LaunchCommand
     // An entry under the old "groundplan" name needs replacing even when it
     // starts this very copy: the assistant would list the tools twice.
     const legacy = LEGACY_SERVER_NAMES.some((name) => read(name) != null);
+    const installed = await appIsHere(file, entry != null);
     states.push({
       id: target.id,
       label: target.label,
       file,
-      installed: existsSync(dirname(file)),
+      installed,
       connected: sameLaunch(entry, launch) && !legacy,
       stale: (!!entry && !sameLaunch(entry, launch)) || legacy,
-      finish: target.finish,
+      finish: installed ? target.finish : `Install ${target.label} and open it. VenueDraft is already set up for it.`,
     });
   }
   return states;

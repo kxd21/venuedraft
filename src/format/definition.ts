@@ -206,6 +206,8 @@ export interface InstanceOverride {
   aspect?: AspectRatio;
   seats?: number;
   label?: string;
+  /** Renamed since: the name its look and height are still read from (keep-look.ts). */
+  looksLike?: string;
   layer?: string;
   /** Where a light is pointed: plan point (tenths of an inch) and height above the floor. */
   aim?: { x: number; y: number; z: number };
@@ -236,6 +238,9 @@ export const normaliseName = (text: string): string =>
 
 const IN = UNITS_PER_INCH;
 const FT = UNITS_PER_FOOT;
+
+/** Truss and lights that stand on their own base. */
+const FLOOR_TRUSS = /\b(?:light(?:ing)?|truss)\s+(?:tree|totem|tower)\b|\btotem\b/i;
 
 /**
  * Standing heights and sightline behaviour by kind of item.
@@ -274,6 +279,9 @@ const INFERENCE: Array<{
   { test: /\bcocktail\b|\bhigh ?top\b|\bbar table\b/i, category: 'table', height: 42 * IN, obstruction: 'partial', seats: 4 },
   { test: /\bround\b/i, category: 'table', height: 30 * IN, obstruction: 'partial' },
   { test: /\b(banquet|rect(angle)?|table|schoolroom|classroom)\b/i, category: 'table', height: 30 * IN, obstruction: 'partial' },
+  // A light tree or a truss totem stands on its own base. Only the word
+  // "truss" was read, which hung a 14 ft tree at 16 ft.
+  { test: FLOOR_TRUSS, category: 'lighting', height: 10 * FT, obstruction: 'partial' },
   { test: /\btruss\b/i, category: 'rigging', elevation: 16 * FT, height: 12 * IN, obstruction: 'none' },
   { test: /\b(leko|par|moving light|wash|fixture|light)\b/i, category: 'lighting', elevation: 12 * FT, height: 18 * IN, obstruction: 'none' },
   { test: /\bspeaker\b|\bsub\b|\bline array\b/i, category: 'audio', height: 4 * FT, obstruction: 'partial' },
@@ -400,6 +408,12 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
     else if (tall && Number(tall[1]) > 0) spec.height = Math.min(Number(tall[1]), spec.category === 'drape' ? 30 : Infinity) * FT;
   }
 
+  // "Box Truss Light Tree 14'" is 14 ft tall.
+  if (FLOOR_TRUSS.test(name) && spec.category === 'lighting') {
+    const tall = [...name.matchAll(/(\d+(?:\.\d+)?)\s*(?:'(?!')|’|′|ft\b)/gi)].map((m) => Number(m[1])).find((n) => n >= 3 && n <= 40);
+    if (tall) spec.height = tall * FT;
+  }
+
   const seats = inferSeats(name);
   if (seats != null) spec.seats = seats;
   return spec;
@@ -410,6 +424,12 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
 // ---------------------------------------------------------------------------
 
 /** Definitions indexed by normalised name, with inference as the fallback. */
+/** The heights a name alone gives, to tell whether two names stand alike. */
+export function namedHeights(name: string): string {
+  const spec = inferSpec(name);
+  return `${spec.height} ${spec.elevation}`;
+}
+
 export class SpecLibrary {
   private readonly byName = new Map<string, ItemSpec>();
 
@@ -517,9 +537,9 @@ export function resolveInstances(
 
     const geometry = node.children.find((c) => c.cls === 'RVGeometry') ?? node;
     const measured = measureNode(geometry);
-    const spec = library.resolve(name);
     const key = unique(instanceKey(name, at.x, at.y));
     const override = byKey.get(key);
+    const spec = library.has(name) ? library.resolve(name) : library.resolve(override?.looksLike ?? name);
 
     const elevation = override?.elevation ?? spec.elevation ?? 0;
     const height = override?.height ?? spec.height ?? 0;
@@ -542,10 +562,33 @@ export function resolveInstances(
       aspect: override?.aspect ?? spec.aspect,
       ...(override?.sets?.length ? { sets: override.sets } : {}),
       // Being in a set, or having an export id, says nothing about its size.
-      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets' && k !== 'screen')),
+      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets' && k !== 'screen' && k !== 'looksLike')),
     });
   }
 
+  return out;
+}
+
+/**
+ * Lines, rectangles and arcs drawn straight on the plan: not items from the
+ * library, not the walls. They have no name of their own, so their key is the
+ * kind of line and where its middle is.
+ */
+export function drawnShapes(doc: RVDocument): Array<{ nodeId: number; key: string; name: string }> {
+  const out: Array<{ nodeId: number; key: string; name: string }> = [];
+  const unique = keyCounter();
+  const stack = [...doc.roots].reverse();
+  while (stack.length) {
+    const node = stack.pop()!;
+    if (node.cls === 'RVShape' || node.cls === 'RVWalls' || node.cls === 'RVRegion') continue;
+    if (/^RVSegment(Line|Rect|Poly|Arc)$/.test(node.cls) && node.points.length) {
+      const xs = node.points.map((p) => p.x);
+      const ys = node.points.map((p) => p.y);
+      const mid = (v: number[]) => (v.reduce((a, b) => Math.min(a, b)) + v.reduce((a, b) => Math.max(a, b))) / 2;
+      out.push({ nodeId: node.id, key: unique(instanceKey(`drawn ${node.cls.slice(9)}`, mid(xs), mid(ys))), name: 'Drawing' });
+    }
+    for (let i = node.children.length - 1; i >= 0; i--) stack.push(node.children[i]!);
+  }
   return out;
 }
 

@@ -41,7 +41,7 @@ export function LengthField({
     <label className={`calc-field${invalid ? ' is-invalid' : ''}`}>
       <span>{label}</span>
       <input value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} aria-invalid={invalid || undefined} />
-      {hint && <em>{hint}</em>}
+      {invalid ? <em>not a length</em> : hint && <em>{hint}</em>}
     </label>
   );
 }

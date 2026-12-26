@@ -15,6 +15,7 @@ import {
   canonicalType,
   deviceKey,
   formatFeet,
+  isBlankPatch,
   newPatchId,
   parseLengthFt,
   patchColor,
@@ -23,6 +24,7 @@ import {
   type PatchDevice,
   type PatchList,
 } from '../../format/patch.js';
+import { formatLength, UNITS_PER_FOOT, type UnitSystem } from '../../format/units.js';
 import { suggestPorts } from '../../format/patch-ports.js';
 import type { PatchReport, PatchRow } from '../../main/plan-model.js';
 import { IconClose, IconPlus, IconTrash } from './icons.js';
@@ -33,13 +35,18 @@ const api = window.groundplan;
 type Tab = 'patch' | 'pull' | 'devices';
 
 interface Props {
+  units?: UnitSystem;
   /** How much of the plan the list covers. */
   onHeight?: (height: number) => void;
   report: PatchReport | null;
   editable: boolean;
   activeId: string | null;
+  /** The one item picked on the plan, which a device can be tied to. */
+  selectedId?: number | null;
   onActive: (id: string | null, row: PatchRow | null) => void;
-  onReport: (report: PatchReport) => void;
+  onReport: (report: PatchReport, doc?: unknown) => void;
+  /** Shows a run drawn by hand on the plan. */
+  onPickRun: (id: number) => void;
   onStatus: (message: string) => void;
   onError: (message: string) => void;
   onExportPullSheet: () => void;
@@ -93,6 +100,8 @@ function Cell(props: {
 
 export function CablePanel(props: Props) {
   const { report, editable } = props;
+  const metric = props.units === 'metric';
+  const cableLength = (ft: number): string => (metric ? formatLength(ft * UNITS_PER_FOOT, 'metric', { precision: 1 }) : formatFeet(ft));
   const [tab, setTab] = useState<Tab>('patch');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -152,7 +161,7 @@ export function CablePanel(props: Props) {
     return map;
   }, [deviceNames, devices]);
 
-  const planSource = report?.measure === 'direct' ? 'Straight line' : 'Drawn run';
+  const planSource = report?.measure === 'direct' ? 'Straight line' : 'Route on the plan';
   const save = async (next: PatchList, message?: string): Promise<boolean> => {
     setBusy(true);
     try {
@@ -161,7 +170,7 @@ export function CablePanel(props: Props) {
         props.onError(reply.reason ?? 'Could not change the patch list');
         return false;
       }
-      props.onReport(reply.report);
+      props.onReport(reply.report, reply.doc);
       if (message) props.onStatus(message);
       return true;
     } finally {
@@ -200,7 +209,7 @@ export function CablePanel(props: Props) {
         props.onError(reply.reason ?? 'Could not read that patch list');
         return;
       }
-      props.onReport(reply.report);
+      props.onReport(reply.report, (reply as { doc?: unknown }).doc);
       props.onStatus(
         `Imported ${reply.imported} cable${reply.imported === 1 ? '' : 's'}` +
           (reply.warnings?.length ? ` · ${reply.warnings.length} note${reply.warnings.length === 1 ? '' : 's'}` : ''),
@@ -224,12 +233,13 @@ export function CablePanel(props: Props) {
     const clean: PatchDevice = {
       name: next.name,
       ...(next.planName ? { planName: next.planName } : {}),
+      ...(next.planKey ? { planKey: next.planKey } : {}),
       ...(next.zone ? { zone: next.zone } : {}),
       ...(next.inputs?.length ? { inputs: next.inputs } : {}),
       ...(next.outputs?.length ? { outputs: next.outputs } : {}),
     };
     const others = (report?.devices ?? []).filter((d) => deviceKey(d.name) !== k);
-    const keep = clean.planName || clean.zone || clean.inputs || clean.outputs;
+    const keep = clean.planName || clean.planKey || clean.zone || clean.inputs || clean.outputs;
     void save({ ...list, devices: keep ? [...others, clean] : others });
   };
 
@@ -249,7 +259,11 @@ export function CablePanel(props: Props) {
     for (const c of cables) byType.set(c.type, (byType.get(c.type) ?? 0) + 1);
     return [...byType.entries()];
   }, [cables]);
-  const notOnPlan = (report?.rows ?? []).filter((r) => r.source === 'unknown').length;
+  const blank = useMemo(() => new Set(cables.filter(isBlankPatch).map((c) => c.id)), [cables]);
+  const notOnPlan = (report?.rows ?? []).filter((r) => r.source === 'unknown' && !blank.has(r.id)).length;
+  // Runs drawn by hand that no patch cable takes its length from.
+  const drawnRuns = (report?.runs ?? []).filter((r) => !r.linked);
+  const shownRuns = query.trim() ? drawnRuns.filter((r) => `${r.name} ${r.pullName}`.toLowerCase().includes(query.trim().toLowerCase())) : drawnRuns;
   const pullTotal = (report?.pull ?? []).reduce((n, l) => n + l.count, 0);
 
   const { onHeight } = props;
@@ -273,19 +287,24 @@ export function CablePanel(props: Props) {
         <div className="cable-dock-title">
           <h2>Cables</h2>
           <p className="cable-dock-summary">
-            {cables.length ? (
+            {cables.length || drawnRuns.length ? (
               <>
-                {cables.length} cable{cables.length === 1 ? '' : 's'}
+                {cables.length > 0 && `${cables.length} cable${cables.length === 1 ? '' : 's'}`}
                 {totals.map(([type, n]) => (
                   <span key={type} className="cable-type-count">
                     <i style={{ background: patchColor(type) }} aria-hidden />
                     {n} {type}
                   </span>
                 ))}
+                {drawnRuns.length > 0 && (
+                  <span className="cable-type-count">
+                    {drawnRuns.length} drawn run{drawnRuns.length === 1 ? '' : 's'}
+                  </span>
+                )}
                 {notOnPlan > 0 && <span className="cable-dock-warn">{notOnPlan} not on the plan</span>}
               </>
             ) : (
-              'Add cables or import a patch list. Lengths come from where the gear sits.'
+              <span className="cable-dock-empty">Add cables or import a patch list. Lengths come from where the gear sits.</span>
             )}
           </p>
         </div>
@@ -312,7 +331,7 @@ export function CablePanel(props: Props) {
                 disabled={!editable || busy}
                 onChange={(e) => void save({ ...list, measure: e.target.value === 'direct' ? 'direct' : 'route' })}
               >
-                <option value="route">Lengths along drawn runs</option>
+                <option value="route">Lengths along the routes shown</option>
                 <option value="direct">Straight-line lengths</option>
               </Select>
             )}
@@ -331,7 +350,7 @@ export function CablePanel(props: Props) {
           <button type="button" className="btn-outline" disabled={!editable || busy} onClick={() => void importCsv()}>
             Import CSV
           </button>
-          <button type="button" className="btn-outline" disabled={!cables.length} onClick={() => void exportCsv()}>
+          <button type="button" className="btn-outline" disabled={cables.length === blank.size} onClick={() => void exportCsv()}>
             Export CSV
           </button>
           {tab === 'pull' ? (
@@ -370,7 +389,7 @@ export function CablePanel(props: Props) {
 
       <div className="cable-dock-body" ref={tableRef}>
         {tab === 'patch' &&
-          (cables.length ? (
+          (cables.length || drawnRuns.length ? (
             <table className="cable-table">
               <thead>
                 <tr>
@@ -424,13 +443,13 @@ export function CablePanel(props: Props) {
                       </td>
                       <td className="c-len">
                         <Cell
-                          value={cable.lengthFt ? formatFeet(cable.lengthFt) : ''}
+                          value={cable.lengthFt ? cableLength(cable.lengthFt) : ''}
                           label="Cable length"
                           className="num"
-                          placeholder={row?.needFt != null ? formatFeet(Math.ceil(row.needFt)) : ''}
+                          placeholder={row?.needFt != null ? cableLength(Math.ceil(row.needFt)) : ''}
                           disabled={!editable}
                           onCommit={(v) => {
-                            const ft = parseLengthFt(v);
+                            const ft = parseLengthFt(metric && /^[\d.]+$/.test(v.trim()) ? `${v.trim()}m` : v);
                             if (v.trim() && ft == null) {
                               props.onError(`Type a length like 50' or 15m`);
                               return;
@@ -482,9 +501,9 @@ export function CablePanel(props: Props) {
                       </td>
                       <td className="c-pull">
                         {row && (
-                          <span className={`cable-pull is-${row.source}`} title={`${SOURCE_TEXT[row.source]}${row.needFt != null ? ` · needs ${formatFeet(row.needFt)}` : ''}`}>
-                            <strong className="num">{row.stockFt != null ? formatFeet(row.stockFt) : '?'}</strong>
-                            <span>{row.source === 'unknown' ? SOURCE_TEXT.unknown : row.pullName}</span>
+                          <span className={`cable-pull is-${row.source}`} title={`${SOURCE_TEXT[row.source]}${row.needFt != null ? ` · needs ${cableLength(row.needFt)}` : ''}`}>
+                            {!blank.has(cable.id) && <strong className="num">{row.stockFt != null ? cableLength(row.stockFt) : '?'}</strong>}
+                            <span>{blank.has(cable.id) ? 'Name both ends' : row.source === 'unknown' ? SOURCE_TEXT.unknown : row.pullName}</span>
                           </span>
                         )}
                       </td>
@@ -506,6 +525,31 @@ export function CablePanel(props: Props) {
                     </tr>
                   );
                 })}
+                {shownRuns.map((run) => (
+                  <tr key={run.key} className="cable-drawn-run" onClick={() => props.onPickRun(run.id)}>
+                    <td className="c-type">
+                      <div className="cable-type-cell">
+                        <i className="cable-swatch" style={{ background: patchColor(run.type) }} aria-hidden />
+                        <span>{run.type}</span>
+                      </div>
+                    </td>
+                    <td className="c-label" />
+                    <td className="c-len num">{cableLength(run.lengthFt)}</td>
+                    <td colSpan={5}>
+                      <button type="button" className="cable-run-link" onClick={() => props.onPickRun(run.id)}>
+                        {run.name}
+                      </button>{' '}
+                      <span className="cable-muted">drawn on the plan</span>
+                    </td>
+                    <td className="c-pull">
+                      <span className="cable-pull is-run" title="Measured along the run as drawn">
+                        <strong className="num">{run.stockFt != null ? cableLength(run.stockFt) : '?'}</strong>
+                        <span>{run.pullName}</span>
+                      </span>
+                    </td>
+                    <td className="c-del" />
+                  </tr>
+                ))}
               </tbody>
             </table>
           ) : (
@@ -584,16 +628,24 @@ export function CablePanel(props: Props) {
                   const own = (report?.devices ?? []).find((x) => deviceKey(x.name) === deviceKey(d.name));
                   const sameName = (report?.planNames ?? []).find((n) => deviceKey(n) === deviceKey(d.name));
                   const suggested = suggestPorts(d.name);
+                  const tied = own?.planKey ? report?.planItems.find((item) => item.key === own.planKey) : undefined;
+                  const picked = report?.planItems.find((item) => item.id === props.selectedId);
                   return (
                     <tr key={d.name}>
                       <td>{d.name}</td>
                       <td>
                         <Select
                           aria-label={`${d.name} on the plan`}
-                          value={own?.planName ?? ''}
+                          title="To tie it to one of several alike, pick that one on the plan first"
+                          value={tied ? `key:${tied.key}` : (own?.planName ?? '')}
                           disabled={!editable}
-                          onChange={(e) => setDevice(d.name, (x) => ({ ...x, planName: e.target.value || undefined }))}
+                          onChange={(e) => {
+                            const one = report?.planItems.find((item) => `key:${item.key}` === e.target.value);
+                            setDevice(d.name, (x) => ({ ...x, planName: one ? one.name : e.target.value || undefined, planKey: one?.key }));
+                          }}
                         >
+                          {tied && <option value={`key:${tied.key}`}>{tied.name}, one piece</option>}
+                          {picked && picked.key !== tied?.key && <option value={`key:${picked.key}`}>Picked on the plan: {picked.name}</option>}
                           <option value="">{sameName ? `${sameName} (same name)` : 'Not placed'}</option>
                           {(report?.planNames ?? []).map((n) => (
                             <option key={n} value={n}>

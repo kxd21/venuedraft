@@ -42,6 +42,8 @@ export interface OverlapHit {
 }
 
 export interface PlaceMoveOverlapOptions {
+  /** Recolor only: a drag through a color picker counts as one undo step. */
+  joinSteps?: boolean;
   allowOverlap?: boolean;
   nudge?: boolean;
   /**
@@ -53,8 +55,12 @@ export interface PlaceMoveOverlapOptions {
   mirrorAt?: { x: number; y: number };
   /** Move only: neighbouring wall corners that follow, so corners stay joined. */
   stretch?: Array<{ nodeId: number; selectId: number; pointIndex: number; x: number; y: number }>;
-  /** Move / rotate: tables bring the chairs set around them. */
+  /** Move, rotate, duplicate and delete: tables bring the chairs set around them. */
   withChairs?: boolean;
+  /** Delete only: the lights hung on a truss go too, as when it was copied for a cut. */
+  withLights?: boolean;
+  /** Flip only: mirror each item where it stands instead of the selection as one picture. */
+  each?: boolean;
   /** Rotate only: unturned items the 3D view shows facing opposite to their drawing. */
   shownBack?: number[];
 }
@@ -70,6 +76,8 @@ export interface EditReply {
   overlaps?: OverlapHit[];
   /** Beside nudge target (insertion / centre), when one clears the blockers. */
   suggested?: { x: number; y: number };
+  /** Lights a deleted truss left hanging on the plan. */
+  hanging?: number[];
 }
 
 export interface LabelStylePatch {
@@ -190,7 +198,7 @@ const api = {
   }): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; doc?: OpenResult }> =>
     ipcRenderer.invoke('file:new', options),
   /** Close and delete an empty new plan that never got a room outline. */
-  discardEmptyPlan: (): Promise<{ ok: boolean; cancelled?: boolean; reason?: string }> =>
+  discardEmptyPlan: (): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; warning?: string }> =>
     ipcRenderer.invoke('file:discard-empty-plan'),
   roomPresets: (): Promise<Array<{ label: string; width: number; depth: number; ceilingFt?: number }>> =>
     ipcRenderer.invoke('plan:room-presets'),
@@ -271,15 +279,25 @@ const api = {
     blocks?: number;
     inserts?: number;
     loose?: number;
+    /** True when the schedule CSV was written beside the drawing. */
+    schedule?: boolean;
   }> => ipcRenderer.invoke('export:dxf', layers, includeSchedule),
   printScales: (): Promise<Array<{ id: string; label: string }>> => ipcRenderer.invoke('print:scales'),
+  /** What the printed legend lists for these layers, less the items hidden one by one. */
+  printLegend: (shown: {
+    layers: string[];
+    hiddenIds?: number[];
+  }): Promise<Array<{ layer: string; name: string; count: number }>> => ipcRenderer.invoke('print:legend', shown),
   printPdf: (payload: {
     svg: string;
     title: string;
+    /** The show's name, when it differs from the plan's. */
+    show?: string;
     subtitle?: string;
+    jobNumber?: string;
     venue?: string;
-    event?: string;
     contact?: string;
+    legend?: Array<{ layer: string; name: string; count: number }>;
     /** Who drew the sheet, for the title block. */
     drawnBy?: string;
     /** Which revision this issue is, for the title block. */
@@ -292,18 +310,17 @@ const api = {
     scale: string;
     paper: string;
     landscape: boolean;
-    tilePages?: boolean;
     suggestedName: string;
   }): Promise<{
     ok: boolean;
     cancelled?: boolean;
     reason?: string;
     path?: string;
-    /** False when a fixed scale makes the drawing larger than the sheet. */
+    /** False when the drawing is split over several sheets at this scale. */
     fits?: boolean;
-    overBy?: number;
     pages?: number;
   }> => ipcRenderer.invoke('print:pdf', payload),
+  checkCatalogUpdate: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('catalog:check-update'),
   checkAppUpdate: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:check-update'),
   /** Installs a release from a folder on a USB stick, signature checked. */
   updateFromUsb: (): Promise<{ ok: boolean }> => ipcRenderer.invoke('app:update-from-usb'),
@@ -323,8 +340,10 @@ const api = {
     confirmLabel?: string;
     /** Names the other answer when it is a real choice, not just Cancel. */
     cancelLabel?: string;
+    /** A second way to go on; the answer is then 'other'. */
+    otherLabel?: string;
     danger?: boolean;
-  }): Promise<boolean> => ipcRenderer.invoke('app:confirm', options),
+  }): Promise<boolean | 'other'> => ipcRenderer.invoke('app:confirm', options),
   setDocumentState: (state: { path?: string; name?: string; dirty?: boolean; tabs?: boolean }): Promise<void> =>
     ipcRenderer.invoke('app:set-document-state', state),
   recoveryList: (): Promise<RecoveryEntry[]> => ipcRenderer.invoke('recovery:list'),
@@ -453,18 +472,14 @@ const api = {
     b?: number,
     options?: PlaceMoveOverlapOptions,
   ): Promise<EditReply> => ipcRenderer.invoke('edit:batch', kind, ids, a, b, options),
-  repeatAcross: (
-    nodeId: number,
-    count: number,
-    direction?: 'right' | 'left' | 'down' | 'up',
-  ): Promise<EditReply> => ipcRenderer.invoke('edit:repeat-across', nodeId, count, direction ?? 'right'),
   arrayGrid: (
     nodeId: number,
     columns: number,
     rows: number,
     gapX?: number | null,
     gapY?: number | null,
-  ): Promise<EditReply> => ipcRenderer.invoke('edit:array-grid', nodeId, columns, rows, gapX, gapY),
+    direction?: 'left' | 'right' | 'up' | 'down',
+  ): Promise<EditReply> => ipcRenderer.invoke('edit:array-grid', nodeId, columns, rows, gapX, gapY, direction),
   setbackFromWall: (
     ids: number[],
     distance: number,
@@ -547,6 +562,13 @@ const api = {
     ipcRenderer.on('calculator:update', listener);
     return () => ipcRenderer.removeListener('calculator:update', listener);
   },
+  /** The calculator's own window asks the plan it came from to place a projector. */
+  placeProjectionInPlan: (placement: unknown): void => ipcRenderer.send('calculator:place', placement),
+  onCalculatorPlace: (fn: (placement: unknown) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, placement: unknown) => fn(placement);
+    ipcRenderer.on('calculator:place', listener);
+    return () => ipcRenderer.removeListener('calculator:place', listener);
+  },
   groupPlanObjects: (ids: number[]): Promise<EditReply> => ipcRenderer.invoke('edit:group', ids),
   ungroupPlanObjects: (ids: number[]): Promise<EditReply> => ipcRenderer.invoke('edit:ungroup', ids),
   attachStairs: (stageId: number, stairsId: number): Promise<EditReply> =>
@@ -592,10 +614,20 @@ const api = {
     options?: PlaceMoveOverlapOptions,
   ): Promise<EditReply & { method?: string }> =>
     ipcRenderer.invoke('plan:place-gear', description, x, y, options),
+  /** What an item would draw, about the point it is placed at. */
+  placementOutline: (
+    what: 'gear' | 'inventory' | 'seating',
+    key: string,
+  ): Promise<Array<{ type: string; pts: number[]; owner?: string }>> => ipcRenderer.invoke('plan:placement-outline', what, key),
   rotate: (nodeId: number, degrees: number): Promise<EditReply> =>
     ipcRenderer.invoke('plan:rotate', nodeId, degrees),
-  resize: (nodeId: number, width: number, height: number): Promise<EditReply> =>
-    ipcRenderer.invoke('plan:resize', nodeId, width, height),
+  /** `hold` is the side that was pulled, in the item's own axes: the side across from it stays put. */
+  resize: (
+    nodeId: number,
+    width: number,
+    height: number,
+    options?: { hold?: { x: number; y: number }; angle?: number; pin?: { x: number; y: number }; withChairs?: boolean },
+  ): Promise<EditReply> => ipcRenderer.invoke('plan:resize', nodeId, width, height, options),
   addLabel: (text: string, x: number, y: number, color?: number): Promise<EditReply> =>
     ipcRenderer.invoke('plan:add-label', text, x, y, color),
   addDimension: (
@@ -615,13 +647,18 @@ const api = {
       startNodeId,
       endNodeId,
     ),
+  setLineLook: (
+    nodeId: number,
+    patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number },
+  ): Promise<EditReply> => ipcRenderer.invoke('edit:line-look', nodeId, patch),
   setDimensionProps: (
     nodeId: number,
     length: number,
     angleDegrees: number,
   ): Promise<EditReply> => ipcRenderer.invoke('edit:dimension-props', nodeId, length, angleDegrees),
-  fixShow: (): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; changes?: string[]; doc?: unknown; path?: string; warning?: string }> =>
-    ipcRenderer.invoke('plan:fix-show'),
+  /** Repairs the open plan in place, one undo step; `ids` limits it to those items. */
+  fixShow: (ids?: number[]): Promise<{ ok: boolean; reason?: string; changes?: string[]; left?: number; doc?: unknown }> =>
+    ipcRenderer.invoke('plan:fix-show', ids),
   scaleToDimension: (nodeId: number, knownLength: number): Promise<EditReply> =>
     ipcRenderer.invoke('edit:scale-to-dimension', nodeId, knownLength),
   addSeating: (request: unknown): Promise<EditReply & { placed?: number; tableIds?: number[] }> =>
@@ -659,9 +696,11 @@ const api = {
    * and comes back as an `EditReply` with a refreshed document.
    */
   planModel: (): Promise<PlanModelView | null> => ipcRenderer.invoke('plan:model'),
+  /** Between true and false, every edit is one undo step (building from a PDF). */
+  buildGroup: (open: boolean): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('plan:build-group', open),
   backgroundSet: (
     background: PlanBackground | null,
-  ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> =>
+  ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null; doc?: EditReply['doc'] }> =>
     ipcRenderer.invoke('plan:background-set', background),
   roomCreate: (width: number, height: number): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:room-create', width, height),
@@ -729,12 +768,6 @@ const api = {
   ): Promise<EditReply & { text?: string }> => ipcRenderer.invoke('plan:identity-set', patch),
   avSummary: (): Promise<{
     screens: number;
-    seatsGraded: number;
-    clear: number;
-    blocked: number;
-    tooFar: number;
-    tooClose: number;
-    offAxis: number;
     notes: string[];
     recommendWidthText: string;
   } | null> => ipcRenderer.invoke('plan:av-summary'),
@@ -766,6 +799,7 @@ const api = {
       setup?: string;
       description?: string;
       cables?: number;
+      floors?: number;
     }>
   > => ipcRenderer.invoke('plan:list-layout-kits'),
   deleteLayoutKit: (kitId: string): Promise<{ ok: boolean; reason?: string }> =>
@@ -833,7 +867,7 @@ const api = {
     ipcRenderer.invoke('plan:clear-furniture', kind ?? 'seating'),
   duplicatePlanPath: (
     path: string,
-  ): Promise<{ ok: boolean; reason?: string; doc?: unknown; path?: string }> =>
+  ): Promise<{ ok: boolean; cancelled?: boolean; reason?: string; doc?: unknown }> =>
     ipcRenderer.invoke('file:duplicate-path', path),
   /** Renames a plan in place, with its data files. `doc` comes back when it is the open plan. */
   renamePlan: (
@@ -931,7 +965,7 @@ const api = {
     /** z is height above the floor, so rises count in the length. */
     points: Array<{ x: number; y: number; z?: number }>,
     /** Omit to read the kind out of the run's name. */
-    kind?: 'power' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx',
+    kind?: 'power' | 'signal' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx',
   ): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:add-cable-path', name, points, kind),
 
@@ -1081,6 +1115,8 @@ const api = {
 
   /** Chairs that travel with the selected tables (move and turn bring them). */
   chairsOfTables: (ids: number[]): Promise<number[]> => ipcRenderer.invoke('plan:chairs-of-tables', ids),
+  /** What a box select takes: tables with their chairs, whole or not at all. */
+  completeSets: (ids: number[], crossing: boolean): Promise<number[]> => ipcRenderer.invoke('plan:complete-sets', ids, crossing),
   checkClearance: (ids?: number[]): Promise<Array<{ id: number; name: string; overlaps: string[]; blocksExit: string | null }>> =>
     ipcRenderer.invoke('plan:check-clearance', ids),
 
@@ -1097,6 +1133,7 @@ const api = {
     elevation?: number;
     height?: number;
     area?: { x: number; y: number; width: number; height: number } | null;
+    withItems?: boolean;
   }): Promise<EditReply & { note?: string; floor?: Floor }> => ipcRenderer.invoke('plan:floors-edit', edit),
   setActiveFloor: (floor: string | number): Promise<{ ok: boolean; reason?: string; active?: string; note?: string }> =>
     ipcRenderer.invoke('plan:floor-active', floor),
@@ -1112,13 +1149,15 @@ const api = {
     width?: number;
     length?: number;
     rotationDeg?: number;
+    /** Take the nearest free spot to x, y. */
+    findRoom?: boolean;
   }): Promise<EditReply & { note?: string; created?: number[] }> => ipcRenderer.invoke('plan:floor-link-add', spec),
   linkFloors: (id: number, kind: 'stair' | 'elevator', from: string | number, to: string | number | null): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:floor-link', id, kind, from, to),
   /** Where lights are pointed (plan units; z above the floor). */
   aims: (): Promise<Array<{ id: number; x: number; y: number; z: number }>> => ipcRenderer.invoke('plan:aims'),
   cableRises: (): Promise<Array<{ id: number; z: number[] }>> => ipcRenderer.invoke('plan:cable-rises'),
-  setAim: (ids: number[], target: { x: number; y: number; z: number } | null): Promise<EditReply & { note?: string }> =>
+  setAim: (ids: number[], target: { x: number; y: number; z?: number | null } | null): Promise<EditReply & { note?: string }> =>
     ipcRenderer.invoke('plan:set-aim', ids, target),
 
   selectionElevation: (
@@ -1135,10 +1174,6 @@ const api = {
     ids: number[],
   ): Promise<Array<{ id: number; name: string; elevation: number; kind: string }>> =>
     ipcRenderer.invoke('plan:linked-set', ids),
-
-  sightlineMarkers: (): Promise<
-    Array<{ x: number; y: number; verdict: string }>
-  > => ipcRenderer.invoke('plan:sightline-markers'),
 
   allocation: (
     owned: Array<{ name: string; quantity: number }>,
@@ -1341,6 +1376,7 @@ const api = {
     ipcRenderer.invoke('show:link-current', listIndex),
   gearReconcile: (listIndex: number): Promise<unknown | null> => ipcRenderer.invoke('gear:reconcile', listIndex),
   gearExportCsv: (listIndex: number): Promise<string | null> => ipcRenderer.invoke('gear:export-csv', listIndex),
+  gearExportPdf: (listIndex: number): Promise<string | null> => ipcRenderer.invoke('gear:export-pdf', listIndex),
   gearUpdate: (
     listIndex: number,
     itemId: string,
@@ -1353,6 +1389,8 @@ const api = {
     gear?: GearState;
     restoredId?: string;
   }> => ipcRenderer.invoke('gear:restore-last'),
+  gearUndo: (): Promise<{ ok: boolean; reason?: string; gear?: GearState }> => ipcRenderer.invoke('gear:undo'),
+  gearRedo: (): Promise<{ ok: boolean; reason?: string; gear?: GearState }> => ipcRenderer.invoke('gear:redo'),
   gearAdd: (
     listIndex: number,
     departmentId: string,
@@ -1388,10 +1426,13 @@ const api = {
       'menu:select-all',
       'menu:settings',
       'menu:open-path',
+      'menu:note',
       'menu:save',
       'menu:save-as',
       'menu:print',
       'menu:undo',
+      'menu:cut',
+      'menu:delete',
       'menu:redo',
       'menu:insert',
       'menu:insert-leaf',
@@ -1502,6 +1543,21 @@ const api = {
     // Lets main run a Stream Deck press that arrived while this window loaded.
     ipcRenderer.send('command:listening');
     return () => ipcRenderer.removeListener('command:run', listener);
+  },
+
+  /** Side by side back to one window; the other plans become tabs in it. */
+  joinWindows: (): Promise<{ ok: boolean; reason?: string }> => ipcRenderer.invoke('window:join'),
+  onPlanTabAdded: (fn: (path: string) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, path: string) => fn(path);
+    ipcRenderer.on('plan:tab-added', listener);
+    return () => ipcRenderer.removeListener('plan:tab-added', listener);
+  },
+
+  /** After a reload: the plan this window still has open. */
+  onPlanResumed: (fn: (doc: unknown) => void): (() => void) => {
+    const listener = (_event: IpcRendererEvent, doc: unknown) => fn(doc);
+    ipcRenderer.on('plan:resumed', listener);
+    return () => ipcRenderer.removeListener('plan:resumed', listener);
   },
 
   /** Settings → Stream Deck & Loupedeck. */

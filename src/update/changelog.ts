@@ -28,6 +28,32 @@ export interface ReleaseEntry {
 
 export const CHANGELOG: ReleaseEntry[] = [
   {
+    version: '1.4.18',
+    date: '2026-12-26',
+    title: 'A big round of fixes from hands-on testing',
+    changes: [
+      { kind: 'fixed', text: 'Tool bars scroll when they do not fit, with a trackpad or a mouse wheel. A faded end means there is more.' },
+      { kind: 'fixed', text: 'A large interface size no longer pushes tools off the window when two plans are side by side.' },
+      { kind: 'fixed', text: 'Undo on the Gear list page, Delete in the patch list and Delete while presenting no longer change the plan behind them.' },
+      { kind: 'fixed', text: 'Fix this show repairs the plan you have open, in one step you can undo. Unsaved work stays.' },
+      { kind: 'fixed', text: 'Heights and floors are saved with the plan, so Discard drops them too.' },
+      { kind: 'fixed', text: 'Moving a wall in a Room Viewer plan takes its doors and dimensions along and leaves nothing behind.' },
+      { kind: 'fixed', text: 'Tables keep their chairs, and trusses their lights, when you move, turn, copy or flip them. Delete a truss and one click takes its lights too.' },
+      { kind: 'fixed', text: 'Snap to grid lands on the grid, and turning snap off turns it off.' },
+      { kind: 'fixed', text: 'Front and Side look from the audience, and match 3D.' },
+      { kind: 'improved', text: 'You see the item under the pointer, at size and turned, before you place it.' },
+      { kind: 'improved', text: 'Plans too big for one sheet print across several, with the joining edges marked.' },
+      { kind: 'improved', text: 'Edit an LED wall after you build it.' },
+      { kind: 'improved', text: 'Drag plan tabs into the order you want.' },
+      { kind: 'fixed', text: 'An LED wall stays an LED wall in a saved layout, a copy or another plan, and opens for editing with its wings.' },
+      { kind: 'fixed', text: 'New stairs land on a clear spot, and the elevator looks like one in 3D.' },
+      { kind: 'fixed', text: 'The patch list is saved with the plan, so Undo and Discard cover it.' },
+      { kind: 'fixed', text: 'Print leaves out sheets that would hold only the white border.' },
+      { kind: 'fixed', text: 'Ctrl+K and Ctrl+J, or Command on a Mac, work while you type in a field.' },
+      { kind: 'fixed', text: 'The note about what your AI is doing no longer covers the Array controls.' },
+    ],
+  },
+  {
     version: '1.4.17',
     date: '2026-12-25',
     title: 'Plan tabs, and two plans side by side',

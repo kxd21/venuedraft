@@ -283,6 +283,24 @@ export function setAttachedLayersFolded(layout: PanelLayout, folded: boolean): P
   return layout.attachedLayersFolded === folded ? layout : { ...layout, attachedLayersFolded: folded };
 }
 
+/** Layers is open where you can read it: folded to its heading does not count. */
+export function isLayersOpen(layout: PanelLayout): boolean {
+  return isPaneShowing(layout, 'layers') || (attachedLayersGroup(layout) !== null && !layout.attachedLayersFolded);
+}
+
+/**
+ * Puts Layers away without losing it: back in with Properties, folded. The
+ * Layers button and the X on its own panel both do this.
+ */
+export function putLayersAway(layout: PanelLayout): PanelLayout {
+  const properties = groupOf(layout, 'properties');
+  const layers = groupOf(layout, 'layers');
+  if (!properties || !layers) return layout;
+  const together = properties.col === layers.col && properties.row === layers.row;
+  const joined = together ? layout : movePane(layout, 'layers', { kind: 'tab', ...properties });
+  return setAttachedLayersFolded(activatePane(joined, 'properties'), true);
+}
+
 /** Same arrangement as a fresh install (which panel is in front doesn't count). */
 export function isDefaultPanelLayout(layout: PanelLayout): boolean {
   const fresh = defaultPanelLayout();

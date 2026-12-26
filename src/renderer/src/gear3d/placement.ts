@@ -17,13 +17,15 @@
 import type { Scene, ScenePrimitive } from '../../../format/scene.js';
 import { ledCurveFromName } from '../../../format/led.js';
 import { gearKind, isPlanOnlySymbol, type GearKind } from './recipes.js';
-import { TECH_DRAPE, drapeHeight } from '../elevation-profiles.js';
+import { DRAPE_MAX, TECH_DRAPE, drapeHeight } from '../elevation-profiles.js';
 import { unturnedFront } from '../../../format/drawn-front.js';
 import { chairFrontFromTurn, convexHull, frontFromTurn, minAreaRect, type Rect } from '../../../format/footprint.js';
 
 export interface Item3D {
   id: number;
+  /** What its look is read from; what people call it is `called`, when that is another name. */
   name: string;
+  called?: string;
   kind: GearKind;
   /** Footprint centre. */
   x: number;
@@ -87,12 +89,24 @@ export interface DrapeRun {
   corners?: { start: boolean; end: boolean };
 }
 
+/**
+ * How tall a joined run of drape stands (plan units), one answer for 3D and the
+ * elevations: 12″ over the tallest screen cut into it, so a valance dresses its
+ * top; otherwise the tallest height its sections' names give, or 8′. At most
+ * 30′, and 1′ under the ceiling (0 is not known). `tops` are the screens' tops.
+ */
+export function drapeRunHeight(run: Pick<DrapeRun, 'sectionNames' | 'tech'>, tops: number[], ceiling: number): number {
+  const tallest = Math.max(0, ...tops);
+  const named = run.sectionNames.length ? Math.max(...run.sectionNames.map((n) => drapeHeight(n))) : 96 * 10;
+  return Math.min(tallest > 0 && !run.tech ? tallest + 120 : named, DRAPE_MAX, ceiling > 0 ? ceiling - 120 : Infinity);
+}
+
 export interface Room3D {
   walls: Wall3D[];
   /** Air walls and partitions inside the room (see readArchitecture). */
   partitions: Wall3D[];
   /** Loose drawing that stays on the floor. */
-  floorLines: Array<[P, P]>;
+  floorLines: Array<[P, P] & { id?: number }>;
   items: Item3D[];
   /** Pipe and drape, joined into runs (their sections are not in `items`). */
   drapes: DrapeRun[];
@@ -137,7 +151,8 @@ function flattenBezier(pts: P[]): P[] {
   return out;
 }
 
-type Seg = [P, P];
+/** A drawn line, and the object it belongs to. */
+type Seg = [P, P] & { id?: number };
 
 export function segmentsOf(prim: ScenePrimitive): Seg[] {
   let pts = pointsOf(prim);
@@ -147,7 +162,7 @@ export function segmentsOf(prim: ScenePrimitive): Seg[] {
   for (let i = 0; i + 1 < pts.length + (closed ? 1 : 0); i++) {
     const a = pts[i]!;
     const b = pts[(i + 1) % pts.length]!;
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 1) out.push([a, b]);
+    if (Math.hypot(b[0] - a[0], b[1] - a[1]) >= 1) out.push(Object.assign([a, b] as [P, P], { id: prim.selectId || prim.nodeId }));
   }
   return out;
 }
@@ -352,7 +367,7 @@ function readItems(scene: Scene): RawItem[] {
     if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
     const id = prim.selectId || prim.nodeId;
     if (!id) continue;
-    const entry = byId.get(id) ?? { id, name: prim.owner, pts: [], curves: [] };
+    const entry = byId.get(id) ?? { id, name: scene.looks?.[id] ?? prim.owner, called: prim.owner, pts: [], curves: [] };
     const pts = pointsOf(prim);
     entry.pts.push(...pts);
     if (prim.type === 'bezier') entry.curves.push(pts);
@@ -363,7 +378,9 @@ function readItems(scene: Scene): RawItem[] {
 
 interface RawItem {
   id: number;
+  /** What its look is read from: the name, or the one it had before a rename. */
   name: string;
+  called: string;
   pts: P[];
   /** Bezier pieces; a small circle (a drape upright's base) is two of them. */
   curves: P[][];
@@ -615,6 +632,7 @@ export function readRoom(scene: Scene): Room3D {
     return {
       id: s.id,
       name: s.name,
+      ...(s.called !== s.name ? { called: s.called } : {}),
       kind: s.kind,
       x: rect.cx,
       y: rect.cy,
@@ -630,8 +648,13 @@ export function readRoom(scene: Scene): Room3D {
   matchScreens(items);
 
   for (const it of items) {
-    grow(it.x - Math.max(it.w, it.d) / 2, it.y - Math.max(it.w, it.d) / 2);
-    grow(it.x + Math.max(it.w, it.d) / 2, it.y + Math.max(it.w, it.d) / 2);
+    // What it really covers: a long drape against a wall reached half its length past it.
+    const c = Math.abs(Math.cos(it.facing));
+    const s = Math.abs(Math.sin(it.facing));
+    const rx = (it.d * c + it.w * s) / 2;
+    const ry = (it.d * s + it.w * c) / 2;
+    grow(it.x - rx, it.y - ry);
+    grow(it.x + rx, it.y + ry);
   }
   if (!Number.isFinite(minX)) {
     minX = 0;

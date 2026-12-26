@@ -12,6 +12,7 @@ import { join } from 'node:path';
 
 import {
   cablePullLines,
+  drawnRunPulls,
   canonicalType,
   estimateFt,
   parseLengthFt,
@@ -131,6 +132,17 @@ check('plan length rounds to shop stock', resolved[2]!.needFt === 113.8 && resol
 check('typed length wins', resolved[3]!.source === 'typed' && resolved[3]!.pullName === "SDI HD- 50'");
 check('alias maps device to plan item', resolved[3]!.fromGear?.key === 'atem@1');
 check('end not on the plan → length to confirm', resolved[4]!.source === 'unknown' && resolved[4]!.pullName === 'SDI cable (length to confirm)');
+// Twelve tables of one name: a device tied to one of them stays on that one.
+{
+  const tables: PlanGear[] = [0, 40, 80].map((x, i) => ({ key: `t${i}`, nodeId: 100 + i, name: 'Round 60"', xFt: x, yFt: 0, elevFt: 0 }));
+  const desk: PlanGear = { key: 'desk', nodeId: 1, name: 'Desk', xFt: 0, yFt: 10, elevFt: 0 };
+  const cables = [{ id: 'a', type: 'SDI', from: { item: 'Desk', port: '' }, to: { item: 'Judges', port: '' } }];
+  const to = (device: object) => resolvePatches(parsePatchList({ cables, devices: [{ name: 'Judges', planName: 'Round 60"', ...device }] })!, [desk, ...tables], [])[0]!.toGear?.nodeId;
+  check('by name alone it is the nearest', to({}) === 100, String(to({})));
+  check('tied to the far one it is that one', to({ planKey: 't2' }) === 102, String(to({ planKey: 't2' })));
+  check('and by name again once that one is gone', to({ planKey: 'gone' }) === 100);
+}
+
 const longHdmi = resolvePatches(
   { cables: [{ id: 'x', type: 'HDMI', from: { item: 'PC', port: '' }, to: { item: 'Projector', port: '' } }] },
   gear,
@@ -173,6 +185,36 @@ const all = resolvePatches({ cables: parsed.cables }, [], [], shop);
 const allLines = cablePullLines(all);
 check('every cable is on a line', allLines.reduce((n, l) => n + l.count, 0) === 94);
 check('unknown lengths say so', allLines.every((l) => l.name.endsWith('(length to confirm)')));
+
+console.log('Rows added by hand, and runs drawn by hand');
+{
+  const blank = { id: 'new1', type: 'SDI', from: { item: '', port: '' }, to: { item: '', port: '' } };
+  const kept = parsePatchList({ cables: [...list.cables, blank] })!;
+  check('an added empty row stays in the list', kept.cables.some((c) => c.id === 'new1'));
+  check('an empty row adds nothing to pull', cablePullLines(resolvePatches({ cables: [kept.cables.at(-1)!] }, gear, [], shop)).length === 0);
+  check('an empty row is not written to the CSV', patchCsv([blank]).trim().split('\n').length === 1);
+  const drawn = drawnRunPulls(
+    [
+      { key: 'a@1', type: 'Power', lengthFt: 41 },
+      { key: 'b@1', type: 'Power', lengthFt: 12 },
+      { key: 'c@1', type: 'SDI', lengthFt: 60 },
+    ],
+    [{ id: 'z', type: 'SDI', runKey: 'c@1', from: { item: 'PC', port: '' }, to: { item: '', port: '' } }],
+  );
+  const pulled = cablePullLines([], drawn);
+  check(
+    'each drawn run pulls its own length, and a run a patch cable uses is not counted twice',
+    pulled.map((l) => `${l.count} ${l.name}`).join('|') === "1 Power cable 25'|1 Power cable 50'",
+    pulled.map((l) => `${l.count} ${l.name}`).join('|'),
+  );
+  const both = parsePatchCsv('Cable,Type,From,To\n101,Cat6,Switch,FOH\n102,XLR,Lectern,Mixer\n');
+  check(
+    'a Type column beats a Cable column, which is the number',
+    both.cables.map((c) => `${c.label}:${c.type}`).join('|') === '101:Ethernet|102:XLR',
+    both.cables.map((c) => `${c.label}:${c.type}`).join('|'),
+  );
+  check('a lone Cable column is still the type', parsePatchCsv('Cable,From,To\nHDMI,PC,TV\n').cables[0]?.type === 'HDMI');
+}
 
 console.log('Devices and ports');
 const devices = patchDevices({ cables: parsed.cables });

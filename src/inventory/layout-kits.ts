@@ -39,6 +39,8 @@ export interface LayoutKitInfo {
   /** Setup kind for the template library ("Theater", "Classroom"). */
   setup?: string;
   description?: string;
+  /** Floors the layout covers, when it was saved from a plan with more than one. */
+  floors?: number;
   /** Cables in the template's cable package (0 when it has none). */
   cables?: number;
 }
@@ -94,8 +96,13 @@ function kitExtentFt(recipe: LayoutRecipe): { width: number; depth: number } | u
     maxY = Math.max(maxY, y + d / 2);
   };
 
-  for (const stage of recipe.stage ?? []) span(stage.xFt, stage.yFt, stage.widthFt, stage.depthFt);
+  for (const stage of recipe.stage ?? []) span(stage.xFt + stage.widthFt / 2, stage.yFt + stage.depthFt / 2, stage.widthFt, stage.depthFt);
   for (const block of recipe.seating) {
+    if (block.kind === 'placed') {
+      for (const [x, y] of block.chairsAt ?? []) span(block.xFt + x, block.yFt + y, 2, 2);
+      for (const [x, y] of block.tablesAt ?? []) span(block.xFt + x, block.yFt + y, 5, 3);
+      continue;
+    }
     // A block's own size is not stored, so it is estimated from its rows: 2ft a
     // seat across and 3ft a row deep are the spacings the seating solver uses.
     const perRow = block.rowLengths?.length
@@ -114,9 +121,16 @@ function kitExtentFt(recipe: LayoutRecipe): { width: number; depth: number } | u
   return { width: Math.round(maxX - minX), depth: Math.round(maxY - minY) };
 }
 
+/** What a block is to somebody choosing one: a saved layout is known by its tables. */
+function kindOf(block: LayoutRecipeSeatingBlock): 'theatre' | 'schoolroom' | 'round' {
+  if (block.kind !== 'placed') return block.kind ?? 'theatre';
+  if (!block.tablesAt?.length) return 'theatre';
+  return /\b(round|\d+\s*(?:"|″|in)?\s*rnd)\b/i.test(block.table ?? '') ? 'round' : 'schoolroom';
+}
+
 /** A setup name for templates that don't say: what their seating is. */
 function setupFromKinds(recipe: LayoutRecipe): string | undefined {
-  const kinds = new Set(recipe.seating.map((block) => block.kind ?? 'theatre'));
+  const kinds = new Set(recipe.seating.map(kindOf));
   if (kinds.has('round')) return 'Banquet';
   if (kinds.has('schoolroom')) return 'Classroom';
   if (kinds.has('theatre')) return 'Theater';
@@ -143,14 +157,13 @@ function describeKit(id: string, path: string, source: 'bundled' | 'user'): Layo
       venue: recipe.identity?.venue,
       capacityGuests: recipe.identity?.capacityGuests,
       variantOf: recipe.identity?.variantOf,
-      seatingKinds: [
-        ...new Set(recipe.seating.map((block) => block.kind ?? 'theatre')),
-      ],
+      seatingKinds: [...new Set(recipe.seating.map(kindOf))],
       hasStage: (recipe.stage?.length ?? 0) > 0,
       extentFt: kitExtentFt(recipe),
       setup: recipe.setup ?? setupFromKinds(recipe),
       description: recipe.description,
       cables: recipe.cables?.cables.length ?? 0,
+      floors: recipe.floors?.length,
     };
   } catch {
     return null;

@@ -17,6 +17,50 @@ export interface ViewSpot {
   whole: boolean;
   /** The fit it belongs to. Opening a plan, or asking for a fit, starts over. */
   fit: number;
+  /** Kept from the last time this plan was open: go there instead of fitting. */
+  restore?: boolean;
+  /** Where the 3D camera stood when 3D closed; dropped once the plan is moved. */
+  pose?: SpotPose;
+}
+
+export interface SpotPose {
+  position: [number, number, number];
+  target: [number, number, number];
+  /** What was selected then: a new selection leads instead. */
+  selected: string;
+}
+
+/** The plan still shows what 3D left it on, so 3D can open just as it was. */
+export function sameSpot(a: ViewSpot, b: ViewSpot): boolean {
+  if (a.fit !== b.fit) return false;
+  if (a.whole || b.whole) return a.whole && b.whole;
+  const slack = 0.02 * a.span;
+  return Math.abs(a.x - b.x) < slack && Math.abs(a.y - b.y) < slack && Math.abs(a.span - b.span) < slack;
+}
+
+const SPOTS = 'groundplan:plan-views';
+const SPOTS_KEPT = 60;
+
+/** Where a plan was last looked at, for opening it there when "Zoom to fit on open" is off. */
+export function savedSpot(path: string): ViewSpot | null {
+  try {
+    const all = JSON.parse(localStorage.getItem(SPOTS) ?? '[]') as Array<[string, number, number, number]>;
+    const found = all.find((entry) => entry[0] === path);
+    if (!found || !found.slice(1).every((n) => Number.isFinite(n)) || !(found[3] > 0)) return null;
+    return { x: found[1], y: found[2], span: found[3], whole: false, fit: 0, restore: true };
+  } catch {
+    return null;
+  }
+}
+
+export function saveSpot(path: string, spot: { x: number; y: number; span: number }): void {
+  try {
+    const all = JSON.parse(localStorage.getItem(SPOTS) ?? '[]') as Array<[string, number, number, number]>;
+    const rest = all.filter((entry) => entry[0] !== path);
+    localStorage.setItem(SPOTS, JSON.stringify([[path, spot.x, spot.y, spot.span], ...rest].slice(0, SPOTS_KEPT)));
+  } catch {
+    // A full or blocked store only means the plan opens fitted.
+  }
 }
 
 export interface SpotBounds {

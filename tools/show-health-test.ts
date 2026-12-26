@@ -106,6 +106,18 @@ function scene(build: (rect: (owner: string, cx: number, cy: number, w: number, 
   assert.equal(health.score, 100);
   assert.deepEqual(health.issues, []);
 
+  // The same chair turned away from the table is a fault, but not when that table is a floor below.
+  const turned = scene((rect) => {
+    rect('Round 72"', 0, 0, 720, 720);
+    rect('Standard 18"x18"', 0, 500, 180, 180);
+  });
+  const r = readRoom(turned);
+  const chair = r.items.find((it) => it.kind === 'chair')!;
+  const table = r.items.find((it) => it !== chair)!;
+  chair.facing = Math.atan2(chair.y - table.y, chair.x - table.x);
+  assert.equal(showHealth(r).issues.length, 1);
+  assert.equal(showHealth(r, [], [], new Map([[chair.id, 14 * FT]])).issues.length, 0, 'a table on another floor is not its table');
+
   const lone = scene((rect) => {
     rect("Pipe and Drape - 10'", 0, 0, 1200, 30);
   });
@@ -265,3 +277,14 @@ console.log('show health tests passed');
   assert.match(showHealth(room).issues.find((i) => i.ids[0] === ids.good)?.note ?? '', /turn them around/);
 }
 console.log('steps meet the stage: ok');
+
+// What the Floors panel draws: stairs to the next floor are not steps to a stage, and an elevator has a model.
+{
+  const plan = scene((rect) => {
+    rect("Stage 32' x 12' x 24\"", 0, 0, 32 * FT, 12 * FT);
+    rect("Staircase 4' x 31'2\" (35 steps)", 0, -12 * FT, 31 * FT, 4 * FT);
+    rect("Elevator 7' x 7'", 30 * FT, -30 * FT, 7 * FT, 7 * FT);
+  });
+  assert.deepEqual(showHealth(readRoom(plan)).issues, []);
+}
+console.log('floor stairs and elevators need no look: ok');

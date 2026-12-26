@@ -217,6 +217,13 @@
   color: var(--sh-ink-3);
 }
 
+/* The X on Layers in a panel of its own, at the end of its tab row. */
+.app[data-theme] .inspector .inspector-tabs > .dock-attached-action.is-close {
+  flex: none;
+  align-self: center;
+  margin-left: auto;
+}
+
 .app[data-theme] .inspector :is(.dock-attached-fold, .dock-attached-action):hover:not(:disabled) {
   background: var(--sh-fill-2);
   color: var(--sh-ink);

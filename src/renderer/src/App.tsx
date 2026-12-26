@@ -1,3 +1,6 @@
+import { startingSeating } from './seating-options.js';
+import type { BuiltLedWall } from '../../format/led.js';
+import type { PlanSeatRating } from './plan-seat-ratings.js';
 import { UpdateProgressCard } from './UpdateProgressCard.js';
 import { ControlSurfaceOffer } from './ControlSurfaceOffer.js';
 import { pickControlContext } from '../../shell/control-surface.js';
@@ -5,12 +8,13 @@ import { RenameNotice } from './RenameNotice.js';
 import { UpdateOfferDialog } from './UpdateOfferDialog.js';
 import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
-import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
+import { PlanCheckList, planCheckRows, readShowHealth, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
 import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
 import { PlanTabs } from './shell/PlanTabs.js';
-import { NO_INSETS, SHELL_EDGE, SHELL_LEFT, shellInsets } from './shell/insets.js';
+import { NO_INSETS, SHELL_EDGE, SHELL_DRAW_COMPACT, SHELL_GAP, SHELL_LEFT, shellInsets } from './shell/insets.js';
 import { STEPS, stepContent, type StepId } from './shell/steps.js';
 import { fieldHasUncommittedTyping, installFieldUndoTracking } from './field-undo.js';
+import { changesPlan, commandChangesPlan, controlUsesKey, isTypingTarget, openModal } from './shortcut-target.js';
 import { collectJointItems, connectedRun, isDrapeName, nextSectionOffset, snapDrapeJoints } from './item-joints.js';
 import type { JoinedEnd } from './wall-joins.js';
 import './update-progress.css';
@@ -26,6 +30,7 @@ import {
   useSyncExternalStore,
   type FocusEvent as ReactFocusEvent,
   type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   type CSSProperties,
   type PointerEvent as ReactPointerEvent,
   type DragEvent as ReactDragEvent,
@@ -48,6 +53,8 @@ import {
   columnsFit,
   inspectorWidthFor,
   isDefaultPanelLayout,
+  isLayersOpen,
+  putLayersAway,
   isPaneShowing,
   loadPanelLayout,
   movePane,
@@ -65,7 +72,7 @@ import {
   type PanelLayout,
 } from './panel-layout.js';
 
-import { formatLength, parseLength } from '../../format/units.js';
+import { formatLength, GRID_STEPS, gridStepIn, inUnits, parseLength, sameGridStep } from '../../format/units.js';
 import { UNITS_PER_FOOT } from '../../format/rv.js';
 import { PlanCanvas } from './PlanCanvas.js';
 import { CablePanel } from './CablePanel.js';
@@ -85,6 +92,9 @@ import { draftRoomApp, finishRoomApp, openPlanInRoomApp, type RoomAppPlan } from
 import { applyChoices, type RoomAppStatus, type ScreenChoice, type StageEnd } from '../../format/room-show.js';
 import TemplateLibrary from './TemplateLibrary.js';
 import { elevationPictures } from './elevation-snapshot.js';
+import { drapeRunHeight, readRoom, type Room3D } from './gear3d/placement.js';
+import { deckUnder, hasElevationFront, stageDecks, standsOnDecks } from './elevation-profiles.js';
+import { audienceSide } from './show-side.js';
 // The 3D view brings three.js with it; load it only when someone opens 3D.
 /** Bytes for the main process, which takes only plain values in an answer to an assistant. */
 async function blobToBase64(blob: Blob): Promise<string> {
@@ -100,7 +110,9 @@ import { useCollapsibleGroups } from './useCollapsibleGroups.js';
 import { formatCollisionPrompt, type OverlapHit } from './collision-ui.js';
 import { PLAN_3D_CAMERA_EVENT, planViewLabel, type PlanViewMode } from './plan-view.js';
 import { SettingsDialog, type SettingsAppPreferences } from './SettingsDialog.js';
-import { toSvg } from './svg.js';
+import { drawingSize, toSvg } from './svg.js';
+import { PrintSheetPreview } from './PrintSheetPreview.js';
+import { buildSheets, type PrintSheetInput, type SheetLegendEntry } from '../../format/print-sheet.js';
 import {
   DIMENSION,
   DIRECT_SELECT,
@@ -122,6 +134,7 @@ import {
   roomOutlineChoice,
   signalCableChoice,
   type PendingEffect,
+  type Tool,
 } from './tool/machine.js';
 import { runEffect } from './tool/effects.js';
 import { useTool } from './tool/use-tool.js';
@@ -186,12 +199,13 @@ import {
   IconWarning,
   BrandTile,
 } from './icons.js';
-import { EMPTY_FLOORS, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
+import { EMPTY_FLOORS, FLOOR_STAIR_NAME, findFloor, floorBases, otherFloorIds, type FloorsInfo } from '../../format/floors.js';
 import { FloorsControl } from './FloorsControl.js';
 import type { Scene } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import RoomPanel from './RoomPanel.js';
 import { fittingPrintSetup, largestPrintSetup } from './print-fit.js';
+import { printSetupFor, rememberPrintSetup, type PrintSetup } from './print-setup-memory.js';
 import { countFurniture } from './furniture-counts.js';
 import ObjectPalette from './ObjectPalette.js';
 import PlanToolDock, { type PlanToolDockSide } from './PlanToolDock.js';
@@ -207,9 +221,11 @@ import BuildLedWallDialog from './BuildLedWallDialog.js';
 import PointEditor, { type EditablePointPath } from './PointEditor.js';
 import SpaceCalculator from './SpaceCalculator.js';
 import type { ProjectionPlacement } from './calculators/LensCalculator.js';
-import { calculatorQuery } from './CalculatorWindow.js';
+import { calculatorQuery } from './calculators/kept.js';
 import RoomRefineWorkspace from './RoomRefineWorkspace.js';
 import ArcEntry from './ArcEntry.js';
+import DrawSizeEntry from './DrawSizeEntry.js';
+import LineLook from './LineLook.js';
 import WallEditHud from './WallEditHud.js';
 import WallEditToolbar from './WallEditToolbar.js';
 import SheetHeader from './SheetHeader.js';
@@ -218,21 +234,22 @@ import type { ShowBrief } from '../../format/show-brief.js';
 import { isPlanFile, plainError, planTitle } from './plan-title.js';
 import RecoveryPanel from './RecoveryPanel.js';
 import RenamePlanDialog from './RenamePlanDialog.js';
+import VersionsDialog from './VersionsDialog.js';
 import { isRestoringFocus } from './ui/dialog-focus.js';
 import PlanContextMenu, { type PlanMenuEntry, type PlanMenuItem } from './PlanContextMenu.js';
 import InventoryItemEditor, { type EditableInventoryItem } from './InventoryItemEditor.js';
 import BackgroundLayerPanel from './BackgroundLayerPanel.js';
 import BackgroundImageDialog from './BackgroundImageDialog.js';
 import { scaleBackgroundToSegment, traceBackground } from './background-calibrate.js';
+import { shapeWord } from '../../format/shape-word.js';
 import { prepareBackgroundFile } from './background-prepare.js';
 import PlanFolderWorkspace from './PlanFolderWorkspace.js';
 import type { SettingsPageId } from './settings-index.js';
 import WelcomeHome from './WelcomeHome.js';
 import GuidePanel, { GUIDE_SEEN_KEY, type GuideTab } from './guide/GuidePanel.js';
-import type { GuideContext } from './guide/guide-content.js';
+import { guideDrawn, type GuideContext } from './guide/guide-content.js';
 import { flattenInsertLeaves, matchInsertItem } from '../../inventory/insert-catalog.js';
 import { type PlanIdentityFields, type ShowKitInfo } from './ShowSetupPanel.js';
-import { suggestKit } from '../../format/kit-fit.js';
 import NewPlanDialog from './NewPlanDialog.js';
 import PdfImportDialog from './PdfImportDialog.js';
 import { runPdfAgentRequest } from './pdf-import.js';
@@ -265,6 +282,8 @@ import type { CustomRoomPrefs } from './custom-room.js';
 import type { GearList, GearTotals } from '../../gear/model.js';
 import type { GroundplanApi } from '../../preload/index.js';
 import type { ViewSpot } from './view-spot.js';
+import { savedSpot, saveSpot } from './view-spot.js';
+import { dimensionLabels } from '../../format/dimension-pairs.js';
 import { formatViewAngle, normalizeDegrees, nudgeForView, settleTwist } from './view-rotation.js';
 import { Select } from './ui/Select.js';
 import { FileRow, REVEAL_LABEL } from './ui/FileRow.js';
@@ -308,16 +327,6 @@ function layerItemIcon(kind: string) {
   return <IconStar size={12} />;
 }
 
-const LAYER_ITEM_KINDS: Record<string, string> = {
-  RVSegmentLine: 'Line',
-  RVSegmentRect: 'Rectangle',
-  RVSegmentPoly: 'Polyline',
-  RVSegmentArc: 'Curve',
-  RVSegmentOle: 'Embedded object',
-  RVDimensionLine: 'Dimension',
-  RVLabel: 'Label',
-};
-
 /** What the Properties chip calls each selection kind; the catch-all shows none. */
 const SELECTION_KIND_WORDS: Record<string, string | undefined> = {
   table: 'Table',
@@ -329,8 +338,7 @@ const SELECTION_KIND_WORDS: Record<string, string | undefined> = {
 };
 
 /** A file class (RVSegmentRect) as a person would say it (Rectangle). */
-const itemKind = (cls: string): string =>
-  LAYER_ITEM_KINDS[cls] ?? cls.replace(/^RV/, '').replace(/([a-z])([A-Z])/g, '$1 $2');
+const itemKind = shapeWord;
 
 const LAYER_GROUPS: Array<{
   id: LayerGroupId;
@@ -378,8 +386,9 @@ const LAYERS: Array<{
   },
   {
     id: 'seating',
-    label: 'Seating',
-    description: 'Chairs, tables, and banquet rounds',
+    // The three headings the printed legend splits this layer into.
+    label: 'Seating, tables, crew',
+    description: 'Chairs, tables, and the people drawn at them',
     tint: '#438fe8',
     group: 'content',
   },
@@ -456,6 +465,9 @@ const PRINT_PAPERS: Record<string, { width: number; height: number; label: strin
   A3: { width: 11.69, height: 16.54, label: 'A3 · 297 × 420 mm' },
 };
 
+/** What a plan's own title block says, on top of the show details. */
+type SheetText = { sheetNote?: string; drawnBy?: string; revision?: string };
+
 const PRINT_SCALES: Array<{ id: string; label: string; inchesPerFoot: number }> = [
   { id: '1/16', label: '1/16″ = 1′-0″', inchesPerFoot: 1 / 16 },
   { id: '3/32', label: '3/32″ = 1′-0″', inchesPerFoot: 3 / 32 },
@@ -477,6 +489,7 @@ export interface Doc {
   editable: boolean;
   dirty: boolean;
   canUndo: boolean;
+  undoSteps: number;
   canRedo: boolean;
   revision: number;
   /** True until a crash-journal version is deliberately saved. */
@@ -490,11 +503,15 @@ export interface Doc {
   };
   identity?: { date: string; venue: string; event: string; contact: string };
   hasRoom?: boolean;
+  /** Patch cables plus runs drawn by hand. */
+  cableCount?: number;
 }
 
 interface Selection {
   nodeId: number;
   cls: string;
+  /** What it is, in words: Line, Ellipse, Dimension. */
+  kindWord?: string;
   name?: string;
   text?: string;
   color?: number;
@@ -507,7 +524,10 @@ interface Selection {
   /** Absolute angle when the file stores one; null = rotate-by only. */
   angleDegrees: number | null;
   /** Actual chairs currently associated with a selected table. */
+  squareToPlan?: boolean;
   chairsAround?: number;
+  /** What an LED wall built here was built from. */
+  ledWall?: BuiltLedWall;
   textStyle?: {
     family: string;
     size: number;
@@ -518,6 +538,8 @@ interface Selection {
     angleDegrees: number;
   };
   pointPaths: EditablePointPath[];
+  /** A line, rectangle or curve drawn on the sheet; see SelectionInfo in main. */
+  line?: { length: number | null; angleDegrees: number | null; weight: number; dash: number };
   dimension?: {
     length: number;
     angleDegrees: number;
@@ -544,7 +566,19 @@ type PlanRailSource = 'recent' | 'collections' | 'folder' | 'equipment';
 type EquipmentSource = 'inventory' | 'gear' | 'plan';
 type InspectorTab = PaneId;
 /** Rail tools that draw on the flat plan. The 3D view hides them; Top brings them back. */
-const FLAT_ONLY_TOOLS = new Set(['direct-select', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension', 'av-pair']);
+const FLAT_ONLY_TOOLS = new Set(['direct-select', 'hand', 'measure', 'line', 'rect', 'ellipse', 'arc', 'dimension']);
+/** Front and Side look at the plan from the side: nothing can be drawn or placed there. */
+const TOP_ONLY_TOOLS = new Set([...FLAT_ONLY_TOOLS, 'add-text', 'power-cable', 'signal-cable', 'av-pair']);
+
+/** Whether the tool in hand has something to do in this view. */
+function toolWorksIn(tool: Tool, view: PlanViewMode): boolean {
+  if (view === 'top' || tool.kind === 'select') return true;
+  // A half-drawn room waits for Top: its corners are not thrown away.
+  if (tool.kind === 'path' && tool.path.what === 'room') return true;
+  if (view !== '3d') return false;
+  if (tool.kind === 'stamp') return tool.stamp.what !== 'label';
+  return tool.kind === 'path' && tool.path.what !== 'arc';
+}
 
 function placeMethodStatus(method?: string, name?: string): string {
   const item = name ? ` ${name}` : '';
@@ -572,19 +606,10 @@ interface PlanTab {
  */
 const DOCK_MIN_WIDTH = 280;
 const DOCK_MAX_WIDTH = 560;
+const DOCK_WIDTH = 340;
 
 const FOOT = 120;
 const UNITS_PER_INCH = 10;
-
-/** Same steps as Settings → Drawing → Snap. Values are logical units (0.1"). */
-const SNAP_STEPS = [
-  [0, 'Off'],
-  [10, '1″'],
-  [30, '3″'],
-  [60, '6″'],
-  [FOOT, '1′'],
-  [FOOT * 5, '5′'],
-] as const;
 
 function formatBytes(n: number): string {
   return n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
@@ -629,9 +654,35 @@ function hexToColorRef(hex: string): number | null {
 
 installFieldUndoTracking();
 
+/** A new dimension is one thing to select: its line. The text follows the line. */
+function withoutDimensionTexts(created: number[], doc: Doc): number[] {
+  if (created.length < 2) return created;
+  const texts = dimensionLabels(doc.scene.primitives);
+  const made = new Set(created);
+  return created.filter((id) => !made.has(texts.get(id) ?? -1));
+}
+
+/** Right-click rows that open editing tools or are only for planning, left out while presenting. */
+const PRESENT_HIDES = new Set(['ask-ai', 'copy', 'properties', 'snap', 'layer', 'select-all']);
+const PRESENTING = 'Presenting. Press Esc to go back and edit.';
+
 export function App() {
-  const [doc, setDoc] = useState<Doc | null>(null);
+  const [openDoc, setDoc] = useState<Doc | null>(null);
+  /**
+   * How much chrome surrounds the plan. `hidden` (Tab) drops the side panels
+   * and the tool rail; `present` (F) also drops the toolbar and status bar so a
+   * client sees only the drawing. Esc or the same key brings everything back.
+   */
+  const [chrome, setChrome] = useState<'normal' | 'hidden' | 'present'>('normal');
+  // Presenting is for looking: for as long as it lasts, everything that asks
+  // whether the plan can be changed is told no. Saving asks `openDoc`.
+  const doc = useMemo(
+    () => (openDoc && chrome === 'present' ? { ...openDoc, editable: false, canUndo: false, canRedo: false } : openDoc),
+    [openDoc, chrome],
+  );
   const [planTabs, setPlanTabs] = useState<PlanTab[]>([]);
+  const planTabPaths = useRef(new Set<string>());
+  planTabPaths.current = new Set(planTabs.map((tab) => tab.path));
   const [activePlanPath, setActivePlanPath] = useState<string | null>(null);
   const [planClipboard, setPlanClipboard] = useState<{ count: number; sourceName: string } | null>(null);
   const [newPlanOpen, setNewPlanOpen] = useState(false);
@@ -789,7 +840,7 @@ export function App() {
    */
   const [dockWidth, setDockWidth] = useState(() => {
     const saved = Number(localStorage.getItem('groundplan:dock-width'));
-    return Number.isFinite(saved) && saved >= DOCK_MIN_WIDTH && saved <= DOCK_MAX_WIDTH ? saved : 340;
+    return Number.isFinite(saved) && saved >= DOCK_MIN_WIDTH && saved <= DOCK_MAX_WIDTH ? saved : DOCK_WIDTH;
   });
   const dockResizeRef = useRef<HTMLButtonElement | null>(null);
   const [toolDockCompact, setToolDockCompact] = useState(
@@ -842,8 +893,21 @@ export function App() {
     }
   });
   const [fitToken, setFitToken] = useState(0);
-  /** The part of the plan being worked on, carried between Top and 3D. */
-  const viewSpot = useRef<ViewSpot | null>(null);
+  /** The same for Front and Side. */
+  const [elevationFit, setElevationFit] = useState(0);
+  /** Counts plans opened into this window. */
+  const [planOpened, setPlanOpened] = useState(0);
+  /** The recovered-plan note was read and put away. */
+  const [recoveredHidden, setRecoveredHidden] = useState(false);
+  /** The part of each open plan being worked on, carried between Top and 3D and kept while another tab shows. */
+  const viewSpots = useRef(new Map<string, { current: ViewSpot | null }>());
+  const viewSpotFor = (path: string) => {
+    let spot = viewSpots.current.get(path);
+    if (!spot) viewSpots.current.set(path, (spot = { current: null }));
+    return spot;
+  };
+  /** Top, Front, Side or 3D, as each open plan was left. */
+  const viewKinds = useRef(new Map<string, PlanViewMode>());
   /** Zoom in / out from a command (deck buttons); n bumps on each press. */
   const [zoomRequest, setZoomRequest] = useState({ factor: 1, n: 0 });
   /**
@@ -940,7 +1004,8 @@ export function App() {
   const [showGrid, setShowGrid] = useState(true);
   const [planBackground, setPlanBackground] = useState<PlanBackground | null>(null);
   const [objectSnap, setObjectSnap] = useState(true);
-  const [autoFitOnOpen, setAutoFitOnOpen] = useState(true);
+  // Mirrored here because a plan passed at launch opens before settings arrive.
+  const [autoFitOnOpen, setAutoFitOnOpen] = useState(() => localStorage.getItem('groundplan:auto-fit') !== 'false');
   const [wheelPrimary, setWheelPrimary] = useState<'pan' | 'zoom'>('pan');
   const [wheelInvertZoom, setWheelInvertZoom] = useState(false);
   /** Settings → Default colours → Measurements, for the live Measure readout. */
@@ -950,13 +1015,9 @@ export function App() {
   const [showStackPeek, setShowStackPeek] = useState(true);
   const [showSightlineMarkers, setShowSightlineMarkers] = useState(false);
   /** Cable mode: the patch list docked under the plan, with cable lines drawn between gear. */
-  const [cableMode, setCableMode] = useState(() => {
-    try {
-      return localStorage.getItem('venuedraft.cable-mode') === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [cableMode, setCableMode] = useState(false);
+  /** The default sheet last read from the settings. */
+  const sheetSettingRef = useRef<string | null>(null);
   const [patchReport, setPatchReport] = useState<PatchReport | null>(null);
   const [activePatchId, setActivePatchId] = useState<string | null>(null);
   const [nudgeStep, setNudgeStep] = useState(UNITS_PER_INCH);
@@ -1010,7 +1071,13 @@ export function App() {
    */
   const controlNeedsHoverTip = useCallback((control: HTMLElement): boolean => {
     if (control.dataset.tooltipForce === 'true') return true;
+    // Its menu is open: the tip would lie over the first line.
+    if (control.hasAttribute('aria-haspopup') && control.getAttribute('aria-expanded') === 'true') return false;
     if (control.hasAttribute('data-no-tooltip') || control.closest('[data-no-tooltip]')) return false;
+
+    // A caption cut short with "..." needs the whole of it on hover.
+    const cut = (el: Element) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis';
+    if (control.dataset.tooltip && (cut(control) || Array.from(control.querySelectorAll('span, strong')).some(cut))) return true;
 
     const isWordy = (value: string) => {
       const t = value.replace(/\s+/g, ' ').trim();
@@ -1094,8 +1161,19 @@ export function App() {
   }, [showTooltips, clearHoverTip, controlNeedsHoverTip]);
 
   const handleAppPointerOver = useCallback(
-    (event: ReactPointerEvent<HTMLElement>) => showHoverTipFor(event.target),
-    [showHoverTipFor],
+    (event: ReactPointerEvent<HTMLElement>) => {
+      showHoverTipFor(event.target);
+      // Off means off: the browser's own tip would still show the title of a
+      // button, so it moves to where only a screen reader finds it.
+      if (showTooltips || !(event.target instanceof Element)) return;
+      const control = event.target.closest('button[title], [role="button"][title], [role="tab"][title]');
+      const title = control?.getAttribute('title');
+      if (!control || !title) return;
+      if (!control.hasAttribute('aria-label') && !control.textContent?.trim()) control.setAttribute('aria-label', title);
+      control.setAttribute('data-native-title', title);
+      control.removeAttribute('title');
+    },
+    [showHoverTipFor, showTooltips],
   );
 
   const handleAppPointerOut = useCallback(
@@ -1186,6 +1264,12 @@ export function App() {
   const [traceSetup, setTraceSetup] = useState(false);
   const traceSetupRef = useRef(false);
   traceSetupRef.current = traceSetup;
+  /**
+   * New plan from a site plan: the image's width when it was added, until it
+   * is given a real size. Closing the image panel with this still true starts
+   * the two-point scale, or the room would be traced at a made-up size.
+   */
+  const siteImageRef = useRef<{ width: number | null } | null>(null);
   const [allocationSummary, setAllocationSummary] = useState<{
     short: number;
     ok: number;
@@ -1193,7 +1277,7 @@ export function App() {
   } | null>(null);
   /** Per-item need vs stock for the live pull sheet in the Assets panel. */
   const [allocationLines, setAllocationLines] = useState<
-    Map<string, { owned: number | null; shortfall: number; state: string }>
+    Map<string, { name: string; placed: number; owned: number | null; shortfall: number; state: string }>
   >(new Map());
   const [roomSizeText, setRoomSizeText] = useState<string | null>(null);
   const [roomCeilingHeight, setRoomCeilingHeight] = useState<number>(0);
@@ -1201,9 +1285,8 @@ export function App() {
   const [elevationKey, setElevationKey] = useState<string | null>(null);
   /** The height box when several items are picked: one height for the lot. */
   const [manyHeightDraft, setManyHeightDraft] = useState('');
-  const [sightlineMarkers, setSightlineMarkers] = useState<
-    Array<{ x: number; y: number; verdict: string }>
-  >([]);
+  /** The seats graded, as Rate seats grades them in 3D; null when Sightlines is off. */
+  const [sightlineMarkers, setSightlineMarkers] = useState<PlanSeatRating[] | null>(null);
   const [setupCompleted, setSetupCompleted] = useState({
     stage: false,
     insert: false,
@@ -1248,6 +1331,18 @@ export function App() {
     'left-right' | 'top-bottom' | 'right-left' | 'bottom-top'
   >('left-right');
   const [wallSetbackDraft, setWallSetbackDraft] = useState("2'");
+  // These fields belong to no item, so changing the units has to rewrite them itself.
+  const draftUnitsRef = useRef(unitSystem);
+  useEffect(() => {
+    const from = draftUnitsRef.current;
+    if (from === unitSystem) return;
+    draftUnitsRef.current = unitSystem;
+    const rewrite = (current: string) => {
+      const length = current.trim() ? parseLength(current, from) : null;
+      return length == null ? current : formatLength(length, unitSystem);
+    };
+    for (const set of [setTableChairGapDraft, setTableSpacingDraft, setWallSetbackDraft, setArrayGapXDraft, setArrayGapYDraft]) set(rewrite);
+  }, [unitSystem]);
   const [wallSetbackMode, setWallSetbackMode] = useState<'each' | 'group'>('each');
   const [wallSetbackFace, setWallSetbackFace] = useState(true);
   const [stackCandidates, setStackCandidates] = useState<
@@ -1271,7 +1366,14 @@ export function App() {
   const clearNewAssetRequest = useCallback(() => setNewAssetRequest(0), []);
   const [equipmentSource, setEquipmentSource] = useState<EquipmentSource>('inventory');
   const [planView, setPlanView] = useState<PlanViewMode>('top');
+  if (doc) viewKinds.current.set(doc.path, planView);
+  const planViewRef = useRef(planView);
+  planViewRef.current = planView;
+  /** The 3D view's own Text has the clicks. */
+  const [texting3d, setTexting3d] = useState(false);
   const [addCategory, setAddCategory] = useState('all');
+  /** Counts up when the catalog is asked for, so its search takes the cursor. */
+  const [addSearchFocus, setAddSearchFocus] = useState(0);
   const [isolationFocusIds, setIsolationFocusIds] = useState<number[] | null>(null);
   const [stageRebuild, setStageRebuild] = useState<import('../../format/stage.js').StageBuild | null>(
     null,
@@ -1281,12 +1383,6 @@ export function App() {
    * while a stamp is armed, and every further copy lands already turned, so a
    * row of angled pieces is click, click, click instead of place-then-rotate.
    */
-  /**
-   * How much chrome surrounds the plan. `hidden` (Tab) drops the side panels
-   * and the tool rail; `present` (F) also drops the toolbar and status bar so a
-   * client sees only the drawing. Esc or the same key brings everything back.
-   */
-  const [chrome, setChrome] = useState<'normal' | 'hidden' | 'present'>('normal');
   /** The right-hand Properties + Layers panel, shown beside the library. */
   const [rightPanel, setRightPanelState] = useState(() => localStorage.getItem('groundplan.rightPanel') !== '0');
   const setRightPanel = useCallback((next: boolean) => {
@@ -1350,6 +1446,8 @@ export function App() {
       );
     }
   }, []);
+  /** Where Layers was before it was put away, to bring it back to the same place. */
+  const layersCameFrom = useRef<PanelLayout | null>(null);
   const [draggingPane, setDraggingPane] = useState<PaneId | null>(null);
   const [paneDrop, setPaneDrop] = useState<PaneDropTarget | null>(null);
   const [paneMenu, setPaneMenu] = useState<{ pane: PaneId; at: { x: number; y: number }; anchor?: HTMLElement } | null>(null);
@@ -1367,6 +1465,7 @@ export function App() {
   const paneShown = (pane: PaneId): boolean =>
     isPaneShowing(panelLayout, pane) || (pane === 'layers' && !!attachedLayersAt && !panelLayout.attachedLayersFolded);
   const [wallEdit, setWallEdit] = useState<import('./wall-edit.js').WallEditSession | null>(null);
+  const [arcBulge, setArcBulge] = useState<number | null>(null);
   const [wallPickIndex, setWallPickIndex] = useState<number | null>(null);
   const [wallEditGesture, setWallEditGesture] = useState<'push' | 'curve' | 'length'>('push');
   const [layerQuery, setLayerQuery] = useState('');
@@ -1389,6 +1488,8 @@ export function App() {
   const [catalogInventory, setCatalogInventory] = useState<InventoryState | null>(null);
   const [libQuery, setLibQuery] = useState('');
   const [invQuery, setInvQuery] = useState('');
+  /** The pull sheet's chips: show only the short, covered or uncounted lines. */
+  const [pullFilter, setPullFilter] = useState<'short' | 'ok' | 'untracked' | null>(null);
   /**
    * What the pointer will do with its next click. One value, and only one.
    *
@@ -1404,7 +1505,10 @@ export function App() {
     editable: !!doc?.editable,
   });
   const pointerMode = useMemo(() => pointerSpec(tool), [tool]);
-  const toolBannerState = useMemo(() => toolBanner(tool), [tool]);
+  const toolBannerState = useMemo(() => {
+    const banner = toolBanner(tool);
+    return banner && { ...banner, message: inUnits(banner.message, unitSystem) };
+  }, [tool, unitSystem]);
   // The tool's own next step, shown in the status bar so the tool row's
   // controls (Snap) never shift when the words change.
   const toolHintText =
@@ -1452,7 +1556,7 @@ export function App() {
   /** Snap step in logical units; 0 is off. Object alignment always applies. */
   const [snapStep, setSnapStep] = useState(UNITS_PER_INCH);
   /** Last non-zero snap, so the magnet toggle can restore Off ↔ step. */
-  const lastSnapStepRef = useRef(FOOT);
+  const lastSnapStepRef = useRef(UNITS_PER_INCH);
   const [printOpen, setPrintOpen] = useState(false);
   const [crewPacketOpen, setCrewPacketOpen] = useState(false);
   const [roomAppOpen, setRoomAppOpen] = useState(false);
@@ -1477,18 +1581,20 @@ export function App() {
   const [printScale, setPrintScale] = useState('1/8');
   const [printPaper, setPrintPaper] = useState('Tabloid');
   const [printLandscape, setPrintLandscape] = useState(true);
-  const [printSubtitle, setPrintSubtitle] = useState('');
   /**
    * Who drew the sheet, and which revision it is.
    *
    * Both belong on a drawing that gets issued: without a revision there is no
    * way to say "we are working to Rev C" in a production meeting, and without
-   * a name there is nobody to ask about it. They persist because "drawn by" is
-   * effectively constant for one operator and a revision carries between
-   * reissues of the same plan.
+   * a name there is nobody to ask about it. They belong to the plan (its show
+   * brief): kept with the app, "Rev B" typed for one show was printed on the
+   * next. A plan that says nothing starts from the defaults in Settings; those
+   * have no revision, since that is never true of another plan.
+   *
+   * What is being typed is held here, with the plan it is for, until it is saved.
    */
-  const [printDrawnBy, setPrintDrawnBy] = useState('');
-  const [printRevision, setPrintRevision] = useState('');
+  const [printDefaults, setPrintDefaults] = useState({ subtitle: '', drawnBy: '' });
+  const [sheetText, setSheetText] = useState<{ path?: string } & SheetText>({});
   const [dxfIncludeSchedule, setDxfIncludeSchedule] = useState(true);
   const [dxfVisibleOnly, setDxfVisibleOnly] = useState(true);
   const [libDept, setLibDept] = useState<string | null>(null);
@@ -1496,6 +1602,8 @@ export function App() {
   const [libGrouping, setLibGrouping] = useState<'category' | 'department'>('category');
   const [paletteQuery, setPaletteQuery] = useState('');
   const [inventoryUndoNotice, setInventoryUndoNotice] = useState<string | null>(null);
+  /** Lights a deleted truss left hanging, and what was deleted, until the plan changes again. */
+  const [hangingLights, setHangingLights] = useState<{ doc: Doc; deleted: number[]; lights: number[]; keepChairs: boolean } | null>(null);
   /**
    * Bumped after any inventory change.
    *
@@ -1714,7 +1822,7 @@ export function App() {
         path: doc.path,
         name: doc.name,
         dirty: doc.dirty || textEditDirty,
-        editable: doc.editable,
+        editable: openDoc?.editable ?? doc.editable,
       };
       const found = current.findIndex((tab) => tab.path === doc.path);
       const withActive =
@@ -1725,7 +1833,7 @@ export function App() {
         tab.path === doc.path ? tab : tab.dirty ? { ...tab, dirty: false } : tab,
       );
     });
-  }, [doc, textEditDirty]);
+  }, [doc, openDoc?.editable, textEditDirty]);
 
   // The internal clipboard belongs to the main process so it can cross plan
   // sessions. Re-read its status whenever a different tab becomes active;
@@ -1839,6 +1947,8 @@ export function App() {
    */
   const adopt = useCallback((result: Doc, landing?: WorkspaceMode) => {
     setDoc(result);
+    setPlanOpened((n) => n + 1);
+    setRecoveredHidden(false);
     setPlanBackground(null);
     setSaveConflict(null);
     setView('plan');
@@ -1868,8 +1978,18 @@ export function App() {
     setBackgroundOpen(false);
     // A newly opened plan starts the right way up.
     turnView(0);
-    viewSpot.current = null;
-    if (autoFitOnOpen) setFitToken((t) => t + 1);
+    // A tab still open shows the part you left it at. With "Zoom to fit on
+    // open" off, a plan opens where it was last looked at.
+    const kept = planTabPaths.current.has(result.path) ? viewSpots.current.get(result.path) : undefined;
+    if (!kept?.current) {
+      viewSpots.current.set(result.path, { current: autoFitOnOpen ? null : savedSpot(result.path) });
+    }
+    setFitToken((t) => {
+      if (kept?.current) kept.current = { ...kept.current, fit: t + 1 };
+      return t + 1;
+    });
+    // Top, Front, Side or 3D belongs to the tab too; a plan just opened starts on the plan.
+    setPlanView((planTabPaths.current.has(result.path) && viewKinds.current.get(result.path)) || 'top');
 
     // Where the plan lands. A tab you already had open keeps the mode you left
     // it in; anything else follows what the document actually is. This is the
@@ -1925,7 +2045,9 @@ export function App() {
       }, 30_000);
       try {
         const result = await api.openPath(path);
-        if (generation !== loadGeneration.current) return false;
+        // A plan that did open is always shown, even when another was asked for
+        // meanwhile: it is the one edits now go to. The later one follows it.
+        if (generation !== loadGeneration.current && !(result && 'scene' in result)) return false;
         if (result && 'scene' in result) {
           adopt(result as Doc);
           refreshRecent();
@@ -1964,7 +2086,7 @@ export function App() {
     }, NATIVE_DIALOG_BUSY_MS);
     try {
       const result = await api.openFileDialog();
-      if (generation !== nativeDialogGeneration.current) return;
+      if (generation !== nativeDialogGeneration.current && !(result && 'scene' in result)) return;
       if (result && 'scene' in result) {
         adopt(result as Doc);
         refreshRecent();
@@ -2005,7 +2127,7 @@ export function App() {
       setFolderUnavailable(null);
       dispatchWorkspace({ type: 'browse-source', source: 'folder' });
       setView('plan');
-      enterMode('place');
+      enterMode('browse');
     } catch (err) {
       if (generation !== nativeDialogGeneration.current) return;
       notify(err instanceof Error ? err.message : String(err));
@@ -2067,7 +2189,7 @@ export function App() {
   const exportSvg = useCallback(async () => {
     if (!doc) return;
     const svg = toSvg(doc.scene, printableLayers, printScale, planBackground, { paper: printPaper, landscape: printLandscape });
-    const saved = await api.exportSvg(doc.name.replace(/\.[^.]+$/, '') + '.svg', svg);
+    const saved = await api.exportSvg(planTitle(doc.name) + '.svg', svg);
     if (saved) {
       setStatus(`Exported ${saved.split(/[\\/]/).pop()}`);
       window.setTimeout(() => setStatus(null), 2600);
@@ -2089,7 +2211,6 @@ export function App() {
             landscape: boolean;
             subtitle: string;
             drawnBy?: string;
-            revision?: string;
           };
           dxf: { includeSchedule: boolean; visibleLayersOnly: boolean };
           drawing: {
@@ -2109,17 +2230,16 @@ export function App() {
             nudgeStep?: number;
             fineNudgeStep?: number;
           };
-          colors?: { measurements?: string };
+          colors?: { measurements?: string; text?: string };
         };
         setMeasureColor(
           /^#[0-9a-f]{6}$/i.test(s.colors?.measurements ?? '') ? s.colors!.measurements : undefined,
         );
+        setAnnotationColor(/^#[0-9a-f]{6}$/i.test(s.colors?.text ?? '') ? s.colors!.text! : '#242424');
         setPrintScale(s.print.scale);
         setPrintPaper(s.print.paper);
         setPrintLandscape(s.print.landscape);
-        setPrintSubtitle(s.print.subtitle);
-        setPrintDrawnBy(s.print.drawnBy ?? '');
-        setPrintRevision(s.print.revision ?? '');
+        setPrintDefaults({ subtitle: s.print.subtitle ?? '', drawnBy: s.print.drawnBy ?? '' });
         setDxfIncludeSchedule(s.dxf.includeSchedule);
         setDxfVisibleOnly(s.dxf.visibleLayersOnly);
         setSnapStep(s.drawing.snapStep);
@@ -2127,8 +2247,13 @@ export function App() {
         setUnitSystem(s.drawing.units === 'metric' ? 'metric' : 'imperial');
         setShowGrid(s.drawing.showGrid !== false);
         setObjectSnap(s.drawing.objectSnap !== false);
-        setPaperChoice(s.drawing.sheet === 'paper' ? true : s.drawing.sheet === 'dark' ? false : null);
+        // View > Sheet holds until the default itself is changed, not until any setting is.
+        if (sheetSettingRef.current !== (s.drawing.sheet ?? 'match')) {
+          sheetSettingRef.current = s.drawing.sheet ?? 'match';
+          setPaperChoice(s.drawing.sheet === 'paper' ? true : s.drawing.sheet === 'dark' ? false : null);
+        }
         setAutoFitOnOpen(s.drawing.autoFitOnOpen !== false);
+        localStorage.setItem('groundplan:auto-fit', String(s.drawing.autoFitOnOpen !== false));
         setWheelPrimary(s.drawing.wheelPrimary === 'zoom' ? 'zoom' : 'pan');
         setWheelInvertZoom(s.drawing.wheelInvertZoom === true);
         setOpenPropertiesOnSelect(s.drawing.openPropertiesOnSelect !== false);
@@ -2187,8 +2312,13 @@ export function App() {
 
   // --- gear lists ---------------------------------------------------------
 
+  /** Messages share one spot at the bottom of the plan, so only the most pressing is drawn. */
+  const lightsLeft = hangingLights && hangingLights.doc === doc ? hangingLights : null;
+  const messageAbove = !!(error || saveConflict || lockedNotice || inventoryUndoNotice || lightsLeft);
+  const errorAt = useRef(0);
   const notify = useCallback((message: string) => {
     if (!message) return;
+    errorAt.current = Date.now();
     if (errorTimer.current != null) window.clearTimeout(errorTimer.current);
     setError(plainError(message));
     errorTimer.current = window.setTimeout(() => {
@@ -2200,17 +2330,35 @@ export function App() {
   const showStatus = useCallback((message: string, duration = 3000) => {
     if (statusTimer.current != null) window.clearTimeout(statusTimer.current);
     setStatus(message);
+    // One message at a time: the next thing done replaces an earlier refusal,
+    // but not one that belongs to this same step.
+    if (Date.now() - errorAt.current > 1200) setError(null);
     statusTimer.current = window.setTimeout(() => {
       setStatus(null);
       statusTimer.current = null;
     }, duration);
   }, []);
+  /** What the last message said was just undone or redone. */
+  const clearMessage = useCallback(() => {
+    setStatus(null);
+    setError(null);
+  }, []);
+  // The hint for editing walls leaves with the walls.
+  useEffect(() => {
+    if (!wallsEditArmed) setStatus((shown) => (shown?.startsWith('Edit walls on') ? null : shown));
+  }, [wallsEditArmed]);
+  // So does the hint for the Text tool, once another tool is picked.
+  const stampInHand = tool.tool.kind === 'stamp';
+  useEffect(() => {
+    if (!stampInHand) setStatus((shown) => (shown?.startsWith('Click where ') ? null : shown));
+  }, [stampInHand]);
 
   /** File-row actions shared by every list of plans (… menus). */
   const duplicateRecent = useCallback(
     (path: string) => {
       void (async () => {
         const reply = await api.duplicatePlanPath(path);
+        if (reply.cancelled) return;
         if (!reply.ok) {
           notify(reply.reason ?? 'Could not duplicate that plan');
           return;
@@ -2231,6 +2379,7 @@ export function App() {
     [notify],
   );
   /** The plan being renamed, while the Rename box is up. */
+  const [versionsOpen, setVersionsOpen] = useState(false);
   const [renaming, setRenaming] = useState<{ path: string; name: string } | null>(null);
   const askRename = useCallback((path: string, name: string) => setRenaming({ path, name }), []);
   const renamePlan = useCallback(
@@ -2420,6 +2569,7 @@ export function App() {
           notify(reply.reason ?? 'The background image could not be saved.');
           return;
         }
+        if (reply.doc) setDoc(reply.doc as Doc);
         if (message) showStatus(message);
       } catch (error) {
         notify(error instanceof Error ? error.message : String(error));
@@ -2765,21 +2915,12 @@ export function App() {
           api.placeGear(description, x, y, options ?? placeOptions),
         inventoryPlace: (id, x, y, options) =>
           api.inventoryPlace(id, x, y, options ?? placeOptions),
+        addSeating: (request) => api.addSeating({ ...(request as object), rotate: turn }),
       });
       if (effect.do === 'placeLabel' && effect.text === 'Text' && result.ok) {
         typeNextRef.current = result.created?.[0] ?? null;
       }
       if (effect.do === 'createRoom' && result.ok) {
-        // New Plan already asked where the file should live. Finishing its
-        // promised custom outline should persist it there immediately instead
-        // of leaving the brand-new file as the empty sheet first written.
-        const persisted = await persistNewRoomOutlineIfNeeded();
-        if (persisted.doc) {
-          result.doc = persisted.doc;
-          result.status = `${result.status ?? 'Created custom room'}${persisted.statusSuffix ?? ''}`;
-        } else if (persisted.failed) {
-          notify(persisted.failed);
-        }
         if (customRoomPrefs?.autoDimensions) {
           try {
             const dimmed = await api.roomDimension();
@@ -2791,54 +2932,30 @@ export function App() {
             /* dimension is a convenience — the room itself already exists */
           }
         }
+        // New Plan already asked where the file should live. Finishing its
+        // promised custom outline should persist it there immediately instead
+        // of leaving the brand-new file as the empty sheet first written.
+        const persisted = await persistNewRoomOutlineIfNeeded();
+        if (persisted.doc) {
+          result.doc = persisted.doc;
+          result.status = `${result.status ?? 'Created custom room'}${persisted.statusSuffix ?? ''}`;
+        } else if (persisted.failed) {
+          notify(persisted.failed);
+        }
         setCustomRoomPrefs(null);
         setAwaitingRoomOutline(false);
-        openCreateDialog();
-        const roomDoc = (persisted.doc ?? result.doc) as Doc | undefined;
-        const extent = roomDoc?.scene?.roomExtent;
-        if (extent && layoutKits.length) {
-          const widthFt = (extent.maxX - extent.minX) / UNITS_PER_FOOT;
-          const depthFt = (extent.maxY - extent.minY) / UNITS_PER_FOOT;
-          // Score against the brief, not the kit's name. `suggestKit` returns
-          // nothing when there is neither a stated headcount nor a room to fit
-          // against, and auto-applying a guess is worse than applying nothing.
-          const pick = suggestKit(layoutKits, showBriefRef.current, { widthFt, depthFt });
-          const kitId = pick && !pick.oversize && pick.score >= 0.6 ? pick.kitId : undefined;
-          if (kitId) {
-            showStatus('Room ready. Adding the best-fit layout…', 4200);
-            setKitsBusy(true);
-            void api
-              .applyLayoutRecipe(kitId, {
-                replaceExistingSeating: true,
-                fitToExistingRoom: true,
-              })
-              .then((reply) => {
-                if (reply.ok && reply.doc) {
-                  setDoc(reply.doc as Doc);
-                  setSetupCompleted((current) => ({
-                    ...current,
-                    stage: true,
-                    seating: true,
-                    insert: true,
-                  }));
-                  showStatus(reply.text ?? 'Layout added', 5000);
-                  setFitToken((t) => t + 1);
-                } else if (reply.reason) {
-                  notify(reply.reason);
-                }
-              })
-              .catch((err) => notify(err instanceof Error ? err.message : String(err)))
-              .finally(() => setKitsBusy(false));
-          } else {
-            showStatus('Room ready. Pick a layout or build your own.', 5200);
-          }
+        // The outline is all this adds. A layout is offered in Show Setup for
+        // the person to pick; a redrawn room stays where they were working.
+        if (awaitingRoomOutline) {
+          openCreateDialog();
+          result.status = `${result.status ?? 'Room ready'} · pick a layout or build your own`;
         }
       }
         if (result.ok && result.doc) {
         setDoc(result.doc as Doc);
         setError(null);
         if (result.created?.length) {
-          setSelectedIds(result.created);
+          setSelectedIds(withoutDimensionTexts(result.created, result.doc as Doc));
           setSelection(null);
           if (effect.do === 'placeInventory' || effect.do === 'placeGear') {
             void attachPlacedToParent(result.created);
@@ -2846,10 +2963,12 @@ export function App() {
           }
         }
         if (result.status) {
+          if (effect.do === 'placeCable') result.status = inUnits(result.status, unitSystem);
           const keepPlacing =
             effect.do === 'placeInventory' ||
             effect.do === 'placeGear' ||
-            effect.do === 'placeLabel' ||
+            // Starter text opens for typing and puts the tool down.
+            (effect.do === 'placeLabel' && effect.text !== 'Text') ||
             effect.do === 'placeSeating';
           if (effect.do === 'placeInventory' || effect.do === 'placeGear') {
             setSetupCompleted((current) => ({ ...current, insert: true }));
@@ -2858,7 +2977,9 @@ export function App() {
             setSetupCompleted((current) => ({ ...current, seating: true }));
           }
           showStatus(
-            keepPlacing ? `${result.status} · drag it to adjust, or click to place another` : result.status,
+            effect.do === 'placeLabel' && effect.text === 'Text'
+              ? 'Type the words. Enter finishes, Esc cancels.'
+              : keepPlacing ? `${result.status} · drag it to adjust, or click to place another` : result.status,
           );
         }
       } else if (result.reason) {
@@ -2920,7 +3041,7 @@ export function App() {
       }
       dispatchTool({ type: 'settled', epoch: effect.epoch, ok: result.ok });
     },
-    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, customRoomPrefs, layoutKits, attachPlacedToParent, snapPlacedDrape, placeOnParentId],
+    [dispatchTool, notify, openCreateDialog, persistNewRoomOutlineIfNeeded, showStatus, awaitingRoomOutline, customRoomPrefs, attachPlacedToParent, snapPlacedDrape, placeOnParentId, unitSystem],
   );
 
   const finishRoomOutline = useCallback(() => {
@@ -3005,13 +3126,20 @@ export function App() {
     saveNewRoomOutlineRef.current = false;
     setAwaitingRoomOutline(false);
     setCustomRoomPrefs(null);
-    setDoc(null);
-    setActivePlanPath(null);
-    setPlanTabs([]);
-    enterMode('canvas');
-    showStatus('Empty plan discarded', 3200);
+    const gone = doc?.path;
+    const others = planTabs.filter((tab) => tab.path !== gone);
+    setPlanTabs(others);
+    // The other open plans stay open; the last of them comes forward.
+    const next = others[others.length - 1];
+    if (!next || !(await load(next.path))) {
+      setDoc(null);
+      setActivePlanPath(null);
+      enterMode('canvas');
+    }
+    if (reply.warning) notify(reply.warning);
+    else showStatus('Plan discarded', 3200);
     refreshRecent();
-  }, [notify, refreshRecent, showStatus]);
+  }, [doc?.path, load, notify, planTabs, refreshRecent, showStatus]);
 
   const cancelPlacement = useCallback(() => {
     const wasPath = toolRef.current.tool.kind === 'path';
@@ -3020,6 +3148,8 @@ export function App() {
     // later still auto-saves / dimensions the New Plan file.
     setArmedInventoryId(null);
     dispatchTool({ type: 'pick', choice: SELECT });
+    // The last placing message asks for another click, which now selects.
+    setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
     if (abandonedNewOutline) {
       setAwaitingRoomOutline(true);
       openCreateDialog();
@@ -3034,12 +3164,28 @@ export function App() {
   // A new placement starts square: leaving the stamp (Esc, another tool) clears
   // the turn so it never leaks into the next, unrelated item.
   const stampArmed = tool.tool.kind === 'stamp' ? JSON.stringify(tool.tool) : '';
-  /** What was selected before this item was picked up: turning must leave it alone. */
-  const selectedWhenArmedRef = useRef<Set<number>>(new Set());
-  const selectedNowRef = useRef(selectedIds);
-  selectedNowRef.current = selectedIds;
+  const armedStamp = tool.tool.kind === 'stamp' ? tool.tool.stamp : null;
+  const placing3d = useMemo(
+    () =>
+      armedStamp
+        ? { name: armedStamp.what === 'gear' ? armedStamp.description : armedStamp.what === 'inventory' ? armedStamp.name : null, turn: placeTurn }
+        : null,
+    [armedStamp, placeTurn],
+  );
+  // A tool with nothing to do in the view on screen is put down, so it never
+  // looks live while its clicks go nowhere.
+  const viewSeenRef = useRef(planView);
   useEffect(() => {
-    selectedWhenArmedRef.current = new Set(selectedNowRef.current);
+    const opened = viewSeenRef.current !== planView;
+    viewSeenRef.current = planView;
+    if (toolWorksIn(tool.tool, planView)) return;
+    setArmedInventoryId(null);
+    dispatchTool({ type: 'pick', choice: SELECT });
+    if (opened) return;
+    if (tool.tool.kind === 'hand') showStatus(planView === '3d' ? 'Shift-drag or right-drag pans 3D' : 'Drag an empty spot to pan', 4000);
+    else showStatus(tool.tool.kind === 'stamp' && planView !== '3d' ? 'Switch to Top or 3D to place items' : 'Switch to Top to use this tool', 4000);
+  }, [planView, tool.tool, dispatchTool, showStatus]);
+  useEffect(() => {
     if (placeTurnRef.current !== 0) {
       placeTurnRef.current = 0;
       setPlaceTurn(0);
@@ -3232,6 +3378,38 @@ export function App() {
   const [stageRebuildOrigin, setStageRebuildOrigin] = useState<{ x: number; y: number } | null>(
     null,
   );
+  /** The wall Edit LED wall was opened on; null builds a new one. */
+  const [ledRebuild, setLedRebuild] = useState<(BuiltLedWall & { nodeId: number }) | null>(null);
+  /** What stands in a rectangle of the plan: "12 tables, 96 chairs". */
+  const standingIn = useCallback(
+    (rect: { minX: number; minY: number; maxX: number; maxY: number }) => {
+      const boxes = new Map<number, { name: string; minX: number; minY: number; maxX: number; maxY: number }>();
+      for (const prim of doc?.scene.primitives ?? []) {
+        if (prim.type === 'text' || !prim.owner || prim.discipline === 'measurements' || otherFloorRef.current.has(prim.selectId)) continue;
+        const box = boxes.get(prim.selectId) ?? { name: prim.owner, minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity };
+        for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+          box.minX = Math.min(box.minX, prim.pts[i]!);
+          box.maxX = Math.max(box.maxX, prim.pts[i]!);
+          box.minY = Math.min(box.minY, prim.pts[i + 1]!);
+          box.maxY = Math.max(box.maxY, prim.pts[i + 1]!);
+        }
+        boxes.set(prim.selectId, box);
+      }
+      let tables = 0;
+      let chairs = 0;
+      let stages = 0;
+      // An inch of overlap is drawing, not a clash.
+      for (const box of boxes.values()) {
+        if (box.maxX <= rect.minX + 10 || box.minX >= rect.maxX - 10 || box.maxY <= rect.minY + 10 || box.minY >= rect.maxY - 10) continue;
+        if (/chair|stool/i.test(box.name)) chairs++;
+        else if (/table|\bround\b|classroom|banquet/i.test(box.name)) tables++;
+        else if (/^(tiered )?stage \d/i.test(box.name)) stages++;
+      }
+      const many = (n: number, word: string) => (n ? [`${n.toLocaleString('en-US')} ${word}${n === 1 ? '' : 's'}`] : []);
+      return [...many(stages, 'stage'), ...many(tables, 'table'), ...many(chairs, 'chair')].join(', ');
+    },
+    [doc?.scene],
+  );
   const stageOrigin = useMemo(() => {
     if (stageRebuildOrigin) return stageRebuildOrigin;
     const extent = doc?.scene.roomExtent;
@@ -3318,6 +3496,11 @@ export function App() {
    */
   const activateTextTool = useCallback(() => {
     if (!doc?.editable) return;
+    // 3D has its own text: click a spot in the room, then type there.
+    if (planViewRef.current === '3d' && seatControl.current) {
+      seatControl.current.setTexting(!seatControl.current.texting);
+      return;
+    }
     const text = annotationDraft.trim() || 'Text';
     const choice = labelChoice(text, hexToColorRef(annotationColor) ?? undefined);
     const wasActive = isPressed(toolRef.current, choice);
@@ -3371,6 +3554,10 @@ export function App() {
   }, [dispatchTool, showStatus]);
 
   const toggleMeasure = useCallback(() => {
+    if (planViewRef.current === '3d' && seatControl.current) {
+      seatControl.current.setMeasuring(!seatControl.current.measuring);
+      return;
+    }
     const { refusal } = dispatchTool({ type: 'toggle', choice: MEASURE });
     if (refusal) notify(refusal);
   }, [dispatchTool, notify]);
@@ -3396,16 +3583,17 @@ export function App() {
   }, []);
 
   const toggleSnap = useCallback(() => {
-    setSnapStep((current) => {
-      const next = current ? 0 : lastSnapStepRef.current || FOOT;
-      if (current > 0) lastSnapStepRef.current = current;
-      void api.settingsPatch({ drawing: { snapStep: next } }).catch(() => undefined);
-      return next;
-    });
-  }, []);
+    const next = snapStep ? 0 : lastSnapStepRef.current || FOOT;
+    if (snapStep > 0) lastSnapStepRef.current = snapStep;
+    setSnapStep(next);
+    void api.settingsPatch({ drawing: { snapStep: next } }).catch(() => undefined);
+    showStatus(next ? `Grid snap on, ${formatLength(next, unitSystem)}` : 'Grid snap off');
+  }, [showStatus, snapStep, unitSystem]);
 
   const setDrawingUnits = useCallback((next: 'imperial' | 'metric') => {
     setUnitSystem(next);
+    setSnapStep((step) => gridStepIn(step, next));
+    lastSnapStepRef.current = gridStepIn(lastSnapStepRef.current, next);
     void api.settingsPatch({ drawing: { units: next } }).catch(() => undefined);
   }, []);
 
@@ -3471,7 +3659,54 @@ export function App() {
     [notify, showStatus],
   );
 
+  const exportGear = useCallback(
+    async (kind: 'pdf' | 'csv') => {
+      if (!gear) return showStatus('Open a gear list first', 2500);
+      try {
+        const path = await (kind === 'pdf' ? api.gearExportPdf(gearIndex) : api.gearExportCsv(gearIndex));
+        if (path) showStatus(`Saved ${path.split(/[\\/]/).pop()}`);
+      } catch (err) {
+        notify(err instanceof Error ? err.message : String(err));
+      }
+    },
+    [gear, gearIndex, notify, showStatus],
+  );
+
+  const [gearUndone, setGearUndone] = useState(0);
+  /** Undo and redo on the gear list page: they step the list, never the plan behind it. */
+  const stepGear = useCallback(
+    async (step: 'undo' | 'redo') => {
+      const reply = await (step === 'undo' ? api.gearUndo() : api.gearRedo());
+      if (reply.ok && reply.gear) {
+        setGear(reply.gear);
+        setGearUndone((n) => n + 1);
+      } else showStatus(step === 'undo' ? 'Nothing to undo in this gear list' : 'Nothing to redo in this gear list', 2500);
+    },
+    [showStatus],
+  );
+
   // --- editing ------------------------------------------------------------
+
+  /** Raised to write the Properties fields again from the plan, after a value was refused or changed nothing. */
+  const [draftsAsked, setDraftsAsked] = useState(0);
+  const refreshDrafts = useCallback(() => setDraftsAsked((n) => n + 1), []);
+  /** Escape in a Properties field puts back the real value and leaves the field, without saving what was typed. */
+  const droppingDraftRef = useRef(false);
+  const draftEscape = {
+    onKeyDownCapture: (event: ReactKeyboardEvent<HTMLElement>) => {
+      const field = event.target as HTMLElement;
+      if (event.key !== 'Escape' || !field.dataset.draft) return;
+      event.preventDefault();
+      event.stopPropagation();
+      droppingDraftRef.current = true;
+      field.blur();
+      droppingDraftRef.current = false;
+      refreshDrafts();
+    },
+    onBlurCapture: (event: ReactFocusEvent<HTMLElement>) => {
+      if (droppingDraftRef.current) event.stopPropagation();
+    },
+  };
 
   const applied = useCallback(
     (reply: { ok: boolean; reason?: string; doc?: Doc; created?: number[] }) => {
@@ -3479,17 +3714,21 @@ export function App() {
         setDoc(reply.doc);
         setError(null);
         if (reply.created?.length) {
-          setSelectedIds(reply.created);
+          setSelectedIds(withoutDimensionTexts(reply.created, reply.doc));
           setSelection(null);
         }
       } else if (reply.reason) {
         notify(reply.reason);
+        refreshDrafts();
       }
     },
-    [notify],
+    [notify, refreshDrafts],
   );
 
-  const startTextEditing = useCallback((nodeId: number) => {
+  /** What the open text edit started from: its undo step count, and whether the label is new. */
+  const textEditRef = useRef({ from: 0, saves: 0, placed: false });
+
+  const startTextEditing = useCallback((nodeId: number, placed = false) => {
     const primitive = doc?.scene.primitives.find(
       (candidate) => candidate.type === 'text' && candidate.nodeId === nodeId,
     );
@@ -3504,17 +3743,22 @@ export function App() {
       setTextRotationDraft(String(Math.round(primitive.textStyle.angleDegrees * 10) / 10));
     }
     setTextEditingId(nodeId);
-    enterMode('inspect');
+    textEditRef.current = { from: doc.undoSteps, saves: 0, placed };
+    // Properties opens beside All tools, which stays for the next tool.
+    if (workspace.mode === 'draw') {
+      setRightPanel(true);
+      setWorkTab('panes');
+    } else enterMode('inspect');
     setInspectorTab('properties');
     dispatchTool({ type: 'pick', choice: SELECT });
-  }, [dispatchTool, doc]);
+  }, [dispatchTool, doc, enterMode, setRightPanel, workspace.mode]);
 
   // Text placed with the starter word opens for typing, once the plan holds it.
   useEffect(() => {
     const id = typeNextRef.current;
     if (id == null || !doc?.scene.primitives.some((p) => p.type === 'text' && p.nodeId === id)) return;
     typeNextRef.current = null;
-    startTextEditing(id);
+    startTextEditing(id, true);
   }, [doc, startTextEditing]);
 
   const commitTextEditing = useCallback(async (close = true): Promise<boolean> => {
@@ -3530,6 +3774,7 @@ export function App() {
       const reply = await api.relabel(nodeId, labelDraft);
       applied(reply as { ok: boolean; reason?: string; doc?: Doc });
       if (!reply.ok) return false;
+      textEditRef.current.saves++;
     }
     if (close) {
       setTextEditingId(null);
@@ -3555,6 +3800,23 @@ export function App() {
     setTextEditingOriginal(null);
     if (nodeId != null && original != null) {
       setLabelDraft(original);
+      const { from, saves, placed } = textEditRef.current;
+      // Typing saves as it goes. Canceling takes those saves back, and with
+      // them a label that was only just put down, as if it never happened.
+      if (doc && doc.undoSteps === from + saves) {
+        let next: Doc | null = null;
+        for (let left = saves + (placed ? 1 : 0); left > 0; left--) next = ((await api.undo()) as Doc | null) ?? next;
+        if (next) setDoc(next);
+        if (placed) setSelectedIds([]);
+        showStatus(placed ? 'Text canceled' : 'Text edit canceled');
+        return;
+      }
+      if (placed) {
+        applied((await api.batch('delete', [nodeId])) as { ok: boolean; reason?: string; doc?: Doc });
+        setSelectedIds([]);
+        showStatus('Text canceled');
+        return;
+      }
       const saved = doc?.scene.primitives.find(
         (candidate) => candidate.type === 'text' && candidate.nodeId === nodeId,
       )?.text ?? '';
@@ -3565,7 +3827,7 @@ export function App() {
       }
     }
     showStatus('Text edit canceled');
-  }, [applied, doc?.scene.primitives, showStatus, textEditingId, textEditingOriginal]);
+  }, [applied, doc, showStatus, textEditingId, textEditingOriginal]);
 
   const applyTextStyle = useCallback(async (patch: Partial<typeof textStyleDraft>) => {
     const nodeId = textEditingId ?? (selection?.cls === 'RVLabel' ? selection.nodeId : null);
@@ -3614,8 +3876,8 @@ export function App() {
     if (reply.cancelled) return;
     if (reply.ok) {
       showStatus(
-        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements, plus the schedule`,
-        4200,
+        `Exported ${reply.blocks} symbols and ${reply.inserts?.toLocaleString()} placements${reply.schedule && reply.path ? `. The item schedule is beside it: ${reply.path.split(/[\\/]/).pop()?.replace(/\.dxf$/i, '')} schedule.csv` : ''}`,
+        9000,
       );
     } else if (reply.reason) notify(reply.reason);
   }, [doc, printableLayers, dxfVisibleOnly, dxfIncludeSchedule, notify, showStatus]);
@@ -3643,7 +3905,6 @@ export function App() {
    * and left blank.
    */
   const [showBrief, setShowBrief] = useState<ShowBrief | null>(null);
-  const [briefBusy, setBriefBusy] = useState(false);
   useEffect(() => {
     showBriefRef.current = showBrief;
   }, [showBrief]);
@@ -3675,28 +3936,23 @@ export function App() {
   }, [refreshBrief, doc?.path, doc?.revision]);
 
   const saveShowBrief = useCallback(
-    async (patch: Partial<ShowBrief>) => {
+    async (patch: Partial<ShowBrief>, options: { quiet?: boolean } = {}) => {
       /*
        * No `doc` guard. New Plan writes the brief in the same tick it adopts a
        * freshly created plan, when this closure's `doc` is still the previous
        * one (or null) — the main process is the authority on whether a session
        * is open, and it refuses cleanly when there is not.
        */
-      setBriefBusy(true);
-      try {
-        const reply = await api.showBriefSet(patch);
-        if (!reply.ok) {
-          notify(reply.reason ?? 'The show details could not be saved');
-          return;
-        }
-        if (reply.doc) setDoc(reply.doc as Doc);
-        if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
-        // The trailer moved too, so the title-block fields the app caches are
-        // stale until the document round-trips.
-        showStatus('Show details saved');
-      } finally {
-        setBriefBusy(false);
+      const reply = await api.showBriefSet(patch);
+      if (!reply.ok) {
+        notify(reply.reason ?? 'The show details could not be saved');
+        return;
       }
+      if (reply.doc) setDoc(reply.doc as Doc);
+      if (reply.brief !== undefined) setShowBrief((reply.brief as ShowBrief | null) ?? null);
+      // The trailer moved too, so the title-block fields the app caches are
+      // stale until the document round-trips.
+      if (!options.quiet) showStatus('Show details saved');
     },
     [doc, notify, showStatus],
   );
@@ -3714,12 +3970,13 @@ export function App() {
     [notify, showStatus],
   );
 
+  /** Items of the floors that are not shown in full; set where the floors are read. */
+  const otherFloorRef = useRef<ReadonlySet<number>>(new Set());
+  /** What can be picked now: items on the active floor, and in Show only this just those. Null is everything. */
+  const pickableIds = useRef<number[] | null>(null);
   const selectAll = useCallback(() => {
     const focused = document.activeElement as HTMLElement | null;
-    if (
-      focused &&
-      (focused.tagName === 'INPUT' || focused.tagName === 'TEXTAREA' || focused.isContentEditable)
-    ) {
+    if (isTypingTarget(focused)) {
       (focused as HTMLInputElement).select?.();
       return;
     }
@@ -3727,20 +3984,22 @@ export function App() {
     // Layers are production layers (p.discipline), not the file's geometry
     // buckets (p.layer): filtering on p.layer matched only 'annotation', so
     // Select All picked up the notes and nothing else. Locked and hidden
-    // things stay out, the same as a rubber band.
-    setSelectedIds([
-      ...new Set(
-        doc.scene.primitives
-          .filter(
-            (p) =>
-              visible.has(p.discipline) &&
-              !lockedLayers.has(p.discipline) &&
-              !lockedObjectIds.has(p.selectId) &&
-              !hiddenObjectIds.has(p.selectId),
-          )
-          .map((p) => p.selectId),
-      ),
-    ]);
+    // things stay out, the same as a rubber band, and so do dimmed ones: other
+    // floors, and the rest of the plan in Show only this.
+    const pickable = pickableIds.current && new Set(pickableIds.current);
+    const open = doc.scene.primitives.filter(
+      (p) =>
+        visible.has(p.discipline) &&
+        !lockedLayers.has(p.discipline) &&
+        !lockedObjectIds.has(p.selectId) &&
+        !hiddenObjectIds.has(p.selectId) &&
+        (!pickable || pickable.has(p.selectId)),
+    );
+    // Everything means the items: "154 selected" for 138 pieces of gear counted
+    // the dimensions and notes, and moving or turning them all dragged the
+    // room's dimensions off its walls. With only notes to take, it takes those.
+    const items = open.filter((p) => p.layer !== 'annotation');
+    setSelectedIds([...new Set((items.length ? items : open).map((p) => p.selectId))]);
   }, [doc, visible, lockedLayers, lockedObjectIds, hiddenObjectIds]);
 
   // What the 3D view leaves out: items on hidden layers and items hidden one
@@ -3749,73 +4008,124 @@ export function App() {
   const hidden3dIds = useMemo(() => {
     if (!doc) return undefined;
     const ids = new Set<number>();
+    const only = isolationFocusIds && new Set(isolationFocusIds);
     for (const p of doc.scene.primitives) {
-      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId)) continue;
+      if (visible.has(p.discipline) && !hiddenObjectIds.has(p.selectId) && (!only || only.has(p.selectId))) continue;
       ids.add(p.selectId);
       ids.add(p.nodeId);
     }
     return ids.size ? ids : undefined;
-  }, [doc, visible, hiddenObjectIds]);
+  }, [doc, visible, hiddenObjectIds, isolationFocusIds]);
 
-  const printPdf = useCallback(async () => {
-    if (!doc || printBusy || visible.size === 0) return;
+  const sheetDraft = sheetText.path && sheetText.path === doc?.path ? sheetText : undefined;
+  const printSubtitle = sheetDraft?.sheetNote ?? showBrief?.sheetNote ?? printDefaults.subtitle;
+  const printDrawnBy = sheetDraft?.drawnBy ?? showBrief?.drawnBy ?? printDefaults.drawnBy;
+  const printRevision = sheetDraft?.revision ?? showBrief?.revision ?? '';
+  const typeSheetText = (patch: SheetText) =>
+    setSheetText((current) => ({ ...(current.path === doc?.path ? current : {}), ...patch, path: doc?.path }));
+  /** Keeps what was typed for the title block with the plan, when it says something new. */
+  const saveSheetText = async () => {
+    if (!sheetDraft) return;
+    const patch: Partial<ShowBrief> = {};
+    for (const key of ['sheetNote', 'drawnBy', 'revision'] as const) {
+      const typed = sheetDraft[key]?.trim();
+      if (typed !== undefined && typed !== (showBrief?.[key] ?? '')) patch[key] = typed;
+    }
+    if (Object.keys(patch).length) await saveShowBrief(patch, { quiet: true });
+    setSheetText({});
+  };
+
+  // Once per visit to the print window, so one undo takes it all back.
+  const saveSheetTextRef = useRef(saveSheetText);
+  saveSheetTextRef.current = saveSheetText;
+  useEffect(() => {
+    if (!printOpen) void saveSheetTextRef.current();
+  }, [printOpen]);
+
+  /** The plan as it prints: without the items hidden one by one. */
+  const sheetScene = useMemo(() => {
+    if (!doc) return null;
+    return hiddenObjectIds.size
+      ? { ...doc.scene, primitives: doc.scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
+      : doc.scene;
+  }, [doc, hiddenObjectIds]);
+
+  const loadPrintLegend = useCallback(
+    () => api.printLegend({ layers: [...printableLayers], hiddenIds: [...hiddenObjectIds] }).catch(() => []),
+    [printableLayers, hiddenObjectIds],
+  );
+
+  /** Everything on the sheet but the drawing, the same for the preview, the PDF and the AI's export. */
+  const sheetFacts = useCallback((): Omit<PrintSheetInput, 'svg' | 'scale' | 'paper' | 'landscape' | 'legend'> | null => {
+    if (!doc) return null;
+    const extent = doc.scene.roomExtent ?? doc.scene.extent;
+    return {
+      title: planTitle(doc.name),
+      show: showBrief?.name || planIdentityFields.event || undefined,
+      subtitle: printSubtitle.trim() || undefined,
+      jobNumber: showBrief?.jobNumber || gear?.lists[gearIndex]?.jobNumber || undefined,
+      venue: planIdentityFields.venue || undefined,
+      contact: planIdentityFields.contact || undefined,
+      drawnBy: printDrawnBy.trim() || undefined,
+      revision: printRevision.trim() || undefined,
+      roomWidth: extent ? extent.maxX - extent.minX : undefined,
+      roomHeight: extent ? extent.maxY - extent.minY : undefined,
+      ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
+      units: unitSystem,
+      printedOn: new Date().toLocaleDateString(),
+    };
+  }, [doc, showBrief, planIdentityFields, printSubtitle, gear, gearIndex, printDrawnBy, printRevision, roomCeilingHeight, unitSystem]);
+
+  const [printLegend, setPrintLegend] = useState<SheetLegendEntry[] | null>(null);
+  useEffect(() => {
+    if (!printOpen) {
+      setPrintLegend(null);
+      return;
+    }
+    let live = true;
+    void loadPrintLegend().then((legend) => {
+      if (live) setPrintLegend(legend);
+    });
+    return () => {
+      live = false;
+    };
+  }, [printOpen, loadPrintLegend, doc]);
+
+  /** The sheet being set up: what the preview shows is what the PDF prints. */
+  const printSheet = useMemo<PrintSheetInput | null>(() => {
+    const facts = printOpen && printLegend ? sheetFacts() : null;
+    if (!facts || !sheetScene || !printLegend) return null;
+    const sheet = { paper: printPaper, landscape: printLandscape, legend: printLegend };
+    return { ...facts, ...sheet, scale: printScale, svg: toSvg(sheetScene, printableLayers, printScale, planBackground, sheet) };
+  }, [printOpen, printLegend, sheetFacts, sheetScene, printPaper, printLandscape, printScale, printableLayers, planBackground]);
+
+  const printPdf = async () => {
+    if (!doc || !printSheet || printBusy || visible.size === 0) return;
     setPrintBusy(true);
     try {
-      const extent = doc.scene.roomExtent ?? doc.scene.extent;
-      const reply = await api.printPdf({
-        svg: toSvg(doc.scene, printableLayers, printScale, planBackground, { paper: printPaper, landscape: printLandscape }),
-        title: doc.scene.title ?? doc.name.replace(/\.[^.]+$/, ''),
-        subtitle: gear?.lists[gearIndex]?.jobNumber
-          ? `Job ${gear.lists[gearIndex].jobNumber}`
-          : [planIdentityFields.venue, planIdentityFields.event].filter(Boolean).join(' · ') ||
-            printSubtitle ||
-            undefined,
-        venue: planIdentityFields.venue || undefined,
-        event: planIdentityFields.event || undefined,
-        contact: planIdentityFields.contact || undefined,
-        drawnBy: printDrawnBy.trim() || undefined,
-        revision: printRevision.trim() || undefined,
-        roomWidth: extent ? extent.maxX - extent.minX : undefined,
-        roomHeight: extent ? extent.maxY - extent.minY : undefined,
-        ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
-        scale: printScale,
-        paper: printPaper,
-        landscape: printLandscape,
-        tilePages: true,
-        suggestedName: doc.name.replace(/\.[^.]+$/, '') + '.pdf',
-      });
+      const reply = await api.printPdf({ ...printSheet, suggestedName: `${planTitle(doc.name)}.pdf` });
       if (reply.cancelled) return;
       if (reply.ok) {
         setPrintOpen(false);
         setSetupCompleted((current) => ({ ...current, print: true }));
+        const drawnBy = printDrawnBy.trim();
+        setPrintDefaults((current) => ({ ...current, drawnBy: drawnBy || current.drawnBy }));
         void api.settingsPatch({
           print: {
             scale: printScale,
             paper: printPaper,
             landscape: printLandscape,
-            subtitle: printSubtitle,
-            drawnBy: printDrawnBy,
-            revision: printRevision,
+            // The same person draws the next plan. The note and the revision are this plan's alone.
+            ...(drawnBy ? { drawnBy } : {}),
           },
         });
         const name = reply.path?.split(/[\\/]/).pop();
-        const pages = (reply as { pages?: number }).pages;
-        if (pages && pages > 1) {
-          showStatus(`Saved ${name} · ${pages} sheets at scale`);
-        } else if (reply.fits === false) {
-          // Better to be told the sheet crops than to find out at the venue.
-          notify(
-            `Saved ${name}, but the drawing is ${Math.round(((reply.overBy ?? 1) - 1) * 100)}% larger than ` +
-              `this sheet at that scale: use a bigger sheet or a smaller scale to see all of it.`,
-          );
-        } else {
-          showStatus(`Saved ${name}`);
-        }
+        showStatus(`Saved ${name}${reply.pages && reply.pages > 1 ? ` · ${reply.pages} sheets` : ''}`);
       } else if (reply.reason) notify(reply.reason);
     } finally {
       setPrintBusy(false);
     }
-  }, [doc, printBusy, printableLayers, printScale, printPaper, printLandscape, printSubtitle, printDrawnBy, printRevision, gear, gearIndex, notify, showStatus, planBackground, planIdentityFields, roomCeilingHeight]);
+  };
 
   /** Places a inventory item where it was dropped on the drawing. */
   const dropItem = useCallback(
@@ -3853,16 +4163,11 @@ export function App() {
           setSelection(null);
           void attachPlacedToParent(reply.created);
         }
-        enterMode('inspect');
+        // The gear list stays up for the next drag. A drag places the one item
+        // it carried; clicking a row is what keeps placing.
         setInspectorTab('properties');
         setSetupCompleted((current) => ({ ...current, insert: true }));
-        // Keep the same SKU armed so drag and click share one keep-placing flow.
-        setArmedInventoryId(id);
-        dispatchTool({
-          type: 'pick',
-          choice: { kind: 'stamp', stamp: { what: 'inventory', id, name } },
-        });
-        showStatus(`${placeMethodStatus(reply.method)} · still armed: click or drag again`);
+        showStatus(placeMethodStatus(reply.method));
       } else if (reply.overlaps?.length) {
         const overlaps = reply.overlaps;
         const settle = {
@@ -3887,12 +4192,6 @@ export function App() {
                 recentInventory.find((row) => row.id === id)?.name ??
                 'item';
               rememberRecentInventory(id, name);
-              // Same keep-placing flow as a clean drop: still armed afterwards.
-              setArmedInventoryId(id);
-              dispatchTool({
-                type: 'pick',
-                choice: { kind: 'stamp', stamp: { what: 'inventory', id, name } },
-              });
               showStatus(
                 `${settle.suggested ? 'Moved clear of' : 'Placed over'} ${overlaps[0]?.name ?? 'another item'} · ${
                   api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'
@@ -3908,7 +4207,7 @@ export function App() {
         notify(reply.reason ?? 'Could not place that item');
       }
     },
-    [dispatchTool, doc, inventoryRows, notify, recentInventory, rememberRecentInventory, showStatus, attachPlacedToParent, placeOnParentId],
+    [doc, inventoryRows, notify, recentInventory, rememberRecentInventory, showStatus, attachPlacedToParent, placeOnParentId],
   );
 
   /**
@@ -3916,6 +4215,7 @@ export function App() {
    * selected screen (or a new one at the head of the room), with a dimension.
    */
   const [lensAsk, setLensAsk] = useState(0);
+  const [seatingAsk, setSeatingAsk] = useState(0);
   const calculatorScreen = useMemo(() => {
     if (selectedId == null || !doc) return null;
     const owner = doc.scene.primitives.find((p) => p.selectId === selectedId && p.owner)?.owner;
@@ -3938,7 +4238,7 @@ export function App() {
         screenWidth: placement.screenWidth,
         screenHeight: placement.screenHeight,
         aspectLabel: placement.aspectLabel,
-      })) as { ok: boolean; reason?: string; note?: string; doc?: Doc; created?: number[]; primary?: number[] };
+      })) as { ok: boolean; reason?: string; note?: string; outside?: string; doc?: Doc; created?: number[]; primary?: number[] };
       if (!reply.ok || !reply.doc) {
         notify(reply.reason ?? 'Could not place the projector');
         return;
@@ -3949,9 +4249,17 @@ export function App() {
         setSelectedIds(focus);
         setSelection(null);
       }
+      if (reply.outside) {
+        notify(reply.outside);
+        return;
+      }
       showStatus(`${reply.note ?? 'Placed the projector'} · ${api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} to undo`, 4200);
     },
     [calculatorScreen, doc, notify, selectedId, showStatus],
+  );
+  useEffect(
+    () => api.onCalculatorPlace((placement) => void placeProjectionFromCalculator(placement as ProjectionPlacement)),
+    [placeProjectionFromCalculator],
   );
 
   /** Places one gear-list line at the drop point without arming repeat placement. */
@@ -3998,23 +4306,18 @@ export function App() {
           setSelection(null);
           void attachPlacedToParent(reply.created);
         }
-        enterMode('inspect');
         setInspectorTab('properties');
         setSetupCompleted((current) => ({ ...current, insert: true }));
-        dispatchTool({
-          type: 'pick',
-          choice: { kind: 'stamp', stamp: { what: 'gear', description } },
-        });
         showStatus(
           settledNote
             ? `${settledNote} · ${api.platform === 'darwin' ? '⌘Z' : 'Ctrl+Z'} to undo`
-            : `${placeMethodStatus(reply.method, description)} · still armed: click or drag again`,
+            : placeMethodStatus(reply.method, description),
         );
       } else {
         notify(reply.reason ?? `Could not place ${description}`);
       }
     },
-    [dispatchTool, doc, notify, showStatus, attachPlacedToParent, placeOnParentId],
+    [doc, notify, showStatus, attachPlacedToParent, placeOnParentId],
   );
 
   const moveSelection = useCallback(
@@ -4033,7 +4336,8 @@ export function App() {
     [selectedIds, applied],
   );
 
-  const deleteSelection = useCallback(async () => {
+  /** A table goes with the chairs set around it, unless they are asked to stay. */
+  const deleteSelection = useCallback(async (keepChairs?: unknown, withLights = false) => {
     if (!selectedIds.length) return;
     if (bulkDeleteWarning > 0 && selectedIds.length >= bulkDeleteWarning) {
       const confirmed = await api.confirm({
@@ -4045,17 +4349,44 @@ export function App() {
       });
       if (confirmed !== true) return;
     }
-    const reply = (await api.batch('delete', selectedIds)) as { ok: boolean; reason?: string; doc?: Doc };
+    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true, withLights })) as { ok: boolean; reason?: string; doc?: Doc; hanging?: number[] };
     applied(reply);
     if (reply.ok) {
+      setHangingLights(reply.doc && reply.hanging?.length ? { doc: reply.doc, deleted: selectedIds, lights: reply.hanging, keepChairs: keepChairs === true } : null);
       setSelectedIds([]);
       setSelection(null);
     }
   }, [selectedIds, applied, bulkDeleteWarning]);
 
+  /** The lights go with the truss after all: one step, so one Undo brings all of it back. */
+  const deleteHangingLights = useCallback(async () => {
+    if (!lightsLeft) return;
+    setHangingLights(null);
+    const before = (await api.undo()) as Doc | null;
+    if (!before) return;
+    const { deleted, lights, keepChairs } = lightsLeft;
+    const reply = (await api.batch('delete', [...deleted, ...lights], 0, 0, { withChairs: !keepChairs, withLights: true })) as { ok: boolean; reason?: string; doc?: Doc };
+    if (!reply.ok) setDoc(before);
+    applied(reply);
+    if (reply.ok) showStatus(`Deleted ${lights.length === 1 ? 'the light' : `the ${lights.length} lights`} too`);
+  }, [applied, lightsLeft, showStatus]);
+
+  /** A box select keeps table sets whole; Alt takes just what was in the box. */
+  const boxSelect = useCallback(
+    async (caught: number[], crossing: boolean, exact: boolean) => {
+      const ids = exact ? caught : await api.completeSets(caught, crossing);
+      setSelectionScope(null);
+      setSelectedIds(ids);
+      if (ids.length > 1) {
+        showStatus(`${ids.length.toLocaleString()} selected · Align, nudge, or drag together`, 2800);
+      }
+    },
+    [showStatus],
+  );
+
   const duplicateSelection = useCallback(async () => {
     if (!selectedIds.length) return;
-    const reply = (await api.batch('duplicate', selectedIds, FOOT, FOOT)) as {
+    const reply = (await api.batch('duplicate', selectedIds, FOOT, FOOT, { withChairs: true })) as {
       ok: boolean;
       reason?: string;
       doc?: Doc;
@@ -4072,14 +4403,39 @@ export function App() {
       return;
     }
     const count = reply.count ?? selectedIds.length;
-    const sourceName = reply.sourceName ?? doc?.name ?? 'plan';
+    const sourceName = reply.sourceName ?? (doc ? planTitle(doc.name) : 'plan');
     setPlanClipboard({ count, sourceName });
     showStatus(`Copied ${count} item${count === 1 ? '' : 's'} from ${sourceName}`);
   }, [doc?.name, notify, selectedIds, showStatus]);
 
+  const cutPlanSelection = useCallback(async () => {
+    if (!selectedIds.length || !doc?.editable) return;
+    const reply = await api.copyPlanObjects(selectedIds);
+    // Never delete what did not reach the clipboard.
+    if (!reply.ok) {
+      if (reply.reason) notify(reply.reason);
+      return;
+    }
+    setPlanClipboard({ count: reply.count ?? selectedIds.length, sourceName: reply.sourceName ?? planTitle(doc.name) });
+    // The lights on a truss were copied with it, so they leave with it.
+    await deleteSelection(false, true);
+  }, [deleteSelection, doc?.editable, doc?.name, notify, selectedIds]);
+
+  const lastPasteRef = useRef<{ x: number; y: number; count: number } | null>(null);
   const pastePlanSelection = useCallback(async () => {
     if (!doc?.editable) return;
-    const reply = await api.pastePlanObjects();
+    // Where the pointer is, as in every drawing app. Off the plan (the menu
+    // bar, a panel) it lands just off the original. Pasting again without
+    // moving steps along, so copies never hide exactly on one another.
+    const pointer = cursorStore.get();
+    const last = lastPasteRef.current;
+    const repeats = pointer && last && last.x === pointer.x && last.y === pointer.y ? last.count : 0;
+    lastPasteRef.current = pointer ? { x: pointer.x, y: pointer.y, count: repeats + 1 } : null;
+    const reply = await api.pastePlanObjects(
+      pointer
+        ? { x: pointer.x + repeats * UNITS_PER_FOOT, y: pointer.y - repeats * UNITS_PER_FOOT }
+        : undefined,
+    );
     applied(reply as { ok: boolean; reason?: string; doc?: Doc; created?: number[] });
     if (reply.ok) {
       if (!planClipboard && reply.text) {
@@ -4092,7 +4448,7 @@ export function App() {
       }
       showStatus(`Pasted ${reply.text ?? 'copied items'}`);
     }
-  }, [applied, doc?.editable, planClipboard, showStatus]);
+  }, [applied, cursorStore, doc?.editable, planClipboard, showStatus]);
 
   // Another plan window copied items: Paste here will insert them.
   useEffect(
@@ -4220,6 +4576,30 @@ export function App() {
     [doc?.path, notify, planTabs, switchPlanTab],
   );
 
+  /** Puts a tab at a new place in the row. */
+  const movePlanTab = useCallback((path: string, to: number) => {
+    setPlanTabs((current) => {
+      const from = current.findIndex((tab) => tab.path === path);
+      const place = Math.max(0, Math.min(current.length - 1, to));
+      if (from === -1 || from === place) return current;
+      const next = [...current];
+      next.splice(place, 0, ...next.splice(from, 1));
+      return next;
+    });
+  }, []);
+
+  const shiftPlanTab = useCallback(
+    (step: 1 | -1) => {
+      const index = planTabs.findIndex((tab) => tab.path === doc?.path);
+      if (index === -1 || planTabs.length < 2) {
+        notify('Only one plan is open. Open another and it gets its own tab.');
+        return;
+      }
+      movePlanTab(planTabs[index]!.path, index + step);
+    },
+    [doc?.path, movePlanTab, notify, planTabs],
+  );
+
   const focusOtherPlanWindow = useCallback(async () => {
     const windows = await api.planWindows();
     if (windows.length < 2) {
@@ -4240,10 +4620,11 @@ export function App() {
         extent ? extent.maxX - extent.minX : undefined,
         extent ? extent.maxY - extent.minY : undefined,
         darkMode ? 'dark' : 'light',
+        { roomCeiling: roomCeilingHeight, canPlace: doc?.editable, withTyped: calculatorOpen },
       ),
     );
     closeOverlay('calculator');
-  }, [closeOverlay, darkMode, doc?.scene.roomExtent, unitSystem]);
+  }, [calculatorOpen, closeOverlay, darkMode, doc?.editable, doc?.scene.roomExtent, roomCeilingHeight, unitSystem]);
 
   const groupPlanSelection = useCallback(async () => {
     if (!doc?.editable || selectedIds.length < 2) return;
@@ -4308,7 +4689,8 @@ export function App() {
       seats,
       standoff: standoff ?? undefined,
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string };
-    applied(reply);
+    // The tables stay selected, not their new chairs, so + can be pressed again.
+    applied({ ...reply, created: selectedTableIds });
     if (reply.ok) showStatus(reply.text ?? `Set ${seats} chairs`, 3500);
     else if (reply.reason) notify(reply.reason);
   }, [
@@ -4344,9 +4726,9 @@ export function App() {
       suffix: tableNumberSuffixDraft.trim() || undefined,
       padWidth: padWidth > 0 ? padWidth : undefined,
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string; created?: number[] };
-    applied(reply);
+    // The tables stay selected, not their new numbers, so the numbering options stay in reach.
+    applied({ ...reply, created: undefined });
     if (reply.ok) {
-      if (reply.created?.length) setSelectedIds(reply.created);
       showStatus(reply.text ?? 'Numbered tables', 3500);
     } else if (reply.reason) notify(reply.reason);
   }, [
@@ -4408,45 +4790,23 @@ export function App() {
     }
     const gapX = arrayGapXDraft.trim() ? parseLength(arrayGapXDraft, unitSystem) : null;
     const gapY = arrayGapYDraft.trim() ? parseLength(arrayGapYDraft, unitSystem) : null;
-    if (arrayGapXDraft.trim() && !(gapX != null && gapX > 0)) {
+    if (arrayGapXDraft.trim() && !(gapX != null && gapX >= 0)) {
       notify('Enter a valid gap X');
       return;
     }
-    if (arrayGapYDraft.trim() && !(gapY != null && gapY > 0)) {
+    if (arrayGapYDraft.trim() && !(gapY != null && gapY >= 0)) {
       notify('Enter a valid gap Y');
       return;
     }
-    // 1-row / 1-col with a direction uses the legacy 1D repeat when gaps are default.
-    if (
-      (rows === 1 || columns === 1) &&
-      !arrayGapXDraft.trim() &&
-      !arrayGapYDraft.trim() &&
-      (arrayDirection === 'left' || arrayDirection === 'up')
-    ) {
-      const count = rows === 1 ? columns : rows;
-      const reply = (await api.repeatAcross(selection.nodeId, count, arrayDirection)) as {
-        ok: boolean;
-        reason?: string;
-        doc?: Doc;
-        created?: number[];
-      };
-      applied(reply);
-      if (reply.ok) {
-        enterMode('inspect');
-        setInspectorTab('properties');
-        setSetupCompleted((current) => ({ ...current, repeat: true }));
-        const n = reply.created?.length ?? count;
-        setSelectedIds(reply.created ?? selectedIds);
-        showStatus(`Arrayed ${arrayDirection} ×${count} · ${n} selected`);
-      }
-      return;
-    }
+    // One row sent up or down is a column.
+    const upright = rows === 1 && (arrayDirection === 'up' || arrayDirection === 'down');
     const reply = (await api.arrayGrid(
       selection.nodeId,
-      columns,
-      rows,
+      upright ? 1 : columns,
+      upright ? columns : rows,
       gapX,
       gapY,
+      arrayDirection,
     )) as {
       ok: boolean;
       reason?: string;
@@ -4559,11 +4919,6 @@ export function App() {
 
   /** Cable mode's patch report, read back after every plan change (gear moves change lengths). */
   useEffect(() => {
-    try {
-      localStorage.setItem('venuedraft.cable-mode', cableMode ? '1' : '0');
-    } catch {
-      /* private mode */
-    }
     if (!cableMode || !doc) return;
     let live = true;
     void api.patches().then((report) => {
@@ -4573,6 +4928,39 @@ export function App() {
       live = false;
     };
   }, [cableMode, doc]);
+
+  /**
+   * The patch row that is picked, while the plan still shows its ends as the
+   * selection. Picking anything else on the plan lets the row go.
+   */
+  const pickedCable = useMemo(() => {
+    if (!cableMode || !activePatchId) return null;
+    const row = patchReport?.rows.find((r) => r.id === activePatchId);
+    if (!row) return null;
+    const ends = [...new Set([row.fromId, row.toId].filter((v): v is number => v != null))];
+    // Nothing selected leaves the row as the only thing picked (a cable just added).
+    if (selectedIds.length && (planView !== 'top' || selectedIds.length !== ends.length || !ends.every((id) => selectedIds.includes(id)))) return null;
+    return activePatchId;
+  }, [cableMode, activePatchId, patchReport, planView, selectedIds]);
+  const deletePatchCable = useCallback(
+    async (id: string) => {
+      if (!patchReport) return;
+      const reply = await api.setPatches({
+        cables: patchReport.cables.filter((c) => c.id !== id),
+        devices: patchReport.devices,
+      });
+      if (!reply.ok || !reply.report) {
+        notify(reply.reason ?? 'Could not delete the cable');
+        return;
+      }
+      setActivePatchId(null);
+      setSelectedIds([]);
+      setPatchReport(reply.report);
+      if (reply.doc) setDoc(reply.doc as Doc);
+      showStatus('Cable deleted', 3000);
+    },
+    [patchReport, notify, showStatus],
+  );
 
   /** Lines on the plan between the two ends of each cable, one per pair of gear. */
   const patchLines = useMemo(() => {
@@ -4630,10 +5018,10 @@ export function App() {
     };
   }, [planView, doc]);
 
-  /** Where lights are pointed, read back after every plan change (3D beams). */
+  /** Where lights are pointed, read back after every plan change (3D beams, and the line on the plan). */
   const [aims3d, setAims3d] = useState<ReadonlyMap<number, { x: number; y: number; z: number }>>(() => new Map());
   useEffect(() => {
-    if (planView !== '3d' || !doc) return;
+    if (!doc) return;
     let live = true;
     void api.aims().then((rows) => {
       if (!live) return;
@@ -4651,7 +5039,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [planView, doc]);
+  }, [doc]);
 
   /** Heights along cable runs that climb a truss or drop from gear (3D only). */
   const [cableRises3d, setCableRises3d] = useState<ReadonlyMap<number, readonly number[]>>(() => new Map());
@@ -4670,13 +5058,101 @@ export function App() {
     };
   }, [planView, doc]);
 
+  /** The Nudge pad: each arrow moves the way it points on screen, like the arrow keys. */
+  const nudgeOnScreen = (x: number, y: number) => {
+    const d = nudgeForView({ x: x * nudgeStep, y: y * nudgeStep }, viewRotationRef.current);
+    return moveSelection(d.x, -d.y || 0);
+  };
+
   /** Point lights from the 3D view: one undo step. */
   const aimInThreeD = useCallback(
-    async (ids: number[], target: { x: number; y: number; z: number } | null) => {
+    async (ids: number[], target: { x: number; y: number; z?: number } | null) => {
       if (!doc?.editable || !ids.length) return;
       applied(await api.setAim(ids, target));
     },
     [doc?.editable, applied],
+  );
+
+  /** The lights in the selection: what "Aim" in Properties works on. */
+  const aimableIds = useMemo(() => {
+    if (!doc || !selectedIds.length) return [];
+    const chosen = new Set(selectedIds);
+    const out = new Set<number>();
+    for (const p of doc.scene.primitives) {
+      if (!chosen.has(p.selectId) || p.discipline !== 'lighting') continue;
+      if (/\b(console|dimmer|rack|snake|case|tree|stand)\b/i.test(p.owner ?? '')) continue;
+      out.add(p.selectId);
+    }
+    return [...out];
+  }, [doc, selectedIds]);
+  /** Lights waiting for the click that says where to point. */
+  const [aimPick, setAimPick] = useState<number[] | null>(null);
+  useEffect(() => {
+    if (aimPick && aimPick.join() !== aimableIds.join()) setAimPick(null);
+  }, [aimPick, aimableIds]);
+  const aimLines = useMemo(
+    () => aimableIds.flatMap((id) => (aims3d.has(id) ? [{ id, x: aims3d.get(id)!.x, y: aims3d.get(id)!.y }] : [])),
+    [aimableIds, aims3d],
+  );
+  const [aimHeightDraft, setAimHeightDraft] = useState('');
+  const aimedAt = aimableIds.length ? aims3d.get(aimableIds[0]!) : undefined;
+  useEffect(() => {
+    setAimHeightDraft(aimedAt ? formatLength(aimedAt.z, unitSystem) : '');
+  }, [aimedAt, unitSystem]);
+  const commitAimHeight = () => {
+    if (!aimedAt) return;
+    const z = parseLength(aimHeightDraft, unitSystem);
+    if (z == null || !Number.isFinite(z) || z < 0) {
+      setAimHeightDraft(formatLength(aimedAt.z, unitSystem));
+      return;
+    }
+    if (Math.abs(z - aimedAt.z) < 1) return;
+    void aimInThreeD(aimableIds, { x: aimedAt.x, y: aimedAt.y, z });
+  };
+  const aimControls = aimableIds.length > 0 && planView === 'top' && (
+    <div className="tool-group">
+      <span className="tool-label">Aim</span>
+      <p className="hint">
+        {aimedAt
+          ? `Points at ${formatLength(aimedAt.x, unitSystem)}, ${formatLength(aimedAt.y, unitSystem)}. The 3D view shows the beam.`
+          : 'Not aimed yet. Pick a spot on the plan to point at.'}
+      </p>
+      {aimedAt && (
+        <div className="field">
+          <label htmlFor="aim-height">Height of the spot</label>
+          <input
+            id="aim-height"
+            className="num"
+            value={aimHeightDraft}
+            disabled={!doc?.editable}
+            onChange={(e) => setAimHeightDraft(e.target.value)}
+            onBlur={commitAimHeight}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') commitAimHeight();
+            }}
+          />
+        </div>
+      )}
+      <div className="text-action-row">
+        <button
+          type="button"
+          className={`text-action${aimPick ? ' is-on' : ''}`}
+          aria-pressed={!!aimPick}
+          disabled={!doc?.editable}
+          onClick={() => {
+            dispatchTool({ type: 'pick', choice: SELECT });
+            setAimPick((current) => (current ? null : aimableIds));
+          }}
+        >
+          Point at a spot
+        </button>
+        {aimedAt && (
+          <button type="button" className="text-action" disabled={!doc?.editable} onClick={() => void aimInThreeD(aimableIds, null)}>
+            Clear aim
+          </button>
+        )}
+      </div>
+    </div>
   );
 
   /** Raise or lower items from the 3D view: one undo step for the lot. */
@@ -4687,7 +5163,7 @@ export function App() {
       if (!reply.ok) notify(reply.reason ?? 'Could not set height');
       else {
         if (reply.doc) setDoc(reply.doc as Doc);
-        showStatus(reply.note ?? 'Height saved', 2400);
+        showStatus(reply.note ?? 'Height set', 2400);
       }
     },
     [doc?.editable, notify, showStatus],
@@ -4736,14 +5212,32 @@ export function App() {
   const multiFloor = floorsInfo.floors.length > 1;
   /** Items on other floors: faded and not pickable on the 2D plan. */
   const otherFloorSet = useMemo(() => new Set(otherFloorIds(floorsInfo)), [floorsInfo]);
+  otherFloorRef.current = otherFloorSet;
   const floorFocusIds = useMemo(() => {
     if (!otherFloorSet.size || !doc) return isolationFocusIds;
     const base = isolationFocusIds ?? [...new Set(doc.scene.primitives.map((p) => p.selectId || p.nodeId))];
     return base.filter((id) => !otherFloorSet.has(id));
   }, [otherFloorSet, isolationFocusIds, doc]);
+  pickableIds.current = floorFocusIds;
   const floorBase = useMemo(() => floorBases(floorsInfo), [floorsInfo]);
+  const elevationView = planView === 'front' || planView === 'side';
+  const elevationScene = elevationView ? doc?.scene : undefined;
+  /** Front looks from the audience, whichever side of the page they sit on. */
+  const elevationRoom = useMemo(() => (elevationScene ? readRoom(elevationScene) : null), [elevationScene]);
+  /** Heights as the Front view draws them: gear nobody lifted stands on the deck under it, not on the floor. */
+  const standingRef = useRef(<T extends { id: number; elevation: number }>(rows: T[]): T[] => rows);
+  standingRef.current = (rows) => {
+    if (!doc || rows.every((row) => row.elevation > 0)) return rows;
+    const items = new Map(elevationItemsFor(doc.scene).map((item) => [item.id, item] as const));
+    const decks = stageDecks([...items.values()]);
+    return rows.map((row) => {
+      const item = items.get(row.id);
+      return row.elevation > 0 || !item || !standsOnDecks(item.name) ? row : { ...row, elevation: deckUnder(item, decks) };
+    });
+  };
+  const elevationSide = elevationRoom ? audienceSide(elevationRoom) : 'bottom';
   /** The standing things on the plan, one box per object, for the Front and Side views. */
-  const elevationItemsFor = (scene: Scene): ElevationItem[] => {
+  const elevationItemsFor = (scene: Scene, room: Room3D = readRoom(scene)): ElevationItem[] => {
     const byOwner = new Map<number, ElevationItem>();
     const bounds = new Map<number, [number, number, number, number]>();
     // Outlines of turned items, to read a chair's front from its turn.
@@ -4794,7 +5288,8 @@ export function App() {
       const height = Math.max(120, maxY - minY);
       byOwner.set(id, {
         id,
-        name: existing?.name ?? (prim.owner || prim.cls || `Object ${id}`),
+        name: existing?.name ?? (scene.looks?.[id] || prim.owner || itemKind(prim.cls, prim)),
+        ...(scene.looks?.[id] ? { called: prim.owner } : {}),
         x: (minX + maxX) / 2,
         y: (minY + maxY) / 2,
         width,
@@ -4807,7 +5302,40 @@ export function App() {
       const front = chairFrontFromOutline(turns[id], outlines.get(id) ?? []);
       if (front != null) item.facing = front;
     }
-    return [...byOwner.values()];
+    // Screens and lecterns face where 3D shows them facing.
+    for (const it of room.items) {
+      const item = byOwner.get(it.id);
+      if (item && hasElevationFront(it.name)) item.facing = it.facing;
+    }
+    // A joined run of drape stands as one, with the pictures 3D lets into it.
+    const pictures: ElevationItem[] = [];
+    for (const run of room.drapes) {
+      const tall = drapeRunHeight(run, run.openings.map((o) => o.top), roomCeilingHeight);
+      for (const id of run.sectionIds) {
+        const item = byOwner.get(id);
+        if (item) item.tall = tall;
+      }
+      const a = run.joints[0]!;
+      const b = run.joints[run.joints.length - 1]!;
+      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const id = run.sectionIds[0];
+      if (!(length > 0) || id == null) continue;
+      const [ux, uy] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      for (const o of run.openings) {
+        if (!o.implied) continue;
+        pictures.push({
+          id,
+          name: 'Projection screen',
+          x: a[0] + ux * o.at,
+          y: a[1] + uy * o.at,
+          width: Math.max(120, Math.abs(ux) * o.width),
+          height: Math.max(120, Math.abs(uy) * o.width),
+          floorBase: floorBase.get(id) ?? 0,
+          picture: { bottom: o.bottom, top: Math.min(o.top, tall - 20) },
+        });
+      }
+    }
+    return [...byOwner.values(), ...pictures];
   };
 
   // Crew packet and pull sheet PDF. The window draws the plan and the Front and
@@ -4824,6 +5352,37 @@ export function App() {
     () => (doc ? { scene: doc.scene, ceiling: roomCeilingHeight, hiddenIds: hidden3dIds, floors: multiFloor ? floorsInfo : undefined } : null),
     [doc, roomCeilingHeight, hidden3dIds, multiFloor, floorsInfo],
   );
+
+  /** Every seat's grade, from the room the 3D view draws and by its rules. */
+  const gradeSeats = useCallback(async (): Promise<PlanSeatRating[]> => {
+    if (!roomAppPlan) return [];
+    const [{ ratePlanSeats }, heights] = await Promise.all([import('./plan-seat-ratings.js'), api.elevationOverrides()]);
+    return ratePlanSeats({ ...roomAppPlan, elevations: new Map(heights.map((row) => [row.id, row.elevation] as const)) });
+  }, [roomAppPlan]);
+  /** The same, counted for the plan report. */
+  const seatViews = useCallback(async () => {
+    const seats = await gradeSeats();
+    const { countSeatViews } = await import('./seat-ratings.js');
+    return countSeatViews(seats);
+  }, [gradeSeats]);
+  useEffect(() => {
+    if (!showSightlineMarkers || planView !== 'top') {
+      setSightlineMarkers(null);
+      return;
+    }
+    let live = true;
+    // Judging a full house takes a moment: once per edit, not once per step of a drag.
+    const timer = window.setTimeout(() => {
+      void gradeSeats().then(
+        (seats) => live && setSightlineMarkers(seats.filter((seat) => !otherFloorSet.has(seat.id))),
+        () => live && setSightlineMarkers(null),
+      );
+    }, 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [showSightlineMarkers, planView, gradeSeats, otherFloorSet]);
 
   /** Sends the show to the Room App; the first time, the window asks about its pixels. */
   const openInRoomApp = async () => {
@@ -4856,15 +5415,14 @@ export function App() {
     if (!doc) return;
     setCrewPacketBusy(true);
     try {
-      const shown = hiddenObjectIds.size
-        ? { ...doc.scene, primitives: doc.scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
-        : doc.scene;
+      const shown = sheetScene ?? doc.scene;
       const planSvg = sections.includes('plan')
         ? toSvg(shown, printableLayers, 'fit', planBackground, { paper: printPaper, landscape: true })
         : undefined;
       const elevations = sections.includes('elevations')
         ? await elevationPictures({
             items: elevationItemsFor(doc.scene),
+            audience: audienceSide(readRoom(doc.scene)),
             room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
             units: unitSystem,
             inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
@@ -4962,6 +5520,35 @@ export function App() {
     },
     [doc?.editable, notify, refreshFloors, showStatus],
   );
+  /** Removing a floor asks what happens to the things on it. */
+  const removeFloor = useCallback(
+    async (id: string) => {
+      const floor = floorsInfo.floors.find((f) => f.id === id);
+      if (!floor) return;
+      const on = floorsInfo.items.filter((it) => it.floor === id && !it.link).length;
+      const links = floorsInfo.items.filter((it) => it.link && (it.floor === id || it.toFloor === id)).length;
+      if (on || links) {
+        const rest = floorsInfo.floors.filter((f) => f.id !== id);
+        const heir = rest.find((f) => f.id === 'floor-1') ?? rest[0]!;
+        const n = `${on.toLocaleString()} item${on === 1 ? '' : 's'}`;
+        const answer = await api.confirm({
+          title: `Remove ${floor.name}?`,
+          message: on ? `${floor.name} has ${n} on it.` : `Remove ${floor.name}?`,
+          detail: `${on ? `Moved to ${heir.name}, they land among what is already there. ` : ''}${
+            links ? 'Its stairs and elevators go too. ' : ''
+          }You can undo this.`,
+          confirmLabel: on ? 'Delete the items too' : 'Remove floor',
+          ...(on ? { otherLabel: `Move them to ${heir.name}` } : {}),
+          danger: true,
+        });
+        if (!answer) return;
+        await editFloor({ op: 'remove', floor: id, withItems: on > 0 && answer === true });
+        return;
+      }
+      await editFloor({ op: 'remove', floor: id });
+    },
+    [floorsInfo, editFloor],
+  );
   const addFloorLink = useCallback(
     async (kind: 'stair' | 'elevator') => {
       if (!doc?.editable) return;
@@ -4972,7 +5559,7 @@ export function App() {
       const box = doc.scene.roomExtent ?? doc.scene.extent;
       const x = box ? (box.minX + box.maxX) / 2 : 0;
       const y = box ? (box.minY + box.maxY) / 2 : 0;
-      const reply = await api.addFloorLink({ kind, x, y });
+      const reply = await api.addFloorLink({ kind, x, y, findRoom: true });
       applied(reply as { ok: boolean; reason?: string; doc?: Doc; created?: number[] });
       if (reply.ok) {
         await refreshFloors();
@@ -5022,15 +5609,12 @@ export function App() {
     [doc, selectedIds, editFloor],
   );
 
-  /** Changes the "turn while placing" angle and turns the piece just placed to match. */
+  /** Changes the "turn while placing" angle. What is already on the plan stays as it is. */
   const turnWhilePlacing = useCallback(
     (delta: number) => {
       const next = (((placeTurnRef.current + delta) % 360) + 360) % 360;
       placeTurnRef.current = next;
       setPlaceTurn(next);
-      // Only the piece this tool dropped: what was selected before stays as it is.
-      const before = selectedWhenArmedRef.current;
-      if (selectedIds.length && !selectedIds.some((id) => before.has(id))) void rotateSelection(delta);
       showStatus(
         next === 0
           ? 'Placing square · R turns 15°, [ ] turn 90°'
@@ -5038,13 +5622,37 @@ export function App() {
         3200,
       );
     },
-    [selectedIds, rotateSelection, showStatus],
+    [showStatus],
   );
+
+  /** The drawing of the item in hand, for the picture under the pointer. */
+  const armedWhat = armedStamp?.what === 'gear' || armedStamp?.what === 'inventory' || armedStamp?.what === 'seating' ? armedStamp.what : null;
+  const armedKey =
+    armedStamp?.what === 'gear' ? armedStamp.description
+    : armedStamp?.what === 'inventory' ? armedStamp.id
+    : armedStamp?.what === 'seating' ? JSON.stringify(armedStamp.request)
+    : null;
+  const [armedParts, setArmedParts] = useState<Array<{ type: string; pts: number[]; owner?: string }> | null>(null);
+  useEffect(() => {
+    setArmedParts(null);
+    if (!armedWhat || !armedKey) return;
+    let live = true;
+    void api
+      .placementOutline(armedWhat, armedKey)
+      .then((parts) => {
+        if (live) setArmedParts(parts.length ? parts : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [armedWhat, armedKey]);
+  const stampOutline = useMemo(() => (armedParts ? { parts: armedParts, turn: placeTurn } : null), [armedParts, placeTurn]);
 
   const rotateEachSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      const reply = (await api.batch('rotate-each', selectedIds, degrees)) as {
+      const reply = (await api.batch('rotate-each', selectedIds, degrees, 0, { withChairs: true })) as {
         ok: boolean;
         reason?: string;
         doc?: Doc;
@@ -5063,7 +5671,7 @@ export function App() {
   const orientSelection = useCallback(
     async (degrees: number) => {
       if (!selectedIds.length) return;
-      const reply = (await api.batch('orient', selectedIds, degrees)) as {
+      const reply = (await api.batch('orient', selectedIds, degrees, 0, { withChairs: true })) as {
         ok: boolean;
         reason?: string;
         doc?: Doc;
@@ -5106,10 +5714,10 @@ export function App() {
   );
 
   const flipSelection = useCallback(
-    async (axis: 'horizontal' | 'vertical') => {
+    async (axis: 'horizontal' | 'vertical', each = false) => {
       if (!selectedIds.length) return;
       applied(
-        (await api.batch(axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical', selectedIds)) as {
+        (await api.batch(axis === 'horizontal' ? 'flip-horizontal' : 'flip-vertical', selectedIds, 0, 0, { withChairs: true, each })) as {
           ok: boolean;
           reason?: string;
           doc?: Doc;
@@ -5120,6 +5728,12 @@ export function App() {
   );
 
   /** Reopens Build a stage with the plan's saved stage build. */
+  const editLedWall = () => {
+    if (!selection?.ledWall) return;
+    setLedRebuild({ ...selection.ledWall, nodeId: selection.nodeId });
+    setBuildLedWallOpen(true);
+  };
+
   const editStage = useCallback(async () => {
     if (!doc) return;
     const model = await api.planModel();
@@ -5128,32 +5742,33 @@ export function App() {
       notify('No saved stage build to edit — use Build stage');
       return;
     }
-    if (model?.stage?.widthFt != null && model.stage.depthFt != null) {
-      // Rebuild in place. The builder takes the stage's centre line and its
-      // FRONT edge (decks run from y to y + depth), so hand it those — the
-      // average of one outline's points put the front edge at the old centre
-      // and the stage jumped half its depth.
-      let best: { minX: number; maxX: number; minY: number; area: number } | null = null;
-      for (const prim of doc.scene.primitives) {
-        if (!/stage/i.test(prim.owner || '') || !prim.pts?.length) continue;
-        let minX = Infinity;
-        let maxX = -Infinity;
-        let minY = Infinity;
-        let maxY = -Infinity;
-        for (let i = 0; i + 1 < prim.pts.length; i += 2) {
-          minX = Math.min(minX, prim.pts[i]!);
-          maxX = Math.max(maxX, prim.pts[i]!);
-          minY = Math.min(minY, prim.pts[i + 1]!);
-          maxY = Math.max(maxY, prim.pts[i + 1]!);
-        }
-        const area = (maxX - minX) * (maxY - minY);
-        if (Number.isFinite(area) && (!best || area > best.area)) best = { minX, maxX, minY, area };
-      }
-      if (best) setStageRebuildOrigin({ x: (best.minX + best.maxX) / 2, y: best.minY });
+    const pieces = model?.stage?.nodeIds ?? [];
+    const picked = selectedIds.filter((id) =>
+      doc.scene.primitives.some((p) => (p.selectId || p.nodeId) === id && /^(?:tiered\s+)?stage\s+\d|^stairs · /i.test(p.owner || '')),
+    );
+    if (picked.length && !picked.some((id) => pieces.includes(id))) {
+      notify('Only the stage built last can be edited. Delete this one and use Build stage to change it.');
+      return;
     }
+    // Rebuild in place. The builder takes the stage's centre line and its
+    // FRONT edge (decks run from y to y + depth), so hand it those — the
+    // average of one outline's points put the front edge at the old centre
+    // and the stage jumped half its depth.
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    for (const prim of doc.scene.primitives) {
+      if ((prim.selectId || prim.nodeId) !== pieces[0] || prim.type === 'text') continue;
+      for (let i = 0; i + 1 < prim.pts.length; i += 2) {
+        minX = Math.min(minX, prim.pts[i]!);
+        maxX = Math.max(maxX, prim.pts[i]!);
+        minY = Math.min(minY, prim.pts[i + 1]!);
+      }
+    }
+    if (Number.isFinite(minX)) setStageRebuildOrigin({ x: (minX + maxX) / 2, y: minY });
     setStageRebuild(build);
     setBuildStageOpen(true);
-  }, [doc, notify]);
+  }, [doc, notify, selectedIds]);
 
   const arrangeSelection = useCallback(
     async (mode: ArrangeMode) => {
@@ -5173,7 +5788,7 @@ export function App() {
       }
       setColorDraft(hex);
       applied(
-        (await api.batch('recolor', selectedIds, color)) as {
+        (await api.batch('recolor', selectedIds, color, 0, { joinSteps: true })) as {
           ok: boolean;
           reason?: string;
           doc?: Doc;
@@ -5188,11 +5803,12 @@ export function App() {
     if (next) {
       // Keep the selection: ids survive undo and redo, so the thing just moved
       // stays selected (as in Figma or Vectorworks) and can be nudged again.
-      // Ids the plan no longer has are dropped by the effect below.
+      // Ids the plan no longer has are dropped by the effect below, and the
+      // panel stays up while its details reload, so nothing jumps.
       setDoc(next);
-      setSelection(null);
+      clearMessage();
     }
-  }, []);
+  }, [clearMessage]);
 
   /**
    * Reload gear and shapes. Room Viewer plans name most tables, chairs and a
@@ -5236,40 +5852,46 @@ export function App() {
     if (next) {
       // Keep the selection: ids survive undo and redo, so the thing just moved
       // stays selected (as in Figma or Vectorworks) and can be nudged again.
-      // Ids the plan no longer has are dropped by the effect below.
+      // Ids the plan no longer has are dropped by the effect below, and the
+      // panel stays up while its details reload, so nothing jumps.
       setDoc(next);
-      setSelection(null);
+      clearMessage();
     }
-  }, []);
+  }, [clearMessage]);
 
-  const fixShow = useCallback(async () => {
+  /** How many rows the Check list has for this drawing. */
+  const checkRowsLeft = useRef<(scene: Doc['scene']) => Promise<number>>(async () => 0);
+  const fixShow = useCallback(async (ids?: number[]) => {
     if (!doc?.editable) {
       notify('This file is open read-only, so it cannot be fixed.');
       return;
     }
     if (!(await commitTextEditing(false))) return;
-    const reply = await api.fixShow();
-    const changes = reply.changes ?? [];
-    const summary = changes.length
-      ? `${changes.length} fix${changes.length === 1 ? '' : 'es'}: ${[...new Set(changes)].slice(0, 3).join('; ')}${changes.length > 3 ? '…' : ''}`
-      : 'Nothing needed fixing in the file. Drape, lifts, lights and decks are already read correctly in 3D.';
-    if (reply.cancelled) {
-      notify(changes.length ? `Not saved. ${summary} Undo to take them back.` : summary);
+    const reply = await api.fixShow(ids);
+    if (!reply.ok) {
+      notify(reply.reason ?? 'That could not be fixed.');
       return;
     }
-    if (reply.ok && reply.doc) {
-      const nextDoc = reply.doc as Doc;
-      setDoc(nextDoc);
-      showStatus(`Saved ${reply.path?.split(/[\\/]/).pop()}`);
-      notify(`Fixed copy saved. ${summary}`);
-    } else if (reply.reason) {
-      notify(reply.reason);
+    const changes = reply.changes ?? [];
+    if (changes.length && reply.doc) setDoc(reply.doc as Doc);
+    // Counted as the Check list counts, clashes and seats too, so the two never differ.
+    const left = await checkRowsLeft.current((reply.doc as Doc | undefined)?.scene ?? doc.scene);
+    const leftText = left ? ` ${left} ${left === 1 ? 'thing needs' : 'things need'} a look: see the Check list.` : '';
+    if (!changes.length) {
+      notify(left ? `Nothing here can be fixed for you.${leftText}` : 'Nothing needs fixing in this plan.');
+      return;
     }
+    const kinds = [...new Set(changes)];
+    showStatus(
+      `${changes.length === 1 ? '' : `${changes.length} fixes. `}${kinds.slice(0, 3).join('. ')}${kinds.length > 3 ? '…' : '.'}${leftText} Undo puts it back.`,
+      8000,
+    );
   }, [commitTextEditing, doc, notify, showStatus]);
 
+  const savedPaths = useRef(new Set<string>());
   const save = useCallback(
     async (saveAs: boolean) => {
-      if (!doc?.editable) {
+      if (!doc || !openDoc?.editable) {
         setError('This file is open read-only, so it cannot be saved.');
         window.setTimeout(() => setError(null), 4200);
         return;
@@ -5284,7 +5906,11 @@ export function App() {
         }
         setDoc(nextDoc);
         setSaveConflict(null);
-        showStatus(`Saved ${reply.path?.split(/[\\/]/).pop()}`);
+        const parts = reply.path?.split(/[\\/]/) ?? [];
+        // The first time, say where it went: Save does not ask on a new plan.
+        const where = savedPaths.current.has(nextDoc.path) ? '' : parts.at(-2);
+        savedPaths.current.add(nextDoc.path);
+        showStatus(`Saved ${parts.at(-1)}${where ? ` in the ${where} folder` : ''}`, where ? 5000 : undefined);
         if (reply.warning) notify(reply.warning);
       } else if (reply.conflict) {
         setError(null);
@@ -5295,7 +5921,7 @@ export function App() {
         notify(reply.reason);
       }
     },
-    [commitTextEditing, doc, notify, showStatus],
+    [commitTextEditing, doc, openDoc?.editable, notify, showStatus],
   );
 
   useEffect(() => {
@@ -5311,17 +5937,25 @@ export function App() {
     let live = true;
     void api.linkedSet(selectedIds).then((rows) => {
       if (!live) return;
-      setStackSet(rows.length >= 2 ? rows : null);
+      setStackSet(rows.length >= 2 ? standingRef.current(rows) : null);
     });
     return () => {
       live = false;
     };
   }, [doc, doc?.revision, selectedIds]);
 
+  // Several selected: the swatch shows the color they are, not the last one that was picked alone.
+  useEffect(() => {
+    if (!doc || selectedIds.length < 2) return;
+    const wanted = new Set(selectedIds);
+    const first = doc.scene.primitives.find((p) => wanted.has(p.selectId));
+    if (first) setColorDraft(colorRefToHex(first.color));
+  }, [doc, selectedIds]);
+
   /** True while Transform scrub labels are dragging — don't clobber drafts from selectionInfo. */
   const transformScrubbingRef = useRef(false);
-  /** True while a Properties text/number field is focused — keep mid-edit drafts. */
-  const propertiesEditingRef = useRef(false);
+  /** The item the Properties fields hold right now, and the units they are written in. */
+  const draftsForRef = useRef<{ id: number | null; units: string }>({ id: null, units: '' });
 
   useEffect(() => {
     if (selectedId == null) {
@@ -5335,55 +5969,50 @@ export function App() {
       .then((info) => {
         if (!live || wanted !== selectedId) return;
         setSelection(info as Selection | null);
-        // While scrubbing Transform fields or typing in Properties, keep live drafts.
-        // selection still updates so the canvas can reflect commits.
-        if (transformScrubbingRef.current || propertiesEditingRef.current) return;
+        // The fields always follow the selected item. The two exceptions are a
+        // label being dragged, and the one field someone is part way through
+        // typing in for this same item. Holding every field back whenever
+        // anything in the panel had focus left them showing an earlier item for
+        // good: a focused button that goes away never reports losing focus.
+        if (transformScrubbingRef.current) return;
+        const same = draftsForRef.current.id === wanted && draftsForRef.current.units === unitSystem;
+        const field = document.activeElement as HTMLElement | null;
+        const typingIn = same && fieldHasUncommittedTyping(field) ? (field?.dataset.draft ?? null) : null;
+        draftsForRef.current = { id: wanted, units: unitSystem };
+        const keep = <T,>(name: string, next: T) => (current: T): T => (typingIn === name ? current : next);
         // Typography changes refresh the document while the inline editor may
         // still hold uncommitted wording. Never replace that live draft with
         // the last saved text just because Bold/Size/Color was clicked.
-        if (textEditingId !== wanted) setLabelDraft(info?.text ?? info?.name ?? '');
-        setSizeDraft(
-          info
-            ? {
-                width: formatLength(info.widthUnits, unitSystem),
-                height: formatLength(info.heightUnits, unitSystem),
-              }
-            : { width: '', height: '' },
-        );
-        setPositionDraft(
-          info
-            ? {
-                x: formatLength(info.x, unitSystem),
-                y: formatLength(info.y, unitSystem),
-              }
-            : { x: '', y: '' },
-        );
+        if (textEditingId !== wanted) setLabelDraft(keep('label', info?.text ?? info?.name ?? ''));
+        setSizeDraft((current) => ({
+          width: typingIn === 'width' ? current.width : info ? formatLength(info.widthUnits, unitSystem) : '',
+          height: typingIn === 'height' ? current.height : info ? formatLength(info.heightUnits, unitSystem) : '',
+        }));
+        setPositionDraft((current) => ({
+          x: typingIn === 'x' ? current.x : info ? formatLength(info.x, unitSystem) : '',
+          y: typingIn === 'y' ? current.y : info ? formatLength(info.y, unitSystem) : '',
+        }));
         setAngleAbsoluteDraft(
-          info?.angleDegrees != null && Number.isFinite(info.angleDegrees)
-            ? String(info.angleDegrees)
-            : '',
+          keep(
+            'angle',
+            info?.angleDegrees != null && Number.isFinite(info.angleDegrees) ? String(info.angleDegrees) : '',
+          ),
         );
         if (info && /shape/i.test(info.cls) && info.name) {
           void api.selectionElevation(info.nodeId).then((elev) => {
-            if (
-              !live ||
-              wanted !== selectedId ||
-              transformScrubbingRef.current ||
-              propertiesEditingRef.current
-            ) {
-              return;
-            }
+            if (!live || wanted !== selectedId || transformScrubbingRef.current) return;
             if (!elev) {
               setElevationKey(null);
               setElevationDraft('');
               return;
             }
             setElevationKey(elev.key);
-            setElevationDraft(
+            const shown =
               elev.elevation != null && Number.isFinite(elev.elevation) && elev.elevation > 0
                 ? formatLength(elev.elevation, unitSystem)
-                : '',
-            );
+                : '';
+            elevationShownRef.current = shown;
+            setElevationDraft(keep('elevation', shown));
           });
         } else {
           setElevationKey(null);
@@ -5397,8 +6026,8 @@ export function App() {
         }
         const dim = (info as Selection | null)?.dimension;
         if (dim) {
-          setDimLengthDraft(formatLength(dim.length, unitSystem));
-          setDimAngleDraft(String(Math.round(dim.angleDegrees * 10) / 10));
+          setDimLengthDraft(keep('dim-length', formatLength(dim.length, unitSystem)));
+          setDimAngleDraft(keep('dim-angle', String(Math.round(dim.angleDegrees * 10) / 10)));
           setDimScaleDraft('');
         } else {
           setDimLengthDraft('');
@@ -5410,7 +6039,7 @@ export function App() {
     return () => {
       live = false;
     };
-  }, [selectedId, doc, unitSystem, textEditingId]);
+  }, [selectedId, doc, unitSystem, textEditingId, draftsAsked]);
 
   // Banquet stamps deliberately select the linked table-and-chairs set. That
   // is a multi-selection, so `selectedId` is null even though there is exactly
@@ -5434,7 +6063,9 @@ export function App() {
         }
         let best: number | undefined;
         for (const [n, hits] of tally) if (best == null || hits > tally.get(best)!) best = n;
-        if (best != null && !propertiesEditingRef.current) setTableSeatsDraft(String(best));
+        const typingSeats = fieldHasUncommittedTyping(document.activeElement) &&
+          (document.activeElement as HTMLElement | null)?.dataset.draft === 'table-seats';
+        if (best != null && !typingSeats) setTableSeatsDraft(String(best));
       })
       .catch(() => undefined);
     return () => {
@@ -5453,6 +6084,9 @@ export function App() {
       keepPaneOnSelectRef.current = false;
       return;
     }
+    // Nor does the step's own list (Show on a check, a cable row); its effect
+    // below clears the mark.
+    if (keepStep.current) return;
     if (openPropertiesOnSelect && opensProperties(selectedIds.length, tool)) {
       setInspectorTab('properties');
     }
@@ -5473,9 +6107,13 @@ export function App() {
   positionDraftRef.current = positionDraft;
   const sizeDraftRef = useRef(sizeDraft);
   sizeDraftRef.current = sizeDraft;
+  /** The size field typed in last. With W and D locked it decides the other one. */
+  const sizeEditedRef = useRef<'width' | 'height' | null>(null);
   const angleAbsoluteDraftRef = useRef(angleAbsoluteDraft);
   angleAbsoluteDraftRef.current = angleAbsoluteDraft;
   const elevationDraftRef = useRef(elevationDraft);
+  /** The height the plan has, as the field first showed it. */
+  const elevationShownRef = useRef('');
   elevationDraftRef.current = elevationDraft;
 
   const scrubCommitRaf = useRef(0);
@@ -5515,18 +6153,27 @@ export function App() {
   const commitElevation = useCallback(async () => {
     if (!elevationKey || !doc?.editable) return;
     const draft = elevationDraftRef.current;
+    // Enter sets the height and leaving the field comes after it; only a new
+    // height is a change to undo.
+    if (draft.trim() === elevationShownRef.current.trim()) return;
     const parsed = draft.trim() ? parseLength(draft, unitSystem) : null;
     if (draft.trim() && !(parsed != null && parsed >= 0)) {
       notify('Enter a valid height');
+      refreshDrafts();
       return;
     }
+    const before = elevationShownRef.current;
+    elevationShownRef.current = draft;
     const reply = await api.setElevation(elevationKey, parsed);
-    if (!reply.ok) notify(reply.reason ?? 'Could not set height');
-    else {
+    if (!reply.ok) {
+      elevationShownRef.current = before;
+      notify(reply.reason ?? 'Could not set height');
+      refreshDrafts();
+    } else {
       if (reply.doc) setDoc(reply.doc as Doc);
-      showStatus(reply.note ?? 'Height saved', 3000);
+      showStatus(reply.note ?? 'Height set', 3000);
     }
-  }, [elevationKey, doc?.editable, unitSystem, notify, showStatus]);
+  }, [elevationKey, doc?.editable, unitSystem, notify, refreshDrafts, showStatus]);
 
   /**
    * Commit a size from a drag on the canvas transform handles.
@@ -5537,9 +6184,9 @@ export function App() {
    * panel's toggle would silently override what the drag asked for.
    */
   const resizeSelectionTo = useCallback(
-    async (nodeId: number, width: number, height: number) => {
+    async (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number, pin?: { x: number; y: number }) => {
       if (!doc?.editable || !(width > 0) || !(height > 0)) return;
-      applied((await api.resize(nodeId, width, height)) as { ok: boolean; reason?: string; doc?: Doc });
+      applied((await api.resize(nodeId, width, height, { hold, angle, pin })) as { ok: boolean; reason?: string; doc?: Doc });
     },
     [doc?.editable, applied],
   );
@@ -5561,29 +6208,34 @@ export function App() {
 
   const commitSelectionSize = useCallback(async () => {
     if (!selection || selectedId == null || selection.nodeId !== selectedId || !doc?.editable) return;
-    const draft = sizeDraftRef.current;
-    let width = parseLength(draft.width, unitSystem);
-    let height = parseLength(draft.height, unitSystem);
-    if (width == null || height == null || width <= 0 || height <= 0) {
+    // Leaving a field that was not changed is not an edit. Its partner may
+    // still show the size from before the last one, which put the item back,
+    // so only the field that was typed in is read.
+    const edited = sizeEditedRef.current;
+    sizeEditedRef.current = null;
+    if (!edited) return;
+    const typed = parseLength(sizeDraftRef.current[edited], unitSystem);
+    if (typed == null || typed <= 0) {
       notify(unitSystem === 'metric' ? 'Enter a positive width and height (for example 1.2m).' : 'Enter a positive width and height (for example 4\' or 4\' 6").');
+      refreshDrafts();
       return;
     }
-    if (sizeAspectLocked && selection.widthUnits > 0 && selection.heightUnits > 0) {
-      const ratio = selection.widthUnits / selection.heightUnits;
-      const widthChanged = Math.abs(width - selection.widthUnits) >= 1;
-      const heightChanged = Math.abs(height - selection.heightUnits) >= 1;
-      if (widthChanged && !heightChanged) height = width / ratio;
-      else if (heightChanged && !widthChanged) width = height * ratio;
-      else if (widthChanged && heightChanged) {
-        const dw = Math.abs(width / selection.widthUnits - 1);
-        const dh = Math.abs(height / selection.heightUnits - 1);
-        if (dw >= dh) height = width / ratio;
-        else width = height * ratio;
-      }
+    let width = selection.widthUnits;
+    let height = selection.heightUnits;
+    const ratio = sizeAspectLocked && width > 0 && height > 0 ? width / height : null;
+    if (edited === 'width') {
+      width = typed;
+      if (ratio) height = typed / ratio;
+    } else {
+      height = typed;
+      if (ratio) width = typed * ratio;
     }
-    if (Math.abs(width - selection.widthUnits) < 1 && Math.abs(height - selection.heightUnits) < 1) return;
+    if (Math.abs(width - selection.widthUnits) < 1 && Math.abs(height - selection.heightUnits) < 1) {
+      refreshDrafts();
+      return;
+    }
     applied((await api.resize(selection.nodeId, width, height)) as { ok: boolean; reason?: string; doc?: Doc });
-  }, [selection, selectedId, doc?.editable, sizeAspectLocked, unitSystem, notify, applied]);
+  }, [selection, selectedId, doc?.editable, sizeAspectLocked, unitSystem, notify, applied, refreshDrafts]);
 
   const commitSelectionPosition = useCallback(async () => {
     if (!selection || selectedId == null || selection.nodeId !== selectedId || !doc?.editable) return;
@@ -5592,16 +6244,20 @@ export function App() {
     const y = parseLength(draft.y, unitSystem);
     if (x == null || y == null) {
       notify(unitSystem === 'metric' ? 'Enter X and Y as lengths (for example 3.6m).' : 'Enter X and Y as lengths (for example 12\' 6").');
+      refreshDrafts();
       return;
     }
-    if (Math.abs(x - selection.x) < 0.5 && Math.abs(y - selection.y) < 0.5) return;
+    if (Math.abs(x - selection.x) < 0.5 && Math.abs(y - selection.y) < 0.5) {
+      refreshDrafts();
+      return;
+    }
     // Absolute placement rather than a delta computed here. `selection` is a
     // cached snapshot, so subtracting from it puts the object in the wrong
     // place whenever it moved between the read and the commit — a scrub, a
     // nudge, or a partner in a linked stack. The main process owns the live
     // bounds and does the arithmetic there, in one undoable step.
-    applied((await api.moveTo(selection.nodeId, x, y)) as { ok: boolean; reason?: string; doc?: Doc });
-  }, [selection, selectedId, doc?.editable, unitSystem, notify, applied]);
+    applied((await api.moveTo(selection.nodeId, x, y, { withChairs: true, allowOverlap: true })) as { ok: boolean; reason?: string; doc?: Doc });
+  }, [selection, selectedId, doc?.editable, unitSystem, notify, applied, refreshDrafts]);
 
   const commitSelectionAngle = useCallback(async () => {
     if (!selection || selectedId == null || selection.nodeId !== selectedId || !doc?.editable) return;
@@ -5612,14 +6268,18 @@ export function App() {
     const target = Number(angleAbsoluteDraftRef.current);
     if (!Number.isFinite(target) || Math.abs(target) > 3600) {
       notify('Enter a rotation between −3600° and 3600°');
+      refreshDrafts();
       return;
     }
     let delta = target - selection.angleDegrees;
     while (delta > 180) delta -= 360;
     while (delta < -180) delta += 360;
-    if (Math.abs(delta) < 0.05) return;
-    applied((await api.batch('rotate', [selection.nodeId], delta)) as { ok: boolean; reason?: string; doc?: Doc });
-  }, [selection, selectedId, doc?.editable, notify, applied]);
+    if (Math.abs(delta) < 0.05) {
+      refreshDrafts();
+      return;
+    }
+    applied((await api.batch('rotate', [selection.nodeId], delta, 0, { withChairs: true })) as { ok: boolean; reason?: string; doc?: Doc });
+  }, [selection, selectedId, doc?.editable, notify, applied, refreshDrafts]);
 
   const moveSelectionPoint = useCallback(
     async (pathNodeId: number, pointIndex: number, x: number, y: number): Promise<boolean> => {
@@ -5692,6 +6352,8 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // A list, menu or panel that used this key keeps it.
+      if (e.defaultPrevented) return;
       if (e.key === 'Escape') {
         if (shortcutsOpen) {
           e.preventDefault();
@@ -5752,24 +6414,41 @@ export function App() {
         // continues below after the INPUT check — one layer per press.
       }
       const target = e.target as HTMLElement | null;
-      if (
-        target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
-      ) {
+      const undoKey = (e.metaKey || e.ctrlKey) && !e.altKey && /^[zy]$/i.test(e.key);
+      const wantsRedo = e.shiftKey || e.key.toLowerCase() === 'y';
+      const modal = openModal();
+      if (target && isTypingTarget(target)) {
+        // A dropdown has no words of its own to select, so the browser would take the whole window.
+        if (target.tagName === 'SELECT' && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') e.preventDefault();
         // Cmd+Z in a field whose value is already committed undoes the plan
         // (see field-undo.ts). Mid-typing, the field keeps its own text undo.
         if (
-          (e.metaKey || e.ctrlKey) &&
-          e.key.toLowerCase() === 'z' &&
-          view === 'plan' &&
+          undoKey &&
+          (view === 'plan' || view === 'gear') &&
           textEditingId == null &&
           !fieldHasUncommittedTyping(target) &&
-          !document.querySelector('[role="dialog"][aria-modal="true"]')
+          !modal
         ) {
           e.preventDefault();
           target.blur();
-          void (e.shiftKey ? redo() : undo());
+          runCommandRef.current(wantsRedo ? 'edit.redo' : 'edit.undo');
         }
+        // Escape leaves a search, or a field that only holds what a button
+        // beside it will use. A field that writes to the plan has its own.
+        if (e.key === 'Escape' && !e.defaultPrevented && target.closest('.search, [data-escape-leaves]')) {
+          e.preventDefault();
+          target.blur();
+        }
+        // The keys that open search, Ask and the side panels mean nothing to a
+        // field, so they work from one too: Add gear opens with its search in hand.
+        const opensPanel = (e.metaKey || e.ctrlKey) && !e.altKey && /^[kjb]$/i.test(e.key);
+        if (!opensPanel || textEditingId != null) return;
+      }
+      if (controlUsesKey(target, e.key)) return;
+      if (modal) {
+        // An open dialog has the keyboard: nothing here may reach the plan
+        // behind it. Select all would also paint the whole window blue.
+        if ((e.metaKey || e.ctrlKey) && /^[agdxyz]$/i.test(e.key)) e.preventDefault();
         return;
       }
       if (e.key === '?' || (e.key === '/' && e.shiftKey)) {
@@ -5799,11 +6478,31 @@ export function App() {
         return;
       }
       // Editing shortcuts apply only to the visible Plan workspace. This avoids
-      // changing a document hidden behind Gear or Inventory.
-      if (view !== 'plan') return;
-      if (mod && e.key.toLowerCase() === 'z') {
+      // changing a document hidden behind Gear or Inventory. A gear list has
+      // its own undo.
+      if (undoKey && view === 'gear') {
         e.preventDefault();
-        void (e.shiftKey ? redo() : undo());
+        runCommandRef.current(wantsRedo ? 'edit.redo' : 'edit.undo');
+        return;
+      }
+      if (view !== 'plan') return;
+      // Ask AI open beside the plan: what is typed there is meant for it, even
+      // before an AI app is connected and there is a box to type in.
+      if (target?.closest('.ask-ai') && !mod) return;
+      // Presenting shows the plan to someone: no key may change it.
+      if (chrome === 'present' && changesPlan(e)) {
+        e.preventDefault();
+        if (e.key === 'Delete' || e.key === 'Backspace') showStatus(PRESENTING, 2500);
+        return;
+      }
+      if (undoKey) {
+        e.preventDefault();
+        void (wantsRedo ? redo() : undo());
+        return;
+      }
+      if (mod && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'x' && doc?.editable && selectedIds.length) {
+        e.preventDefault();
+        void cutPlanSelection();
         return;
       }
       if (mod && !e.shiftKey && e.key.toLowerCase() === 'd' && doc?.editable && selectedIds.length) {
@@ -5844,6 +6543,12 @@ export function App() {
         ) {
           e.preventDefault();
           dispatchTool({ type: 'undo-point' });
+          return;
+        }
+        // A cable row picked in the patch list is what Delete takes, not the gear at its ends.
+        if (doc?.editable && pickedCable) {
+          e.preventDefault();
+          void deletePatchCable(pickedCable);
           return;
         }
         if (doc?.editable && selectedIds.length) {
@@ -5925,6 +6630,11 @@ export function App() {
         return;
       }
       if (e.key === 'Escape') {
+        if (aimPick) {
+          e.preventDefault();
+          setAimPick(null);
+          return;
+        }
         if (bgCalibratePoints) {
           e.preventDefault();
           endBackgroundCalibrateRef.current(null);
@@ -5942,6 +6652,11 @@ export function App() {
           cancelPlacement();
           return;
         }
+        if (textEditingId != null) {
+          e.preventDefault();
+          void commitTextEditingRef.current(true);
+          return;
+        }
         // (1) Cancel in-progress gesture or put the tool down to Select.
         const currentTool = toolRef.current.tool;
         const partialGesture =
@@ -5951,6 +6666,15 @@ export function App() {
           e.preventDefault();
           dispatchTool({ type: 'escape' });
           setArmedInventoryId(null);
+          setStatus((shown) => (shown?.endsWith('or click to place another') ? null : shown));
+          return;
+        }
+        // "Showing only this section" was asked for from the seating panel, and
+        // says Esc shows everything: that comes before closing the panel.
+        if (isolationFocusIds != null && workspace.overlays[workspace.overlays.length - 1] === 'seating') {
+          e.preventDefault();
+          setIsolationFocusIds(null);
+          showStatus('Showing everything');
           return;
         }
         // (2) Workspace escape: overlay → leave room → leave mode.
@@ -5958,6 +6682,7 @@ export function App() {
           e.preventDefault();
           if (workspace.overlays.includes('wall-edit') && workspace.overlays.length === 1) {
             setWallPickIndex(null);
+            showStatus('Wall edit off', 1500);
           }
           if (workspace.mode === 'room-layout') setWallPickIndex(null);
           dispatchWorkspace({ type: 'escape' });
@@ -5983,6 +6708,13 @@ export function App() {
         setLastCommandId('tool.select');
         dispatchTool({ type: 'pick', choice: SELECT });
         if (workspace.mode === 'draw') enterMode('canvas');
+        return;
+      }
+
+      // Control+Shift+Page Up / Page Down moves this plan's tab along the row.
+      if ((e.key === 'PageUp' || e.key === 'PageDown') && e.ctrlKey && e.shiftKey && !e.altKey && doc) {
+        e.preventDefault();
+        if (planTabs.length > 1) shiftPlanTab(e.key === 'PageUp' ? -1 : 1);
         return;
       }
 
@@ -6143,6 +6875,8 @@ export function App() {
   }, [
     multiFloor,
     stepFloor,
+    shiftPlanTab,
+    planTabs.length,
     selectedIds,
     undo,
     redo,
@@ -6202,6 +6936,7 @@ export function App() {
     unitSystem,
     selectedIds.length,
     bgCalibratePoints,
+    aimPick,
     placeOnParentId,
     isolationFocusIds,
     enterMode,
@@ -6210,21 +6945,22 @@ export function App() {
     viewRotation,
     announceTurn,
     textEditingId,
+    chrome,
+    cutPlanSelection,
   ]);
 
   useEffect(() => {
-    const isTextTarget = (target: EventTarget | null): boolean => {
-      const element = target as HTMLElement | null;
-      return !!element &&
-        (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || element.isContentEditable);
-    };
+    // Text picked out in a dialog or a field, and anything typed into, copies as text.
+    const elsewhere = (target: EventTarget | null): boolean =>
+      isTypingTarget(target as HTMLElement | null) || isTypingTarget(document.activeElement as HTMLElement | null) || !!openModal() ||
+      !!(target as HTMLElement | null)?.closest?.('.ask-ai');
     const onCopy = (event: ClipboardEvent) => {
-      if (view !== 'plan' || !selectedIds.length || isTextTarget(event.target)) return;
+      if (view !== 'plan' || !selectedIds.length || elsewhere(event.target)) return;
       event.preventDefault();
       void copyPlanSelection();
     };
     const onPaste = (event: ClipboardEvent) => {
-      if (view !== 'plan' || !doc?.editable || isTextTarget(event.target)) return;
+      if (view !== 'plan' || chrome === 'present' || !doc?.editable || elsewhere(event.target)) return;
       // Do not gate on renderer planClipboard — after a tab switch the main
       // clipboard is already valid while status IPC may still be in flight.
       event.preventDefault();
@@ -6236,7 +6972,7 @@ export function App() {
       document.removeEventListener('copy', onCopy);
       document.removeEventListener('paste', onPaste);
     };
-  }, [copyPlanSelection, doc?.editable, pastePlanSelection, selectedIds.length, view]);
+  }, [chrome, copyPlanSelection, doc?.editable, pastePlanSelection, selectedIds.length, view]);
 
   const filtered = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -6470,7 +7206,8 @@ export function App() {
         target === document.body ||
         target.tagName === 'CANVAS' ||
         !!target.closest('.plan-canvas-host');
-      if (e.key === 'Escape' && chrome !== 'normal') {
+      // An open menu takes the first Esc.
+      if (e.key === 'Escape' && chrome !== 'normal' && !document.querySelector('.plan-context-menu')) {
         e.preventDefault();
         e.stopImmediatePropagation();
         setChrome('normal');
@@ -6497,6 +7234,11 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey, true);
   }, [doc, view, chrome]);
 
+  // The boxes round selected items are for editing, not for a client.
+  useEffect(() => {
+    if (chrome === 'present') setSelectedIds([]);
+  }, [chrome]);
+
   useEffect(() => {
     if (!doc || view !== 'plan') setChrome('normal');
   }, [doc, view]);
@@ -6516,10 +7258,10 @@ export function App() {
     for (const primitive of doc?.scene.primitives ?? []) {
       const items = itemsByLayer.get(primitive.discipline);
       if (!items || items.has(primitive.selectId)) continue;
-      const kind = itemKind(primitive.cls);
+      const kind = itemKind(primitive.cls, primitive);
       const owner = primitive.owner?.trim();
       const text = primitive.text?.trim();
-      const label = owner || text || kind || `Object ${primitive.selectId}`;
+      const label = owner || text || kind;
       const x = primitive.pts.length >= 2 ? primitive.pts[0] : undefined;
       const y = primitive.pts.length >= 2 ? primitive.pts[1] : undefined;
       items.set(primitive.selectId, {
@@ -6564,7 +7306,7 @@ export function App() {
       const ids = [
         ...new Set(
           doc.scene.primitives
-            .filter((primitive) => layerIds.includes(primitive.layer))
+            .filter((primitive) => layerIds.includes(primitive.discipline))
             .map((primitive) => primitive.selectId),
         ),
       ];
@@ -6689,7 +7431,7 @@ export function App() {
     );
     const expected = new Set(
       doc.scene.primitives
-        .filter((primitive) => layerIds.has(primitive.layer))
+        .filter((primitive) => layerIds.has(primitive.discipline))
         .map((primitive) => primitive.selectId),
     );
     if (expected.size !== selectedIds.length || selectedIds.some((id) => !expected.has(id))) {
@@ -6719,137 +7461,132 @@ export function App() {
   }, [selectionScopeMeta, showStatus]);
 
   const extent = doc?.scene.roomExtent ?? doc?.scene.extent ?? null;
-  const inventoryTotal = doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0;
-  /**
-   * The actual drawing, for the sheet preview.
-   *
-   * This pane used to render a grey box containing the word "PLAN" sized to the
-   * footprint ratio, while its own heading advertised "Visible layers · N
-   * objects". At the one moment a user decides whether to commit — did the
-   * stage make it onto the sheet, is anything clipped — it showed them nothing.
-   *
-   * It reuses `toSvg`, the same renderer behind Export SVG, so the preview and
-   * the exported artwork cannot drift apart. Only built while the dialog is
-   * open, and it escapes plan text itself (`svg.ts:79`), which is what makes it
-   * safe to inject as markup.
-   */
-  const printPreviewSvg = useMemo(() => {
-    if (!printOpen || !doc) return null;
-    try {
-      return toSvg(doc.scene, printableLayers, printScale, planBackground, { paper: printPaper, landscape: printLandscape });
-    } catch {
-      return null;
-    }
-  }, [printOpen, doc, printableLayers, printScale, planBackground, printPaper, printLandscape]);
-
+  // The pull sheet lists what the printed one does: the gear and the cables,
+  // with stages and LED walls counted the way they are pulled. Doors,
+  // technicians and marked-out areas are on the plan but not on the truck, so
+  // they come last, under their own heading, and stay out of the total.
+  const onPlan = new Map((doc?.scene.inventory ?? []).map((item) => [item.name.trim().toLowerCase(), item]));
+  const pullLines = [...allocationLines].filter(([, line]) => line.state !== 'conceptual');
+  const inventoryTotal = allocationLines.size
+    ? pullLines.reduce((sum, [, line]) => sum + line.placed, 0)
+    : (doc?.scene.inventory.reduce((sum, i) => sum + i.count, 0) ?? 0);
+  // A filter with nothing left in it is no filter: counting the last short item
+  // must not leave an empty list behind a chip that is gone.
+  const activePullFilter = pullFilter && pullLines.some(([, line]) => line.state === pullFilter) ? pullFilter : null;
+  const pullRows = (() => {
+    const wanted = invQuery.trim().toLowerCase();
+    const matches = (name: string, category?: string) =>
+      !wanted || name.toLowerCase().includes(wanted) || (category ?? '').toLowerCase().includes(wanted);
+    const pulled = pullLines
+      .filter(([, line]) => !activePullFilter || line.state === activePullFilter)
+      .map(([key, line]) => ({
+        name: line.name,
+        count: line.placed,
+        category: onPlan.get(key)?.category,
+        // A patch cable is pulled, but it is not something to set on the floor.
+        placeable: onPlan.has(key),
+        line,
+        heading: false,
+      }));
+    const notPulled = activePullFilter
+      ? []
+      : [...onPlan]
+          // A run drawn by hand is already above, as the cable to pull for it.
+          .filter(([key]) => (allocationLines.get(key)?.state ?? 'conceptual') === 'conceptual' && !/\((pwr|sig)\)$/.test(key))
+          .map(([, item]) => ({
+            name: item.name,
+            count: item.count,
+            category: item.category,
+            placeable: true,
+            line: undefined,
+            heading: false,
+          }));
+    const rows = [...pulled.filter((row) => matches(row.name, row.category))];
+    const rest = notPulled.filter((row) => matches(row.name, row.category));
+    return [...rows, ...rest.map((row, index) => ({ ...row, heading: index === 0 && allocationLines.size > 0 }))];
+  })();
   const printPreview = useMemo(() => {
-    if (!doc) return null;
-    let minX = Number.POSITIVE_INFINITY;
-    let minY = Number.POSITIVE_INFINITY;
-    let maxX = Number.NEGATIVE_INFINITY;
-    let maxY = Number.NEGATIVE_INFINITY;
-    const visibleIds = new Set<number>();
-    for (const primitive of doc.scene.primitives) {
+    if (!printSheet || !sheetScene) return null;
+    const objects = new Set<number>();
+    for (const primitive of sheetScene.primitives) {
       // Production layers, as printed (toSvg takes printableLayers).
-      if (!printableLayers.has(primitive.discipline)) continue;
-      visibleIds.add(primitive.selectId);
-      for (let index = 0; index + 1 < primitive.pts.length; index += 2) {
-        const x = primitive.pts[index];
-        const y = primitive.pts[index + 1];
-        if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-        minX = Math.min(minX, x);
-        minY = Math.min(minY, y);
-        maxX = Math.max(maxX, x);
-        maxY = Math.max(maxY, y);
-      }
+      if (printableLayers.has(primitive.discipline)) objects.add(primitive.selectId);
     }
-    const fallback = doc.scene.roomExtent ?? doc.scene.extent;
-    const drawingWidth = Number.isFinite(maxX - minX) && maxX > minX
-      ? maxX - minX
-      : fallback
-        ? fallback.maxX - fallback.minX
-        : 1;
-    const drawingHeight = Number.isFinite(maxY - minY) && maxY > minY
-      ? maxY - minY
-      : fallback
-        ? fallback.maxY - fallback.minY
-        : 1;
-    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const scale = PRINT_SCALES.find((candidate) => candidate.id === printScale) ?? PRINT_SCALES[2];
-
-    const calculate = (landscape: boolean) => {
-      const pageWidth = landscape ? paper.height : paper.width;
-      const pageHeight = landscape ? paper.width : paper.height;
-      const frameWidth = Math.max(0.1, pageWidth - 1);
-      const frameHeight = Math.max(0.1, pageHeight - 1.85);
-      const inchesPerFoot = scale.inchesPerFoot || 1 / 8;
-      const naturalWidth = (drawingWidth / 120) * inchesPerFoot;
-      const naturalHeight = (drawingHeight / 120) * inchesPerFoot;
-      const fitFactor = Math.min(frameWidth / naturalWidth, frameHeight / naturalHeight);
-      const displayFactor = scale.inchesPerFoot ? 1 : fitFactor;
-      const overBy = scale.inchesPerFoot
-        ? Math.max(naturalWidth / frameWidth, naturalHeight / frameHeight)
-        : 1;
-      return {
-        pageWidth,
-        pageHeight,
-        frameWidth,
-        frameHeight,
-        fits: overBy <= 1.001,
-        overBy,
-        footprintWidth: Math.min(170, (naturalWidth * displayFactor / frameWidth) * 100),
-        footprintHeight: Math.min(170, (naturalHeight * displayFactor / frameHeight) * 100),
-      };
-    };
-
-    const current = calculate(printLandscape);
-    const alternate = calculate(!printLandscape);
     return {
-      ...current,
-      drawingWidth,
-      drawingHeight,
-      visibleObjects: visibleIds.size,
-      scaleLabel: scale.label,
-      paperLabel: paper.label,
-      alternateFits: alternate.fits,
-      alternateOrientation: printLandscape ? 'Portrait' : 'Landscape',
+      sheets: buildSheets(printSheet),
+      visibleObjects: objects.size,
+      paperLabel: (PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid).label,
     };
-  }, [doc, printLandscape, printPaper, printScale, printableLayers]);
-  // Opening Export: keep the saved scale if the plan fits, otherwise turn the
-  // sheet or step down to the largest measurable scale that shows all of it,
-  // so the dialog never opens on a cropped drawing. Runs once per opening;
-  // what the user picks after that is theirs.
+  }, [printSheet, sheetScene, printableLayers, printPaper]);
+
+  /** The largest scale that puts the whole plan and its legend on one sheet, or null. */
+  const largestSetup = useCallback(
+    (paper: string, landscape: boolean, legend: SheetLegendEntry[]) =>
+      sheetScene
+        ? largestPrintSetup({
+            drawing: (scaleId, turned) =>
+              drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper, landscape: turned, legend }) ?? {
+                width: 1,
+                height: 1,
+              },
+            paper,
+            legend,
+            scales: PRINT_SCALES,
+            landscape,
+          })
+        : null,
+    [sheetScene, printableLayers, planBackground],
+  );
+  // Opening Export: the setup picked for this plan, or the largest measurable
+  // scale that shows all of it. Runs once per opening; what the user picks
+  // after that is theirs.
   const printFittedRef = useRef(false);
-  const printScaleChosenRef = useRef(false);
+  /** What the person picks in the print window, kept with the plan (print-setup-memory.ts). */
+  const pickPrintSetup = (pick: Partial<Omit<PrintSetup, 'picked'>>, picked = true) => {
+    const next = { paper: printPaper, landscape: printLandscape, scale: printScale, ...pick };
+    setPrintPaper(next.paper);
+    setPrintLandscape(next.landscape);
+    setPrintScale(next.scale);
+    rememberPrintSetup(localStorage, doc?.path, { ...next, picked });
+  };
   useEffect(() => {
     if (!printOpen) {
       printFittedRef.current = false;
       return;
     }
-    if (printFittedRef.current || !printPreview) return;
+    if (printFittedRef.current || !printLegend || !sheetScene) return;
     printFittedRef.current = true;
-    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    const size = { drawingWidth: printPreview.drawingWidth, drawingHeight: printPreview.drawingHeight, paper, scales: PRINT_SCALES };
-    // A scale picked by hand this session is kept while it fits; otherwise
-    // the sheet opens at the largest scale that shows the whole plan.
+    // A setup picked by hand for this plan is theirs, even one that takes
+    // several sheets. Otherwise open at the largest scale that shows it all.
+    const kept = printSetupFor(localStorage, doc?.path);
+    const paper = kept?.paper && PRINT_PAPERS[kept.paper] ? kept.paper : printPaper;
+    if (paper !== printPaper) setPrintPaper(paper);
+    if (kept?.picked && PRINT_SCALES.some((scale) => scale.id === kept.scale)) {
+      setPrintScale(kept.scale);
+      setPrintLandscape(kept.landscape);
+      return;
+    }
     const next =
-      (printScaleChosenRef.current ? null : largestPrintSetup({ ...size, landscape: printLandscape })) ??
-      fittingPrintSetup({ ...size, scaleId: printScale, landscape: printLandscape });
+      largestSetup(paper, printLandscape, printLegend) ??
+      fittingPrintSetup({
+        drawing: (scaleId, landscape) =>
+          drawingSize(sheetScene, printableLayers, scaleId, planBackground, { paper, landscape, legend: printLegend }) ?? {
+            width: 1,
+            height: 1,
+          },
+        paper,
+        legend: printLegend,
+        scales: PRINT_SCALES,
+        scaleId: printScale,
+        landscape: printLandscape,
+      });
     if (next.scaleId !== printScale) setPrintScale(next.scaleId);
     if (next.landscape !== printLandscape) setPrintLandscape(next.landscape);
-  }, [printOpen, printPreview, printPaper, printScale, printLandscape]);
-  /** The largest fixed scale that fits the sheet as it is turned now, for the "Largest scale that fits" note. */
-  const printLargest = useMemo(() => {
-    if (!printPreview) return null;
-    const paper = PRINT_PAPERS[printPaper] ?? PRINT_PAPERS.Tabloid;
-    return largestPrintSetup({
-      drawingWidth: printPreview.drawingWidth,
-      drawingHeight: printPreview.drawingHeight,
-      paper,
-      scales: PRINT_SCALES,
-      landscape: printLandscape,
-    });
-  }, [printPreview, printPaper, printLandscape]);
+  }, [printOpen, printLegend, sheetScene, printableLayers, planBackground, largestSetup, printPaper, printScale, printLandscape, doc?.path]);
+  const printLargest = useMemo(
+    () => (printLegend ? largestSetup(printPaper, printLandscape, printLegend) : null),
+    [printLegend, largestSetup, printPaper, printLandscape],
+  );
 
   /** Placed items no loaded shape library draws (dashed stand-ins on the plan). */
   const missingLibraryItems = useMemo(
@@ -6864,7 +7601,20 @@ export function App() {
     () => countFurniture(doc?.scene.inventory ?? []),
     [doc?.scene.inventory],
   );
-  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance);
+  /** How high each item stands, so a chair above another floor's chair is not "drawn twice". */
+  const readLevels = useCallback(async () => {
+    const levels = new Map(floorBase);
+    for (const row of await api.elevationOverrides()) levels.set(row.id, (levels.get(row.id) ?? 0) + row.elevation);
+    return levels;
+  }, [floorBase]);
+  const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance, readLevels);
+  checkRowsLeft.current = async (scene) =>
+    planCheckRows(
+      await readShowHealth(scene, await readLevels()),
+      (await api.spaceWarnings()) ?? [],
+      countFurniture(scene.inventory ?? []).chairs,
+      showBrief?.targetAttendance,
+    ).length;
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);
@@ -6888,10 +7638,12 @@ export function App() {
     [spaceWarnings, spaceWarningsOpen],
   );
   const runCommandRef = useRef<(id: CommandId) => void>(() => undefined);
+  const fixShowRef = useRef(fixShow);
+  fixShowRef.current = fixShow;
   const showPlanCheckRow = useCallback((row: PlanCheckRow) => {
     keepStep.current = true;
     setSelectionScope(null);
-    setSelectedIds(row.ids);
+    setSelectedIds([...row.ids]);
     if (row.x != null && row.y != null) {
       const { x, y } = row;
       setFocusRequest((r) => ({ x, y, span: 10 * UNITS_PER_FOOT, n: r.n + 1, ids: row.ids }));
@@ -6901,7 +7653,8 @@ export function App() {
     async (row: PlanCheckRow) => {
       if (!row.fix) return;
       if (row.fix.run === 'fix-show') {
-        runCommandRef.current('plan.fix-show');
+        // Only this row: the button on top fixes everything it can.
+        void fixShowRef.current(row.ids);
         return;
       }
       const reply = await api.setElevations(row.fix.ids, row.fix.heightUnits);
@@ -7016,15 +7769,31 @@ export function App() {
       const includeSeating = options?.includeSeating !== false;
       const includeGear = options?.includeGear !== false;
       const includeStage = options?.includeStage !== false;
-      const chairs = options?.assumeOpen && options?.quiet ? 0 : furnitureCounts.chairs;
+      const fresh = options?.assumeOpen && options?.quiet;
+      const model = includeSeating && !fresh ? await api.planModel().catch(() => null) : null;
+      // A layout of several floors takes the seating of all of them.
+      const everyFloor = !fresh && (layoutKits.find((k) => k.id === kitId)?.floors ?? 1) > 1;
+      const { chairs, tables } = everyFloor ? furnitureCounts : model?.floorSeating ?? { chairs: fresh ? 0 : furnitureCounts.chairs, tables: 0 };
       let replaceExistingSeating = false;
-      let replaceExistingGear = false;
-      if (chairs > 0 && includeSeating && !options?.quiet) {
+      if (chairs + tables > 0 && includeSeating && !options?.quiet) {
+        const old = model?.kit;
+        const n = (count: number, one: string, many = `${one}s`) => (count ? [`${count} ${count === 1 ? one : many}`] : []);
+        const goes = old
+          ? [
+              ...(includeStage ? n(old.stages ? 1 : 0, 'stage') : []),
+              ...(includeGear ? n(old.gear, 'piece of gear', 'pieces of gear') : []),
+              ...n(old.notes, 'label'),
+              ...(includeGear ? n(old.cables, 'cable') : []),
+            ]
+          : [];
         const ok = await api.confirm({
           title: 'Replace the layout?',
-          message: `This plan already has ${chairs.toLocaleString()} chairs.`,
+          message: chairs
+            ? `This plan already has ${chairs.toLocaleString()} chair${chairs === 1 ? '' : 's'}. They are cleared, with the tables they sit at.`
+            : `This plan already has a layout of ${tables.toLocaleString()} table${tables === 1 ? '' : 's'}. They are cleared.`,
           detail:
-            'Seating on the plan is cleared and replaced with this layout, fitted to the room.',
+            (goes.length ? `What the “${old!.name}” template added goes too: ${goes.join(', ')}. ` : '') +
+            'Your own stage, LED walls and other gear stay. You can undo this.',
           confirmLabel: 'Replace seating',
           danger: true,
         });
@@ -7033,20 +7802,13 @@ export function App() {
           return false;
         }
         replaceExistingSeating = true;
-      } else if (chairs > 0 && includeSeating) {
+      } else if (chairs + tables > 0 && includeSeating) {
         replaceExistingSeating = true;
-      }
-      if (includeGear && !options?.quiet && furnitureCounts.chairs >= 0) {
-        // Full kit apply also refreshes gear when replacing seating.
-        replaceExistingGear = includeSeating && replaceExistingSeating;
-      } else if (includeGear && options?.quiet) {
-        replaceExistingGear = replaceExistingSeating;
       }
       setKitsBusy(true);
       try {
         const reply = await api.applyLayoutRecipe(kitId, {
           replaceExistingSeating,
-          replaceExistingGear,
           fitToExistingRoom: true,
           includeStage,
           includeSeating,
@@ -7079,7 +7841,7 @@ export function App() {
         applyingKitRef.current = false;
       }
     },
-    [doc, furnitureCounts.chairs, notify, showStatus],
+    [doc, furnitureCounts, layoutKits, notify, showStatus],
   );
 
   const seatingLayoutVariants = useMemo(
@@ -7090,17 +7852,18 @@ export function App() {
     [layoutKits],
   );
 
-  const saveSeatingLayoutVariant = useCallback(async () => {
-    const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-    const reply = await api.saveOpenPlanAsKit(`Seating · ${stamp}`);
-    if (!reply.ok) {
-      notify(reply.reason ?? 'Could not save seating variant');
-      return false;
-    }
+  /** The name offered while Save this layout asks for one. */
+  const [namingLayout, setNamingLayout] = useState<string | null>(null);
+  const saveSeatingLayoutVariant = useCallback(() => {
+    if (doc) setNamingLayout(`${planTitle(doc.name)} seating`);
+  }, [doc]);
+  const saveLayoutAs = useCallback(async (name: string): Promise<string | null> => {
+    const reply = await api.saveOpenPlanAsKit(name);
+    if (!reply.ok) return reply.reason ?? 'Could not save the layout';
     refreshLayoutKits();
-    showStatus('Saved layout variant · apply below or from Setup', 4000);
-    return true;
-  }, [notify, refreshLayoutKits, showStatus]);
+    showStatus(`Saved ${name}. Find it in Templates and Show setup.`, 4000);
+    return null;
+  }, [refreshLayoutKits, showStatus]);
 
   const applySeatingLayoutVariant = useCallback(
     async (kitId: string) => {
@@ -7151,7 +7914,7 @@ export function App() {
         new Map(
           result.lines.map((line) => [
             line.name.trim().toLowerCase(),
-            { owned: line.owned, shortfall: line.shortfall, state: line.state },
+            { name: line.name, placed: line.placed, owned: line.owned, shortfall: line.shortfall, state: line.state },
           ]),
         ),
       );
@@ -7216,17 +7979,12 @@ export function App() {
           : null,
       );
     });
-    if (!showSightlineMarkers) {
-      setSightlineMarkers([]);
-    } else {
-      void api.sightlineMarkers().then((markers) => {
-        if (!cancelled) setSightlineMarkers(Array.isArray(markers) ? markers : []);
-      });
-    }
     return () => {
       cancelled = true;
     };
-  }, [doc?.revision, doc?.path, view, showSightlineMarkers]);
+    // The sizes come back written out, so a change of units asks again.
+    // `planOpened`: opening the same plan again put the underlay away above.
+  }, [doc?.revision, doc?.path, planOpened, view, unitSystem]);
   const singleIsAnnotation = !!selection && /dimension|text|label/i.test(selection.cls);
   const canTransformSelection = selectedIds.length > 1 || (!!selection && !singleIsAnnotation);
   const canResizeSelection =
@@ -7252,11 +8010,14 @@ export function App() {
             // Properties shows degrees clockwise on screen; the canvas frame
             // works in plan degrees (counterclockwise, plan y up).
             angleDegrees: selection.angleDegrees == null ? null : -selection.angleDegrees,
-            canResize: canResizeSelection,
+            squareToPlan: selection.squareToPlan === true,
+            keepProportions: sizeAspectLocked,
+            // A straight line is resized by its two ends, not by a box round it.
+            canResize: canResizeSelection && selection.line?.length == null,
             canRotate: canTransformSelection,
           }
         : null,
-    [selection, selectedIds.length, canResizeSelection, canTransformSelection],
+    [selection, selectedIds.length, canResizeSelection, canTransformSelection, sizeAspectLocked],
   );
   /**
    * Annotation is available in every editable plan.
@@ -7411,10 +8172,10 @@ export function App() {
     return at < 0 ? tabs.length : at;
   };
   const DOCK_SIDE_LABELS: Record<DockSide, string> = {
-    left: 'Dock left',
-    right: 'Dock right',
-    top: 'Dock top',
-    bottom: 'Dock bottom',
+    left: 'Beside, on the left',
+    right: 'Beside, on the right',
+    top: 'Above',
+    bottom: 'Below',
   };
   const groupName = (group: PanelGroup): string => group.panes.map((p) => PANE_LABELS[p]).join(' and ');
   const paneMenuItems = (pane: PaneId): PlanMenuEntry[] => {
@@ -7450,6 +8211,28 @@ export function App() {
       if (!at) return layout;
       return activatePane(movePane(layout, 'layers', sideTarget(at, side)), 'properties');
     });
+  /** Layers off its own panel, and back to the same place the next time it is opened. */
+  const closeLayers = () => {
+    layersCameFrom.current = panelLayout;
+    setPanelLayout(putLayersAway(panelLayout));
+  };
+  const toggleLayers = () => {
+    if (workTab === 'panes' && inspectorShown && isLayersOpen(panelLayout)) {
+      closeLayers();
+      return;
+    }
+    setRightPanel(true);
+    paneByHand.current = true;
+    const before = layersCameFrom.current;
+    layersCameFrom.current = null;
+    // Still where closing put it: nobody has moved it since.
+    if (before && groupName(groupAt(panelLayout, groupOf(panelLayout, 'layers')!)!).includes(PANE_LABELS.properties)) {
+      setWorkTab('panes');
+      setPanelLayout(before);
+    } else {
+      setInspectorTab('layers');
+    }
+  };
   /** Shared by the tab menu and View › Panel layout. */
   const panelLayoutMenuItems = (): PlanMenuEntry[] => {
     const props = groupOf(panelLayout, 'properties');
@@ -7481,7 +8264,7 @@ export function App() {
       {
         id: 'reset-panel-layout',
         label: 'Reset panel layout',
-        disabled: isDefaultPanelLayout(panelLayout),
+        disabled: isDefaultPanelLayout(panelLayout) && dockWidth === DOCK_WIDTH,
         onSelect: () => runCommand('view.panels-reset'),
       },
     ];
@@ -7542,7 +8325,7 @@ export function App() {
                 dropIndex === shownPanes.length && ti === shownPanes.length - 1 ? ' is-drop-after' : ''
               }${draggingPane === pane ? ' is-dragging' : ''}`}
               draggable
-              title="Drag to dock left, right, top or bottom · right-click for layout"
+              title="Drag to put it beside, above or below · right-click for layout"
               onDragStart={(event) => {
                 event.dataTransfer.setData(PANE_DRAG_TYPE, pane);
                 event.dataTransfer.effectAllowed = 'move';
@@ -7570,6 +8353,17 @@ export function App() {
               <span>{PANE_LABELS[pane]}</span>
             </button>
           ))}
+          {!onStep && group.panes.length === 1 && group.panes[0] === 'layers' && (
+            <button
+              type="button"
+              className="dock-attached-action is-close"
+              aria-label="Close Layers"
+              data-tooltip="Close Layers (the Layers button brings it back)"
+              onClick={closeLayers}
+            >
+              <IconClose size={12} />
+            </button>
+          )}
         </nav>
         <div className="dock-group-body">
           {onStep && first && stepBlock}
@@ -7666,9 +8460,8 @@ export function App() {
     { id: 'labels-level', label: 'Keep labels level when turned', checked: levelLabels, onSelect: () => runCommand('view.labels-level') },
     { id: 'sep-floors', separator: true },
     { id: 'floors-heading', heading: multiFloor ? `Floors · ${activeFloorName}` : 'Floors' },
-    multiFloor
-      ? { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') }
-      : { id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') },
+    { id: 'floors-manage', label: 'Floors, stairs and elevators…', onSelect: () => runCommand('floors.manage') },
+    ...(multiFloor ? [] : [{ id: 'floors-add', label: 'Add a floor', disabled: !doc?.editable, onSelect: () => runCommand('floors.add') }]),
     { id: 'sep-sheet', separator: true },
     { id: 'sheet-heading', heading: 'Sheet' },
     { id: 'sheet-paper', label: 'Paper', checked: paper, onSelect: () => setPaper(true) },
@@ -7742,13 +8535,13 @@ export function App() {
     { id: 'snap-objects', label: 'Other items', checked: objectSnap, onSelect: () => setObjectSnap((on) => !on) },
     { id: 'sep-step', separator: true },
     { id: 'step-heading', heading: 'Grid spacing' },
-    ...SNAP_STEPS.filter(([value]) => value > 0).map(([value, label]) => ({
+    ...GRID_STEPS[unitSystem].map(([value, label]) => ({
       id: `step-${value}`,
       label,
-      checked: value === snapStep,
+      checked: sameGridStep(value, snapStep),
       onSelect: () => commitSnapStep(value),
     })),
-    ...(snapStep > 0 && !SNAP_STEPS.some(([value]) => value === snapStep)
+    ...(snapStep > 0 && !GRID_STEPS[unitSystem].some(([value]) => sameGridStep(value, snapStep))
       ? [{ id: 'step-custom', label: formatLength(snapStep, unitSystem), checked: true }]
       : []),
   ];
@@ -7762,6 +8555,7 @@ export function App() {
             { id: 'save', label: 'Save', shortcut: hint('plan.save'), disabled: !doc.editable, onSelect: () => runCommand('plan.save') },
             { id: 'save-as', label: 'Save as…', shortcut: hint('plan.save-as'), onSelect: () => runCommand('plan.save-as') },
             { id: 'rename', label: 'Rename…', onSelect: () => runCommand('plan.rename') },
+            { id: 'versions', label: 'Earlier versions…', onSelect: () => runCommand('plan.versions') },
             { id: 'reveal', label: REVEAL_LABEL, onSelect: () => revealPath(doc.path) },
             {
               id: 'export',
@@ -7806,6 +8600,18 @@ export function App() {
             { id: 'sep-file', separator: true },
           ] as PlanMenuEntry[])
         : []),
+      ...(view === 'gear'
+        ? ([
+            { id: 'gear-save-as', label: 'Save list as…', shortcut: hint('plan.save-as'), disabled: !gear, onSelect: () => void saveGear(true) },
+            { id: 'gear-pdf', label: 'List as PDF…', shortcut: hint('plan.print'), disabled: !gear, onSelect: () => void exportGear('pdf') },
+            { id: 'gear-csv', label: 'List as CSV…', disabled: !gear, onSelect: () => void exportGear('csv') },
+            { id: 'sep-gear', separator: true },
+            { id: 'gear-new', label: 'New gear list', onSelect: () => void newGear() },
+            { id: 'gear-open', label: 'Open gear list…', onSelect: () => void openGear() },
+            { id: 'gear-import', label: 'Import gear list PDF…', disabled: busy, onSelect: () => void importGear() },
+            { id: 'sep-gear-plan', separator: true },
+          ] as PlanMenuEntry[])
+        : []),
       { id: 'new', label: 'New plan…', shortcut: hint('plan.new'), disabled: busy, onSelect: () => runCommand('plan.new') },
       { id: 'open', label: 'Open…', shortcut: hint('plan.open'), disabled: busy, onSelect: () => runCommand('plan.open') },
       { id: 'recent', label: 'Recent plans…', disabled: busy, onSelect: () => setOpenPlanChooserOpen(true) },
@@ -7816,7 +8622,7 @@ export function App() {
         ? ([
             { id: 'sep-tidy', separator: true },
             { id: 'templates', label: 'Templates…', onSelect: () => runCommand('plan.templates') },
-            { id: 'fix-show', label: 'Fix this show…', disabled: !doc?.editable, onSelect: () => runCommand('plan.fix-show') },
+            { id: 'fix-show', label: 'Fix this show', disabled: !doc?.editable, onSelect: () => runCommand('plan.fix-show') },
             { id: 'reload-gear', label: 'Reload gear', onSelect: () => runCommand('plan.reload-gear') },
           ] as PlanMenuEntry[])
         : []),
@@ -7850,6 +8656,12 @@ export function App() {
       { id: 'beside', label: 'Move to its own window', disabled: planTabs.length < 2, onSelect: () => void putTabBeside(tab.path) },
       { id: 'rename', label: 'Rename…', onSelect: () => askRename(tab.path, tab.name) },
       { id: 'reveal', label: REVEAL_LABEL, onSelect: () => revealPath(tab.path) },
+      ...(planTabs.length > 1
+        ? [
+            { id: 'move-left', label: 'Move left', shortcut: tab.path === activePlanPath ? hint('plan.move-tab-left') : undefined, disabled: planTabs[0]!.path === tab.path, onSelect: () => movePlanTab(tab.path, planTabs.indexOf(tab) - 1) },
+            { id: 'move-right', label: 'Move right', shortcut: tab.path === activePlanPath ? hint('plan.move-tab-right') : undefined, disabled: planTabs[planTabs.length - 1]!.path === tab.path, onSelect: () => movePlanTab(tab.path, planTabs.indexOf(tab) + 1) },
+          ]
+        : []),
       { id: 'sep-close', separator: true },
       { id: 'close', label: 'Close', onSelect: () => void closePlanTab(tab.path) },
     ];
@@ -7987,7 +8799,8 @@ export function App() {
     // Something is selected.
     const selectedPrims = doc.scene.primitives.filter((p) => selectedIds.includes(p.selectId || p.nodeId));
     const disciplines = [...new Set(selectedPrims.map((p) => p.discipline))];
-    const isStage = selectedPrims.some((p) => /stage|stairs|stair/i.test(p.owner || p.cls || ''));
+    // Stairs between floors belong to no stage.
+    const isStage = selectedPrims.some((p) => /stage|stairs|stair/i.test(p.owner || p.cls || '') && !FLOOR_STAIR_NAME.test(p.owner || ''));
     // Pipe and drape: carry the run on past its free end, or pick up the
     // whole run the section belongs to.
     const drapeRunEntries = (): PlanMenuEntry[] => {
@@ -8063,7 +8876,7 @@ export function App() {
           // then drop the clipboard centred where the selection was.
           const ids = [...selectedIds];
           void (async () => {
-            const removed = (await api.batch('delete', ids)) as { ok: boolean; reason?: string; doc?: Doc };
+            const removed = (await api.batch('delete', ids, 0, 0, { withChairs: (clip?.count ?? 0) > 1, withLights: true })) as { ok: boolean; reason?: string; doc?: Doc };
             if (!removed.ok) {
               applied(removed);
               return;
@@ -8113,7 +8926,12 @@ export function App() {
           // The Array bar is already on screen for one selected item; take the
           // user straight to its first field.
           window.requestAnimationFrame(() => {
-            const field = document.querySelector<HTMLInputElement>('input[aria-label="Array columns"]');
+            // With Properties open the same fields are its "Repeat in rows".
+            const bar = document.querySelector<HTMLInputElement>('input[aria-label="Array columns"]');
+            const field = bar?.offsetParent ? bar : document.querySelector<HTMLInputElement>('#array-cols');
+            const folded = field?.closest<HTMLElement>('.tool-group[data-collapsed="true"]');
+            folded?.querySelector<HTMLElement>(':scope > .tool-label')?.click();
+            field?.scrollIntoView({ block: 'center' });
             field?.focus();
             field?.select();
           });
@@ -8122,6 +8940,9 @@ export function App() {
     }
     if (isStage) {
       entries.push({ id: 'edit-stage', label: 'Edit stage…', disabled: !editable, onSelect: () => void editStage() });
+    }
+    if (selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.ledWall) {
+      entries.push({ id: 'edit-led', label: 'Edit LED wall…', disabled: !editable, onSelect: editLedWall });
     }
     entries.push(
       { id: 'sep-transform', separator: true },
@@ -8186,6 +9007,16 @@ export function App() {
         danger: true,
         onSelect: () => runCommand('edit.delete'),
       },
+      ...(followIds.length
+        ? [
+            {
+              id: 'delete-keep-chairs',
+              label: 'Delete table, keep chairs',
+              disabled: !editable,
+              onSelect: () => void deleteSelection(true),
+            } satisfies PlanMenuItem,
+          ]
+        : []),
     );
     return entries;
   };
@@ -8233,27 +9064,59 @@ export function App() {
   // step has one column, so it takes the width of one.
   const stackColumns = !columnsFit(panelLayout, viewportWidth - (leftShown && chrome === 'normal' ? SHELL_EDGE + SHELL_LEFT : 0));
   const columnsWidth = stackColumns || workTab === 'step' ? COLUMN_WIDTH : inspectorWidthFor(panelLayout);
+  // The plan keeps clear of the panels at their full width even while a step
+  // shows one column. Selecting an item brings the other columns back, and
+  // giving their room up in between slid the plan from under the pointer.
+  const reservedWidth = Math.min(
+    Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, stackColumns ? COLUMN_WIDTH : inspectorWidthFor(panelLayout)),
+    Math.round(viewportWidth * 0.62),
+  );
   const rightWidth = Math.min(Math.max(stackColumns ? Math.min(dockWidth, 340) : dockWidth, columnsWidth), Math.round(viewportWidth * 0.62));
   /** One plan needs no tab row: its name is in the bar already. */
   const tabsShown = view === 'plan' && !!doc && planTabs.length > 1 && chrome !== 'present';
   const cableDockShown = cableMode && planDock && chrome === 'normal' && !seatFullBleed;
+  /** The Draw panel sits where Settings puts it: left like the others, right, or floating over the plan. */
+  const drawSide = toolDockOpen && !railOpen && !createDialogOpen ? toolDockSide : 'left';
+  const drawWidth = toolDockCompact ? SHELL_DRAW_COMPACT : SHELL_LEFT;
   const insets = useMemo(
     () =>
       shellInsets({
         dock: cableDockShown ? cableDockHeight : 0,
         tabs: tabsShown,
         clear: chrome === 'present' || (!planDock && !refineRoomOpen),
-        leftOpen: leftShown && chrome === 'normal',
+        leftOpen: leftShown && drawSide === 'left' && chrome === 'normal',
+        leftWidth: toolDockOpen && !railOpen && !createDialogOpen ? drawWidth : SHELL_LEFT,
+        besideRight: leftShown && drawSide === 'right' && chrome === 'normal' ? drawWidth : 0,
         // Whatever sits on the right now: the block, or a wider panel over it.
         rightWidth:
           chrome !== 'normal'
             ? 0
             : refineRoomOpen
               ? 360
-              : Math.max(inspectorShown ? rightWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
+              : Math.max(inspectorShown ? reservedWidth : 0, seatingOpen ? 460 : 0, calculatorOpen ? 420 : 0),
       }),
-    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, inspectorShown, rightWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
+    [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, drawSide, drawWidth, toolDockOpen, railOpen, createDialogOpen, inspectorShown, reservedWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
   );
+  // The card at the top of the plan lies over the top wall. While the pointer
+  // works beside or under it the card goes faint, so the wall and the piece in
+  // hand can be seen; over one of its own buttons it stays solid.
+  useEffect(() => {
+    const cards = '.arming, .room-outline-banner[role="status"]';
+    const move = (event: PointerEvent) => {
+      const onButton = event.target instanceof Element && !!event.target.closest('button, input, a');
+      for (const card of document.querySelectorAll(cards)) {
+        const box = card.getBoundingClientRect();
+        const near =
+          !onButton &&
+          !card.querySelector('input') &&
+          event.clientX > box.left - 24 && event.clientX < box.right + 24 &&
+          event.clientY > box.top && event.clientY < box.bottom + 24;
+        card.toggleAttribute('data-aside', near);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    return () => window.removeEventListener('pointermove', move);
+  }, []);
   const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
   /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
   const shellVars = {
@@ -8264,7 +9127,6 @@ export function App() {
     '--page-zoom': uiZoom.zoom,
   } as CSSProperties;
 
-  const layersShowing = paneShown('layers');
   const activeStep: StepId = welcomeMode ? 'plans' : view !== 'plan' ? 'gear' : step;
   const planEdited = !!doc && (doc.dirty || textEditDirty);
   const titleText =
@@ -8285,16 +9147,16 @@ export function App() {
     // A step starts clean: the last step's left panel does not follow along.
     if (next !== step && leftShown) enterMode('canvas');
     if (next === 'cables') {
-      if (!cableMode) {
-        setCableMode(true);
-        cablesByStep.current = true;
-      }
+      setCableMode(true);
+      cablesByStep.current = true;
     } else if (cablesByStep.current) {
       cablesByStep.current = false;
       setCableMode(false);
       setActivePatchId(null);
     }
     paneByHand.current = false;
+    // The calculators sit over the step's block, so they go with the old step.
+    closeOverlay('calculator');
     setStep(next);
     setWorkTab('step');
     setRightPanel(true);
@@ -8306,7 +9168,11 @@ export function App() {
       return;
     }
     // The tile you are on folds its block away, and brings it back.
-    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown) {
+    if (view === 'plan' && next === step && workTab === 'step' && inspectorShown && (next !== 'cables' || cableMode)) {
+      if (calculatorOpen) {
+        closeOverlay('calculator');
+        return;
+      }
       setRightPanel(false);
       if (workspace.mode === 'inspect') runCommand('mode.none');
       return;
@@ -8314,28 +9180,40 @@ export function App() {
     goToStep(next);
   };
 
-  // A plan with no room starts at Room; any other starts at Seating.
-  const planKey = doc?.path ?? null;
+  // A plan with no room starts at Room; any other starts at Seating. Save As
+  // and Rename give the same plan a new path and leave you where you are.
   useEffect(() => {
-    if (!planKey) return;
+    if (!planOpened) return;
     setStep(doc?.hasRoom ? 'seating' : 'room');
     setWorkTab('step');
     paneByHand.current = false;
+    // The patch list belongs to the Cables step, and a plan never opens there.
     cablesByStep.current = false;
+    setCableMode(false);
+    setActivePatchId(null);
+    // Table numbers are one plan's own: the next plan starts from 1 again.
+    setTableNumberStartDraft('1');
+    setTableNumberPrefixDraft('');
+    setTableNumberSuffixDraft('');
+    setTableNumberPadDraft('2');
+    setTableNumberOrder('left-right');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [planKey]);
+  }, [planOpened]);
 
   // Pick something and its Properties come up; let go and the step returns.
   const picked = selectedIds.length > 0;
-  const pickedKey = selectedIds.length === 1 ? selectedIds[0] : selectedIds.length;
   useEffect(() => {
     if (keepStep.current) {
       keepStep.current = false;
       return;
     }
-    if (picked) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
-    else if (!paneByHand.current) setWorkTab('step');
-  }, [picked, pickedKey]);
+    if (picked) {
+      if (openPropertiesOnSelect) setWorkTab((tab) => (tab === 'step' ? 'panes' : tab));
+    } else if (!paneByHand.current) setWorkTab('step');
+    // selectedIds, not its count: the mark must clear on this very selection.
+    // Turning the setting on is not picking something.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [picked, selectedIds]);
   // The Properties tool asks for the panels by name.
   useEffect(() => {
     if (workspace.mode === 'inspect') setWorkTab('panes');
@@ -8401,7 +9279,7 @@ export function App() {
       gearPieces: gear ? (gear.totals[gearIndex]?.pieces ?? 0) : null,
       inventory: inventory?.total ?? 0,
       missing: missingLibraryItems,
-      cables: patchReport?.cables.length ?? 0,
+      cables: doc?.cableCount ?? 0,
       checks: planCheck.rows.length,
       checksReady: planCheck.ready,
       shapes: doc?.scene.primitives.length ?? 0,
@@ -8427,6 +9305,7 @@ export function App() {
     },
     {
       command: (id) => runCommand(id),
+      closeCalculator: () => closeOverlay('calculator'),
       hint,
       room: startRoom,
       roomPanel: () => setInspectorTab('room'),
@@ -8439,6 +9318,8 @@ export function App() {
         if (view !== 'plan') showWorkspace('plan');
         setEquipmentSource(which === 'gear' ? 'inventory' : which === 'lists' ? 'gear' : 'plan');
         enterMode('place');
+        // Typing right away searches; it used to press tool shortcuts.
+        if (which === 'gear') setAddSearchFocus((n) => n + 1);
       },
       setup: () => runCommand(workspace.mode === 'setup' ? 'mode.none' : 'mode.setup'),
       files: () => runCommand(openLeft === 'files' ? 'mode.none' : 'mode.browse'),
@@ -8451,6 +9332,10 @@ export function App() {
       switchPlan: (path) => void switchPlanTab(path),
       view: (which) => showWorkspace(which),
       sitInSeat,
+      howManyFit: () => {
+        setSeatingAsk((n) => n + 1);
+        runCommand('calc.open');
+      },
     },
   );
   const stepTitle = STEPS.find((entry) => entry.id === activeStep)?.label ?? '';
@@ -8584,6 +9469,10 @@ export function App() {
 
   const runCommand = useCallback(
     (id: CommandId) => {
+      if (chrome === 'present' && view === 'plan' && commandChangesPlan(id)) {
+        showStatus(PRESENTING, 2500);
+        return;
+      }
       if (id !== 'palette.open') setLastCommandId(id);
       switch (id) {
         case 'palette.open':
@@ -8609,6 +9498,9 @@ export function App() {
           if (view === 'gear') void saveGear(true);
           else void save(true);
           return;
+        case 'plan.versions':
+          if (doc) setVersionsOpen(true);
+          return;
         case 'plan.rename':
           if (doc) askRename(doc.path, doc.name);
           return;
@@ -8619,7 +9511,9 @@ export function App() {
           if (view === 'plan') void fixShow();
           return;
         case 'plan.print':
-          setPrintOpen(true);
+          // On the gear list page it is the list that prints, not the plan behind it.
+          if (view === 'gear') void exportGear('pdf');
+          else setPrintOpen(true);
           return;
         case 'plan.export-dxf':
           if (view === 'plan') void exportDxf();
@@ -8659,6 +9553,7 @@ export function App() {
           return;
         case 'mode.place':
           setShellMode('place');
+          setAddSearchFocus((n) => n + 1);
           return;
         case 'mode.inspect':
           setShellMode('inspect');
@@ -8673,7 +9568,9 @@ export function App() {
           setShellMode('none');
           return;
         case 'view.fit':
-          setFitToken((t) => t + 1);
+          // Front and Side have a zoom of their own; the plan behind keeps its place.
+          if (planView === 'front' || planView === 'side') setElevationFit((t) => t + 1);
+          else setFitToken((t) => t + 1);
           return;
         case 'view.zoom-selection':
           if (!selectedIds.length || !jumpToItems(selectedIds)) {
@@ -8722,7 +9619,7 @@ export function App() {
           showStatus(
             levelLabels
               ? 'Labels turn with the plan when the view turns'
-              : 'Labels stay as drawn when the view turns',
+              : 'Labels stay level when the view turns',
             2500,
           );
           toggleLevelLabels();
@@ -8775,6 +9672,7 @@ export function App() {
           return;
         case 'view.panels-reset':
           setPanelLayout((layout) => resetPanelLayout(layout));
+          setDockWidth(DOCK_WIDTH);
           setRightPanel(true);
           showStatus('Panel layout reset', 2200);
           return;
@@ -8789,7 +9687,7 @@ export function App() {
           }
           return;
         case 'seating.variant-save':
-          void saveSeatingLayoutVariant();
+          saveSeatingLayoutVariant();
           return;
         case 'tool.select':
           dispatchTool({ type: 'pick', choice: SELECT });
@@ -8835,6 +9733,7 @@ export function App() {
           setShellMode('place');
           setEquipmentSource('inventory');
           setAddCategory('all');
+          setAddSearchFocus((n) => n + 1);
           return;
         case 'shape.wizard':
           setShapeWizardSeed(null);
@@ -8879,6 +9778,17 @@ export function App() {
         case 'plan.previous-tab':
           stepPlanTab(-1);
           return;
+        case 'plan.move-tab-left':
+          shiftPlanTab(-1);
+          return;
+        case 'plan.move-tab-right':
+          shiftPlanTab(1);
+          return;
+        case 'window.join':
+          void api.joinWindows().then((reply) => {
+            if (!reply.ok) notify('Only one plan window is open.');
+          });
+          return;
         case 'window.next':
           void focusOtherPlanWindow();
           return;
@@ -8911,10 +9821,16 @@ export function App() {
           setGuideSeen(true);
           return;
         case 'edit.undo':
-          void undo();
+          // The plan is out of sight on the other pages, so it is left alone there.
+          if (view === 'gear') void stepGear('undo');
+          else if (view === 'plan') void undo();
           return;
         case 'edit.redo':
-          void redo();
+          if (view === 'gear') void stepGear('redo');
+          else if (view === 'plan') void redo();
+          return;
+        case 'edit.cut':
+          void cutPlanSelection();
           return;
         case 'edit.select-all':
           selectAll();
@@ -8992,11 +9908,8 @@ export function App() {
           void editFloor({ op: 'add' });
           return;
         case 'floors.manage':
-          if (!multiFloor) void editFloor({ op: 'add' });
-          else {
-            if (planView !== 'top' && planView !== '3d') setPlanView('top');
-            setFloorsOpen(true);
-          }
+          if (planView !== 'top' && planView !== '3d') setPlanView('top');
+          setFloorsOpen(true);
           return;
         case 'floors.up':
           stepFloor(1);
@@ -9024,6 +9937,7 @@ export function App() {
       openNewPlanDialog,
       save,
       saveGear,
+      exportGear,
       exportDxf,
       exportSvg,
       view,
@@ -9066,6 +9980,7 @@ export function App() {
       multiFloor,
       planView,
       stepFloor,
+      shiftPlanTab,
       addFloorLink,
       selectedIds,
       jumpToItems,
@@ -9083,8 +9998,10 @@ export function App() {
       hasRoom: !!doc?.hasRoom,
       revision: doc?.revision ?? 0,
       lastCommandId,
+      planPath: doc?.path,
+      drawn: guideOpen && doc ? guideDrawn(doc.scene.primitives) : undefined,
     }),
-    [doc, lastCommandId],
+    [doc, guideOpen, lastCommandId],
   );
 
   const assistant = useAssistant(doc?.revision ?? 0);
@@ -9167,6 +10084,10 @@ export function App() {
       }
       try {
         runCommand(id);
+        if (chrome === 'present' && view === 'plan' && commandChangesPlan(id)) {
+          api.replyCommandRun({ requestId, ok: false, id, reason: 'The plan is being presented, so commands do not change it. Leave Present first (set_view present false).' });
+          return;
+        }
         api.replyCommandRun({ requestId, ok: true, id });
       } catch (error) {
         api.replyCommandRun({
@@ -9177,7 +10098,7 @@ export function App() {
         });
       }
     });
-  }, [runCommand]);
+  }, [runCommand, chrome, view]);
 
   // The user's own AI assistant asked to read or build from a PDF floor plan.
   // The page has to be drawn to be read, so the window does it and answers.
@@ -9295,7 +10216,10 @@ export function App() {
         if (nextMode !== planView) setPlanView(nextMode);
         const nextChrome = typeof args.present === 'boolean' ? (args.present ? 'present' : 'normal') : chrome;
         if (nextChrome !== chrome) setChrome(nextChrome);
-        if (args.fit === true) setFitToken((t) => t + 1);
+        if (args.fit === true) {
+          if (nextMode === 'front' || nextMode === 'side') setElevationFit((t) => t + 1);
+          else setFitToken((t) => t + 1);
+        }
         if (typeof args.rotationDeg === 'number' && Number.isFinite(args.rotationDeg)) {
           announceTurn(turnView(args.rotationDeg));
         }
@@ -9366,49 +10290,28 @@ export function App() {
         const paper = typeof args.paper === 'string' && args.paper ? args.paper : printPaper;
         let scale = typeof args.scale === 'string' && args.scale ? args.scale : printScale;
         let landscape = typeof args.landscape === 'boolean' ? args.landscape : printLandscape;
+        const legend = forSheet ? await loadPrintLegend() : [];
         // "largest": the biggest standard scale that shows the whole plan, turning the sheet if needed.
         if (scale === 'largest') {
-          const best = printPreview
-            ? largestPrintSetup({
-                drawingWidth: printPreview.drawingWidth,
-                drawingHeight: printPreview.drawingHeight,
-                paper: PRINT_PAPERS[paper] ?? PRINT_PAPERS.Tabloid,
-                scales: PRINT_SCALES,
-                landscape,
-              })
-            : null;
+          const best = largestSetup(paper, landscape, legend);
           scale = best?.scaleId ?? 'fit';
           if (best && typeof args.landscape !== 'boolean') landscape = best.landscape;
         }
-        const shown = hiddenObjectIds.size
-          ? { ...scene, primitives: scene.primitives.filter((p) => !hiddenObjectIds.has(p.selectId)) }
-          : scene;
+        const shown = sheetScene ?? scene;
         // The assistant's own look (not a sheet) shows a trace image even when
         // it is left off prints, so it can trace what the user sees.
         const shownBackground =
           !forSheet && planBackground?.visible ? { ...planBackground, includeInExport: true } : planBackground;
-        const svg = toSvg(shown, layers, scale, shownBackground, { paper, landscape });
-        const extent = scene.roomExtent ?? scene.extent;
+        const svg = toSvg(shown, layers, scale, shownBackground, { paper, landscape, legend });
         return {
           svg,
           layers: [...layers],
           sheet: {
-            title: scene.title ?? doc!.name.replace(/\.[^.]+$/, ''),
-            subtitle: gear?.lists[gearIndex]?.jobNumber
-              ? `Job ${gear.lists[gearIndex].jobNumber}`
-              : [planIdentityFields.venue, planIdentityFields.event].filter(Boolean).join(' · ') || printSubtitle || undefined,
-            venue: planIdentityFields.venue || undefined,
-            event: planIdentityFields.event || undefined,
-            contact: planIdentityFields.contact || undefined,
-            drawnBy: printDrawnBy.trim() || undefined,
-            revision: printRevision.trim() || undefined,
-            roomWidth: extent ? extent.maxX - extent.minX : undefined,
-            roomHeight: extent ? extent.maxY - extent.minY : undefined,
-            ceilingHeight: roomCeilingHeight > 0 ? roomCeilingHeight : undefined,
+            ...sheetFacts(),
+            legend,
             scale,
             paper,
             landscape,
-            tilePages: true,
           },
         };
       }
@@ -9416,6 +10319,7 @@ export function App() {
         if (!doc) throw new Error('no plan is open');
         const views = await elevationPictures({
           items: elevationItemsFor(doc.scene),
+          audience: audienceSide(readRoom(doc.scene)),
           room: doc.scene.roomExtent ? { ...doc.scene.roomExtent, ceiling: roomCeilingHeight } : null,
           units: unitSystem,
           inventory: (inventory?.items ?? []).map((item) => ({ name: item.name, view: item.view })),
@@ -9443,7 +10347,7 @@ export function App() {
           return { ext, base64: await blobToBase64(blob), views: chosen.map((v) => v.name) };
         }
         if (args.what === 'ratings') {
-          const name = (doc?.name ?? 'Plan').replace(/\.[^.]+$/, '');
+          const name = planTitle(doc?.name ?? 'Plan');
           return { ext: 'pdf', html: seat.reportHtml(name) };
         }
         throw new Error('what must be picture, video or ratings');
@@ -9604,6 +10508,8 @@ export function App() {
           includeInExport: next.includeInExport,
         };
       }
+      case 'seat.views':
+        return seatViews();
       case 'seat.set': {
         // Seat view in the 3D view (seat-view.ts): sit in a chair and look
         // from it, with distances to the screens, the stage and selected items.
@@ -9712,17 +10618,54 @@ export function App() {
     };
   }, [adopt]);
 
+  // The page was reloaded with a plan open: main still has it, unsaved work and
+  // Undo included, so it comes back instead of Home.
+  // Side by side closed: that window's plan is a tab here now.
+  useEffect(
+    () =>
+      api.onPlanTabAdded((path) => {
+        const name = path.split(/[\\/]/).pop() ?? path;
+        setPlanTabs((current) =>
+          current.some((tab) => tab.path === path) ? current : [...current, { path, name, dirty: false, editable: true }],
+        );
+      }),
+    [],
+  );
+  useEffect(() => api.onPlanResumed((resumed) => adopt(resumed as Doc)), [adopt]);
+
   useEffect(() => {
     return api.onMenu((command, arg) => {
       const mapped = MENU_TO_COMMAND[command];
+      if (mapped?.startsWith('edit.')) {
+        // The Edit menu follows the same rules as the keys: a field keeps its
+        // own text editing, a dialog has the keyboard, and only the page in
+        // view changes.
+        const field = document.activeElement as HTMLElement | null;
+        if (isTypingTarget(field)) {
+          if (mapped === 'edit.cut' || mapped === 'edit.delete') return;
+          if ((mapped === 'edit.undo' || mapped === 'edit.redo') && fieldHasUncommittedTyping(field)) {
+            document.execCommand(mapped === 'edit.undo' ? 'undo' : 'redo');
+            return;
+          }
+        }
+        const steps = mapped === 'edit.undo' || mapped === 'edit.redo';
+        if (openModal() && !(mapped === 'edit.select-all' && isTypingTarget(field))) return;
+        if (view !== 'plan' && !(view === 'gear' && steps) && !(mapped === 'edit.select-all' && isTypingTarget(field))) return;
+      }
+      // "Save changes?" has to be answered before anything else.
+      if (discardPrompt) return;
       if (mapped) {
         runCommand(mapped);
         return;
       }
       if (command === 'menu:open-path' && arg) void openAnyPath(arg);
-      else if (command === 'menu:insert-leaf' && arg) armInsertLeaf(arg);
+      else if (command === 'menu:note' && arg) notify(arg);
+      else if (command === 'menu:insert-leaf' && arg) {
+        if (chrome === 'present') showStatus(PRESENTING, 2500);
+        else armInsertLeaf(arg);
+      }
     });
-  }, [runCommand, openAnyPath, armInsertLeaf]);
+  }, [runCommand, openAnyPath, armInsertLeaf, view, chrome, showStatus, discardPrompt]);
 
   return (
     <div
@@ -9792,8 +10735,12 @@ export function App() {
         onTab={setGuideTab}
         onClose={() => setGuideOpen(false)}
         context={guideContext}
-        onRunCommand={runCommand}
-        notify={notify}
+        onRunCommand={(id) => {
+          // Chairs and tables opens under the Guide; the Guide makes room.
+          if (id === 'seating.planner') setGuideOpen(false);
+          runCommand(id);
+        }}
+        notify={(message) => showStatus(message, 8000)}
         platform={api.platform}
         onConnectAi={() => {
           setSettingsSection('ai');
@@ -9840,13 +10787,18 @@ export function App() {
         <PdfImportDialog
           units={unitSystem}
           canReplaceRoom={!!doc?.editable}
+          openPlanItems={doc?.scene.inventory.reduce((sum, row) => sum + row.count, 0) ?? 0}
           onClose={() => setPdfImportOpen(false)}
           onError={notify}
           onBuilt={(result) => {
             setPdfImportOpen(false);
             if (result.doc) {
               if (result.newPlan) adopt(result.doc as Doc, 'canvas');
-              else setDoc(result.doc as Doc);
+              else {
+                setDoc(result.doc as Doc);
+                // The room is a new one, seldom the size of the last.
+                setFitToken((t) => t + 1);
+              }
             }
             showStatus(result.notes.join(' '), 8000);
           }}
@@ -9904,6 +10856,7 @@ export function App() {
               setBgCalibratePoints([]);
               showStatus('Click both ends of a wall you know the length of', 7200);
             } else if (options.openBackground) {
+              siteImageRef.current = { width: null };
               setBackgroundOpen(true);
               showStatus(
                 'Add your site plan or CAD PDF, set a known width, then click corners to trace the room',
@@ -9926,6 +10879,25 @@ export function App() {
               // the plan on screen, and the brief's has no seats in it.
               const kitId = options.applyKitId;
               void briefSaved.finally(() => applyShowKit(kitId, { quiet: true, assumeOpen: true }));
+            } else if (options.fillSeats) {
+              showStatus('Room ready. Adding the seats…', 4200);
+              const { style, seats } = options.fillSeats;
+              void briefSaved.finally(async () => {
+                const [model, library] = await Promise.all([api.planModel(), api.inventoryList('', null, null)]);
+                const start = model?.houseFocus && startingSeating(style, seats, model.houseFocus, library.items);
+                if (!start) {
+                  notify('Add a chair and a table to the gear library, then use Seating.');
+                  return;
+                }
+                const reply = await api.seatingApply(start.request as never, start.chair, start.table);
+                if (!reply.ok || !reply.doc) {
+                  notify(reply.reason ?? 'Could not add the seats');
+                  return;
+                }
+                setDoc(reply.doc as Doc);
+                setSetupCompleted((current) => ({ ...current, seating: true }));
+                showStatus(reply.note ?? 'Seats added', 5000);
+              });
             } else {
               // No kit: the room is empty and Setup is a real next step.
               openCreateDialog();
@@ -9937,11 +10909,42 @@ export function App() {
         />
       )}
 
+      {versionsOpen && doc && (
+        <VersionsDialog
+          editable={doc.editable}
+          list={() => api.versionList()}
+          onKeep={async (name) => {
+            const kept = await api.versionSave(name);
+            return kept.ok ? null : kept.reason;
+          }}
+          onRestore={async (version) => {
+            const reply = await api.versionRestore(version.id);
+            if (!reply.ok) return reply.reason ?? 'That version could not be brought back.';
+            if (reply.doc) setDoc(reply.doc as Doc);
+            setSelectedIds([]);
+            showStatus(`“${version.name}” is back. Undo returns to what you had.`, 6000);
+            return null;
+          }}
+          when={formatRecentTime}
+          onClose={() => setVersionsOpen(false)}
+        />
+      )}
+
       {renaming && (
         <RenamePlanDialog
           name={renaming.name}
           onRename={(name) => renamePlan(renaming.path, name)}
           onClose={() => setRenaming(null)}
+        />
+      )}
+
+      {namingLayout != null && (
+        <RenamePlanDialog
+          name={namingLayout}
+          title="Save this layout"
+          action="Save"
+          onRename={saveLayoutAs}
+          onClose={() => setNamingLayout(null)}
         />
       )}
 
@@ -10011,8 +11014,13 @@ export function App() {
       <BuildLedWallDialog
         open={buildLedWallOpen}
         origin={ledWallOrigin}
+        rebuild={ledRebuild}
+        roomWidthFt={doc?.scene.roomExtent ? (doc.scene.roomExtent.maxX - doc.scene.roomExtent.minX) / UNITS_PER_FOOT : 0}
         disabled={!doc?.editable}
-        onClose={() => setBuildLedWallOpen(false)}
+        onClose={() => {
+          setBuildLedWallOpen(false);
+          setLedRebuild(null);
+        }}
         onBuilt={(next, created) => {
           if (next) setDoc(next as Doc);
           enterMode('inspect');
@@ -10032,6 +11040,7 @@ export function App() {
         units={unitSystem}
         origin={stageOrigin}
         rebuild={stageRebuild}
+        standingIn={standingIn}
         wanted={
           stageRebuild
             ? null
@@ -10108,7 +11117,10 @@ export function App() {
             </header>
             <div className="seating-window-body">
               <RoomPanel
+                // Each floor has its own seating: another floor is read afresh.
+                key={floorsInfo.active ?? 'one-floor'}
                 mode="seating"
+                unitSystem={unitSystem}
                 doc={doc}
                 onDoc={setDoc}
                 onStatus={showStatus}
@@ -10131,7 +11143,6 @@ export function App() {
                     notify(persisted.failed);
                   }
                 }}
-                onSeatingStatus={setSeatingClearances}
                 onSeatingApplied={() =>
                   setSetupCompleted((current) => ({ ...current, seating: true }))
                 }
@@ -10140,6 +11151,7 @@ export function App() {
                   setSelection(null);
                 }}
                 showSightlineMarkers={showSightlineMarkers}
+                gradeSeats={gradeSeats}
                 onShowSightlineMarkersChange={(next) => {
                   setShowSightlineMarkers(next);
                   void api
@@ -10156,7 +11168,7 @@ export function App() {
                   setIsolationFocusIds(ids);
                   showStatus('Showing only this section. Press Esc to show everything.', 3500);
                 }}
-                onSaveSeatingVariant={() => void saveSeatingLayoutVariant()}
+                onSaveSeatingVariant={saveSeatingLayoutVariant}
                 layoutVariants={seatingLayoutVariants}
                 layoutVariantsBusy={kitsBusy}
                 onApplyLayoutVariant={(kitId) => void applySeatingLayoutVariant(kitId)}
@@ -10185,7 +11197,7 @@ export function App() {
                     ? `${request.gridColumns}×${request.gridRows} ${request.table} (${request.seats} seats)`
                     : request.kind === 'round'
                       ? `${request.table} with ${request.seats} seats`
-                      : `${request.rows} × ${request.perRow} ${request.kind}${anglePart}`;
+                      : `${request.rows} × ${request.perRow} ${request.kind === 'theatre' ? 'theater' : 'classroom'}${anglePart}`;
                   const { refusal } = dispatchTool({
                     type: 'pick',
                     choice: {
@@ -10195,6 +11207,7 @@ export function App() {
                         description,
                         request: {
                           kind: request.kind,
+                          faceFront: true,
                           chair: request.chair,
                           table: request.table,
                           seats: request.seats,
@@ -10279,9 +11292,22 @@ export function App() {
           extent={doc.scene.roomExtent ?? doc.scene.extent}
           units={unitSystem}
           onPreview={setPlanBackground}
-          onCommit={(background, message) => void commitPlanBackground(background, message)}
+          onCommit={(background, message) => {
+            const site = siteImageRef.current;
+            if (site && background && site.width == null) site.width = background.width;
+            void commitPlanBackground(background, message);
+          }}
           onError={notify}
-          onClose={() => setBackgroundOpen(false)}
+          onClose={() => {
+            setBackgroundOpen(false);
+            const site = siteImageRef.current;
+            siteImageRef.current = null;
+            if (!site || !planBackground || planBackground.width !== site.width) return;
+            setTraceSetup(true);
+            setBgCalibrateLength('');
+            setBgCalibratePoints([]);
+            showStatus('Click both ends of a wall you know the length of', 7200);
+          }}
           onStartTwoPointScale={() => {
             if (!planBackground) {
               notify('Add a site plan first');
@@ -10291,6 +11317,7 @@ export function App() {
               notify('Unlock the background placement first');
               return;
             }
+            siteImageRef.current = null;
             setBackgroundOpen(false);
             setBgCalibratePoints([]);
             showStatus('Click two ends of a known wall on the site plan', 6000);
@@ -10364,6 +11391,7 @@ export function App() {
             menu={toolbarMenu?.kind === 'open' || toolbarMenu?.kind === 'beside' || toolbarMenu?.kind === 'tab' ? toolbarMenu.kind : null}
             onShow={(path) => void switchPlanTab(path)}
             onClose={(path) => void closePlanTab(path)}
+            onMove={movePlanTab}
             onTabMenu={(path, tab) => toggleToolbarMenu('tab', tab, path)}
             onOpenMenu={(button) => toggleToolbarMenu('open', button)}
             onSideBySide={(button) => {
@@ -10394,7 +11422,8 @@ export function App() {
                 aria-label={planTabs.length > 1 && view === 'plan' ? `${titleText}, ${planTabs.length} plans open, plan menu` : `${titleText}, plan menu`}
                 aria-haspopup="menu"
                 aria-expanded={toolbarMenu?.kind === 'plan'}
-                data-tooltip="Save, open and switch plans"
+                // Shown when the name is cut short.
+                data-tooltip={tabsShown ? 'Save, open and switch plans' : titleText}
                 onClick={(event) => toggleToolbarMenu('plan', event.currentTarget)}
               >
                 {/* The tab above already says which plan this is. */}
@@ -10507,7 +11536,9 @@ export function App() {
                 aria-pressed={inspectorShown}
                 data-tooltip={inspectorShown ? 'Hide the side panel' : 'Show the side panel'}
                 onClick={() => {
-                  if (inspectorShown) {
+                  if (calculatorOpen) {
+                    closeOverlay('calculator');
+                  } else if (inspectorShown) {
                     setRightPanel(false);
                     if (workspace.mode === 'inspect') runCommand('mode.none');
                   } else {
@@ -10625,10 +11656,10 @@ export function App() {
               <span
                 className="object-tools-count"
                 aria-live="polite"
-                title={selectedIds.length === 1 && selection ? selection.name ?? itemKind(selection.cls) : undefined}
+                title={selectedIds.length === 1 && selection ? selection.name ?? selection.kindWord ?? itemKind(selection.cls) : undefined}
               >
                 {selectedIds.length === 1 && selection
-                  ? selection.name ?? itemKind(selection.cls)
+                  ? selection.name ?? selection.kindWord ?? itemKind(selection.cls)
                   : `${selectedIds.length} selected`}
               </span>
               {/* Every group has a word on it, so the bar reads left to right
@@ -10655,10 +11686,11 @@ export function App() {
                   <IconRotateRight />
                 </button>
                 {selectedIds.length === 1 && selection && canTransformSelection && selection.angleDegrees != null && (
-                  <div className="object-tools-angle" data-tooltip="Type an angle and press Enter, or drag the ° sign">
+                  <div className="object-tools-angle" {...draftEscape} data-tooltip="Type an angle and press Enter, or drag the ° sign">
                     <input
                       className="num"
                       value={angleAbsoluteDraft}
+                      data-draft="angle"
                       onChange={(event) => setAngleAbsoluteDraft(event.target.value)}
                       disabled={!doc?.editable}
                       onBlur={() => void commitSelectionAngle()}
@@ -10694,7 +11726,7 @@ export function App() {
                 <span className="object-tools-caption" aria-hidden>Flip</span>
                 <button
                   className="icon-btn"
-                  onClick={() => void flipSelection('horizontal')}
+                  onClick={(e) => void flipSelection('horizontal', e.altKey)}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Flip left to right"
                   aria-label="Flip horizontal"
@@ -10703,7 +11735,7 @@ export function App() {
                 </button>
                 <button
                   className="icon-btn"
-                  onClick={() => void flipSelection('vertical')}
+                  onClick={(e) => void flipSelection('vertical', e.altKey)}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Flip top to bottom"
                   aria-label="Flip vertical"
@@ -10791,7 +11823,7 @@ export function App() {
                 )}
                 <button
                   className="object-tools-text-btn is-danger"
-                  onClick={deleteSelection}
+                  onClick={() => void deleteSelection()}
                   disabled={!doc?.editable || !selectedIds.length}
                   data-tooltip="Delete (Backspace)"
                   aria-label="Delete"
@@ -10827,18 +11859,45 @@ export function App() {
                       ? `Wall ${wallEdit.selected + 1}`
                       : null
                 }
-                wallLengthText={(() => {
+                wallLength={(() => {
                   const index = wallPickIndex ?? wallEdit?.selected ?? null;
                   const wall =
                     index != null ? wallEdit?.walls.find((entry) => entry.index === index) : null;
-                  return wall ? formatLength(wall.length, unitSystem) : null;
+                  return wall?.length ?? null;
                 })()}
+                units={unitSystem}
                 curved={(() => {
                   const index = wallPickIndex ?? wallEdit?.selected ?? null;
                   const wall =
                     index != null ? wallEdit?.walls.find((entry) => entry.index === index) : null;
                   return Boolean(wall?.curved);
                 })()}
+                onSetLength={(length) => {
+                  const index = wallPickIndex ?? wallEdit?.selected;
+                  if (index == null) return;
+                  void (async () => {
+                    const reply = await api.roomWallLength(index, length);
+                    if (!reply.ok) {
+                      notify(reply.reason ?? 'That wall could not be changed');
+                      return;
+                    }
+                    if (reply.doc) setDoc(reply.doc as Doc);
+                    showStatus(`Wall ${index + 1} is ${formatLength(length, unitSystem)}`);
+                  })();
+                }}
+                onRemoveCorner={() => {
+                  const index = wallPickIndex ?? wallEdit?.selected;
+                  if (index == null) return;
+                  void (async () => {
+                    const reply = await api.roomCornerRemove(index);
+                    if (!reply.ok) {
+                      notify(reply.reason ?? 'Corner could not be removed');
+                      return;
+                    }
+                    if (reply.doc) setDoc(reply.doc as Doc);
+                    showStatus(`Corner ${index + 1} removed`);
+                  })();
+                }}
                 editable={Boolean(doc?.editable)}
                 onNudgeIn={() => wallActionsRef.current.nudge(-1)}
                 onNudgeOut={() => wallActionsRef.current.nudge(1)}
@@ -10865,14 +11924,16 @@ export function App() {
                       return;
                     }
                     if (reply.doc) setDoc(reply.doc as Doc);
+                    // Pick the new corner, so Remove corner takes the same one out.
+                    setWallPickIndex(index + 1);
                     showStatus(`Corner added on wall ${index + 1}`);
                   })();
                 }}
-                onRoundCorner={() => {
+                onRoundCorner={(radius) => {
                   const index = wallPickIndex ?? wallEdit?.selected;
                   if (index == null) return;
                   void (async () => {
-                    const reply = await api.roomCornerRound(index, 2 * 120);
+                    const reply = await api.roomCornerRound(index, radius);
                     if (!reply.ok) {
                       notify(reply.reason ?? 'Corner could not be rounded');
                       return;
@@ -10925,6 +11986,14 @@ export function App() {
           className={`app-hover-tip is-${hoverTip.placement}`}
           role="tooltip"
           style={{ left: hoverTip.left, top: hoverTip.top }}
+          ref={(el) => {
+            // Centered on its control, but never past the window's edge.
+            if (!el) return;
+            const half = el.offsetWidth / 2 + 8;
+            const left = Math.max(half, Math.min(window.innerWidth - half, hoverTip.left));
+            el.style.left = `${left}px`;
+            el.style.setProperty('--tip-arrow', `${hoverTip.left - left}px`);
+          }}
         >
           {hoverTip.text}
         </div>
@@ -10932,13 +12001,13 @@ export function App() {
 
       <div
         className={`body${
-          railOpen && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
+          (railOpen || view === 'inventory') && !seatFullBleed && !welcomeMode && !refineRoomOpen ? '' : ' is-rail-hidden'
         }${
           inspectorShown && !welcomeMode && !refineRoomOpen ? '' : ' is-inspector-hidden'
         }${createDialogOpen && doc && !welcomeMode ? ' is-create-open' : ''}${welcomeMode ? ' is-welcome' : ''}${calculatorOpen ? ' is-calculator-open' : ''}${
           refineRoomOpen ? ' is-refine-open' : ''
         }${planDock ? ' is-plan-dock' : ''}${planDock && !dockOpen ? ' is-dock-closed' : ''}${
-          planDock && leftShown ? ' is-left-open' : ''
+          planDock && leftShown ? ` is-left-open${drawSide !== 'left' ? ' is-draw-apart' : ''}` : ''
         }${planDock && inspectorShown ? ' is-right-open' : ''}${stackColumns ? ' is-columns-stacked' : ''}`}
         style={
           planDock
@@ -10974,7 +12043,7 @@ export function App() {
         {view === 'plan' && doc && (
           <div className="rs-bottom">
           <div className="rs-view rs-bar" role="region" aria-label="View">
-            <div ref={setZoomSlot} className="rs-view-slot" />
+            {/* First, so Top, Front, Side and 3D stay under the pointer in every view. */}
             <div className="rs-view-modes" role="radiogroup" aria-label="Top, front, side, or 3D view">
               {(['top', 'front', 'side', '3d'] as const).map((id) => (
                 <button
@@ -10993,6 +12062,7 @@ export function App() {
                 </button>
               ))}
             </div>
+            <div ref={setZoomSlot} className="rs-view-slot" />
           </div>
           <EditorToolRail
             workspaces={[
@@ -11086,7 +12156,7 @@ export function App() {
                 label: 'Select / move',
                 shortcut: 'V',
                 icon: <IconPointer size={16} />,
-                active: isPressed(tool, SELECT),
+                active: !texting3d && isPressed(tool, SELECT),
                 onClick: () => {
                   enterMode('canvas');
                   setLastCommandId('tool.select');
@@ -11169,7 +12239,7 @@ export function App() {
                 label: 'Add text',
                 shortcut: 'T',
                 icon: <IconText size={16} />,
-                active: isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
+                active: texting3d || isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
                 disabled: !doc.editable,
                 onClick: () => {
                   enterMode('canvas');
@@ -11240,7 +12310,7 @@ export function App() {
                   else showStatus('Click where the screen should sit; projector and throw follow', 5000);
                 },
               },
-            ].filter((entry) => planView !== '3d' || !FLAT_ONLY_TOOLS.has(entry.id))}
+            ].filter((entry) => planView === 'top' || !(planView === '3d' ? FLAT_ONLY_TOOLS : TOP_ONLY_TOOLS).has(entry.id))}
           />
           <div className="rs-show rs-bar" role="region" aria-label="On the plan">
             <button
@@ -11255,13 +12325,9 @@ export function App() {
             </button>
             <button
               type="button"
-              className={workTab === 'panes' && inspectorShown && layersShowing ? 'is-on' : ''}
+              className={workTab === 'panes' && inspectorShown && isLayersOpen(panelLayout) ? 'is-on' : ''}
               data-tooltip="Show, hide and lock parts of the plan"
-              onClick={() => {
-                setRightPanel(true);
-                paneByHand.current = true;
-                setInspectorTab('layers');
-              }}
+              onClick={toggleLayers}
             >
               Layers
             </button>
@@ -11282,10 +12348,12 @@ export function App() {
         {cableDockShown && doc && (
           <div className="rs-cables">
             <CablePanel
+            units={unitSystem}
             onHeight={setCableDockHeight}
             report={patchReport}
             editable={doc.editable}
             activeId={activePatchId}
+            selectedId={selectedIds.length === 1 ? selectedIds[0]! : null}
             onActive={(id, row) => {
               setActivePatchId(id);
               // Show the user both ends of the cable on the plan.
@@ -11296,16 +12364,29 @@ export function App() {
                 setSelectedIds(ids);
               }
             }}
-            onReport={setPatchReport}
+            onReport={(report, next) => {
+              setPatchReport(report);
+              if (next) setDoc(next as Doc);
+            }}
+            onPickRun={(id) => {
+              keepStep.current = true;
+              setActivePatchId(null);
+              setSelectionScope(null);
+              setSelectedIds([id]);
+            }}
             onStatus={(message) => showStatus(message, 3000)}
             onError={notify}
             onExportPullSheet={() => void exportPullSheet()}
-            onClose={() => runCommand('view.cable-mode')}
+            onClose={() => {
+              cablesByStep.current = false;
+              setCableMode(false);
+              setActivePatchId(null);
+            }}
           />
           </div>
         )}
         {view !== 'plan' && <div className="rs-bottom is-ask-only">{askBox}</div>}
-        <aside className="rail" aria-hidden={!railOpen || refineRoomOpen}>
+        <aside className="rail" aria-hidden={!(railOpen || view === 'inventory') || refineRoomOpen}>
           {planDock && (
             <div className="panel-tabs-row">
               <div className="panel-tabs" role="tablist" aria-label="Library">
@@ -11369,6 +12450,7 @@ export function App() {
               <div className="seg seg-wide">
                 <button
                   className={libGrouping === 'category' ? 'is-on' : ''}
+                  aria-pressed={libGrouping === 'category'}
                   onClick={() => {
                     setLibGrouping('category');
                     setLibDept(null);
@@ -11378,6 +12460,7 @@ export function App() {
                 </button>
                 <button
                   className={libGrouping === 'department' ? 'is-on' : ''}
+                  aria-pressed={libGrouping === 'department'}
                   onClick={() => {
                     setLibGrouping('department');
                     setLibCategory(null);
@@ -11910,6 +12993,8 @@ export function App() {
                       planView={planView === '3d' ? 'top' : planView}
                       query={paletteQuery}
                       onQuery={setPaletteQuery}
+                      focusSearch={addSearchFocus}
+                      onSearchFocused={() => setAddSearchFocus(0)}
                       category={addCategory}
                       onCategory={setAddCategory}
                       editable={!!doc?.editable}
@@ -11940,19 +13025,33 @@ export function App() {
                       </div>
                       {allocationSummary && (
                         <div className="pull-sheet-summary" role="status">
-                          <span className={`pull-chip${allocationSummary.short ? ' is-short' : ' is-ok'}`}>
-                            {allocationSummary.short
-                              ? `${allocationSummary.short} short`
-                              : 'Nothing short'}
-                          </span>
-                          <span className="pull-chip">{allocationSummary.ok} covered</span>
-                          {allocationSummary.untracked > 0 && (
-                            <span
-                              className="pull-chip is-untracked"
-                              title="Placed on the plan but no stock count is recorded in Inventory"
-                            >
-                              {allocationSummary.untracked} no stock count
-                            </span>
+                          {(
+                            [
+                              ['short', allocationSummary.short, `${allocationSummary.short} short`, 'Kinds of gear you own too few of', 'is-short'],
+                              ['ok', allocationSummary.ok, `${allocationSummary.ok} covered`, 'Kinds of gear you own enough of', ''],
+                              [
+                                'untracked',
+                                allocationSummary.untracked,
+                                `${allocationSummary.untracked} no stock count`,
+                                'On the plan, but Inventory has no count for them',
+                                'is-untracked',
+                              ],
+                            ] as const
+                          ).map(([id, count, label, tip, tone]) =>
+                            count > 0 ? (
+                              <button
+                                key={id}
+                                type="button"
+                                className={`pull-chip ${tone}`}
+                                aria-pressed={activePullFilter === id}
+                                title={activePullFilter === id ? 'Show the whole list' : `${tip}. Click to show only these.`}
+                                onClick={() => setPullFilter(activePullFilter === id ? null : id)}
+                              >
+                                {label}
+                              </button>
+                            ) : id === 'short' ? (
+                              <span key={id} className="pull-chip is-ok">Nothing short</span>
+                            ) : null,
                           )}
                         </div>
                       )}
@@ -11967,20 +13066,20 @@ export function App() {
                       </div>
                       {(doc?.scene.inventory.length ?? 0) > 0 ? (
                         <ul className="inventory">
-                          {doc?.scene.inventory
-                            .filter((item) =>
-                              invQuery.trim()
-                                ? item.name.toLowerCase().includes(invQuery.trim().toLowerCase()) ||
-                                  (item.category ?? '').toLowerCase().includes(invQuery.trim().toLowerCase())
-                                : true,
-                            )
-                            .map((item) => (
+                          {pullRows.map(({ line, heading, placeable, ...item }) => (
                               <li key={item.name}>
+                                {heading && <div className="pull-drawn-only">On the plan, not pulled</div>}
                                 <button
-                                  className="inv-add"
-                                  disabled={!doc?.editable}
-                                  draggable={!!doc?.editable}
-                                  title={doc?.editable ? `Place another ${item.name}` : 'This plan is read-only'}
+                                  className={placeable ? 'inv-add' : 'inv-add is-cable'}
+                                  disabled={!doc?.editable || !placeable}
+                                  draggable={!!doc?.editable && placeable}
+                                  title={
+                                    !placeable
+                                      ? `${item.name}, from the cable list`
+                                      : doc?.editable
+                                        ? `Place another ${item.name}`
+                                        : 'This plan is read-only'
+                                  }
                                   onClick={() => armGear(item.name)}
                                   onDragStart={(event) => {
                                     event.dataTransfer.effectAllowed = 'copy';
@@ -11994,8 +13093,7 @@ export function App() {
                                     {item.category && <em className="icat">{item.category}</em>}
                                   </span>
                                   {(() => {
-                                    const line = allocationLines.get(item.name.trim().toLowerCase());
-                                    if (!line || line.state === 'conceptual') {
+                                    if (!line) {
                                       return <span className="icount num">{item.count}</span>;
                                     }
                                     return (
@@ -12015,7 +13113,7 @@ export function App() {
                                       </span>
                                     );
                                   })()}
-                                  <IconPlus size={12} className="inv-plus" />
+                                  {placeable && <IconPlus size={12} className="inv-plus" />}
                                 </button>
                               </li>
                             ))}
@@ -12124,7 +13222,7 @@ export function App() {
 
         <main
           className={
-            `stage is-view-${view}${view === 'plan' && doc?.recovered ? ' has-recovery' : ''}` +
+            `stage is-view-${view}${view === 'plan' && doc?.recovered && !recoveredHidden ? ' has-recovery' : ''}` +
             `${view === 'plan' && doc?.dimensionWarning ? ' has-dimension-warning' : ''}`
           }
         >
@@ -12189,6 +13287,7 @@ export function App() {
                 onActiveIndex={setGearIndex}
                 query={gearQuery}
                 onApplied={(next) => setGear(next as typeof gear)}
+                undone={gearUndone}
                 onError={notify}
                 onStatus={showStatus}
                 canPlace={!!doc?.editable}
@@ -12272,7 +13371,7 @@ export function App() {
                   onActive={(id) => void switchFloor(id)}
                   onAdd={() => void editFloor({ op: 'add' })}
                   onUpdate={(id, patch) => void editFloor({ op: 'update', floor: id, ...patch })}
-                  onRemove={(id) => void editFloor({ op: 'remove', floor: id })}
+                  onRemove={(id) => void removeFloor(id)}
                   onAddLink={(kind) => void addFloorLink(kind)}
                   onMoveSelection={(id) => void moveSelectionToFloor(id)}
                   onArea={setFloorArea}
@@ -12407,12 +13506,19 @@ export function App() {
                 <Suspense fallback={<div className="plan-3d" aria-busy="true" />}>
                   <Plan3DView
                     zoomSlot={zoomSlot}
+                    planName={doc.name}
                     insets={canvasInsets}
-                    spot={viewSpot}
+                    spot={doc ? viewSpotFor(doc.path) : undefined}
                     fitToken={fitToken}
                     viewRotation={viewRotation}
                     selectionBar={chrome === 'normal'}
-                    placing={tool.tool.kind === 'stamp'}
+                    placing={placing3d}
+                    onPlaceAt={(x, y) => {
+                      const { effect, refusal } = dispatchTool({ type: 'click', at: { x, y } });
+                      void applyToolEffect(effect, refusal);
+                    }}
+                    onNotice={notify}
+                    onTexting={setTexting3d}
                     lookOnly={chrome === 'present'}
                     scene={doc.scene}
                     ceiling={roomCeilingHeight}
@@ -12439,7 +13545,7 @@ export function App() {
                       applied(await api.placeCablePath(`${base} run`, points, kind));
                     }}
                     cableRises={cableRises3d}
-                    cableTool={isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'audio' : null}
+                    cableTool={isPressed(tool, powerCableChoice) ? 'power' : isPressed(tool, signalCableChoice) ? 'signal' : null}
                     onCableDone={() => {
                       const choice = isPressed(tool, powerCableChoice) ? powerCableChoice : isPressed(tool, signalCableChoice) ? signalCableChoice : null;
                       if (choice) dispatchTool({ type: 'toggle', choice });
@@ -12500,6 +13606,12 @@ export function App() {
                 <ElevationCanvas
                   insets={canvasInsets}
                   planView={planView as 'front' | 'side'}
+                  fitToken={elevationFit}
+                  zoomRequest={zoomRequest}
+                  zoomSlot={zoomSlot}
+                  audience={elevationSide}
+                  onMove={doc.editable && !selectedIds.some((id) => lockedObjectIds.has(id)) ? (dx, dy) => void moveSelection(dx, dy) : undefined}
+                  snapStep={snapStep}
                   focusRequest={focusRequest}
                   paper={paper}
                   room={
@@ -12516,7 +13628,7 @@ export function App() {
                     name: item.name,
                     view: item.view,
                   }))}
-                  items={elevationItemsFor(doc.scene)}
+                  items={elevationItemsFor(doc.scene, elevationRoom ?? undefined)}
                 />
               ) : (
               <PlanCanvas
@@ -12566,7 +13678,8 @@ export function App() {
               background={planBackground}
               sightlineMarkers={sightlineMarkers}
               fitToken={fitToken}
-              spot={viewSpot}
+              spot={doc ? viewSpotFor(doc.path) : undefined}
+              onSpot={(at) => saveSpot(doc.path, at)}
               zoomRequest={zoomRequest}
               focusRequest={focusRequest}
               viewRotation={viewRotation}
@@ -12594,7 +13707,7 @@ export function App() {
                 if (items.length < 2) return;
                 const ids = items.map((item) => item.id);
                 void api.selectionElevations(ids).then((rows) => {
-                  const byId = new Map(rows.map((row) => [row.id, row.elevation]));
+                  const byId = new Map(standingRef.current(rows).map((row) => [row.id, row.elevation]));
                   setStackCandidates((current) => {
                     if (
                       current.length !== items.length ||
@@ -12622,6 +13735,8 @@ export function App() {
               clientToPlanRef={clientToPlanRef}
               transformTarget={transformTarget}
               onResizeTo={resizeSelectionTo}
+              onBoxSelect={boxSelect}
+              stampOutline={stampOutline}
               onRotateBy={rotateSelectionBy}
               editable={doc.editable}
               onCursor={setCursor}
@@ -12630,11 +13745,17 @@ export function App() {
               snapStep={snapStep}
               units={unitSystem}
               pointerMode={
-                bgCalibratePoints
-                  ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints.length ? 'end' : 'start' }
+                bgCalibratePoints || aimPick
+                  ? { mode: 'span', snap: 'none', associate: false, preview: 'measure', parity: bgCalibratePoints?.length ? 'end' : 'start' }
                   : pointerMode
               }
-              directPaths={tool.tool.kind === 'direct-select' ? selection?.pointPaths ?? [] : []}
+              directPaths={
+                tool.tool.kind === 'direct-select' ||
+                // A straight line has an end to take hold of without Edit points.
+                (tool.tool.kind === 'select' && selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.line?.length != null)
+                  ? selection?.pointPaths ?? []
+                  : []
+              }
               onMovePoint={(pathNodeId, pointIndex, x, y) => {
                 void moveSelectionPoint(pathNodeId, pointIndex, x, y);
               }}
@@ -12649,6 +13770,7 @@ export function App() {
               onTextEditorBlur={() => void commitTextEditing(false)}
               onTextEditorCancel={cancelTextEditing}
               wallEdit={wallEditLive ? wallEdit : null}
+              arcBulge={arcBulge}
               onPickWall={(index) => {
                 setWallPickIndex(index);
                 if (!refineRoomOpen) {
@@ -12661,6 +13783,17 @@ export function App() {
                   `Wall ${index + 1} selected · drag to ${wallEditGesture}`,
                   3200,
                 );
+              }}
+              onMoveWallCorner={(index, x, y) => {
+                void (async () => {
+                  const reply = await api.roomCornerMove(index, x, y);
+                  if (!reply.ok) {
+                    notify(reply.reason ?? 'That corner could not be moved');
+                    return;
+                  }
+                  if (reply.doc) setDoc(reply.doc as Doc);
+                  showStatus(`Corner ${index + 1} moved`);
+                })();
               }}
               onWallGesture={(index, gesture, amount) => {
                 void (async () => {
@@ -12752,6 +13885,9 @@ export function App() {
                     : null
                   : tool.readout
               }
+              onFinishRun={
+                isPressed(tool, powerCableChoice) || isPressed(tool, signalCableChoice) ? finishRoomOutline : undefined
+              }
               onFinishMeasure={
                 tool.tool.kind === 'span' && tool.tool.span.what === 'measure'
                   ? () => dispatchTool({ type: 'finish' })
@@ -12764,9 +13900,15 @@ export function App() {
                   setBgCalibratePoints(next);
                   return;
                 }
+                if (aimPick) {
+                  setAimPick(null);
+                  void aimInThreeD(aimPick, { x: at.x, y: at.y });
+                  return;
+                }
                 const { effect, refusal } = dispatchTool({ type: 'click', at });
                 void applyToolEffect(effect, refusal);
               }}
+              aimLines={aimLines}
               onToggleHand={() => {
                 const { refusal } = dispatchTool({ type: 'toggle', choice: HAND });
                 if (refusal) notify(refusal);
@@ -12853,6 +13995,20 @@ export function App() {
                   </div>
                 </div>
               ) : null}
+              {aimPick && (
+                <div className="room-outline-banner" role="status">
+                  <IconFit size={16} />
+                  <span>
+                    <strong>Click where {aimPick.length === 1 ? 'the light' : `the ${aimPick.length} lights`} should point</strong>
+                    <small>On a stage it aims at the deck, elsewhere at the floor · Esc cancels</small>
+                  </span>
+                  <div className="room-outline-banner-actions">
+                    <button type="button" className="link-btn is-danger" onClick={() => setAimPick(null)}>
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
               {bgCalibratePoints && (
                 <div className="room-outline-banner calibrate-banner" role="status">
                   <IconRuler size={16} />
@@ -12991,7 +14147,7 @@ export function App() {
               commandPaletteShortcut={shortcut('K')}
             />
           )}
-          {view === 'plan' && doc?.recovered && (
+          {view === 'plan' && doc?.recovered && !recoveredHidden && (
             <div className="recovered-plan-banner" role="alert">
               <IconWarning size={14} />
               <span>
@@ -12999,6 +14155,9 @@ export function App() {
               </span>
               <button className="btn-outline" onClick={() => void save(true)}>
                 Save a copy…
+              </button>
+              <button className="btn-outline" onClick={() => setRecoveredHidden(true)}>
+                Hide
               </button>
             </div>
           )}
@@ -13104,7 +14263,7 @@ export function App() {
                   <span className="print-dialog-icon" aria-hidden><IconPrint size={18} /></span>
                   <span className="print-dialog-title">
                     <strong id="print-dialog-title">Print plan to PDF</strong>
-                    <small title={doc.name}>{doc.name.replace(/\.[^.]+$/, '')}</small>
+                    <small title={doc.name}>{planTitle(doc.name)}</small>
                   </span>
                   <button
                     type="button"
@@ -13127,103 +14286,72 @@ export function App() {
                       </span>
                       <span className="print-preview-sheet-badge">{printPaper} · {printLandscape ? 'Landscape' : 'Portrait'}</span>
                     </div>
-                    <div className="print-preview-stage">
-                      <div
-                        className="print-sheet"
-                        style={{ aspectRatio: `${printPreview.pageWidth} / ${printPreview.pageHeight}` }}
-                      >
-                        <div className="print-sheet-frame">
-                          <div
-                            className={`print-plan-footprint${printPreview.fits ? '' : ' is-cropped'}`}
-                            style={{
-                              width: `${printPreview.footprintWidth}%`,
-                              height: `${printPreview.footprintHeight}%`,
-                            }}
-                          >
-                            {printPreviewSvg ? (
-                              <div
-                                className="print-plan-render"
-                                aria-hidden
-                                dangerouslySetInnerHTML={{ __html: printPreviewSvg }}
-                              />
-                            ) : (
-                              <span>PLAN</span>
-                            )}
-                          </div>
-                        </div>
-                        <div className="print-title-block">
-                          <span className="print-title-plan">
-                            <small>Plan</small>
-                            <strong>{doc.scene.title ?? doc.name.replace(/\.[^.]+$/, '')}</strong>
-                          </span>
-                          <span>
-                            <small>Scale</small>
-                            <strong>{printPreview.scaleLabel}</strong>
-                          </span>
-                        </div>
-                      </div>
-                    </div>
+                    <PrintSheetPreview sheets={printPreview.sheets} />
                     <div className="print-preview-meta">
                       <span>
-                        <small>Drawing</small>
+                        <small>Room</small>
                         <strong>
-                          {formatLength(printPreview.drawingWidth, unitSystem)} ×{' '}
-                          {formatLength(printPreview.drawingHeight, unitSystem)}
+                          {formatLength(printSheet?.roomWidth ?? 0, unitSystem)} × {formatLength(printSheet?.roomHeight ?? 0, unitSystem)}
                         </strong>
                       </span>
                       <span>
                         <small>Paper</small>
-                        <strong>{printPreview.paperLabel}</strong>
+                        <strong>
+                          {printPreview.sheets.layout.pages.length > 1 ? `${printPreview.sheets.layout.pages.length} sheets · ` : ''}
+                          {printPreview.paperLabel}
+                        </strong>
                       </span>
                     </div>
                     <div
                       className={`print-fit-callout${
-                        printScale === 'fit' ? ' is-info' : printPreview.fits ? ' is-ok' : ' is-warning'
+                        printScale === 'fit' ? ' is-info' : printPreview.sheets.layout.drawingFits ? ' is-ok' : ' is-warning'
                       }`}
                       role="status"
                     >
                       <span className="print-fit-icon" aria-hidden>
-                        {printScale !== 'fit' && !printPreview.fits ? <IconWarning size={15} /> : <IconFit size={15} />}
+                        {printPreview.sheets.layout.drawingFits ? <IconFit size={15} /> : <IconWarning size={15} />}
                       </span>
                       <span className="print-fit-copy">
                         <strong>
                           {printScale === 'fit'
                             ? 'Fits on one sheet, not to scale'
-                            : printPreview.fits
+                            : printPreview.sheets.layout.onePage
                               ? printLargest?.scaleId === printScale
                                 ? 'Largest scale that fits'
                                 : 'Fits at this scale'
-                              : `Drawing will crop by about ${Math.max(1, Math.round((printPreview.overBy - 1) * 100))}%`}
+                              : printPreview.sheets.layout.drawingFits
+                                ? 'Drawing fits, legend on its own sheet'
+                                : `Prints on ${printPreview.sheets.layout.pages.length} sheets`}
                         </strong>
                         <small>
                           {printScale === 'fit'
                             ? 'Overview only. Don’t measure it.'
-                            : printPreview.fits
+                            : printPreview.sheets.layout.drawingFits
                               ? 'Measurable. Scale is on the title block.'
-                              : 'Try a smaller scale, a bigger sheet, or Fit to page.'}
+                              : 'Nothing is cut off. Joining edges are marked so the sheets can be taped together.'}
                         </small>
                       </span>
-                      {printScale !== 'fit' && printPreview.fits && printLargest && printLargest.scaleId !== printScale && (
+                      {printScale !== 'fit' && !(printPreview.sheets.layout.onePage && printLargest?.scaleId === printScale) && (
                         <span className="print-fit-actions">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setPrintScale(printLargest.scaleId);
-                              setPrintLandscape(printLargest.landscape);
-                            }}
-                          >
-                            Use largest that fits
-                          </button>
-                        </span>
-                      )}
-                      {printScale !== 'fit' && !printPreview.fits && (
-                        <span className="print-fit-actions">
-                          {printPreview.alternateFits && (
-                            <button type="button" onClick={() => setPrintLandscape((current) => !current)}>
-                              Use {printPreview.alternateOrientation.toLowerCase()}
+                          {printLargest ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                pickPrintSetup({ scale: printLargest.scaleId, landscape: printLargest.landscape }, false);
+                              }}
+                            >
+                              Use largest that fits
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                pickPrintSetup({ scale: 'fit' });
+                              }}
+                            >
+                              Fit to page
                             </button>
                           )}
-                          <button type="button" onClick={() => setPrintScale('fit')}>Fit to page</button>
                         </span>
                       )}
                     </div>
@@ -13237,7 +14365,12 @@ export function App() {
                       </div>
                       <div className="field">
                         <label htmlFor="p-paper">Paper size</label>
-                        <Select id="p-paper" value={printPaper} onChange={(event) => setPrintPaper(event.target.value)}>
+                        <Select id="p-paper" value={printPaper} onChange={(event) =>
+                            pickPrintSetup(
+                              { paper: event.target.value },
+                              printSetupFor(localStorage, doc?.path)?.picked ?? false,
+                            )
+                          }>
                           {Object.entries(PRINT_PAPERS).map(([id, paper]) => (
                             <option value={id} key={id}>{paper.label}</option>
                           ))}
@@ -13250,7 +14383,9 @@ export function App() {
                             key={String(landscape)}
                             className={printLandscape === landscape ? 'active' : ''}
                             aria-pressed={printLandscape === landscape}
-                            onClick={() => setPrintLandscape(landscape)}
+                            onClick={() => {
+                              pickPrintSetup({ landscape });
+                            }}
                           >
                             <span className={`print-orientation-page${landscape ? ' is-landscape' : ''}`} aria-hidden />
                             <span>{landscape ? 'Landscape' : 'Portrait'}</span>
@@ -13270,8 +14405,7 @@ export function App() {
                           id="p-scale"
                           value={printScale}
                           onChange={(event) => {
-                            printScaleChosenRef.current = true;
-                            setPrintScale(event.target.value);
+                            pickPrintSetup({ scale: event.target.value });
                           }}
                         >
                           {PRINT_SCALES.map((scale) => (
@@ -13284,15 +14418,15 @@ export function App() {
                     <div className="print-settings-section">
                       <div className="print-settings-title">
                         <span className="num">3</span>
-                        <span><strong>Title block</strong><small>Optional</small></span>
+                        <span><strong>Title block</strong><small>Optional. Kept with this plan; job number comes from Show info.</small></span>
                       </div>
                       <div className="field">
-                        <label htmlFor="p-subtitle">Subtitle</label>
+                        <label htmlFor="p-subtitle">Note</label>
                         <input
                           id="p-subtitle"
                           value={printSubtitle}
-                          onChange={(event) => setPrintSubtitle(event.target.value)}
-                          placeholder="Job number or issue note"
+                          onChange={(event) => typeSheetText({ sheetNote: event.target.value })}
+                          placeholder="For approval, for load-in…"
                           maxLength={80}
                         />
                       </div>
@@ -13302,7 +14436,7 @@ export function App() {
                           <input
                             id="p-drawn-by"
                             value={printDrawnBy}
-                            onChange={(event) => setPrintDrawnBy(event.target.value)}
+                            onChange={(event) => typeSheetText({ drawnBy: event.target.value })}
                             placeholder="Name or company"
                             maxLength={60}
                           />
@@ -13312,7 +14446,7 @@ export function App() {
                           <input
                             id="p-revision"
                             value={printRevision}
-                            onChange={(event) => setPrintRevision(event.target.value)}
+                            onChange={(event) => typeSheetText({ revision: event.target.value })}
                             placeholder="A"
                             maxLength={12}
                           />
@@ -13487,20 +14621,37 @@ export function App() {
             !tool.tool.closing &&
             tool.tool.points.length === 2 && (
               <ArcEntry
+                onCancel={() => dispatchTool({ type: 'escape' })}
                 key={`${tool.epoch}:${tool.tool.points[0]!.x},${tool.tool.points[0]!.y}:${tool.tool.points[1]!.x},${tool.tool.points[1]!.y}`}
                 start={tool.tool.points[0]!}
                 end={tool.tool.points[1]!}
                 units={unitSystem}
+                cursor={cursorStore}
+                onPreview={setArcBulge}
                 onPlace={(bulge) => {
                   const { effect, refusal } = dispatchTool({ type: 'arc-bulge', bulge });
                   void applyToolEffect(effect, refusal);
                 }}
               />
             )}
+          {tool.tool.kind === 'span' && tool.tool.span.what === 'draw' && tool.tool.from && (
+            <DrawSizeEntry
+              key={`${tool.tool.span.shape}:${tool.tool.from.x},${tool.tool.from.y}`}
+              shape={tool.tool.span.shape}
+              from={tool.tool.from}
+              cursor={cursorStore}
+              units={unitSystem}
+              onPlace={(at) => {
+                const { effect, refusal } = dispatchTool({ type: 'click', at });
+                void applyToolEffect(effect, refusal);
+              }}
+              onCancel={() => dispatchTool({ type: 'escape' })}
+            />
+          )}
           <div className="sr-only" role="status" aria-live="polite">{modeAnnouncement}</div>
-          {busy && <div className="toast" role="status">{busyMessage ?? 'Working…'}</div>}
-          {status && <div className="toast toast-ok" role="status">{status}</div>}
-          {lockedNotice && (
+          {busy && !messageAbove && <div className="toast" role="status">{busyMessage ?? 'Working…'}</div>}
+          {status && !busy && !messageAbove && <div className="toast toast-ok" role="status">{status}</div>}
+          {lockedNotice && !error && !saveConflict && (
             <div className="toast toast-ok toast-action" role="status">
               <span>
                 {lockedNotice.itemLocked && !lockedLayers.has(lockedNotice.layer)
@@ -13513,7 +14664,7 @@ export function App() {
               <button onClick={() => setLockedNotice(null)}>Dismiss</button>
             </div>
           )}
-          {inventoryUndoNotice && (
+          {inventoryUndoNotice && !error && !saveConflict && !lockedNotice && (
             <div className="toast toast-ok toast-action" role="status">
               <span>{inventoryUndoNotice}</span>
               <button className="btn-outline" onClick={() => void restoreInventoryItem()}>
@@ -13522,7 +14673,20 @@ export function App() {
               <button onClick={() => setInventoryUndoNotice(null)}>Dismiss</button>
             </div>
           )}
-          {saveConflict && (
+          {lightsLeft && !error && !saveConflict && !lockedNotice && !inventoryUndoNotice && (
+            <div className="toast toast-ok toast-action" role="status">
+              <span>
+                {lightsLeft.lights.length === 1
+                  ? '1 light that hung on the truss is still on the plan'
+                  : `${lightsLeft.lights.length} lights that hung on the truss are still on the plan`}
+              </span>
+              <button className="btn-outline" onClick={() => void deleteHangingLights()}>
+                {lightsLeft.lights.length === 1 ? 'Delete it too' : 'Delete them too'}
+              </button>
+              <button onClick={() => setHangingLights(null)}>Keep</button>
+            </div>
+          )}
+          {saveConflict && !error && (
             <div className="toast toast-error toast-action" role="alert">
               <IconWarning />
               <span>{saveConflict}</span>
@@ -13725,16 +14889,25 @@ export function App() {
               return;
             }
             armInventory(match.id, match.name);
-            showStatus('Click a wall to place the door. It snaps to the perimeter', 4500);
+            showStatus('Click on a wall to set the door in it', 4500);
           }}
           onPlaceOpening={() => {
             const match = inventoryRows.find((row) => /\bopening\b/i.test(row.name));
-            if (!match) {
-              notify('No opening found in inventory. Add an Opening item under Inventory');
-              return;
+            if (match) {
+              armInventory(match.id, match.name);
+            } else {
+              // Drawn from its size, like any gear line: a gap in the wall.
+              const { refusal } = dispatchTool({
+                type: 'pick',
+                choice: { kind: 'stamp', stamp: { what: 'gear', description: "Opening 6' x 6\"" } },
+              });
+              if (refusal) {
+                notify(refusal);
+                return;
+              }
+              setSelectedIds([]);
             }
-            armInventory(match.id, match.name);
-            showStatus('Click a wall to place the opening', 4500);
+            showStatus('Click a wall to cut the opening into it', 4500);
           }}
           chairCount={furnitureCounts.chairs}
           tableCount={furnitureCounts.tables}
@@ -13757,6 +14930,7 @@ export function App() {
                 client: planIdentityFields.contact || undefined,
                 date: planIdentityFields.date || undefined,
                 owned,
+                seatViews: await seatViews().catch(() => undefined),
               });
               if (reply.cancelled) return;
               if (reply.ok) showStatus(`Exported report${reply.path ? ` · ${reply.path.split(/[\\/]/).pop()}` : ''}`, 4000);
@@ -13784,7 +14958,6 @@ export function App() {
           }}
           allocationSummary={allocationSummary}
           brief={showBrief}
-          briefBusy={briefBusy}
           onSaveBrief={(patch) => void saveShowBrief(patch)}
           onOpenGear={() => runCommand('workspace.gear')}
           hasScreens={screenCount > 0}
@@ -13792,14 +14965,16 @@ export function App() {
           accessibleSeats={setupState.accessible}
           revision={printRevision}
           drawnBy={printDrawnBy}
-          onRevision={setPrintRevision}
-          onDrawnBy={setPrintDrawnBy}
+          onRevision={(revision) => typeSheetText({ revision })}
+          onDrawnBy={(drawnBy) => typeSheetText({ drawnBy })}
+          onSheetTextDone={() => void saveSheetText()}
         />
       )}
 
         {toolDockOpen && doc && (
               <PlanToolDock
                 docked
+                offsetRight={SHELL_EDGE + (inspectorShown ? rightWidth + SHELL_GAP : 0)}
                 compact={toolDockCompact}
                 groupLabels={['Navigate', 'Draw', 'Systems', 'Measure']}
                 foreground={colorDraft}
@@ -13826,7 +15001,7 @@ export function App() {
                       label: 'Select / move',
                       shortcut: 'V',
                       icon: <IconPointer />,
-                      active: isPressed(tool, SELECT),
+                      active: !texting3d && isPressed(tool, SELECT),
                       disabled: !doc,
                       onClick: () => {
                         setLastCommandId('tool.select');
@@ -13899,7 +15074,7 @@ export function App() {
                       label: 'Add text',
                       shortcut: 'T',
                       icon: <IconText />,
-                      active: isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
+                      active: texting3d || isPressed(tool, labelChoice(annotationDraft.trim() || 'Text')),
                       disabled: !doc.editable,
                       onClick: () => {
                         setLastCommandId('tool.text');
@@ -14152,7 +15327,7 @@ export function App() {
                             : selectedIds.length
                               ? selectionScopeMeta
                                 ? `${selectedIds.length.toLocaleString()} objects will change together`
-                                : selection?.name ?? (selection ? itemKind(selection.cls) : undefined) ?? 'Use the controls below to edit the selection'
+                                : selection?.name ?? (selection ? selection.kindWord ?? itemKind(selection.cls) : undefined) ?? 'Use the controls below to edit the selection'
                               : 'Select a shape on the plan to edit it here'}
                     </small>
                   </span>
@@ -14189,14 +15364,7 @@ export function App() {
                 <>
               <div
                 className={`section selected-item-section${selectedIds.length ? ' has-selection' : ''}`}
-                onFocusCapture={() => {
-                  propertiesEditingRef.current = true;
-                }}
-                onBlurCapture={(event) => {
-                  const next = event.relatedTarget;
-                  if (next instanceof Node && event.currentTarget.contains(next)) return;
-                  propertiesEditingRef.current = false;
-                }}
+                {...draftEscape}
               >
                 <InspectorSection
                   title={
@@ -14266,10 +15434,26 @@ export function App() {
                   </div>
                 )}
 
+                {selectedIds.length === 1 && selection?.nodeId === selectedIds[0] && selection.ledWall && (
+                  <div className="tool-group stage-ops-group">
+                    <span className="tool-label">LED wall</span>
+                    <p className="hint">
+                      {selection.ledWall.columns} × {selection.ledWall.rows} panels
+                      {selection.ledWall.curveDeg ? ` · curved ${selection.ledWall.curveDeg}°` : ''}
+                      {selection.ledWall.wings ? ` · 2 wings of ${selection.ledWall.wings.columns} × ${selection.ledWall.wings.rows}` : ''}
+                    </p>
+                    <div className="text-action-row">
+                      <button type="button" className="text-action" disabled={!doc.editable} onClick={editLedWall}>
+                        Edit LED wall
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 {selectedIds.length >= 1 &&
                   selectedIds.some((id) => {
                     const prim = doc.scene.primitives.find((p) => (p.selectId || p.nodeId) === id);
-                    return /stage|stairs|stair/i.test(prim?.owner || prim?.cls || '');
+                    return /stage|stairs|stair/i.test(prim?.owner || prim?.cls || '') && !FLOOR_STAIR_NAME.test(prim?.owner || '');
                   }) && (
                   <div className="tool-group stage-ops-group">
                     <span className="tool-label">Stage</span>
@@ -14351,6 +15535,7 @@ export function App() {
                           min={0}
                           max={24}
                           value={tableSeatsDraft}
+                          data-draft="table-seats"
                           disabled={!doc.editable}
                           onChange={(e) => setTableSeatsDraft(e.target.value)}
                           onKeyDown={(e) => {
@@ -14411,7 +15596,7 @@ export function App() {
                         </div>
                       </div>
                     )}
-                    <div className="field-row" style={{ marginTop: 8 }}>
+                    <div className="field-row" style={{ marginTop: 8 }} data-escape-leaves>
                       <div className="field">
                         <label htmlFor="table-num-start">Number from</label>
                         <input
@@ -14422,6 +15607,11 @@ export function App() {
                           value={tableNumberStartDraft}
                           disabled={!doc.editable}
                           onChange={(e) => setTableNumberStartDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key !== 'Escape') return;
+                            e.stopPropagation();
+                            e.currentTarget.blur();
+                          }}
                         />
                       </div>
                       <div className="field">
@@ -14640,7 +15830,7 @@ export function App() {
                           return;
                         }
                         setPlaceOnParentId(selection.nodeId);
-                        setPlaceOnParentName(selection.name ?? itemKind(selection.cls));
+                        setPlaceOnParentName(selection.name ?? selection.kindWord ?? itemKind(selection.cls));
                         showStatus(
                           `Place on: ${selection.name ?? 'item'}: insert podium, table, mic…`,
                           4500,
@@ -14885,7 +16075,7 @@ export function App() {
                       <button
                         type="button"
                         className="is-danger"
-                        onClick={deleteSelection}
+                        onClick={() => void deleteSelection()}
                         disabled={!doc.editable}
                         title="Delete"
                         aria-label="Delete"
@@ -14918,22 +16108,24 @@ export function App() {
                         </div>
                       </div>
                     </div>
+                    {aimControls}
                     <div className="tool-group layer-scope-move">
                       <span className="tool-label">Nudge</span>
                       <div className="layer-nudge-control" aria-label="Move selected group">
                         <span />
-                        <button type="button" onClick={() => void moveSelection(0, -nudgeStep)} disabled={!doc.editable} aria-label="Move up">↑</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(0, -1)} disabled={!doc.editable} aria-label="Move up">↑</button>
                         <span />
-                        <button type="button" onClick={() => void moveSelection(-nudgeStep, 0)} disabled={!doc.editable} aria-label="Move left">←</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(-1, 0)} disabled={!doc.editable} aria-label="Move left">←</button>
                         <strong>{formatLength(nudgeStep, unitSystem)}</strong>
-                        <button type="button" onClick={() => void moveSelection(nudgeStep, 0)} disabled={!doc.editable} aria-label="Move right">→</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(1, 0)} disabled={!doc.editable} aria-label="Move right">→</button>
                         <span />
-                        <button type="button" onClick={() => void moveSelection(0, nudgeStep)} disabled={!doc.editable} aria-label="Move down">↓</button>
+                        <button type="button" onClick={() => void nudgeOnScreen(0, 1)} disabled={!doc.editable} aria-label="Move down">↓</button>
                         <span />
                       </div>
                       <p className="hint">Arrow keys nudge · Shift fine · Alt 1′</p>
                     </div>
                     {canTransformSelection && (
+                      <>
                       <div className="tool-group">
                         <span className="tool-label">Rotate &amp; mirror</span>
                         <div className="text-action-row selection-rotate-row is-pairs">
@@ -14943,10 +16135,10 @@ export function App() {
                           <button type="button" className="text-action" onClick={() => rotateSelection(90)} disabled={!doc.editable}>
                             Turn group +90°
                           </button>
-                          <button type="button" className="text-action" onClick={() => flipSelection('horizontal')} disabled={!doc.editable}>
+                          <button type="button" className="text-action" title="Mirror the selection. Alt-click mirrors each item where it stands." onClick={(e) => flipSelection('horizontal', e.altKey)} disabled={!doc.editable}>
                             Flip horizontal
                           </button>
-                          <button type="button" className="text-action" onClick={() => flipSelection('vertical')} disabled={!doc.editable}>
+                          <button type="button" className="text-action" title="Mirror the selection. Alt-click mirrors each item where it stands." onClick={(e) => flipSelection('vertical', e.altKey)} disabled={!doc.editable}>
                             Flip vertical
                           </button>
                         </div>
@@ -14967,11 +16159,13 @@ export function App() {
                         <p className="hint">
                           Turns the whole bank about its center (positions move). Use this for angled seating wings.
                         </p>
-                        <span className="tool-label" style={{ marginTop: 10 }}>
+                      </div>
+                      <div className="tool-group">
+                        <span className="tool-label">
                           Turn each in place
                         </span>
                         <p className="hint">
-                          Each item turns on its own spot. Good for straightening chairs.
+                          Each item turns on its own spot, a table with its chairs. Good for straightening chairs.
                         </p>
                         <div className="text-action-row selection-rotate-row">
                           <button
@@ -15028,6 +16222,7 @@ export function App() {
                           onChangeEnd={(next) => rotateEachByDraft(next)}
                         />
                       </div>
+                      </>
                     )}
                     <div className="tool-group">
                       <span className="tool-label">Distance from wall</span>
@@ -15154,18 +16349,19 @@ export function App() {
                       {selection.cls !== 'RVLabel' && (
                         <div>
                           <dt>Name</dt>
-                          <dd>{selection.name ?? itemKind(selection.cls)}</dd>
+                          <dd>{selection.name ?? selection.kindWord ?? itemKind(selection.cls)}</dd>
                         </div>
                       )}
                       <div>
                         <dt>Type</dt>
-                        <dd>{itemKind(selection.cls)}</dd>
+                        <dd>{selection.kindWord ?? itemKind(selection.cls)}</dd>
                       </div>
                       <div>
-                        <dt>Size</dt>
+                        <dt>{selection.cls === 'RVDimensionLine' ? 'Length' : 'Size'}</dt>
                         <dd className="num">
-                          {formatLength(selection.widthUnits, unitSystem)} ×{' '}
-                          {formatLength(selection.heightUnits, unitSystem)}
+                          {selection.cls === 'RVDimensionLine'
+                            ? formatLength(Math.hypot(selection.widthUnits, selection.heightUnits), unitSystem)
+                            : `${formatLength(selection.widthUnits, unitSystem)} × ${formatLength(selection.heightUnits, unitSystem)}`}
                         </dd>
                       </div>
                       <div>
@@ -15196,14 +16392,37 @@ export function App() {
                       </div>
                     )}
 
+                    {selection.line && (
+                      <LineLook
+                        key={`${selection.nodeId}:${selection.line.length}:${selection.line.angleDegrees}:${unitSystem}`}
+                        line={selection.line}
+                        units={unitSystem}
+                        editable={doc.editable}
+                        onError={notify}
+                        onChange={async (patch) => {
+                          applied(
+                            (await api.setLineLook(selection.nodeId, patch)) as { ok: boolean; reason?: string; doc?: Doc },
+                          );
+                        }}
+                      />
+                    )}
+
                     {selection.dimension && (
-                      <div className="tool-group">
+                      <div
+                        className="tool-group"
+                        onKeyDown={(event) => {
+                          if (event.key !== 'Enter' || !(event.target instanceof HTMLInputElement)) return;
+                          event.preventDefault();
+                          event.target.closest('.field-row, .field:not(.field-row .field)')?.nextElementSibling?.querySelector('button')?.click();
+                        }}
+                      >
                         <span className="tool-label">Dimension</span>
                         <div className="field-row">
                           <div className="field">
                             <label htmlFor="dim-length">Length</label>
                             <input
                               id="dim-length"
+                              data-draft="dim-length"
                               value={dimLengthDraft}
                               disabled={!doc.editable}
                               onChange={(e) => setDimLengthDraft(e.target.value)}
@@ -15213,6 +16432,7 @@ export function App() {
                             <label htmlFor="dim-angle">Angle °</label>
                             <input
                               id="dim-angle"
+                              data-draft="dim-angle"
                               value={dimAngleDraft}
                               disabled={!doc.editable}
                               onChange={(e) => setDimAngleDraft(e.target.value)}
@@ -15286,6 +16506,7 @@ export function App() {
                         {selection.cls === 'RVLabel' ? (
                           <textarea
                             id="label-text"
+                            data-draft="label"
                             rows={3}
                             value={labelDraft}
                             onChange={(e) => setLabelDraft(e.target.value)}
@@ -15317,6 +16538,7 @@ export function App() {
                         ) : (
                           <input
                             id="label-text"
+                            data-draft="label"
                             type="text"
                             value={labelDraft}
                             onChange={(e) => setLabelDraft(e.target.value)}
@@ -15571,6 +16793,7 @@ export function App() {
                             <div className="size-row">
                               <input
                                 id="pos-x"
+                                data-draft="x"
                                 className="num"
                                 value={positionDraft.x}
                                 onChange={(event) =>
@@ -15587,6 +16810,7 @@ export function App() {
                               <input
                                 className="num"
                                 value={positionDraft.y}
+                                data-draft="y"
                                 onChange={(event) =>
                                   setPositionDraft((current) => ({ ...current, y: event.target.value }))
                                 }
@@ -15610,6 +16834,7 @@ export function App() {
                                 pixelsPerUnit={2}
                                 onDelta={(d) => {
                                   beginTransformScrub();
+                                  sizeEditedRef.current = 'width';
                                   const delta = d * UNITS_PER_INCH;
                                   setSizeDraft((c) => {
                                     const base = parseLength(c.width, unitSystem);
@@ -15631,6 +16856,7 @@ export function App() {
                                 pixelsPerUnit={2}
                                 onDelta={(d) => {
                                   beginTransformScrub();
+                                  sizeEditedRef.current = 'height';
                                   const delta = d * UNITS_PER_INCH;
                                   setSizeDraft((c) => {
                                     const base = parseLength(c.height, unitSystem);
@@ -15665,11 +16891,13 @@ export function App() {
                             <div className="size-row">
                               <input
                                 id="size-w"
+                                data-draft="width"
                                 className="num"
                                 value={sizeDraft.width}
-                                onChange={(event) =>
-                                  setSizeDraft((current) => ({ ...current, width: event.target.value }))
-                                }
+                                onChange={(event) => {
+                                  sizeEditedRef.current = 'width';
+                                  setSizeDraft((current) => ({ ...current, width: event.target.value }));
+                                }}
                                 disabled={!doc.editable}
                                 onBlur={() => void commitSelectionSize()}
                                 onKeyDown={(e) => {
@@ -15681,9 +16909,11 @@ export function App() {
                               <input
                                 className="num"
                                 value={sizeDraft.height}
-                                onChange={(event) =>
-                                  setSizeDraft((current) => ({ ...current, height: event.target.value }))
-                                }
+                                data-draft="height"
+                                onChange={(event) => {
+                                  sizeEditedRef.current = 'height';
+                                  setSizeDraft((current) => ({ ...current, height: event.target.value }));
+                                }}
                                 disabled={!doc.editable}
                                 onBlur={() => void commitSelectionSize()}
                                 onKeyDown={(e) => {
@@ -15714,7 +16944,6 @@ export function App() {
                                     elevationDraftRef.current = next;
                                     return next;
                                   });
-                                  queueScrubCommit(() => void commitElevation());
                                 }}
                                 onScrubEnd={() => endTransformScrub(() => void commitElevation())}
                               >
@@ -15724,6 +16953,7 @@ export function App() {
                             <div className="size-row">
                               <input
                                 id="elev-height"
+                                data-draft="elevation"
                                 className="num"
                                 value={elevationDraft}
                                 onChange={(event) => setElevationDraft(event.target.value)}
@@ -15733,6 +16963,10 @@ export function App() {
                                 onBlur={() => void commitElevation()}
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter') void commitElevation();
+                                  if (e.key === 'Escape') {
+                                    setElevationDraft(elevationShownRef.current);
+                                    elevationDraftRef.current = elevationShownRef.current;
+                                  }
                                 }}
                               />
                             </div>
@@ -15765,11 +16999,13 @@ export function App() {
                       </div>
                     )}
 
+                    {aimControls}
+
                     {!selectionIsMarkup && (
                     <div className="tool-group repeat-group">
                       <span className="tool-label">Repeat in rows</span>
                       <p className="hint">
-                        Copy this item into rows and columns (up to 200).
+                        Copy this item into rows and columns (up to 200). A gap is the clear space between copies.
                       </p>
                       <div className="field-row">
                         <div className="field">
@@ -15800,7 +17036,7 @@ export function App() {
                             id="array-gap-x"
                             className="num"
                             value={arrayGapXDraft}
-                            placeholder={selection ? formatLength(selection.widthUnits, unitSystem) : 'auto'}
+                            placeholder={formatLength(0, unitSystem)}
                             disabled={!doc.editable || selectedIds.length !== 1}
                             onChange={(e) => setArrayGapXDraft(e.target.value)}
                           />
@@ -15811,7 +17047,7 @@ export function App() {
                             id="array-gap-y"
                             className="num"
                             value={arrayGapYDraft}
-                            placeholder={selection ? formatLength(selection.heightUnits, unitSystem) : 'auto'}
+                            placeholder={formatLength(0, unitSystem)}
                             disabled={!doc.editable || selectedIds.length !== 1}
                             onChange={(e) => setArrayGapYDraft(e.target.value)}
                           />
@@ -15844,7 +17080,7 @@ export function App() {
                           className="btn-solid repeat-go"
                           onClick={() => void arraySelectionGrid()}
                           disabled={!doc.editable || selectedIds.length !== 1}
-                          title="Duplicate on a grid: blank gaps use the item size"
+                          title="Duplicate on a grid: with no gap the copies touch"
                         >
                           {arrayColsDraft || '…'}×{arrayRowsDraft || '…'}
                         </button>
@@ -15930,7 +17166,9 @@ export function App() {
                     <dt>Room</dt>
                     <dd className="num">
                       {extent
-                        ? `${formatLength(extent.maxX - extent.minX, unitSystem)} × ${formatLength(extent.maxY - extent.minY, unitSystem)}`
+                        ? [extent.maxX - extent.minX, extent.maxY - extent.minY]
+                            .map((size) => formatLength(size, unitSystem, unitSystem === 'metric' ? {} : { precision: 0 }))
+                            .join(' × ')
                         : '—'}
                     </dd>
                   </div>
@@ -16091,7 +17329,7 @@ export function App() {
                             className="layer-group-select"
                             onClick={() => selectLayerGroup(group.id)}
                             disabled={!doc || groupObjectCount === 0}
-                            title={`Select all ${groupObjectCount.toLocaleString()} objects in ${group.label}`}
+                            title={groupObjectCount === 1 ? `Select the object in ${group.label}` : `Select all ${groupObjectCount.toLocaleString()} objects in ${group.label}`}
                           >
                             Select
                             <span className="num">{groupObjectCount.toLocaleString()}</span>
@@ -16167,7 +17405,7 @@ export function App() {
                                       className="layer-select-surface"
                                       onClick={() => selectLayer(layer.id)}
                                       disabled={!doc || count === 0}
-                                      title={`Select all ${count.toLocaleString()} objects on ${layer.label}`}
+                                      title={count === 1 ? `Select the object on ${layer.label}` : `Select all ${count.toLocaleString()} objects on ${layer.label}`}
                                     >
                                       <span className="layer-thumbnail" style={{ color: layer.tint }} aria-hidden>
                                         {layer.id === 'measurements' ? (
@@ -16421,7 +17659,14 @@ export function App() {
             at={contextMenu.at}
             onClose={closeContextMenu}
             label={contextMenu.kind === 'layer' ? 'Layer actions' : 'Plan actions'}
-            items={contextMenu.kind === 'layer' ? layerMenuItems(contextMenu.layerId) : planMenuItems(contextMenu)}
+            items={
+              contextMenu.kind === 'layer'
+                ? layerMenuItems(contextMenu.layerId)
+                : chrome === 'present'
+                  ? // Only what looks at the plan; the rest would be a page of gray rows in front of a client.
+                    planMenuItems(contextMenu).filter((entry) => !('label' in entry && entry.disabled) && !PRESENT_HIDES.has(entry.id))
+                  : planMenuItems(contextMenu)
+            }
           />
         )}
         {paneMenu && (
@@ -16456,6 +17701,8 @@ export function App() {
           onPlaceProjector={doc?.editable ? (placement) => void placeProjectionFromCalculator(placement) : undefined}
           placeProjectorHint={calculatorScreenHint}
           lensAsk={lensAsk}
+          seatingAsk={seatingAsk}
+          roomCeiling={roomCeilingHeight || undefined}
           screenName={calculatorScreen}
           onPopOut={popOutCalculator}
         />
@@ -16464,6 +17711,7 @@ export function App() {
             <RoomPanel
               mode="room"
               editWallsMode
+              unitSystem={unitSystem}
               doc={doc}
               onDoc={setDoc}
               onStatus={showStatus}
@@ -16483,6 +17731,7 @@ export function App() {
               }}
               onWallEditChange={setWallEdit}
               wallPickIndex={wallPickIndex}
+            onPickWall={setWallPickIndex}
               preferredWallAction={wallEditGesture}
               onPreferredWallActionChange={setWallEditGesture}
             />
@@ -16520,6 +17769,7 @@ export function App() {
             }}
             onWallEditChange={setWallEdit}
             wallPickIndex={wallPickIndex}
+            onPickWall={setWallPickIndex}
             wallEditGesture={wallEditGesture}
             onWallEditGestureChange={setWallEditGesture}
             onClose={() => {
@@ -16573,7 +17823,7 @@ export function App() {
         )}
         {view === 'plan' && seatingClearances && (
           <>
-            <span className="num" title="Clearances from the last seating preview or place">
+            <span className="num" title="The clearances the seating on the plan was laid out with">
               Aisles: center {formatLength(seatingClearances.centreAisle, unitSystem)}, sides{' '}
               {formatLength(seatingClearances.side, unitSystem)}, wings{' '}
               {formatLength(seatingClearances.wing, unitSystem)}, front{' '}

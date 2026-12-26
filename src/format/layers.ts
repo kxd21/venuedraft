@@ -20,6 +20,7 @@
 import { classify } from '../inventory/classify.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { PlacedItem } from './definition.js';
+import { wholeLedWalls } from './led.js';
 import type { Layer as SceneLayer, ScenePrimitive } from './scene.js';
 
 export interface LayerDefinition {
@@ -45,7 +46,7 @@ export interface LayerDefinition {
 export const DEFAULT_LAYERS: Array<Omit<LayerDefinition, 'id'> & { id: string; match?: RegExp }> = [
   { id: 'architecture', name: 'Architecture', visible: true, locked: true, order: 0, printed: true },
   { id: 'staging', name: 'Staging', visible: true, locked: false, order: 10, printed: true, match: /\b(stage|riser|deck|platform|stair)\b/i },
-  { id: 'seating', name: 'Seating', visible: true, locked: false, order: 20, printed: true, match: /\b(chair|table|round|banquet|(?:bar)?stools?|bench)\b/i },
+  { id: 'seating', name: 'Seating, tables, crew', visible: true, locked: false, order: 20, printed: true, match: /\b(chair|table|round|banquet|(?:bar)?stools?|bench)\b/i },
   { id: 'video', name: 'Video', visible: true, locked: false, order: 30, printed: true, match: /\b(screen|projector|led|monitor|tv|display|camera|ptz|dsm|confidence|switcher|video)\b/i },
   { id: 'lighting', name: 'Lighting', visible: true, locked: false, order: 40, printed: true, match: /\b(light|leko|par|fixture|wash|moving)\b/i },
   // Rigging is its own discipline and its own conversation: what flies, from
@@ -129,13 +130,31 @@ const CATEGORY_LAYER: Partial<Record<ReturnType<typeof classify>['category'], st
   lift: 'rigging',
   drape: 'drape',
   'drape-upright': 'drape',
+  ladder: 'staging',
 };
+
+/**
+ * Gear known by maker or model alone: "d&b audiotechnik V8" says neither
+ * "speaker" nor anything the drawing classifier reads, and it used to land on
+ * Seating, so hiding the chairs hid it. Asked last, before the furniture guess.
+ */
+const MODEL_LAYER: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\b(cyberlight|cyber \([fsr]v|(sky-|focusing )?cyc|scoop|astera|colorsource|bmfl|follow ?spot|studio color|bordelight)\b/i, 'lighting'],
+  [/\b(tripod \d|cradle \d|barco|sanyo|dlp|lcd|projection|overhead|35 ?mm|atem|aquilon|analog way|pixelhue|ki pro|limitimer|media server|svhs|beta 1800|scan converter|3-gun)/i, 'video'],
+  [/\b(outlet|ups|breakered|edison|socko ?pex|battery backup)\b/i, 'power'],
+  [/\b(d&b|audiotechnik|l-acoustics|meyer sound|qsc|rcf|behringer|digico|shure|sennheiser|jbl|yamaha|clear-com|freespeak|headset|axient|microphone|sm ?5[78]|boom stand|piano|audio)\b/i, 'audio'],
+  [/\b(carpet|dance floor)\b/i, 'staging'],
+  [/\bcross base\b/i, 'drape'],
+  [/\b(bottle|glass|plate|platter|pewter|chafer|crock|coffee|napkin|fork|spoon|knife|tongs|ladle|punch bowl|salad bowl|soup bowl|airpot|samovar|jockey box|beer keg|grill|griddle|sheet pan)\b/i, 'catering'],
+];
 
 export function suggestLayer(name: string): string {
   // A perimeter or lighting pipe is flown rigging, not pipe and drape.
   if (isFlownPipe(name)) return 'rigging';
   // "FOH Drape" and "Tech Drape (FOH)" are drape: FOH only says where they stand.
   if (/\b(tech(nical)?|foh)\b.*\bdrape\b|\bdrape\b.*\bfoh\b/i.test(name)) return 'drape';
+  // A bar of lights is not a bar.
+  if (/\b(leko|led|light(ing)?|par|cyc|strip)\s*bar\b/i.test(name)) return 'lighting';
   const byId = new Map(DEFAULT_LAYERS.map((layer) => [layer.id, layer]));
   for (const id of MATCH_PRECEDENCE) {
     if (byId.get(id)?.match?.test(name)) return id;
@@ -143,8 +162,14 @@ export function suggestLayer(name: string): string {
   // A door is part of the room, which is what the Architecture layer says it
   // holds ("walls, doors, columns"). Falling through to the furniture guess
   // filed every door in a plan under Seating and counted it with the chairs.
+  // Projectors and the like known by maker rather than by a crew word.
+  if (/\b(barco|christie|laptop|macbook|atem|decimator|resolume)\b/i.test(name)) return 'video';
+  if (/\b(l-?acoustics|kiva|qsc|d&b|shure|sennheiser|meyer sound|jbl)\b/i.test(name)) return 'audio';
   const category = classify(name).category;
   if (category === 'door') return 'architecture';
+  // Stairs and elevators between floors go with the other stairs: hiding the
+  // chairs must not hide them, and Architecture is locked, so they could not be moved.
+  if (/\b(staircases?|elevators?)\b/i.test(name)) return 'staging';
   // Likewise a lectern stands on the stage plot, not in the seat count.
   if (category === 'podium') return 'staging';
   // Model names ("Martin MAC Aura PXL", "L-Acoustics SB15m", "Yamaha QL5") say
@@ -152,6 +177,7 @@ export function suggestLayer(name: string): string {
   // used to land on Seating, so hiding the chairs hid the lights and speakers.
   const byCategory = CATEGORY_LAYER[category];
   if (byCategory) return byCategory;
+  for (const [pattern, id] of MODEL_LAYER) if (pattern.test(name)) return id;
   // Anything still unmatched in an event plan is furniture more often than it
   // is anything else. A guess, and labelled as one: the layer is editable.
   return 'seating';
@@ -278,16 +304,33 @@ export function buildLegend(
 ): LegendEntry[] {
   const out: LegendEntry[] = [];
 
-  for (const { layer, items: group } of groupByLayer(items, layers, assignment)) {
+  for (const { layer, items: group } of groupByLayer(wholeLedWalls(items), layers, assignment)) {
     if (!layer.printed) continue;
     const counts = new Map<string, number>();
     for (const item of group) counts.set(item.name, (counts.get(item.name) ?? 0) + 1);
     for (const [name, count] of [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))) {
-      out.push({ layer: layer.name, name, count, color: layer.color });
+      out.push({ layer: legendHeading(layer, name), name, count, color: layer.color });
     }
   }
 
-  return out;
+  // One layer can hold several headings (see below): keep each heading together.
+  const first = new Map<string, number>();
+  out.forEach((entry, index) => first.has(entry.layer) || first.set(entry.layer, index));
+  return out.sort((a, b) => first.get(a.layer)! - first.get(b.layer)!);
+}
+
+/**
+ * The Seating layer also holds the tables and the people drawn at them. That
+ * suits hiding them together, but on paper "Seating: 6' table, Technician"
+ * reads as a mistake, so the legend names each for what it is, and the
+ * layer's own name lists the three.
+ */
+function legendHeading(layer: LayerDefinition, name: string): string {
+  if (layer.id !== 'seating') return layer.name;
+  const category = classify(name).category;
+  if (category === 'person') return 'Crew';
+  if (category === 'table-round' || category === 'table-rect') return 'Tables';
+  return 'Seating';
 }
 
 export interface TitleBlock {

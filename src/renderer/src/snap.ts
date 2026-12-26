@@ -199,18 +199,30 @@ export function snapToFeaturePoint(
 }
 
 /**
- * Step used while dragging / placing on the plan.
+ * Step used while drawing, dragging or placing on the plan.
  *
- * Plan snap is often a full foot — too coarse for careful edits — so interactive
- * tools clamp to 1″ (or 1 cm) unless Shift asks for a finer step, or Alt leaves
- * the value free (returns 0).
+ * It is the grid spacing the person picked, whatever its size. With the grid
+ * off, sizes still land on 1″ (or 1 cm) so they stay whole. Shift asks for a
+ * finer step, and Alt leaves the value free (returns 0).
  */
 export function editSnapStep(snapStep: number, units: UnitSystem, keys: SnapKeys): number {
   if (keys.alt) return 0;
   const inchOrCm = units === 'metric' ? UNITS_PER_METRE / 100 : UNITS_PER_INCH;
   const fine = units === 'metric' ? UNITS_PER_METRE / 1000 : 1; // 1 mm or 0.1″
-  const coarse = snapStep > 0 ? Math.min(snapStep, inchOrCm) : inchOrCm;
+  const coarse = snapStep > 0 ? snapStep : inchOrCm;
   return keys.shift ? fine : coarse;
+}
+
+/**
+ * Step for where drawn points and dragged items land.
+ *
+ * The grid the user picked, whole: five feet means five feet. With the grid
+ * off it is still 1″ (or 1 cm), so nothing lands on a crumb of an inch. Shift
+ * and Alt work as in `editSnapStep`, which stays the rule for sizes.
+ */
+export function gridSnapStep(snapStep: number, units: UnitSystem, keys: SnapKeys): number {
+  const edit = editSnapStep(snapStep, units, keys);
+  return keys.alt || keys.shift || !(snapStep > 0) ? edit : Math.max(edit, snapStep);
 }
 
 export function snapScalar(value: number, step: number): number {
@@ -224,7 +236,7 @@ export function snapPlanPoint(
   units: UnitSystem,
   keys: SnapKeys,
 ): { x: number; y: number } {
-  const step = editSnapStep(snapStep, units, keys);
+  const step = gridSnapStep(snapStep, units, keys);
   if (!(step > 0)) return point;
   return { x: snapScalar(point.x, step), y: snapScalar(point.y, step) };
 }
@@ -239,6 +251,20 @@ export function snapDragDelta(
   return snapScalar(delta, editSnapStep(snapStep, units, keys));
 }
 
+
+/**
+ * The shift that puts a box on the grid along one axis: whichever of its near
+ * edge, centre or far edge has the least way to go. The centre alone would pull
+ * a shape drawn edge to edge on the grid off it at its first move.
+ */
+function gridShift(min: number, max: number, step: number): number {
+  let best = Infinity;
+  for (const at of [min, (min + max) / 2, max]) {
+    const shift = snapScalar(at, step) - at;
+    if (Math.abs(shift) < Math.abs(best) - 1e-6) best = shift;
+  }
+  return best;
+}
 
 /**
  * Where a drag lands.
@@ -418,22 +444,20 @@ export function applySnap(
     }
   }
 
-  const gridStep = editSnapStep(snapStep, units, keys);
+  const gridStep = gridSnapStep(snapStep, units, keys);
 
   if (bestX) {
     dx += bestX.shift;
     guides.x = bestX.at;
   } else if (gridStep > 0) {
-    const centreX = (movedMinX + movedMaxX) / 2;
-    dx += snapScalar(centreX, gridStep) - centreX;
+    dx += gridShift(movedMinX, movedMaxX, gridStep);
   }
 
   if (bestY) {
     dy += bestY.shift;
     guides.y = bestY.at;
   } else if (gridStep > 0) {
-    const centreY = (movedMinY + movedMaxY) / 2;
-    dy += snapScalar(centreY, gridStep) - centreY;
+    dy += gridShift(movedMinY, movedMaxY, gridStep);
   }
 
   if (smart) {

@@ -19,9 +19,9 @@ import {
   type SeatingRequest,
   type SeatingResult,
 } from '../format/seating.js';
-import type { RVDocument } from '../format/rv.js';
+import type { RVDocument, RVNode } from '../format/rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../format/rv.js';
-import { indexDocument, type DocumentIndex } from '../format/edit.js';
+import { indexDocument, rotateNode, type DocumentIndex } from '../format/edit.js';
 import { placeGear, placeFromLibrary, placeTracedIcon } from '../format/place.js';
 import { importSymbol } from '../format/symbol.js';
 import { readLibrary } from '../format/library.js';
@@ -43,8 +43,14 @@ export interface LayoutRecipeSeatingBlock {
   /**
    * Stamp kind. Defaults to theatre (row banks).
    * Use `round` for banquet tables; `schoolroom` for classroom rows with tables.
+   * `placed` lists every chair and table where it stands, so a layout of any
+   * shape comes back as it was saved.
    */
-  kind?: 'theatre' | 'schoolroom' | 'round';
+  kind?: 'theatre' | 'schoolroom' | 'round' | 'placed';
+  /** kind: placed. Each chair from the block centre: x feet, y feet, degrees. */
+  chairsAt?: Array<[number, number, number]>;
+  /** kind: placed. Each table, the same way. */
+  tablesAt?: Array<[number, number, number]>;
   /** Exact catalogue chair name. */
   chair: string;
   /** Exact catalogue table name — required for round and schoolroom. */
@@ -59,6 +65,29 @@ export interface LayoutRecipeSeatingBlock {
   perRow?: number;
   /** Required seat total for this block — apply fails if placement differs. */
   expectCount: number;
+  /** Which of the recipe's floors it is on. Absent: the first. */
+  floor?: number;
+}
+
+/** A level of a layout saved from a plan with more than one. The first is the main floor. */
+export interface LayoutRecipeFloor {
+  name: string;
+  elevationFt: number;
+  heightFt?: number;
+  areaFt?: { xFt: number; yFt: number; widthFt: number; depthFt: number };
+}
+
+/** A staircase or an elevator between two of the recipe's floors. */
+export interface LayoutRecipeLink {
+  kind: 'stair' | 'elevator';
+  from: number;
+  to: number;
+  xFt: number;
+  yFt: number;
+  widthFt?: number;
+  lengthFt?: number;
+  /** Clockwise on screen. */
+  turnDeg?: number;
 }
 
 export interface LayoutRecipeGear {
@@ -66,6 +95,17 @@ export interface LayoutRecipeGear {
   name: string;
   xFt: number;
   yFt: number;
+  /** Which way it is turned. */
+  angleDeg?: number;
+  /** Footprint, for a library that does not have the item. */
+  widthFt?: number;
+  depthFt?: number;
+  /** Which of the recipe's floors it is on. Absent: the first. */
+  floor?: number;
+  /** An LED wall's panels, so it is built again as one instead of drawn as a box. */
+  led?: { panel: string; columns: number; rows: number; curveDeg?: number; rotationDeg?: number };
+  /** Set height of its underside above the floor. */
+  elevationFt?: number;
 }
 
 export interface LayoutRecipeStage {
@@ -75,7 +115,14 @@ export interface LayoutRecipeStage {
   depthFt: number;
   heightIn?: number;
   back?: { depthFt: number; heightIn: number };
+  /** Every level front to back, when there are more than two. */
+  levels?: Array<{ depthFt: number; heightIn: number }>;
+  ramps?: Array<'left' | 'right' | 'front' | 'back'>;
+  rails?: Array<'left' | 'right' | 'front' | 'back'>;
+  /** Edges with steps; the front is the audience side, the edge of greatest y. */
   stairs?: Array<'left' | 'right' | 'front' | 'back'>;
+  /** Which of the recipe's floors it is on. Absent: the first. */
+  floor?: number;
 }
 
 export interface LayoutRecipeLabel {
@@ -105,6 +152,9 @@ export interface LayoutRecipe {
     variantOf?: string;
   };
   room?: { widthFt: number; depthFt: number };
+  /** Two or more when the layout was saved from a plan with floors. */
+  floors?: LayoutRecipeFloor[];
+  links?: LayoutRecipeLink[];
   stage?: LayoutRecipeStage[];
   seating: LayoutRecipeSeatingBlock[];
   gear?: LayoutRecipeGear[];
@@ -186,8 +236,9 @@ export function scaleLayoutRecipeToRoom(
       back: stage.back
         ? { ...stage.back, depthFt: stage.back.depthFt * sy }
         : undefined,
+      levels: stage.levels?.map((level) => ({ ...level, depthFt: level.depthFt * sy })),
     })),
-    seating: recipe.seating.map((block) => ({
+    seating: recipe.seating.map((block) => block.kind === 'placed' ? scalePlaced(block, sx, sy) : ({
       ...block,
       xFt: block.xFt * sx,
       yFt: block.yFt * sy,
@@ -201,6 +252,7 @@ export function scaleLayoutRecipeToRoom(
       xFt: spot.xFt * sx,
       yFt: spot.yFt * sy,
     })),
+    links: recipe.links?.map((link) => ({ ...link, xFt: link.xFt * sx, yFt: link.yFt * sy })),
     labels: recipe.labels?.map((label) => ({
       ...label,
       xFt: label.xFt * sx,
@@ -213,6 +265,57 @@ export function scaleLayoutRecipeToRoom(
       y2Ft: dim.y2Ft * sy,
     })),
   };
+}
+
+/**
+ * Chairs keep their place at their table and their distance to the next chair:
+ * only the tables spread. Rows with no table spread nothing, they stay the rows
+ * they were.
+ */
+function scalePlaced(block: LayoutRecipeSeatingBlock, sx: number, sy: number): LayoutRecipeSeatingBlock {
+  const tables = block.tablesAt ?? [];
+  // Spreading is safe; squeezing is not: tables a chair's width apart overlap.
+  const gx = Math.max(1, sx);
+  const gy = Math.max(1, sy);
+  const moved = (block.chairsAt ?? []).map(([x, y, a]): [number, number, number] => {
+    let best: [number, number, number] | undefined;
+    let reach = 8;
+    for (const table of tables) {
+      const d = Math.hypot(table[0] - x, table[1] - y);
+      if (d < reach) {
+        reach = d;
+        best = table;
+      }
+    }
+    return best ? [x + best[0] * (gx - 1), y + best[1] * (gy - 1), a] : [x, y, a];
+  });
+  return {
+    ...block,
+    xFt: block.xFt * sx,
+    yFt: block.yFt * sy,
+    chairsAt: moved,
+    tablesAt: tables.map(([x, y, a]) => [x * gx, y * gy, a]),
+  };
+}
+
+/** Moves a whole recipe, for a room that is not drawn about the origin. */
+export function moveLayoutRecipe(recipe: LayoutRecipe, dxFt: number, dyFt: number): LayoutRecipe {
+  if (Math.abs(dxFt) < 0.01 && Math.abs(dyFt) < 0.01) return recipe;
+  const move = <T extends { xFt: number; yFt: number }>(spot: T): T => ({ ...spot, xFt: spot.xFt + dxFt, yFt: spot.yFt + dyFt });
+  return {
+    ...recipe,
+    stage: recipe.stage?.map(move),
+    seating: recipe.seating.map(move),
+    gear: recipe.gear?.map(move),
+    links: recipe.links?.map(move),
+    labels: recipe.labels?.map(move),
+    dimensions: recipe.dimensions?.map((d) => ({ x1Ft: d.x1Ft + dxFt, y1Ft: d.y1Ft + dyFt, x2Ft: d.x2Ft + dxFt, y2Ft: d.y2Ft + dyFt })),
+  };
+}
+
+/** Seats a block holds. */
+export function blockSeats(block: LayoutRecipeSeatingBlock): number {
+  return block.kind === 'placed' ? (block.chairsAt?.length ?? 0) : expectedSeatCount(seatingRequestFromBlock(block, 0, 0));
 }
 
 /** True when the recipe room already matches the target within a small tolerance. */
@@ -241,7 +344,7 @@ export function validateLayoutRecipe(
   let seatSum = 0;
   for (const [i, block] of recipe.seating.entries()) {
     const kind = block.kind ?? 'theatre';
-    if (kind === 'round' || kind === 'schoolroom') {
+    if (kind === 'round' || kind === 'schoolroom' || (kind === 'placed' && block.tablesAt?.length)) {
       if (!block.table) {
         return {
           ok: false,
@@ -258,8 +361,7 @@ export function validateLayoutRecipe(
         }
       }
     }
-    const request = seatingRequestFromBlock(block, 0, 0);
-    const n = expectedSeatCount(request);
+    const n = blockSeats(block);
     if (n !== block.expectCount) {
       return {
         ok: false,
@@ -283,22 +385,9 @@ export function validateLayoutRecipe(
       reason: `seating blocks sum to ${seatSum} chairs but expectations.chairs is ${recipe.expectations.chairs}`,
     };
   }
-  if (inventory && recipe.expectations.requireGearNames) {
-    for (const name of recipe.expectations.requireGearNames) {
-      const resolved = resolveInventoryQuery(inventory, name, { requireExact: true });
-      if (resolved.status !== 'exact' && resolved.status !== 'unique') {
-        return { ok: false, reason: `required gear: ${resolveFailureMessage(resolved)}` };
-      }
-    }
-  }
-  if (inventory && recipe.gear) {
-    for (const g of recipe.gear) {
-      const resolved = resolveInventoryQuery(inventory, g.name, { requireExact: true });
-      if (resolved.status !== 'exact' && resolved.status !== 'unique') {
-        return { ok: false, reason: `gear “${g.name}”: ${resolveFailureMessage(resolved)}` };
-      }
-    }
-  }
+  // Gear the library no longer has is not a reason to refuse the layout: a
+  // saved plan can hold an elevator or a drawn shape no library lists. The
+  // apply places what it can and names the rest.
   return { ok: true };
 }
 
@@ -325,7 +414,7 @@ export function seatingRequestFromBlock(
   y: number,
   stage?: LayoutRecipeStage,
 ): SeatingRequest {
-  const kind = block.kind ?? 'theatre';
+  const kind = block.kind === 'placed' ? 'theatre' : (block.kind ?? 'theatre');
   return {
     kind,
     x,
@@ -351,6 +440,8 @@ export function applyLayoutRecipeSeating(
   doc: RVDocument,
   index: DocumentIndex,
   recipe: LayoutRecipe,
+  /** Drawings to copy, by catalog name. */
+  templates: Map<string, number> = new Map(),
 ): LayoutRecipeApplyResult {
   const seating: SeatingResult[] = [];
   let chairsPlaced = 0;
@@ -363,7 +454,8 @@ export function applyLayoutRecipeSeating(
       block.yFt * UNITS_PER_FOOT,
       recipe.stage?.[0],
     );
-    const result = addSeating(doc, live, request);
+    request.templates = { chair: templates.get(block.chair), table: block.table ? templates.get(block.table) : undefined };
+    const result = block.kind === 'placed' ? placeBlock(doc, live, block, request.templates) : addSeating(doc, live, request);
     seating.push(result);
     if (!result.ok) {
       return {
@@ -377,7 +469,7 @@ export function applyLayoutRecipeSeating(
       };
     }
     // `result.placed` can include tables (rounds / schoolroom); chair total is the contract.
-    const chairsThisBlock = expectedSeatCount(request);
+    const chairsThisBlock = blockSeats(block);
     if (chairsThisBlock !== block.expectCount) {
       return {
         ok: false,
@@ -413,6 +505,44 @@ export function applyLayoutRecipeSeating(
     dimensionsPlaced: 0,
     seating,
   };
+}
+
+/** Puts every chair and table of a `placed` block where the recipe has it. */
+function placeBlock(
+  doc: RVDocument,
+  index: DocumentIndex,
+  block: LayoutRecipeSeatingBlock,
+  templates: { chair?: number; table?: number },
+): SeatingResult {
+  let live = index;
+  const created: number[] = [];
+  const turns: Array<[number, number]> = [];
+  const from = { chair: live.byId.get(templates.chair ?? -1), table: live.byId.get(templates.table ?? -1) };
+  const put = (name: string, [x, y, angle]: [number, number, number], source: RVNode | undefined) => {
+    const at = { x: (block.xFt + x) * UNITS_PER_FOOT, y: (block.yFt + y) * UNITS_PER_FOOT };
+    const result = placeGear(doc, live, name, at.x, at.y, undefined, source);
+    const id = result.created?.[0];
+    if (!result.ok || id == null) return result;
+    created.push(id);
+    if (angle) turns.push([id, (angle * Math.PI) / 180]);
+    if (result.method !== 'matched') live = indexDocument(doc);
+    return result;
+  };
+  for (const [name, spots, source] of [
+    [block.table ?? '', block.tablesAt ?? [], from.table],
+    [block.chair, block.chairsAt ?? [], from.chair],
+  ] as const) {
+    for (const spot of spots) {
+      const result = put(name, spot, source);
+      if (!result.ok) return { ok: false, reason: result.reason, created, placed: created.length };
+    }
+  }
+  live = indexDocument(doc);
+  for (const [id, turn] of turns) {
+    const node = live.byId.get(id);
+    if (node) rotateNode(doc, node, turn);
+  }
+  return { ok: true, created, placed: created.length };
 }
 
 /**
@@ -488,8 +618,12 @@ export function applyLayoutRecipeGear(
   index: DocumentIndex,
   recipe: LayoutRecipe,
   inventory?: Inventory,
-): { ok: true; gearPlaced: number } | { ok: false; reason: string; gearPlaced: number } {
+): { ok: true; gearPlaced: number; created: number[]; missing: string[]; heights: Array<{ id: number; elevation: number }> } | { ok: false; reason: string; gearPlaced: number } {
   let gearPlaced = 0;
+  const created: number[] = [];
+  /** Named by the recipe, unknown to this library. */
+  const missing: string[] = [];
+  const heights: Array<{ id: number; elevation: number }> = [];
   let live = index;
   for (const g of recipe.gear ?? []) {
     let name = g.name;
@@ -499,21 +633,17 @@ export function applyLayoutRecipeGear(
     if (inventory) {
       const resolved = resolveInventoryQuery(inventory, g.name, { requireExact: true });
       if (resolved.status !== 'exact' && resolved.status !== 'unique') {
-        return {
-          ok: false,
-          reason: resolveFailureMessage(resolved) ?? `cannot resolve ${g.name}`,
-          gearPlaced,
-        };
+        missing.push(g.name);
+        // Drawn at the size it was saved, under its own name, so nothing is lost.
+        if (!g.widthFt || !g.depthFt) continue;
+        known = { width: g.widthFt * UNITS_PER_FOOT, height: g.depthFt * UNITS_PER_FOOT };
+      } else name = resolved.item.name;
+      const item = resolved.status === 'exact' || resolved.status === 'unique' ? resolved.item : undefined;
+      if (item?.width && item.height) known = { width: item.width, height: item.height };
+      if (item?.symbolPath && existsSync(item.symbolPath)) {
+        symbol = { path: item.symbolPath, name: item.symbolName ?? item.name };
       }
-      name = resolved.item.name;
-      known =
-        resolved.item.width && resolved.item.height
-          ? { width: resolved.item.width, height: resolved.item.height }
-          : undefined;
-      if (resolved.item.symbolPath && existsSync(resolved.item.symbolPath)) {
-        symbol = { path: resolved.item.symbolPath, name: resolved.item.symbolName ?? resolved.item.name };
-      }
-      if (resolved.item.tracedIcon?.paths?.length) traced = resolved.item.tracedIcon;
+      if (item?.tracedIcon?.paths?.length) traced = item.tracedIcon;
     }
 
     // An inventory item that carries a harvested outline gets the real drawing.
@@ -564,19 +694,27 @@ export function applyLayoutRecipeGear(
       return { ok: false, reason: placed.reason ?? `failed to place ${name}`, gearPlaced };
     }
     gearPlaced++;
+    const id = placed.created?.[0];
     live = indexDocument(doc);
+    if (id != null) {
+      created.push(id);
+      if (g.elevationFt != null) heights.push({ id, elevation: g.elevationFt * UNITS_PER_FOOT });
+      const node = live.byId.get(id);
+      if (g.angleDeg && node) rotateNode(doc, node, (g.angleDeg * Math.PI) / 180);
+    }
   }
-  return { ok: true, gearPlaced };
+  return { ok: true, gearPlaced, created, missing, heights };
 }
 
 export function applyLayoutRecipeAnnotations(
   doc: RVDocument,
   index: DocumentIndex,
   recipe: LayoutRecipe,
-): { ok: true; labelsPlaced: number; dimensionsPlaced: number } | { ok: false; reason: string } {
+): { ok: true; labelsPlaced: number; dimensionsPlaced: number; created: number[] } | { ok: false; reason: string } {
   let live = index;
   let labelsPlaced = 0;
   let dimensionsPlaced = 0;
+  const created: number[] = [];
 
   for (const label of recipe.labels ?? []) {
     const result = createLabel(
@@ -590,6 +728,7 @@ export function applyLayoutRecipeAnnotations(
       return { ok: false, reason: result.reason ?? `label “${label.text}”` };
     }
     labelsPlaced++;
+    created.push(...(result.created ?? []));
     live = indexDocument(doc);
   }
 
@@ -606,10 +745,11 @@ export function applyLayoutRecipeAnnotations(
       return { ok: false, reason: result.reason ?? 'dimension failed' };
     }
     dimensionsPlaced++;
+    created.push(...(result.created ?? []));
     live = indexDocument(doc);
   }
 
-  return { ok: true, labelsPlaced, dimensionsPlaced };
+  return { ok: true, labelsPlaced, dimensionsPlaced, created };
 }
 
 /** Stage specs for Session.addStage — kept as data so apply tools stay thin. */
@@ -626,6 +766,9 @@ export function stageRequestFromRecipe(stage: LayoutRecipeStage) {
           height: stage.back.heightIn * UNITS_PER_INCH,
         }
       : undefined,
+    levels: stage.levels?.map((level) => ({ depth: level.depthFt * UNITS_PER_FOOT, height: level.heightIn * UNITS_PER_INCH })),
+    ramps: stage.ramps,
+    rails: stage.rails,
     stairs: stage.stairs,
   };
 }
@@ -633,7 +776,10 @@ export function stageRequestFromRecipe(stage: LayoutRecipeStage) {
 /** Build IncomingItem stubs so a hermetic inventory can validate a recipe. */
 export function recipeCatalogueStub(recipe: LayoutRecipe): IncomingItem[] {
   const names = new Set<string>();
-  for (const b of recipe.seating) names.add(b.chair);
+  for (const b of recipe.seating) {
+    names.add(b.chair);
+    if (b.table) names.add(b.table);
+  }
   for (const g of recipe.gear ?? []) names.add(g.name);
   for (const n of recipe.expectations.requireGearNames ?? []) names.add(n);
   return [...names].map((name) => ({ name }));

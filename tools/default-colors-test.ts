@@ -7,6 +7,7 @@
 import { loadBuffer, walk } from '../src/format/index.js';
 import { indexDocument } from '../src/format/edit.js';
 import { placeGear } from '../src/format/place.js';
+import { formatLength, GRID_STEPS, gridStepIn } from '../src/format/units.js';
 import { verifyWritable } from '../src/format/write.js';
 import {
   defaultColor,
@@ -75,6 +76,23 @@ console.log('\npainting a placed screen');
   const before = [...walk(doc)].filter((n) => n.color === 0x00ccff).length;
   paintPlacedGear(doc, chair.created, 'Chair');
   check('a chair is left as it was', [...walk(doc)].filter((n) => n.color === 0x00ccff).length === before);
+}
+
+console.log('\ngrid spacing follows the units');
+{
+  const metric = applyPatch(DEFAULT_SETTINGS, { drawing: { units: 'metric' } } as never);
+  check('1 in becomes 1 cm, not 2.5 cm', formatLength(metric.drawing.snapStep, 'metric', { precision: 2 }) === '1 cm', String(metric.drawing.snapStep));
+  check('and goes back to 1 in', applyPatch(metric, { drawing: { ...metric.drawing, units: 'imperial' } }).drawing.snapStep === 10);
+  const own = { ...DEFAULT_SETTINGS, drawing: { ...DEFAULT_SETTINGS.drawing, snapStep: 77 } };
+  check('a spacing typed in is kept', applyPatch(own, { drawing: { units: 'metric' } } as never).drawing.snapStep === 77);
+  check('off stays off', gridStepIn(0, 'metric') === 0);
+  check(
+    'every offered spacing has a partner that is offered too',
+    (['imperial', 'metric'] as const).every((from) => {
+      const to = from === 'metric' ? 'imperial' : 'metric';
+      return GRID_STEPS[from].every(([step]) => GRID_STEPS[to].some(([other]) => other === gridStepIn(step, to)));
+    }),
+  );
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

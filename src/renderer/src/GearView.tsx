@@ -13,6 +13,8 @@ interface Props {
   onActiveIndex: (index: number) => void;
   query: string;
   onApplied: (gear: unknown) => void;
+  /** Goes up each time Undo or Redo steps the list, so an old undo offer goes away. */
+  undone?: number;
   onError: (message: string) => void;
   onStatus?: (message: string) => void;
   notice?: string;
@@ -46,6 +48,8 @@ function filterDepartments(departments: GearDepartment[], query: string): GearDe
     .filter((d) => d.items.length > 0);
 }
 
+const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 function countPieces(items: GearItem[]): number {
   return items.reduce((sum, i) => sum + (i.note ? 0 : i.quantity) + countPieces(i.children), 0);
 }
@@ -57,6 +61,7 @@ export function GearView({
   onActiveIndex,
   query,
   onApplied,
+  undone,
   onError,
   onStatus,
   notice,
@@ -79,6 +84,8 @@ export function GearView({
   } | null>(null);
   const [inventoryQuery, setInventoryQuery] = useState('');
   const [inventoryPicks, setInventoryPicks] = useState<InventoryPick[]>([]);
+
+  useEffect(() => setUndoNotice(null), [undone]);
 
   const list = lists[activeIndex];
   // Shown in crew order (Venue, Staging, Drape, Tables, Seating, Audio,
@@ -226,8 +233,8 @@ export function GearView({
         title: 'Remove gear item?',
         message: `Remove “${item.description}” from this gear list?`,
         detail: item.children.length
-          ? `This also removes ${item.children.length} package item${item.children.length === 1 ? '' : 's'}. You can undo this until your next gear-list edit.`
-          : 'You can undo this until your next gear-list edit.',
+          ? `This also removes ${item.children.length} package item${item.children.length === 1 ? '' : 's'}. You can undo this.`
+          : 'You can undo this.',
         confirmLabel: 'Remove',
         danger: true,
       });
@@ -549,7 +556,7 @@ export function GearView({
               <header>
                 <h2>{d.name}</h2>
                 <span className="num">
-                  {d.items.filter((i) => !i.note).length} lines · {countPieces(d.items)} pieces
+                  {count(d.items.filter((i) => !i.note).length, 'line')} · {count(countPieces(d.items), 'piece')}
                 </span>
                 <button
                   className="icon-btn"

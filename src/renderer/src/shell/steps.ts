@@ -100,6 +100,7 @@ export interface StepState {
 
 export interface StepActions {
   command: (id: CommandId) => void;
+  closeCalculator: () => void;
   hint: (id: CommandId) => string | undefined;
   room: () => void;
   roomPanel: () => void;
@@ -112,6 +113,8 @@ export interface StepActions {
   switchPlan: (path: string) => void;
   view: (which: 'plan' | 'gear' | 'inventory') => void;
   sitInSeat: () => void;
+  /** The space calculator on its Seating tab. */
+  howManyFit: () => void;
 }
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n.toLocaleString()} ${n === 1 ? one : many}`;
@@ -135,7 +138,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
         },
         { id: 'room-layout', label: 'Room layout', hint: 'Resize, add or cut out space', disabled: locked || noRoom, run: cmd('room.edit') },
         { id: 'dimension-room', label: 'Dimensions', hint: 'Add a dimension to every wall', disabled: locked || noRoom, run: cmd('plan.dimension-room') },
-        { id: 'floors', label: 'Floors', active: state.floorsOpen, disabled: locked, run: cmd(facts.floors > 1 ? 'floors.manage' : 'floors.add') },
+        { id: 'floors', label: 'Floors', active: state.floorsOpen, disabled: locked, run: cmd('floors.manage') },
         { id: 'trace', label: 'Trace image', hint: 'Site plan, venue map or CAD export under the plan', run: act.background },
       ],
       figure: facts.roomSize ? { value: facts.roomSize } : undefined,
@@ -148,7 +151,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
               label: 'Floors',
               value: facts.floors > 1 ? (facts.floorName ?? String(facts.floors)) : '1',
               disabled: locked && facts.floors < 2,
-              run: cmd(facts.floors > 1 ? 'floors.manage' : 'floors.add'),
+              run: cmd('floors.manage'),
             },
             { id: 'background', label: 'Trace image', value: facts.hasBackground ? 'On' : 'None', run: act.background },
             { id: 'corners', label: 'Dimension every corner', disabled: locked || noRoom, run: cmd('plan.dimension-room-corners') },
@@ -183,7 +186,7 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
             { id: 'sight', label: 'Sightlines', on: state.sightlines, run: cmd('view.sight') },
             { id: 'sit', label: 'Sit in a seat', value: '3D', disabled: !facts.chairs, run: act.sitInSeat },
             { id: 'variant', label: 'Save this layout', disabled: locked || !facts.chairs, run: cmd('seating.variant-save') },
-            { id: 'space', label: 'How many fit?', run: cmd('calc.open') },
+            { id: 'space', label: 'How many fit?', run: act.howManyFit },
           ],
         },
       ],
@@ -246,8 +249,8 @@ export function stepContent(step: StepId, facts: StepFacts, state: StepState, ac
   if (step === 'check') {
     return {
       options: [
-        { id: 'fix-show', label: 'Fix this show', hint: 'Turn backward items around and remove copies', disabled: locked, run: cmd('plan.fix-show') },
-        { id: 'calculator', label: 'Calculators', hint: 'Space, projection, screens and more', active: state.calculator, run: cmd('calc.open') },
+        { id: 'fix-show', label: 'Fix this show', hint: 'Turn backward items and steps around, and remove copies', disabled: locked, run: cmd('plan.fix-show') },
+        { id: 'calculator', label: 'Calculators', hint: 'Space, projection, screens and more', active: state.calculator, run: state.calculator ? act.closeCalculator : cmd('calc.open') },
         { id: 'quick', label: 'Quick math', run: cmd('calc.quick') },
         { id: 'measure', label: 'Measure', run: cmd('tool.measure') },
       ],

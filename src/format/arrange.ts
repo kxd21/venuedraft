@@ -73,9 +73,10 @@ export function arrangeMoves(items: ArrangeItem[], mode: ArrangeMode): ArrangeMo
       if (mode === 'align-left') dx = selection.minX - item.bounds.minX;
       if (mode === 'align-center') dx = centreX(selection) - centreX(item.bounds);
       if (mode === 'align-right') dx = selection.maxX - item.bounds.maxX;
-      if (mode === 'align-top') dy = selection.minY - item.bounds.minY;
+      // Plan y grows up the screen, so the top edge is the largest y.
+      if (mode === 'align-top') dy = selection.maxY - item.bounds.maxY;
       if (mode === 'align-middle') dy = centreY(selection) - centreY(item.bounds);
-      if (mode === 'align-bottom') dy = selection.maxY - item.bounds.maxY;
+      if (mode === 'align-bottom') dy = selection.minY - item.bounds.minY;
       moves.push({ id: item.id, dx, dy });
     }
   }

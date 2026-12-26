@@ -13,15 +13,18 @@
  */
 
 import { walk, UNITS_PER_FOOT, type RVDocument } from './rv.js';
+import { shownRectangle } from './edit.js';
 
 export interface ScheduleEntry {
   /** Stable-ish key: what it is, and where, to the nearest inch. */
   key: string;
+  /** The object's id in this parse. */
+  id?: number;
   name: string;
   /** Position in logical units. */
   x: number;
   y: number;
-  /** Footprint in logical units. */
+  /** Footprint on the sheet, turned as the item is, in logical units. */
   width: number;
   height: number;
   /** Rotation in degrees, normalised to 0–359. */
@@ -76,6 +79,7 @@ export function buildSchedule(doc: RVDocument, data?: Record<string, Record<stri
 
     const entry: ScheduleEntry = {
       key,
+      id: node.id,
       name,
       x: at.x,
       y: at.y,
@@ -96,6 +100,19 @@ export function buildSchedule(doc: RVDocument, data?: Record<string, Record<stri
     groups: [...groups.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
     total,
   };
+}
+
+/** Each item's width, depth and turn as Properties shows them. */
+export type OwnSizes = Map<number, { width: number; height: number; rotation: number }>;
+
+export function ownSizes(doc: RVDocument): OwnSizes {
+  const out: OwnSizes = new Map();
+  for (const node of walk(doc)) {
+    if (node.cls !== 'RVShape') continue;
+    const { width, height, facing } = shownRectangle(node);
+    out.set(node.id, { width, height, rotation: ((Math.round(facing ?? 0) % 360) + 360) % 360 });
+  }
+  return out;
 }
 
 /** Fields the schedule offers beyond position — the ones this trade uses. */
@@ -120,6 +137,8 @@ export type ItemSource = (typeof ITEM_SOURCES)[number];
 export function scheduleToCsv(
   schedule: Schedule,
   elevations?: Map<string, number> | Record<string, number>,
+  /** The items' own sizes (ownSizes): without them a turned item shows its box on the sheet. */
+  sizes?: OwnSizes,
 ): string {
   const escape = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const elevOf = (key: string): number | undefined => {
@@ -132,7 +151,7 @@ export function scheduleToCsv(
     'X (ft)',
     'Y (ft)',
     'Width (ft)',
-    'Height (ft)',
+    'Depth (ft)',
     'Rotation',
     'AFF (ft)',
     ...SCHEDULE_FIELDS,
@@ -142,14 +161,15 @@ export function scheduleToCsv(
   for (const group of schedule.groups) {
     for (const entry of group.entries) {
       const aff = elevOf(entry.key);
+      const size = (entry.id != null ? sizes?.get(entry.id) : undefined) ?? entry;
       rows.push(
         [
           escape(entry.name),
           (entry.x / UNITS_PER_FOOT).toFixed(2),
           (entry.y / UNITS_PER_FOOT).toFixed(2),
-          (entry.width / UNITS_PER_FOOT).toFixed(2),
-          (entry.height / UNITS_PER_FOOT).toFixed(2),
-          `${entry.rotation}`,
+          (size.width / UNITS_PER_FOOT).toFixed(2),
+          (size.height / UNITS_PER_FOOT).toFixed(2),
+          `${size.rotation}`,
           aff != null && Number.isFinite(aff) ? (aff / UNITS_PER_FOOT).toFixed(2) : '',
           ...SCHEDULE_FIELDS.map((f) => escape(entry.data?.[f] ?? '')),
         ].join(','),

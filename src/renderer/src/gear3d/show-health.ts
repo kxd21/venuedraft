@@ -23,6 +23,8 @@ export interface HealthIssue {
   y: number;
   /** One short line for the list. */
   note: string;
+  /** Steps that only need turning half round: Fix this show can do it. */
+  turnAround?: boolean;
 }
 
 export interface HealthCheck {
@@ -45,6 +47,9 @@ export interface StackedPair {
   keeps: number;
   name: string;
 }
+
+/** What the Floors panel calls the stairs it draws between two floors. */
+const FLOOR_STAIRS = /^Staircase \d/;
 
 const FT = 120;
 /** A drape end this close to a wall, stage, screen or other drape is not floating. */
@@ -214,7 +219,17 @@ function distToItem(it: Item3D, p: P): number {
   return inside ? 0 : best;
 }
 
-export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: Array<{ id: number; name: string }> = []): ShowHealth {
+/** Two items this far apart in height stand on different floors. */
+const OTHER_FLOOR = 6 * FT;
+
+/** `levels`: how high each item stands, on a plan with floors. A chair upstairs has nothing to do with the table below it. */
+export function showHealth(
+  room: Room3D,
+  stacked: StackedPair[] = [],
+  backward: Array<{ id: number; name: string }> = [],
+  levels?: ReadonlyMap<number, number>,
+): ShowHealth {
+  const sameFloor = (a: Item3D, b: Item3D): boolean => Math.abs((levels?.get(a.id) ?? 0) - (levels?.get(b.id) ?? 0)) < OTHER_FLOOR;
   const issues: HealthIssue[] = [];
   const byId = new Map(room.items.map((it) => [it.id, it]));
 
@@ -259,6 +274,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
   const decks = room.items.filter((it) => it.kind === 'riser');
   const onDeck = (c: Item3D): boolean =>
     decks.some((d) => {
+      if (!sameFloor(c, d)) return false;
       const dx = c.x - d.x;
       const dy = c.y - d.y;
       const along = dx * Math.cos(d.facing) + dy * Math.sin(d.facing);
@@ -271,6 +287,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
   const faceStage = (c: Item3D): boolean => {
     const st = room.stage;
     if (!st || onDeck(c)) return false;
+    if (decks.length && !decks.some((d) => sameFloor(c, d))) return false;
     const want = Math.atan2(st[1] - c.y, st[0] - c.x);
     const off = Math.abs(Math.atan2(Math.sin(c.facing - want), Math.cos(c.facing - want)));
     chairs++;
@@ -289,7 +306,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
   for (const c of room.items) {
     if (c.kind !== 'chair') continue;
     let best: Item3D | null = null;
-    for (const t of tables) if (!best || dist(c, t) < dist(c, best)) best = t;
+    for (const t of tables) if (sameFloor(c, t) && (!best || dist(c, t) < dist(c, best))) best = t;
     if (!best || dist(c, best) > 6 * FT) {
       faceStage(c);
       continue;
@@ -387,8 +404,9 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
   let steps = 0;
   let badSteps = 0;
   for (const s of room.items) {
-    if (s.kind !== 'stairs') continue;
-    const near = decks.filter((d) => Math.hypot(d.x - s.x, d.y - s.y) < STEPS_NEAR + Math.hypot(d.w, d.d) / 2 + Math.hypot(s.w, s.d) / 2);
+    // The stairs from floor to floor do not climb to a stage.
+    if (s.kind !== 'stairs' || FLOOR_STAIRS.test(s.name)) continue;
+    const near = decks.filter((d) => sameFloor(s, d) && Math.hypot(d.x - s.x, d.y - s.y) < STEPS_NEAR + Math.hypot(d.w, d.d) / 2 + Math.hypot(s.w, s.d) / 2);
     const gap = (dir: number, half: number): number => {
       const edge: P = [s.x + Math.cos(dir) * half, s.y + Math.sin(dir) * half];
       return Math.min(Infinity, ...near.map((d) => distToItem(d, edge)));
@@ -410,6 +428,7 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
       x: s.x,
       y: s.y,
       note: wrongWay ? 'Steps climb away from the stage: turn them around' : `Steps stop ${Math.round(best / IN)} in short of the stage`,
+      ...(wrongWay ? { turnAround: true } : {}),
     });
   }
 
@@ -424,5 +443,8 @@ export function showHealth(room: Room3D, stacked: StackedPair[] = [], backward: 
   ];
   const counted = checks.filter((c) => c.total > 0);
   const score = counted.length ? Math.floor((100 * counted.reduce((n, c) => n + c.ok / c.total, 0)) / counted.length) : 100;
+  // Issues name things as the plan calls them.
+  const called = new Map(room.items.flatMap((it) => (it.called ? [[it.id, it.called] as const] : [])));
+  for (const issue of issues) issue.name = called.get(issue.ids[0]!) ?? issue.name;
   return { score: issues.length ? Math.min(score, 99) : 100, checks, issues };
 }

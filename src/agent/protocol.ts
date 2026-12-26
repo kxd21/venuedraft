@@ -521,14 +521,19 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Set one object exactly, the way the Properties panel does: its center (xFt, yFt), its facing ' +
       '(rotationDeg, absolute, clockwise), its size (widthFt, depthFt), its name, or a line array\'s box count (boxes). ' +
-      'Give only what should change.',
+      'Something drawn with draw or draw_arc also takes lineWeightIn and lineStyle, and a straight line takes lengthFt. ' +
+      'Give only what should change. Moving, turning or sizing a table keeps the chairs set around it; withChairs: false leaves them.',
     inputSchema: {
       type: 'object',
       properties: {
+        withChairs: { type: 'boolean' },
         id: num('Object id from get_plan'),
         xFt: num('Center, feet from the left wall'),
         yFt: num('Center, feet down from the top wall'),
-        rotationDeg: num('Absolute facing in degrees, clockwise'),
+        rotationDeg: num('Absolute facing in degrees, clockwise; for a straight drawn line, the way it runs from its first end (0 right, 90 down)'),
+        lengthFt: num('Straight drawn line: its length in feet; the first end stays put'),
+        lineWeightIn: num('Drawn line or shape: line thickness in inches (0 is a hairline)'),
+        lineStyle: { type: 'string', enum: ['solid', 'dashed', 'dotted', 'dash-dot', 'dash-dot-dot'], description: 'Drawn line or shape: how the line is drawn' },
         widthFt: num('New width in feet (give depthFt too)'),
         depthFt: num('New depth in feet (give widthFt too)'),
         name: str('New name for a shape'),
@@ -560,11 +565,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'add_cable_run',
     description:
       'Draw a cable run through two or more points in feet, like the Power run and Signal run tools. ' +
-      'kind is power (default), audio, video, network, fiber or dmx.',
+      'kind is power (default), signal, audio, video, network, fiber or dmx. ' +
+      'Drawn runs count on the cable pull list and the pull sheet by their own length.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['power', 'audio', 'video', 'network', 'fiber', 'dmx'] },
+        kind: { type: 'string', enum: ['power', 'signal', 'audio', 'video', 'network', 'fiber', 'dmx'] },
         name: str('Label for the run, e.g. "Power run" or "Signal run"'),
         points: {
           type: 'array',
@@ -582,7 +588,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'move_objects',
     description:
       'Move objects by a distance in feet (positive x moves right, positive y moves down the screen). A table brings ' +
-      'the chairs set around it, as when the user drags it; pass withChairs: false to move the table alone.',
+      'the chairs set around it and a flown truss the lights hung on it, as when the user drags it; pass withChairs: false to move it alone.',
     inputSchema: {
       type: 'object',
       properties: { ids, dxFt: { type: 'number' }, dyFt: { type: 'number' }, withChairs: { type: 'boolean' } },
@@ -591,10 +597,12 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'rotate_objects',
-    description: 'Rotate each object about its own center, clockwise, in degrees.',
+    description:
+      'Rotate each object about its own center, clockwise, in degrees. A table takes the chairs set around it round with it ' +
+      'and a flown truss its lights; withChairs: false turns only the ids given.',
     inputSchema: {
       type: 'object',
-      properties: { ids, degrees: { type: 'number' } },
+      properties: { ids, degrees: { type: 'number' }, withChairs: { type: 'boolean' } },
       required: ['ids', 'degrees'],
     },
   },
@@ -604,7 +612,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'Set how high objects sit: the underside\'s height above the floor, in feet (a truss trim, a monitor on a ' +
       'shelf, a speaker flown overhead). On a display or screen it is the underside of the picture; the stand still ' +
       'reaches the floor. 0 stands them on the floor; clear: true goes back to the usual height for ' +
-      'that kind of gear. One undo step for all of them. The 3D view, elevations and reports use it.',
+      'that kind of gear. A height at or above the ceiling is refused. One undo step for all of them. The 3D view, elevations and reports use it.',
     inputSchema: {
       type: 'object',
       properties: { ids, heightFt: num('Underside above the floor, feet'), clear: { type: 'boolean' } },
@@ -613,14 +621,14 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'duplicate_objects',
-    description: 'Copy objects, offset by a distance in feet. Copied tables bring their chairs. Returns the new ids.',
+    description: 'Copy objects, offset by a distance in feet. Copied tables bring their chairs, a flown truss its lights. Returns the new ids.',
     inputSchema: {
       type: 'object',
       properties: {
         ids,
         dxFt: { type: 'number' },
         dyFt: { type: 'number' },
-        withChairs: { type: 'boolean', description: 'Copy the chairs round copied tables too (default true)' },
+        withChairs: { type: 'boolean', description: 'Copy the chairs round copied tables and the lights on copied truss too (default true)' },
       },
       required: ['ids', 'dxFt', 'dyFt'],
     },
@@ -650,7 +658,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'array_grid',
     description:
-      'Repeat one object in a grid of columns × rows (including the original). Gaps are the space between copies in feet; omit for a tight grid.',
+      'Repeat one object in a grid of columns × rows (including the original). Gaps are the clear space between copies in feet; omit for a tight grid. Copies go right and down unless toward says left or up. A table brings its chairs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -659,6 +667,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         rows: { type: 'number' },
         gapXFt: { type: 'number' },
         gapYFt: { type: 'number' },
+        toward: { type: 'string', enum: ['right', 'left', 'down', 'up'] },
       },
       required: ['id', 'columns', 'rows'],
     },
@@ -667,8 +676,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'copy_objects',
     description:
       'Copy objects (ids from get_plan) to the clipboard that every VenueDraft window shares, ready to paste into ' +
-      'this plan or another one (see use_window).',
-    inputSchema: { type: 'object', properties: { ids }, required: ['ids'] },
+      'this plan or another one (see use_window). Tables bring their chairs and a flown truss its lights (withChairs: false leaves them).',
+    inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' } }, required: ['ids'] },
   },
   {
     name: 'paste_objects',
@@ -679,8 +688,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'delete_objects',
-    description: 'Remove objects from the plan (ids from get_plan). The user can undo this.',
-    inputSchema: { type: 'object', properties: { ids }, required: ['ids'] },
+    description:
+      'Remove objects from the plan (ids from get_plan). A table goes with the chairs set around it; withChairs: false keeps them. A truss leaves its lights on the plan and the answer names them in lightsLeftHanging; withLights: true takes them too. The user can undo this.',
+    inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' }, withLights: { type: 'boolean' } }, required: ['ids'] },
   },
   {
     name: 'undo',
@@ -740,7 +750,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Build a plan from a venue floor plan PDF, the same as File → Build Plan from PDF: walls from the room outline at true ' +
       'size, the PDF locked underneath, airwall lines, and the tables, chairs and stage drawn on it. Opens a new plan unless ' +
-      'intoOpenPlan is true. Call read_pdf_plan first to check what will be built.',
+      'intoOpenPlan is true. The whole build is one undo step. Call read_pdf_plan first to check what will be built.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1061,6 +1071,9 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         venueContact: { type: 'string' },
         productionContact: { type: 'string' },
         targetAttendance: num('People expected'),
+        sheetNote: str('Line for this issue on the printed title block, e.g. "For approval"'),
+        drawnBy: str('Who drew it, on the title block (default: Settings, print, drawnBy)'),
+        revision: str('Revision of this plan, e.g. "B"'),
         notes: { type: 'string' },
       },
     },
@@ -1204,7 +1217,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'area), the active one, and every item on another floor or linking two. "add" makes a floor (name, heightFt; ' +
       'the first add also makes "Floor 1" at 0) and switches to it; new items land on the active floor. "update" ' +
       'renames or moves one (floor, name, heightFt, ceilingFt, area: part of the room only, wholeRoom: true resets ' +
-      'it). "remove" deletes a floor (its items move to the main floor). "switch" shows and edits a floor; the ' +
+      'it); stairs to it are drawn again for a new height. "remove" deletes a floor and the stairs and elevators to it (its items ' +
+      'move to the main floor, or go too with deleteItems: true). "switch" shows and edits a floor; the ' +
       'others fade. "move_items" puts ids on a floor. "add_stairs" / "add_elevator" draw a staircase (7 in risers, ' +
       '11 in treads, length from the height difference) or elevator linking from and to, at xFt/yFt, turned ' +
       'rotationDeg like set_object (0: stairs climb toward +x, the right of the plan). "link" makes an item already drawn (id) a ' +
@@ -1226,6 +1240,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           properties: { xFt: { type: 'number' }, yFt: { type: 'number' }, widthFt: { type: 'number' }, depthFt: { type: 'number' } },
         },
         wholeRoom: { type: 'boolean', description: 'update: the floor covers the whole room again' },
+        deleteItems: { type: 'boolean', description: 'remove: delete what stands on the floor too' },
         ids: { type: 'array', items: { type: 'number' }, description: 'move_items: object ids' },
         id: num('link: the object to link'),
         kind: { type: 'string', enum: ['stair', 'elevator'], description: 'link: what the object is' },
@@ -1354,7 +1369,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'align_objects',
     description:
       'Line up or evenly space objects, as the Align buttons do. left/center/right align across, top/middle/bottom ' +
-      'align up and down the screen; distribute-horizontal/vertical spaces three or more evenly between the outer two.',
+      'align up and down the screen; distribute-horizontal/vertical spaces three or more evenly between the outer two. ' +
+      'A table lines up by its own edges and brings its chairs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1378,10 +1394,10 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'flip_objects',
-    description: 'Mirror objects left-to-right (horizontal) or top-to-bottom (vertical), each about its own center.',
+    description: 'Mirror objects left-to-right (horizontal) or top-to-bottom (vertical), about the middle of the selection, so an arrangement comes out reversed. each: true mirrors every object where it stands. Tables bring their chairs.',
     inputSchema: {
       type: 'object',
-      properties: { ids, axis: { type: 'string', enum: ['horizontal', 'vertical'] } },
+      properties: { ids, axis: { type: 'string', enum: ['horizontal', 'vertical'] }, each: { type: 'boolean' } },
       required: ['ids', 'axis'],
     },
   },
@@ -1496,7 +1512,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   },
   {
     name: 'number_tables',
-    description: 'Number tables 1, 2, 3… with labels, in reading order or another order.',
+    description: 'Number tables 1, 2, 3… with labels. order says which way the numbers run: left-right (default) goes along each row from the top row down, ' +
+      'right-left the same from the right; top-bottom goes down each column from the left column, bottom-top up each column.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1594,6 +1611,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           required: ['columns'],
         },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
+        replaceId: num('Build in place of this LED wall, where it stands (no xFt/yFt). The id of any part takes the center wall and both wings together, so give wings again to keep them'),
       },
     },
   },
@@ -1662,7 +1680,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     description:
       'Set how high objects sit above the floor: a flown projector, a hung speaker, truss at trim height, a screen ' +
       'raised on its legs. Front/Side views and 3D draw them at that height and get_object reports it as ' +
-      'elevationFt. heightFt null puts an object back at its usual height.',
+      'elevationFt. A height at or above the ceiling is refused. heightFt null puts an object back at its usual height.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1734,7 +1752,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       '"clear" (ask first); "import" {csv text or path, mode add|replace}; "export" {path} writes a CSV (without path it ' +
       'returns the CSV text); "pull" lists stock cables to pull by type and length; "devices" lists every device with ' +
       'its ports (seen in the list plus suggestions for common gear) and plan link; "set_device" {name, planName ' +
-      '(the placed item that stands for it), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
+      '(the placed item that stands for it), objectId (that one piece, when several share the name), zone (area like FOH), inputs, outputs}; "set_measure" {measure} picks how plan lengths are measured; "show" opens Cable mode in the window.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1777,6 +1795,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         mode: { type: 'string', enum: ['add', 'replace'], description: 'import: add to the list (default) or replace it' },
         name: str('set_device: the device name as the patch list says it'),
         planName: str('set_device: the placed item name that stands for this device ("" to clear)'),
+        objectId: num('set_device: the one placed object this device is (id from get_plan), when several share its name'),
         zone: str('set_device: area the device works in, e.g. "FOH" or "Video World"'),
         measure: {
           type: 'string',
@@ -1811,20 +1830,20 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
       'The Gear tab\'s gear list document (a show\'s pull list by department, with packages and prep ticks). ' +
       'action "status" shows departments and rows with ids; "new" starts a list; "open" {path} opens a saved ' +
       'list (.json); "import" {path} reads a pull sheet PDF into a list; "restore" brings back the last removed ' +
-      'row; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
+      'row; "undo" and "redo" step back and forward through the edits to the list; "link" ties the saved list to the open plan as one Show; "add-department" {name}; "add" ' +
       '{department, description, quantity, parentId for a package piece}; "update" {itemId, quantity, description, ' +
       'checked, remove}; "duplicate" {itemId}; "compare" checks it against the open plan (problems first, each with ' +
       'its reason: extra on plan, count differs, missing on plan; hangs × boxes count, so "Kiva II array x8" is 8 ' +
       'boxes); "compare" {path} checks a pull sheet PDF against the open plan in one call without opening it in the ' +
       'Gear tab; "match" is the short list of what to draw: ' +
       'gear the library has (with the name to place), close guesses, and gear it is missing, with cable, cases and hardware only counted; "save" saves it; ' +
-      '"export-csv" {path} writes a CSV without a dialog.',
+      '"export-csv" {path} writes a CSV and "export-pdf" {path} a PDF to print, both without a dialog.',
     inputSchema: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
-          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'compare', 'match', 'link', 'save', 'export-csv'],
+          enum: ['status', 'new', 'open', 'import', 'add-department', 'add', 'update', 'duplicate', 'restore', 'undo', 'redo', 'compare', 'match', 'link', 'save', 'export-csv', 'export-pdf'],
         },
         listIndex: num('Which list in the document (default 0)'),
         department: str('Department name or id, for add'),
@@ -1835,7 +1854,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
         itemId: str('Row id from status'),
         checked: { type: 'boolean', description: 'update: ticked off in prep' },
         remove: { type: 'boolean', description: 'update: delete the row (ask the user first)' },
-        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv: the CSV to write'),
+        path: str('open: a gear list .json; import or compare: a pull sheet .pdf; export-csv, export-pdf: the file to write'),
       },
       required: ['action'],
     },
@@ -1891,9 +1910,11 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
     name: 'fix_show',
     description:
       'Fix this show (Plan menu): finds items drawn twice on the same spot in old Room Viewer plans, which ' +
-      'double-count gear and seats, and consoles, chairs and lecterns drawn backwards by VenueDraft 1.4.10 or older. ' +
-      'apply false (default) lists them; apply true removes the later copies and turns the backward drawings round ' +
-      '(their rotationDeg was right and stays). Then save_plan with a new path to keep the fix as a copy, as the app does.',
+      'double-count gear and seats; consoles, chairs and lecterns drawn backwards by VenueDraft 1.4.10 or older; ' +
+      'and steps that climb away from the stage. apply false (default) lists them; apply true removes the later ' +
+      'copies, turns the backward drawings round (their rotationDeg was right and stays) and turns the steps half round ' +
+      'where they stand, all in the open plan as one undo step. No file is written until save_plan; a new path there ' +
+      'keeps the original as it was. stillNeedsALook counts what show_health lists for a person.',
     inputSchema: { type: 'object', properties: { apply: { type: 'boolean' } } },
   },
   {
@@ -1964,8 +1985,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'get_settings',
     description:
-      'Read the app\'s Settings: units, snapping, grid, sheet color, print defaults (scale, paper, drawn by, ' +
-      'revision), DXF export, default colors for measurements and screens, catalog and update checks, inventory ' +
+      'Read the app\'s Settings: units, snapping, grid, sheet color, print defaults (scale, paper, drawn by), ' +
+      'DXF export, default colors for measurements and screens, catalog and update checks, inventory ' +
       'and Stream Deck / Loupedeck options. Give section to read one part.',
     inputSchema: { type: 'object', properties: { section: str('One section, e.g. "drawing", "print", "colors"') } },
   },

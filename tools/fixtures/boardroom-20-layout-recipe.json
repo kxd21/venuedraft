@@ -5,38 +5,173 @@
   "identity": {
     "event": "Boardroom for 20",
     "venue": "Small meeting suite",
-    "roomLabel": "20' × 16'",
+    "roomLabel": "30' × 18'",
     "capacityGuests": 20
   },
   "room": {
-    "widthFt": 20,
-    "depthFt": 16
+    "widthFt": 30,
+    "depthFt": 18
   },
   "stage": [],
   "seating": [
     {
+      "kind": "placed",
       "xFt": 0,
-      "yFt": 1.5,
-      "angleDeg": 0,
-      "kind": "theatre",
+      "yFt": 0,
       "chair": "Chair 20.5W X 23.23D",
-      "seatSpacingFt": 1.85,
-      "rowSpacingFt": 3,
-      "rows": 3,
-      "perRow": 6,
-      "expectCount": 18
+      "table": "6' x 30\"",
+      "tablesAt": [
+        [
+          -6,
+          -1.25,
+          0
+        ],
+        [
+          0,
+          -1.25,
+          0
+        ],
+        [
+          6,
+          -1.25,
+          0
+        ],
+        [
+          -6,
+          1.25,
+          0
+        ],
+        [
+          0,
+          1.25,
+          0
+        ],
+        [
+          6,
+          1.25,
+          0
+        ]
+      ],
+      "chairsAt": [
+        [
+          -7.875,
+          3.4,
+          180
+        ],
+        [
+          -5.625,
+          3.4,
+          180
+        ],
+        [
+          -3.375,
+          3.4,
+          180
+        ],
+        [
+          -1.125,
+          3.4,
+          180
+        ],
+        [
+          1.125,
+          3.4,
+          180
+        ],
+        [
+          3.375,
+          3.4,
+          180
+        ],
+        [
+          5.625,
+          3.4,
+          180
+        ],
+        [
+          7.875,
+          3.4,
+          180
+        ],
+        [
+          -7.875,
+          -3.4,
+          0
+        ],
+        [
+          -5.625,
+          -3.4,
+          0
+        ],
+        [
+          -3.375,
+          -3.4,
+          0
+        ],
+        [
+          -1.125,
+          -3.4,
+          0
+        ],
+        [
+          1.125,
+          -3.4,
+          0
+        ],
+        [
+          3.375,
+          -3.4,
+          0
+        ],
+        [
+          5.625,
+          -3.4,
+          0
+        ],
+        [
+          7.875,
+          -3.4,
+          0
+        ],
+        [
+          -9.9,
+          -1.15,
+          270
+        ],
+        [
+          9.9,
+          -1.15,
+          90
+        ],
+        [
+          -9.9,
+          1.15,
+          270
+        ],
+        [
+          9.9,
+          1.15,
+          90
+        ]
+      ],
+      "expectCount": 20
     }
   ],
   "gear": [
-    { "name": "Podium/Lectern", "xFt": 0, "yFt": -6.5 },
-    { "name": "6' x 30\"", "xFt": 0, "yFt": -3.5 }
+    {
+      "name": "Podium/Lectern",
+      "xFt": 0,
+      "yFt": -7
+    }
   ],
-  "labels": [
-    { "text": "BOARDROOM", "xFt": 0, "yFt": 6.5 }
-  ],
+  "labels": [],
   "dimensions": [],
   "expectations": {
-    "chairs": 18,
-    "requireGearNames": ["Podium/Lectern", "6' x 30\""]
-  }
+    "chairs": 20,
+    "requireGearNames": [
+      "Podium/Lectern",
+      "6' x 30\""
+    ]
+  },
+  "description": "Boardroom for 20: one long table with chairs all round."
 }

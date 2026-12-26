@@ -294,7 +294,8 @@ async function atomicWriteGear(path: string, text: string): Promise<void> {
 }
 
 export async function saveGearFile(path: string, lists: GearList[]): Promise<void> {
-  const migrated = migrateGearLists(lists, 2);
+  // The migration fills in what is missing where it finds it: give it a copy, not the caller's list.
+  const migrated = migrateGearLists(structuredClone(lists), 2);
   const payload: GearFileV2 = {
     format: 'groundplan-gear',
     version: GEAR_FILE_VERSION,

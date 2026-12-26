@@ -25,6 +25,8 @@ import type { Scene } from '../format/scene.js';
 import { objectLinkPairKey, type ObjectLinkKind } from './object-links.js';
 
 export interface PlaceMoveOverlapOptions {
+  /** Recolor only: a drag through a color picker counts as one undo step. */
+  joinSteps?: boolean;
   allowOverlap?: boolean;
   nudge?: boolean;
   /**
@@ -52,10 +54,16 @@ export interface PlaceMoveOverlapOptions {
    */
   stretch?: Array<{ nodeId: number; selectId: number; pointIndex: number; x: number; y: number }>;
   /**
-   * Move / rotate: a table brings the chairs set around it, the ones nearer
+   * Move, rotate, duplicate and delete: a table brings the chairs set around it, the ones nearer
    * to it than to any other table, so moving a table never strands its seats.
    */
   withChairs?: boolean;
+  /** Delete only: the lights hung on a truss go too, as when it was copied for a cut. */
+  withLights?: boolean;
+  /** Place only: draw it on a copy of the plan and return the drawing instead of placing it. */
+  outline?: boolean;
+  /** Flip only: mirror each item where it stands instead of the selection as one picture. */
+  each?: boolean;
   /** Rotate only: unturned items the 3D view shows facing opposite to their drawing. */
   shownBack?: number[];
 }
@@ -245,6 +253,27 @@ export function supportFor(
   if (!sitsOnTables(subjectName) || Math.max(subject.maxX - subject.minX, subject.maxY - subject.minY) > TABLETOP_MAX) return null;
   const table = others.find((o) => TABLES.has(objectCategory(o.name)) && under(o, 0));
   return table ? { id: table.id, name: table.name, how: 'on', height: table.top } : null;
+}
+
+/** The lights hung on these trusses: over the truss, at its height, and not nearer to another one. */
+export function hungOnTrusses(
+  trussIds: ReadonlySet<number>,
+  items: Array<Box & { id: number; name: string; elevation: number; top: number }>,
+): number[] {
+  const trusses = items.filter((o) => o.elevation > 0 && objectCategory(o.name) === 'truss');
+  if (!trusses.some((t) => trussIds.has(t.id))) return [];
+  return items
+    .filter((item) => {
+      if (trussIds.has(item.id) || item.elevation <= 0 || !HANGS.has(objectCategory(item.name))) return false;
+      const x = (item.minX + item.maxX) / 2;
+      const y = (item.minY + item.maxY) / 2;
+      const off = (t: Box) => Math.hypot(Math.max(t.minX - x, 0, x - t.maxX), Math.max(t.minY - y, 0, y - t.maxY));
+      const near = trusses
+        .filter((t) => item.top >= t.elevation - 120 && item.elevation <= t.top + 120 && off(t) <= 60)
+        .sort((a, b) => off(a) - off(b) || Number(trussIds.has(b.id)) - Number(trussIds.has(a.id)))[0];
+      return !!near && trussIds.has(near.id);
+    })
+    .map((item) => item.id);
 }
 
 function sitsOnTables(name: string): boolean {

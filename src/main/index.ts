@@ -10,8 +10,8 @@
 import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
-import type { LedWallRequest } from '../format/led.js';
-import type { InstanceOverride } from '../format/definition.js';
+import type { BuiltLedWall, LedWallRequest } from '../format/led.js';
+import { namedHeights, type InstanceOverride, type ItemSpec } from '../format/definition.js';
 import {
   deleteVersion,
   listVersions,
@@ -155,13 +155,12 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
-  facingClockwiseDegrees,
   clockwiseToPlanRadians,
-  planRadiansToClockwise,
   nodeCentre,
-  resizeNode,
   measureNode,
   orientedExtent,
+  shownRectangle,
+  setLineLook,
   setPoints,
   flipNode,
   setLabelStyle,
@@ -170,6 +169,7 @@ import {
   type LabelStylePatch,
 } from '../format/edit.js';
 import { convertSegmentKind, type EditableSegmentKind } from '../format/path-edit.js';
+import { arrangeUnits, chairOwners, chairsOfTables as tableChairs, completeTableSets, middleOf, mirrorNode, ownRectangle as sidesOf, resizeAnchored, turnInPlace, type ResizeOptions } from '../format/table-sets.js';
 import { arrangeMoves, type ArrangeBounds, type ArrangeMode } from '../format/arrange.js';
 import { addSeating, type SeatingRequest } from '../format/seating.js';
 import {
@@ -178,7 +178,6 @@ import {
   filterTableIds,
   isChairNode,
   isTableNode,
-  nearbyChairIds,
   redistributeChairsAroundTable,
   stampTableGrid,
   tableGridDeltas,
@@ -192,7 +191,7 @@ import {
   setDimensionLengthAngle,
   type AnnotationCapabilities,
 } from '../format/annotate.js';
-import { type UnitSystem } from '../format/units.js';
+import { formatLength, inUnits, type UnitSystem } from '../format/units.js';
 import { INSERT_TREE, isInsertLeaf, type InsertBranch, type InsertLeaf } from '../inventory/insert-catalog.js';
 import { UNITS_PER_FOOT, walk, type RVDocument, type RVNode } from '../format/rv.js';
 import { importDetachedObject, listSymbols, importSymbol } from '../format/symbol.js';
@@ -205,9 +204,10 @@ import {
   findMatchingShape,
   prefersDoorSynthesis,
 } from '../format/place.js';
-import { doorFacingTurn, nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap } from '../format/wall-snap.js';
+import { nearestWallSnap, roomSideOf, wallGapShift, wantsWallSnap, type WallSnap } from '../format/wall-snap.js';
+import { seatInWall } from '../format/wall-seat.js';
 import { arrayGrid } from '../format/array-grid.js';
-import { deriveRoom } from '../format/room.js';
+import { withDimensionParts } from '../format/room-follow.js';
 import { isLibrary } from '../format/library.js';
 import { verifyWritable } from '../format/write.js';
 import type { OverlapCandidate } from '../format/overlap.js';
@@ -217,6 +217,7 @@ import { agentCallSteps, noteAgentCall } from './agent-calls.js';
 import { likelyGear, type BlockSize, type SheetGear } from '../gear/likely-blocks.js';
 import {
   decideOverlap,
+  hungOnTrusses,
   supportFor,
   excludeStackOnPairs,
   overlapCandidatesFromDocument,
@@ -227,7 +228,7 @@ import {
   type PlaceMoveOverlapOptions,
 } from './overlap-check.js';
 import { Session, type SideStateHooks } from './session.js';
-import { findBackwardDrawings, findDuplicateItems, fixedCopyName } from '../format/fix-show.js';
+import { applyShowFixes, describeFixes, findShowFixes, fixCount, leftToCheck, type ShowFixes } from './fix-plan.js';
 import { canonicalPath, pathIdentity, samePath } from './paths.js';
 import {
   LEGACY_APP_NAME,
@@ -250,7 +251,7 @@ import { mergeCablePackage } from '../format/cable-package.js';
 import { buildCrewPacket, crewPacketFooter, PACKET_SECTIONS, type PacketSection } from '../format/crew-packet.js';
 import { pullSheetFooter, pullSheetHtml } from '../format/pull-sheet-standard.js';
 import { packetPatchRows, patchStock, printStamp, pullSheetInput } from './paperwork.js';
-import { scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
+import { ownSizes, scheduleToCsv, scheduleSummaryCsv, entryKey, SOURCE_FIELD, type Schedule } from '../format/schedule.js';
 import { planTitle } from '../renderer/src/plan-title.js';
 import { importGearPdf } from '../gear/import-pdf.js';
 import { loadGearFileWithStatus, saveGearFile, GEAR_EXTENSION } from '../gear/store.js';
@@ -262,7 +263,9 @@ import {
   updateGearItem,
   removeGearItem,
   restoreGearItem,
+  BLANK_GEAR_TITLE,
   createBlankGearList,
+  gearListHtml,
   cloneGearItem,
   type GearList,
   type GearTotals,
@@ -271,6 +274,7 @@ import {
 import { pullRows, reconcile, type ReconcileReport } from '../gear/reconcile.js';
 import {
   emptyInventory,
+  jobsSeen,
   mergeItems,
   normaliseName,
   locateInventoryItem,
@@ -307,8 +311,7 @@ import {
 import { repairMissingOutlines, type OutlineRepairSummary } from '../inventory/repair-outlines.js';
 import { inventoryHealth } from '../inventory/health.js';
 import { dxfSymbolItems, readDxfSymbols } from '../inventory/dxf-symbols.js';
-import { applyFullLayoutRecipe, clearGearShapes, clearSeatingShapes } from '../inventory/apply-layout.js';
-import { exportLayoutRecipe } from '../inventory/export-layout-recipe.js';
+import { applyFullLayoutRecipe, layoutOfPlan, clearGearShapes, clearSeatingShapes } from '../inventory/apply-layout.js';
 import {
   deleteBankPreset,
   importLayoutKitFile,
@@ -359,7 +362,10 @@ import {
   applySeating as applySeatingModel,
   avSummary,
   clearStage,
+  clearFloorSeating,
   clearManagedSeating,
+  floorItemIds,
+  recordKitCables,
   companionSnapshot,
   createCircularRoom,
   createPolygonalRoom,
@@ -383,6 +389,8 @@ import {
   placedItems,
   planAllocation,
   addLedWall,
+  builtLedWall,
+  replaceLedWall,
   comparePlanWith,
   planShowBrief,
   setShowBrief,
@@ -396,6 +404,7 @@ import {
   persistSavedViews,
   planSeatPins,
   setSeatPins,
+  planCableCount,
   planCableSchedule,
   planLegend,
   planLoad,
@@ -417,15 +426,24 @@ import {
   emptyPlanModel,
   type PlanModelSnapshot,
   savePlanModel,
+  heightsHeld,
+  holdHeights,
   scaleCompanionBackground,
   selectionElevation,
   setInstanceElevation,
+  heightTooHigh,
   setElevations,
   elevationOverrides,
   aimOverrides,
   floorsInfo,
+  houseFocusOf,
   floorMembership,
+  itemLevels,
   editFloors,
+  floorOfItem,
+  activeFloorId,
+  floorEditDraws,
+  type FloorEdit,
   setActiveFloor,
   assignFloor,
   assignSets,
@@ -436,22 +454,29 @@ import {
   tagNewItemsWithFloor,
   cableRises,
   setAim,
+  renameItem,
+  giveLooks,
+  itemLooks,
   overrideKeysById,
   overridesById,
   carryOverrides,
+  addSpecs,
+  specsOf,
   rekeyOverrides,
   planPatchList,
   planPatchReport,
   setPatchList,
   setPendingCeilingHeight,
-  sightlineMarkers,
+  planBackgroundNow,
   updatePlanBackground,
   updateRoomMeta,
   type DrawTool,
   type ReportOptions,
   type SeatingRequestView,
 } from './plan-model.js';
-import { columnsView } from './columns-view.js';
+import { lookKept } from '../renderer/src/keep-look.js';
+import { shapeWord } from '../format/shape-word.js';
+import { columnsView, outsideNote } from './columns-view.js';
 import {
   addColumn,
   addColumnGrid,
@@ -745,7 +770,9 @@ const requireGrantedDirectory = (path: unknown): string => {
 };
 
 async function enforceFileSize(path: string, maximum: number): Promise<void> {
-  const info = await stat(path);
+  const info = await stat(path).catch((error: NodeJS.ErrnoException) => {
+    throw error.code === 'ENOENT' ? new Error(`“${basename(path)}” was not found. It may have been moved, renamed or deleted.`) : error;
+  });
   if (!info.isFile()) throw new Error('the selected path is not a file');
   if (info.size > maximum) {
     throw new Error(`the selected file is too large (${Math.ceil(info.size / 1024 / 1024)} MB)`);
@@ -781,6 +808,8 @@ export interface OpenResult {
   editable: boolean;
   dirty: boolean;
   canUndo: boolean;
+  /** Undo steps held, so an editor that is canceled can take back exactly its own. */
+  undoSteps: number;
   canRedo: boolean;
   revision: number;
   recovered: boolean;
@@ -790,12 +819,16 @@ export interface OpenResult {
   identity?: { date: string; venue: string; event: string; contact: string };
   /** True when an authored room outline with at least three walls exists. */
   hasRoom: boolean;
+  /** Patch cables plus runs drawn by hand. */
+  cableCount: number;
 }
 
 /** Details of the currently selected object, for the properties panel. */
 export interface SelectionInfo {
   nodeId: number;
   cls: string;
+  /** What it is, in words: Line, Ellipse, Dimension. */
+  kindWord?: string;
   name?: string;
   text?: string;
   color?: number;
@@ -812,7 +845,11 @@ export interface SelectionInfo {
    */
   angleDegrees: number | null;
   /** Actual chairs linked to, or spatially associated with, this table. */
+  /** Width and height are of the box square to the plan, not the item's own turned rectangle. */
+  squareToPlan?: boolean;
   chairsAround?: number;
+  /** What an LED wall built here was built from. */
+  ledWall?: BuiltLedWall;
   /** Saved typography for an RVLabel. */
   textStyle?: {
     family: string;
@@ -837,6 +874,17 @@ export interface SelectionInfo {
       role: 'anchor' | 'control';
     }>;
   }>;
+  /** Present for a line, rectangle or curve drawn on the sheet. */
+  line?: {
+    /** Only a straight line has these two. */
+    length: number | null;
+    /** Counter-clockwise from the right, like a dimension's. */
+    angleDegrees: number | null;
+    /** Pen width in plan units; 0 or 1 is a hairline. */
+    weight: number;
+    /** Solid 0, dashed 1, dotted 2, dash-dot 3, dash-dot-dot 4. */
+    dash: number;
+  };
   /** Present when the selection is a dimension line. */
   dimension?: {
     length: number;
@@ -1064,12 +1112,9 @@ function persistRecentTimes(): void {
  * delivers an `open-file` event, handled separately below.
  */
 function pathFromArgv(argv: string[]): string | null {
-  for (const arg of argv.slice(1)) {
-    if (arg.startsWith('-')) continue;
-    if (!OPENABLE_EXTENSIONS.includes(extname(arg).toLowerCase())) continue;
-    if (existsSync(arg)) return arg;
-  }
-  return null;
+  const plans = argv.slice(1).filter((arg) => !arg.startsWith('-') && OPENABLE_EXTENSIONS.includes(extname(arg).toLowerCase()));
+  // A plan that is gone is still opened, so the window says it was not found.
+  return plans.find((arg) => existsSync(arg)) ?? plans[0] ?? null;
 }
 
 /**
@@ -1229,55 +1274,87 @@ function expandLinkedIds(ids: number[]): number[] {
   return [...out];
 }
 
+/** What moves or goes with these items: grouped and stacked pieces, and a dimension's number with its line. */
+function expandPartners(s: Session, ids: number[]): number[] {
+  return withDimensionParts(s.loaded.document, expandLinkedIds(ids));
+}
+
+/**
+ * The centre Properties shows and `edit:move-to` takes. A dimension line keeps
+ * no box in the file, so its middle comes from its two ends.
+ */
+function reportedCentre(node: RVNode): { x: number; y: number } {
+  const [a, b] = node.points;
+  if (node.cls === 'RVDimensionLine' && a && b) return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  return { x: (node.bounds.left + node.bounds.right) / 2, y: (node.bounds.top + node.bounds.bottom) / 2 };
+}
+
 /**
  * Chairs that belong to the tables among `ids`: linked chairs, else chairs
  * set around the table that sit nearer to it than to any other table. Chairs
  * already in `ids` are left as they are.
  */
 function chairsOfTables(s: Session, ids: number[]): number[] {
+  return tableChairs(s.index.byId, objectLinks, ids, sameFloor(s));
+}
+
+/** Whether two items stand on one floor; undefined on a plan with one floor. */
+function sameFloor(s: Session): ((a: number, b: number) => boolean) | undefined {
+  const floors = floorMembership(s)?.floors;
+  if (!floors) return undefined;
+  return (a, b) => {
+    const [on, other] = [floors.get(a), floors.get(b)];
+    return !on || !other || [...on].some((id) => other.has(id));
+  };
+}
+
+/** Each picked table or truss with the chairs and lights that belong to it, picked or not. */
+function carriedByEach(s: Session, ids: number[]): Map<number, RVNode[]> {
   const picked = new Set(ids);
-  const tables = [...s.index.byId.values()].filter((n) => isTableNode(n));
-  if (!tables.length) return [];
-  const centres = new Map<number, { x: number; y: number }>();
-  for (const t of tables) {
-    const c = nodeCentre(t);
-    if (c) centres.set(t.id, c);
-  }
-  const out = new Set<number>();
-  for (const id of ids) {
-    const table = s.index.byId.get(id);
-    if (!table || !isTableNode(table)) continue;
-    const linked = (objectLinks.get(id) ?? []).filter((c) => {
-      const n = s.index.byId.get(c);
-      return n != null && isChairNode(n);
-    });
-    const near = linked.length ? linked : nearbyChairIds(s.loaded.document, id);
-    for (const chairId of near) {
-      if (picked.has(chairId)) continue;
-      const chair = s.index.byId.get(chairId);
-      const at = chair ? nodeCentre(chair) : null;
-      if (!at) continue;
-      if (!linked.length) {
-        // Nearest table wins, so a tight banquet layout never takes a
-        // neighbour's chairs along.
-        let best = id;
-        let bestD = Infinity;
-        for (const [tid, c] of centres) {
-          const d = Math.hypot(c.x - at.x, c.y - at.y);
-          if (d < bestD) {
-            bestD = d;
-            best = tid;
-          }
-        }
-        if (best !== id) continue;
-      }
-      out.add(chairId);
+  const carried = new Map<number, RVNode[]>();
+  const give = (lead: number, id: number) => {
+    const node = s.index.byId.get(id);
+    if (node) carried.set(lead, [...(carried.get(lead) ?? []), node]);
+  };
+  for (const [chair, table] of chairOwners(s.index.byId, objectLinks, sameFloor(s))) if (picked.has(table)) give(table, chair);
+  const taken = new Set<number>();
+  for (const truss of trussesAmong(s, ids)) {
+    for (const light of hungOnTrusses(new Set([truss]), standingItems(s))) {
+      if (!taken.has(light)) give(truss, light);
+      taken.add(light);
     }
   }
-  return [...out];
+  return carried;
+}
+
+const trussesAmong = (s: Session, ids: number[]): Set<number> =>
+  new Set(ids.filter((id) => {
+    const node = s.index.byId.get(id);
+    return !!node && /truss/i.test(shapeCatalogueName(node));
+  }));
+
+/** Placed items with their outlines and heights. */
+const standingItems = (s: Session) =>
+  placedItems(s.loaded.document).flatMap((item) => {
+    const node = s.index.byId.get(item.nodeId);
+    const box = node ? worldAabb(node) : null;
+    return box ? [{ ...box, id: item.nodeId, name: item.name, elevation: item.elevation, top: item.top }] : [];
+  });
+
+/** What goes where these go without being picked: chairs round a table, lights hung on a truss. */
+function carriedWith(s: Session, ids: number[]): number[] {
+  const trusses = trussesAmong(s, ids);
+  const chairs = chairsOfTables(s, ids);
+  if (!trusses.size) return chairs;
+  const picked = new Set(ids);
+  const here = sameFloor(s);
+  const hung = hungOnTrusses(trusses, standingItems(s)).filter((id) => !picked.has(id) && (!here || [...trusses].some((truss) => here(id, truss))));
+  return [...chairs, ...hung];
 }
 
 type EditRunResult = {
+  /** Only from outlineOf: what would be drawn. */
+  outline?: Array<{ type: string; pts: number[]; owner?: string }>;
   /** Copies made, each with the item it came from (or that item's saved height, layer and aim). */
   copies?: Array<{ from: number | InstanceOverride; to: number }>;
   ok: boolean;
@@ -1297,6 +1374,8 @@ type EditRunResult = {
   tableIds?: number[];
   labelIds?: number[];
   chairIds?: number[];
+  /** Lights left hanging where a deleted truss was. */
+  hanging?: number[];
 };
 
 function findDocNode(doc: RVDocument, id: number): RVNode | null {
@@ -1348,6 +1427,7 @@ function restOf(
 /** Puts a new item at the height restOf found for it, and says so. */
 function restNewItem(rest: ReturnType<typeof restOf>): string | null {
   if (!session || !rest || !setInstanceElevation(session, rest.key, rest.height, unitSystem()).ok) return null;
+  holdHeights();
   planSidecarPending = true;
   return rest.how === 'from' ? 'hangs from the truss' : 'on the table';
 }
@@ -1363,11 +1443,65 @@ function paintNew(s: Session, result: EditRunResult, name: string): EditRunResul
   return result;
 }
 
+/** Places into a throwaway copy of the plan and says what it drew. The plan itself is not touched. */
+function outlineOf(run: (s: Session) => EditRunResult, all = false): EditRunResult {
+  if (!session) return { ok: false, reason: 'no plan is open' };
+  const copy = new Session(session.path, session.file());
+  const placed = run(copy);
+  const id = placed.created?.[0];
+  if (!placed.ok || id == null) return { ...placed, ok: false };
+  copy.refresh();
+  const drawn = new Set(all ? placed.created : [id]);
+  return {
+    ...placed,
+    outline: copy.scene.primitives
+      .filter((p) => p.selectId != null && drawn.has(p.selectId) && p.type !== 'text')
+      .map(({ type, pts, owner }) => ({ type, pts, owner })),
+  };
+}
+
+/** The wall a door or opening placed at a point belongs in, when one is near. */
+function wallSeatFor(name: string, x: number, y: number): { snap: WallSnap; inside: { x: number; y: number } } | null {
+  if (!wantsWallSnap(name) || !session) return null;
+  try {
+    const { room } = resolvePlanRoom(session.loaded.document);
+    const snap = room ? nearestWallSnap(room.walls, x, y) : null;
+    return room && snap ? { snap, inside: roomSideOf(room, snap) } : null;
+  } catch {
+    // Placed where it was clicked.
+    return null;
+  }
+}
+
+/** Turns what was just placed, and sets a door or opening into its wall. */
+function seatPlaced(
+  doc: RVDocument,
+  result: EditRunResult,
+  name: string,
+  seat: ReturnType<typeof wallSeatFor>,
+  extraTurn: number,
+): EditRunResult {
+  if (!result.ok || !result.created?.length) return result;
+  const node = findDocNode(doc, result.created[0]!);
+  if (!node) return result;
+  if (extraTurn) {
+    const turned = rotateNode(doc, node, extraTurn);
+    if (!turned.ok) return turned;
+  }
+  if (!wantsWallSnap(name)) return result;
+  if (!seat) {
+    return { ...result, text: result.text ?? inUnits('not in a wall. Click within 5 ft of a wall to set it in one', unitSystem()) };
+  }
+  const seated = seatInWall(doc, node, name, seat.snap, seat.inside);
+  return seated.ok ? result : seated;
+}
+
 function settlePlacedOverlap(
   doc: RVDocument,
   result: EditRunResult,
   placeAt: { x: number; y: number },
   options?: PlaceMoveOverlapOptions,
+  seat: ReturnType<typeof wallSeatFor> = null,
 ): EditRunResult {
   if (!result.ok || !result.created?.length) return result;
   const created = result.created;
@@ -1384,8 +1518,21 @@ function settlePlacedOverlap(
     const subject = worldAabb(node);
     if (!subject) continue;
     const subjectName = shapeCatalogueName(node);
+    if (seat) {
+      // A door belongs in its wall, whatever stands in its swing: pushed clear
+      // of a chair it straddled a wall that was no longer open.
+      const decision = decideOverlap(subject, others, placeAt, { subjectName });
+      if (!decision.ok && !result.text) {
+        return { ...result, text: `set in the wall. ${decision.overlaps[0]?.name.replace(/\s+\d.*$/, '') || 'Something'} stands in its way` };
+      }
+      continue;
+    }
     const resting = restOf(doc, id, subjectName, subject);
-    const inTheWay = resting?.how === 'from' ? atSameHeight(doc, others, resting.height, resting.height + resting.tall) : others;
+    // Only what is at the same height can be in the way: a truss at 16 ft goes over the tables, a table under it.
+    const itself = placedItems(doc).find((item) => item.nodeId === id);
+    const inTheWay = resting?.how === 'from'
+      ? atSameHeight(doc, others, resting.height, resting.height + resting.tall)
+      : itself && itself.top > itself.elevation ? atSameHeight(doc, others, itself.elevation, itself.top) : others;
     const decision = decideOverlap(subject, inTheWay, placeAt, { ...options, subjectName });
     if (!decision.ok) {
       return {
@@ -1431,11 +1578,13 @@ function resolveMoveDelta(
   let others = onSameFloor(overlapCandidatesFromDocument(doc, { excludeIds: movers }), [nodeId]);
   others = excludeStackOnPairs([nodeId], others, objectLinkKinds);
   const held = placedItems(doc).find((item) => item.nodeId === nodeId);
-  if (held && held.elevation > 0) others = atSameHeight(doc, others, held.elevation, held.top);
+  if (held && held.top > held.elevation) others = atSameHeight(doc, others, held.elevation, held.top);
   const centre = {
     x: (primary.minX + primary.maxX) / 2 + dx,
     y: (primary.minY + primary.maxY) / 2 + dy,
   };
+  // A door slid along its wall stays in it, past whatever stands in its swing.
+  if (wallSeatFor(shapeCatalogueName(node), centre.x, centre.y)) return { ok: true, dx, dy };
   const decision = decideOverlap(subject, others, centre, {
     ...options,
     subjectName: shapeCatalogueName(node),
@@ -1524,8 +1673,11 @@ interface UndoSideState {
   model: PlanModelUndoState;
 }
 
+/** Plans with a build in progress (plan:build-group). */
+const buildGroups = new WeakSet<Session>();
+
 /** What the last undo, redo or rollback changed beside the drawing. */
-let sideRestored: { links: boolean; model: boolean } | null = null;
+let sideRestored: { links: boolean; model: boolean; background: boolean } | null = null;
 
 const undoSideState: SideStateHooks = {
   capture: (): UndoSideState => ({
@@ -1540,8 +1692,13 @@ const undoSideState: SideStateHooks = {
     const links = JSON.stringify(snapshotObjectLinks()) !== JSON.stringify(saved.links);
     applyObjectLinkFile(saved.links, objectLinks, objectLinkKinds);
     lastTableNumberLabelIds = [...saved.tableNumberLabelIds];
+    const image = planBackgroundNow();
+    const waiting = heightsHeld();
     const model = restoreModelFromUndo(saved.model, session?.loaded.document);
+    // Undone back to the heights on disk: nothing waits for Save any more.
+    if (heightsHeld() !== waiting) planSidecarPending = heightsHeld();
     sideRestored = {
+      background: planBackgroundNow() !== image || !!sideRestored?.background,
       links: links || !!sideRestored?.links,
       model: model || !!sideRestored?.model,
     };
@@ -1561,10 +1718,21 @@ function persistRestoredSide(s: Session): void {
   sideRestored = null;
   if (!restored) return;
   if (restored.links) scheduleObjectLinkPersist();
-  if (restored.model && !s.dirty) {
+  if (restored.background && !s.dirty && !heightsHeld() && !(session === s && buildGroups.has(s))) {
+    // The trace image does not wait for a plan save, so neither does undoing it.
+    if (session === s) planSidecarPending = false;
+    void persistSavedViews(s);
+  } else if (restored.background) {
+    // On an unsaved plan it goes to disk with the drawing, so Discard drops both.
+    if (session === s) planSidecarPending = true;
+  } else if (restored.model && !s.dirty && !heightsHeld()) {
+    // Written with the drawing, so back at the saved drawing nothing waits.
+    if (session === s) planSidecarPending = false;
     void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
-      planSidecarPending = true;
-      if (session === s) schedulePlanRecovery(s);
+      if (session === s) {
+        planSidecarPending = true;
+        schedulePlanRecovery(s);
+      }
       console.error('[groundplan] could not save the room model after undo:', error);
     });
   }
@@ -1601,6 +1769,8 @@ interface PlanObjectClipboard {
   sourceName: string;
   /** Heights, layers and aims of the copied items, by item id in `source`. */
   saved: Map<number, InstanceOverride>;
+  /** What the source plan knows of the copied items by name (weight, power, size). */
+  specs: ItemSpec[];
   /** Centre of the copied items in the source plan, for dropping at a point. */
   centre: { x: number; y: number } | null;
   /** Consecutive pastes into one plan staircase instead of landing on top of each other. */
@@ -1612,7 +1782,7 @@ interface PlanObjectClipboard {
 let planObjectClipboard: PlanObjectClipboard | null = null;
 
 /** Snapshots items of the live plan onto the clipboard every plan window shares. */
-function copyPlanObjects(ids: number[]) {
+function copyPlanObjects(ids: number[], withChairs = true) {
   const s = session;
   if (!s) return { ok: false, reason: 'open a plan first' };
   if (!Array.isArray(ids) || ids.length === 0) return { ok: false, reason: 'select one or more items first' };
@@ -1625,24 +1795,27 @@ function copyPlanObjects(ids: number[]) {
   // move the source objects after Copy must not silently change what Paste
   // will insert into another show.
   const source = loadBuffer(s.file(), s.path).document;
-  const nodes = snapshotPlanSelection(s.loaded.document, s.index, ids, source);
+  // A table takes the chairs set around it and a truss its lights, as when they are dragged.
+  if (withChairs) ids = [...ids, ...carriedWith(s, ids)];
+  const nodes = snapshotPlanSelection(s.loaded.document, s.index, withDimensionParts(s.loaded.document, ids), source);
   if (!nodes.length) return { ok: false, reason: 'none of the selected items can be copied' };
 
   planObjectClipboard = {
     source,
     nodes,
     sourcePath: s.path,
-    sourceName: s.loaded.name,
+    sourceName: planTitle(s.loaded.name),
     saved: overridesById(source),
+    specs: specsOf(s, new Set(ids)),
     centre: selectionCentre(s, ids),
     pasteCount: 0,
   };
   // Every plan window shows what Paste would insert, not only this one.
   broadcastToPlanWindows('plan-clipboard:changed', {
     count: nodes.length,
-    sourceName: s.loaded.name,
+    sourceName: planTitle(s.loaded.name),
   });
-  return { ok: true, count: nodes.length, sourceName: s.loaded.name, sourcePath: s.path };
+  return { ok: true, count: nodes.length, sourceName: planTitle(s.loaded.name), sourcePath: s.path };
 }
 
 /** Middle of the drawn extent of `ids`, in plan units. */
@@ -1747,6 +1920,7 @@ async function writeCrewPacket(
   const brief = planShowBrief();
   const extent = session.scene.roomExtent ?? session.scene.extent;
   const ft = (u: number) => {
+    if (unitSystem() === 'metric') return formatLength(u, 'metric');
     const inches = Math.round(u / 10);
     const f = Math.floor(inches / 12);
     const i = inches - f * 12;
@@ -1760,8 +1934,8 @@ async function writeCrewPacket(
     planName: session.loaded.name,
     brief,
     printedOn,
-    drawnBy: request.drawnBy?.trim() || settings?.print.drawnBy || undefined,
-    revision: request.revision?.trim() || settings?.print.revision || undefined,
+    drawnBy: request.drawnBy?.trim() || brief?.drawnBy || settings?.print.drawnBy || undefined,
+    revision: request.revision?.trim() || brief?.revision || undefined,
     sections,
     planSvg: typeof request.planSvg === 'string' ? request.planSvg : undefined,
     roomLine: extent ? `${ft(extent.maxX - extent.minX)} × ${ft(extent.maxY - extent.minY)}` : undefined,
@@ -1771,7 +1945,7 @@ async function writeCrewPacket(
     pullSheet: pullSheetInput(session, { inventory: inventory.items, company, printedOn }, report),
   });
   if (!packet.sections.length) return { ok: false, reason: 'nothing to print: pick at least one part that has content' };
-  const show = brief?.name?.trim() || session.loaded.name.replace(/\.[^.]+$/, '');
+  const show = brief?.name?.trim() || planTitle(session.loaded.name);
   let target = typeof request.path === 'string' && request.path ? request.path : '';
   if (!target) {
     const result = await showSaveDialogHere({
@@ -1831,7 +2005,8 @@ function inventoryState(
   // Photos stay on the main-process inventory; list payloads only flag that one
   // exists so the UI can fetch it for visible rows.
   const items = searchInventory(inventory, query, department, category).map((item) => {
-    const { photoDataUrl, ...rest } = item;
+    const { photoDataUrl, ...own } = item;
+    const rest = { ...own, timesSeen: jobsSeen(inventory, item) };
     return photoDataUrl ? { ...rest, hasPhoto: true as const } : rest;
   });
 
@@ -1947,6 +2122,34 @@ export interface GearItemPatch {
   remove?: boolean;
 }
 
+/**
+ * Undo for the open gear list: whole copies of its lists, newest last. Keyed
+ * by the open document, so opening another list starts clean.
+ */
+const gearHistory = new WeakMap<object, { undo: GearList[][]; redo: GearList[][] }>();
+
+/** Keeps the lists as they were before an edit that went through. */
+function rememberGear(before: GearList[]): void {
+  if (!gear) return;
+  const history = gearHistory.get(gear) ?? { undo: [], redo: [] };
+  history.undo.push(before);
+  if (history.undo.length > 100) history.undo.shift();
+  history.redo = [];
+  gearHistory.set(gear, history);
+}
+
+function stepGearHistory(step: 'undo' | 'redo'): { ok: boolean; reason?: string; gear?: GearState } {
+  const history = gear ? gearHistory.get(gear) : undefined;
+  const lists = history?.[step].pop();
+  if (!gear || !history || !lists) return { ok: false, reason: `nothing to ${step}` };
+  history[step === 'undo' ? 'redo' : 'undo'].push(structuredClone(gear.lists));
+  gear.lists = lists;
+  gear.dirty = true;
+  lastRemovedGear = null;
+  scheduleGearRecovery();
+  return { ok: true, gear: gearState() ?? undefined };
+}
+
 function gearState(): GearState | null {
   if (!gear) return null;
   return {
@@ -2001,7 +2204,11 @@ interface PlanWindowContext {
   planModel: PlanModelSnapshot;
   /** For windows opened beside: what to show once the page has loaded. */
   initial?: { kind: 'open'; path: string } | { kind: 'new' } | { kind: 'empty' };
+  /** Asked to open beside, but the screen has no room for two: say so once. */
+  openedInFront?: boolean;
   closeConfirmed: boolean;
+  /** The page reloaded with a plan open; show it again once the page listens. */
+  reloaded?: boolean;
 }
 
 /** Every plan window, by webContents id. Anything else is untrusted. */
@@ -2204,12 +2411,35 @@ function schedulePlanRecovery(s: Session): void {
   // Never journal a lossy rewrite of a read-only / non-round-trip open.
   if (!s.editable) return;
   if (planRecoveryTimer) clearTimeout(planRecoveryTimer);
+  planRecoveryTimer = null;
+  // Back at the saved plan (undo): there is nothing to bring back, so don't
+  // leave a journal that says otherwise for the time it takes to crash.
+  if (!planNeedsRecovery(s)) {
+    queuePlanRecoveryWrite(s);
+    return;
+  }
   const generation = planRecoveryGeneration;
   planRecoveryTimer = setTimeout(() => {
     planRecoveryTimer = null;
     if (generation !== planRecoveryGeneration || session !== s) return;
     queuePlanRecoveryWrite(s);
   }, 1_500);
+}
+
+/**
+ * Brings the journal up to date with a plan that is about to be let go.
+ *
+ * Undoing back to the saved plan left the last edit's journal on disk until
+ * the timer ran, and switching plans stopped the timer: the next launch then
+ * offered "unsaved changes" that had been undone.
+ */
+async function settlePlanRecovery(): Promise<void> {
+  if (planRecoveryTimer && session) {
+    clearTimeout(planRecoveryTimer);
+    planRecoveryTimer = null;
+    queuePlanRecoveryWrite(session);
+  }
+  await planRecoveryWrite.catch(() => undefined);
 }
 
 /**
@@ -2235,9 +2465,11 @@ function queuePlanRecoveryWrite(s: Session): void {
   planRecoveryWrite = planRecoveryWrite
     .catch(() => undefined)
     .then(async () => {
-      if (generation !== planRecoveryGeneration) return;
       if (!snapshot) {
+        // Right even when a newer request is queued: that one comes after.
         await removeRecovery(recoveryRoot, id);
+      } else if (generation !== planRecoveryGeneration) {
+        return;
       } else {
         await writeRecovery(
           recoveryRoot,
@@ -2327,6 +2559,7 @@ function describe(s: Session): OpenResult {
     }
   }
 
+  s.scene.looks = s === session ? itemLooks(s) : undefined;
   return {
     path: s.path,
     name: s.loaded.name,
@@ -2339,6 +2572,7 @@ function describe(s: Session): OpenResult {
     editable: s.editable,
     dirty: s.dirty || planSidecarPending,
     canUndo: s.canUndo(),
+    undoSteps: s.undoSteps,
     canRedo: s.canRedo(),
     revision: s.revision,
     recovered: s.recovered,
@@ -2361,6 +2595,7 @@ function describe(s: Session): OpenResult {
       const wallish = s.scene.primitives.filter((p) => p.layer === 'walls' || p.layer === 'region').length;
       return wallish >= 3;
     })(),
+    cableCount: planCableCount(s),
   };
 }
 
@@ -2393,17 +2628,68 @@ function refuseIfOpenElsewhere(path: string): void {
   throw new Error('that plan is already open in another VenueDraft window');
 }
 
-async function openPath(path: string): Promise<OpenResult> {
+/** One plan change at a time per window, so replies arrive in the order the plans were opened. */
+let planChange: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs `work`, which makes another plan the open one, all or nothing.
+ *
+ * The window goes on showing the plan it had until it is handed the new one,
+ * so if `work` fails after it has let go of the old plan (a damaged file, an
+ * unreadable sidecar), the old plan must still be the open one here too:
+ * otherwise the next click edits a plan nobody is looking at.
+ */
+async function replacingPlan<T>(work: () => Promise<T>): Promise<T> {
+  const turn = planChange.catch(() => undefined).then(async () => {
+    const before = {
+      session,
+      planSidecarPending,
+      objectLinks: new Map(objectLinks),
+      objectLinkKinds: new Map(objectLinkKinds),
+      lastTableNumberLabelIds,
+      dimensionAssociations,
+      dimensionAssociationWarning,
+      activePlanRecoveryId,
+      planModel: capturePlanModel(),
+    };
+    try {
+      return await work();
+    } catch (error) {
+      cancelPlanRecoverySchedule();
+      session = before.session;
+      planSidecarPending = before.planSidecarPending;
+      objectLinks = before.objectLinks;
+      objectLinkKinds = before.objectLinkKinds;
+      lastTableNumberLabelIds = before.lastTableNumberLabelIds;
+      dimensionAssociations = before.dimensionAssociations;
+      dimensionAssociationWarning = before.dimensionAssociationWarning;
+      activePlanRecoveryId = before.activePlanRecoveryId;
+      restorePlanModel(before.planModel);
+      if (session && planNeedsRecovery(session)) schedulePlanRecovery(session);
+      throw error;
+    }
+  });
+  planChange = turn;
+  return turn;
+}
+
+function openPath(path: string): Promise<OpenResult> {
+  return replacingPlan(() => openPathNow(path));
+}
+
+async function openPathNow(path: string): Promise<OpenResult> {
   if (planSaving) throw new Error('wait for the current plan save to finish');
   path = grantPath(path);
   refuseIfOpenElsewhere(path);
   await enforceFileSize(path, MAX_PLAN_BYTES);
   const buf = await readFile(path);
+  const next = new Session(path, buf);
+  next.sideState = undoSideState;
+  await settlePlanRecovery();
   clearObjectLinks();
   resetPlanModel();
   planSidecarPending = false;
-  session = new Session(path, buf);
-  session.sideState = undoSideState;
+  session = next;
   const associations = await loadDimensionAssociations(path);
   dimensionAssociations = associations.file;
   dimensionAssociationWarning = associations.warning;
@@ -2474,7 +2760,6 @@ const RESULT_CHANNELS = new Set([
   'edit:relabel',
   'edit:text-style',
   'edit:batch',
-  'edit:repeat-across',
   'edit:array-grid',
   'edit:setback-from-wall',
   'edit:arrange',
@@ -2504,6 +2789,8 @@ const RESULT_CHANNELS = new Set([
   'gear:new',
   'gear:update',
   'gear:restore-last',
+  'gear:undo',
+  'gear:redo',
   'gear:add',
   'gear:duplicate',
   'gear:add-department',
@@ -2571,6 +2858,7 @@ const RESULT_CHANNELS = new Set([
   'plan:patches-import',
   'plan:patches-export',
   'plan:draw',
+  'edit:line-look',
   'plan:draw-arc',
   'plan:column-add',
   'plan:column-grid',
@@ -2596,8 +2884,10 @@ const RESULT_CHANNELS = new Set([
   'plan:chairs-of-tables',
   'plan:check-clearance',
   'plan:linked-set',
-  'plan:sightline-markers',
   'plan:background-set',
+  'plan:build-group',
+  'plan:fix-show',
+  'file:duplicate-path',
   'file:new',
   'file:discard-empty-plan',
   'command:run',
@@ -2843,7 +3133,6 @@ const agentToolDispatch = createAgentDispatcher({
     const fit = await printPlanToPdf(
       {
         ...(request as Omit<PrintRequest, 'printedOn'>),
-        legend: session ? planLegend(session) : undefined,
         printedOn: new Date().toLocaleDateString(),
       },
       path,
@@ -2862,7 +3151,7 @@ const agentToolDispatch = createAgentDispatcher({
   scheduleCsv: async () => {
     if (!session) throw new Error('no plan is open');
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    return scheduleToCsv(schedule, placementElevations(session));
+    return scheduleToCsv(schedule, placementElevations(session), ownSizes(session.loaded.document));
   },
   gearState: () => gearState(),
   callSteps: (calls) => agentCallSteps(agentSession(), calls),
@@ -2891,7 +3180,7 @@ const agentToolDispatch = createAgentDispatcher({
       if (!hangPlotItems(items).length) {
         throw new Error('nothing is flown yet; set heights on truss, lights or screens with set_elevation first');
       }
-      return hangPlotToCsv(items);
+      return hangPlotToCsv(items, ownSizes(session.loaded.document));
     }
     if (kind === 'pull-sheet') {
       const { buildPullSheet } = await import('../format/report.js');
@@ -2908,6 +3197,7 @@ const agentToolDispatch = createAgentDispatcher({
       revision: settings?.print.revision || undefined,
       owned,
       stock: cableStock(),
+      seatViews: (await agentUiRequest('seat.views', {}).catch(() => undefined)) as ReportOptions['seatViews'],
     });
   },
   crewPacket: (request) => writeCrewPacket({ ...request, sections: request.sections as PacketSection[] | undefined }),
@@ -2916,6 +3206,12 @@ const agentToolDispatch = createAgentDispatcher({
     const input = pullSheetInput(session, { inventory: inventory.items, company: await rememberCompany(company) });
     await printHtmlToPdf(pullSheetHtml(input), path, { footer: pullSheetFooter(input.header) });
     return { ok: true, path: grantPath(path), lines: input.rows.length };
+  },
+  gearListPdf: async (path, listIndex) => {
+    const list = gear?.lists[listIndex];
+    if (!list) throw new Error('no gear list is open');
+    await printHtmlToPdf(gearListHtml(list, new Date().toLocaleDateString('en-US')), path);
+    return grantPath(path);
   },
   savePlanAs: async (path) => {
     if (!PLAN_EXTENSIONS.includes(extname(path).toLowerCase())) {
@@ -3076,7 +3372,7 @@ const agentDispatch: AgentDispatch = async (tool, args) => {
       result: {
         ok: true,
         windowId: opened.windowId,
-        note: 'Opened beside the current plan. Your next calls go to this window; use_window switches back.',
+        note: `${planContexts.get(opened.windowId)?.openedInFront ? 'Opened in front of the current plan: this screen is too narrow for two side by side.' : 'Opened beside the current plan.'} Your next calls go to this window; use_window switches back.`,
         windows: describePlanWindows(),
       },
     };
@@ -3391,6 +3687,12 @@ function agentConnectionInfo() {
 
 /** Writes the sidecar straight away after a sidecar-only edit (heights, floors), like the height setters do. */
 async function saveSidecarNow(s: Session, what: string): Promise<void> {
+  // Heights wait for Save, and one file holds both.
+  if (heightsHeld()) {
+    planSidecarPending = true;
+    schedulePlanRecovery(s);
+    return;
+  }
   try {
     await savePlanModel(s.path, s.savedArchiveBody());
     planSidecarPending = false;
@@ -3399,6 +3701,13 @@ async function saveSidecarNow(s: Session, what: string): Promise<void> {
     schedulePlanRecovery(s);
     console.error(`[groundplan] could not save ${what}:`, error);
   }
+}
+
+/** A height, an aim, a floor or a stage set was changed: it is saved with the plan, like a move, and Discard drops it. */
+function heightsChanged(s: Session): void {
+  holdHeights();
+  planSidecarPending = heightsHeld();
+  schedulePlanRecovery(s);
 }
 
 function applyEdit(
@@ -3416,6 +3725,10 @@ function applyEdit(
      * saved when the drawing is unchanged.
      */
     sidecarOnly?: boolean;
+    /** A value typed in again: when the drawing comes out the same, take no undo step. */
+    skipUnchanged?: boolean;
+    /** Steps with the same name close together count as one, such as a drag through a color picker. */
+    joinSteps?: string;
   },
 ): EditRunResult & { doc?: OpenResult } {
   const s = session;
@@ -3431,6 +3744,8 @@ function applyEdit(
     const keyed = options?.sidecarOnly ? null : overrideKeysById(s);
     // On a multi-floor plan, what this edit creates goes on the floor being edited.
     const beforeFloors = options?.sidecarOnly ? null : placedIdsForFloors(s);
+    const looks = options?.sidecarOnly ? new Map<string, string>() : new Map(inventory.items.flatMap((item) => (item.looksLike ? [[normaliseName(item.name), item.looksLike] as const] : [])));
+    const beforeLooks = looks.size ? new Set(placedItems(s.loaded.document).map((item) => item.nodeId)) : null;
     result = run(s);
     if (result.ok && keyed) rekeyOverrides(s, keyed);
     if (result.ok && result.copies?.length) {
@@ -3440,8 +3755,12 @@ function applyEdit(
         const override = typeof from === 'number' ? saved.get(from) : from;
         if (override) carried.set(to, override);
       }
-      if (carryOverrides(s, carried, unitSystem())) planSidecarPending = true;
+      if (carryOverrides(s, carried, unitSystem())) {
+        holdHeights();
+        planSidecarPending = true;
+      }
     }
+    if (result.ok && beforeLooks && giveLooks(s, beforeLooks, (name) => looks.get(normaliseName(name)), unitSystem())) holdHeights();
     if (result.ok && beforeFloors) tagNewItemsWithFloor(s, beforeFloors);
     if (!result.ok) {
       // Nothing changed; drop both halves of the transaction. The rollback
@@ -3449,6 +3768,12 @@ function applyEdit(
       s.rollback();
       persistRestoredSide(s);
       return result;
+    }
+
+    if (options?.skipUnchanged && s.sameAsCheckpoint()) {
+      s.rollback();
+      persistRestoredSide(s);
+      return { ok: true, text: result.text, doc: describe(s) };
     }
 
     const associatedUpdates = updateAssociativeDimensions(
@@ -3470,6 +3795,7 @@ function applyEdit(
     }
 
     s.refresh(options?.sidecarOnly && associatedUpdates === 0 ? { bodyChanged: false } : undefined);
+    if (options?.joinSteps) s.joinStep(options.joinSteps);
     if (associatedUpdates > 0) persistDimensionAssociations(s.path);
     schedulePlanRecovery(s);
     return {
@@ -3485,6 +3811,7 @@ function applyEdit(
       tableIds: result.tableIds,
       labelIds: result.labelIds,
       chairIds: result.chairIds,
+      hanging: result.hanging,
       doc: describe(s),
     };
   } catch (err) {
@@ -3537,6 +3864,27 @@ function saveAsFilters(source: string): Electron.FileFilter[] {
   ];
 }
 
+/**
+ * Linux's save dialog neither adds the ending nor says which type was picked,
+ * so a bare name saved for Room Viewer came out as a .vd. There the type is
+ * asked first. Undefined where the dialog does it itself; null when canceled.
+ */
+async function askSaveAsType(source: string): Promise<string | undefined | null> {
+  if (process.platform !== 'linux' || !saveAsUsesVd(source)) return undefined;
+  const options: Electron.MessageBoxOptions = {
+    type: 'question',
+    title: 'Save as',
+    message: 'Save as which kind of plan?',
+    detail: 'A VenueDraft plan keeps everything. A Room Viewer plan (.rv4) also opens in Room Viewer.',
+    buttons: ['Cancel', 'Room Viewer plan', 'VenueDraft plan'],
+    defaultId: 2,
+    cancelId: 0,
+    noLink: true,
+  };
+  const { response } = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+  return response === 0 ? null : response === 1 ? '.rv4' : VD_EXTENSION;
+}
+
 interface SavePlanResult {
   ok: boolean;
   reason?: string;
@@ -3558,13 +3906,15 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
     // An assistant's Save As names its own path; there is no dialog to show.
     target = explicitTarget;
   } else if (saveAs) {
+    const picked = await askSaveAsType(source);
+    if (picked === null) return { ok: false, cancelled: true };
     const result = await showSaveDialogHere({
-      title: 'Save plan as',
-      defaultPath: saveAsDefaultPath(source),
-      filters: saveAsFilters(source),
+      title: picked === '.rv4' ? 'Save as Room Viewer plan' : 'Save plan as',
+      defaultPath: picked === '.rv4' ? join(dirname(source), `${planBaseName(source)}.rv4`) : saveAsDefaultPath(source),
+      filters: saveAsFilters(source).filter((filter) => !picked || filter.extensions[0] === picked.slice(1)),
     });
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
-    target = withPlanExtension(result.filePath, source, PLAN_EXTENSIONS);
+    target = withPlanExtension(result.filePath, source, PLAN_EXTENSIONS, picked);
     // The dialog asked about the name as typed, not the one with .vd added.
     if (target !== result.filePath && existsSync(target) && !samePath(target, source)) {
       return { ok: false, reason: `“${planBaseName(target)}” already exists there. Choose another name.` };
@@ -3850,6 +4200,11 @@ async function saveGearDocumentCore(saveAs: boolean): Promise<SaveGearResult> {
     }
   }
 
+  // A list nobody named takes the name it is saved under.
+  if (!source && state.lists.length === 1 && state.lists[0]?.title === BLANK_GEAR_TITLE) {
+    const name = basename(target).slice(0, -GEAR_EXTENSION.length).trim();
+    if (name) state.lists[0].title = name;
+  }
   const listsAtSave = structuredClone(state.lists);
   try {
     await saveGearFile(target, listsAtSave);
@@ -5208,6 +5563,10 @@ let lastFocusedAppWindow: BrowserWindow | null = null;
 app.on('browser-window-focus', (_event, win) => {
   lastFocusedAppWindow = win;
   publishControlContext();
+  // The calculator in its own window stays over the plan being worked on.
+  if (calculatorWindow && win !== calculatorWindow && !calculatorWindow.isDestroyed() && calculatorWindow.isVisible() && !calculatorWindow.isMinimized()) {
+    calculatorWindow.moveTop();
+  }
 });
 
 function handleControlUrl(url: string): void {
@@ -5392,6 +5751,17 @@ function streamDeckPluginSource(): string {
   return join(app.getAppPath(), 'resources', 'stream-deck', name);
 }
 
+/**
+ * Runs `then` when the window's own page starts to load again. A frame inside
+ * the page (the print preview) loading is not a reload: taken for one, it
+ * opened the plan afresh and closed the print window.
+ */
+function onPageLoad(win: BrowserWindow, then: () => void): void {
+  win.webContents.on('did-start-navigation', (details) => {
+    if (details.isMainFrame && !details.isSameDocument) then();
+  });
+}
+
 function createWindow(): void {
   // Only ever one plan window. On macOS, opening a plan from Finder at launch
   // fires 'open-file' while startup is still loading inventory; its own
@@ -5494,9 +5864,10 @@ function createWindow(): void {
 
   const startupPath = pathFromArgv(process.argv);
   if (startupPath) dispatchOpenPath(startupPath);
-  win.webContents.on('did-start-loading', () => {
+  onPageLoad(win, () => {
     rendererReady = false;
     commandListeners.delete(contentsId);
+    ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
   });
   hardenAndLoad(win);
 }
@@ -5597,9 +5968,10 @@ function openPlanWindowBeside(
   if (initial.kind === 'open') {
     const elsewhere = planOpenElsewhere(initial.path, null);
     if (elsewhere) {
+      if (elsewhere.window === anchor) return { ok: false, reason: 'that plan is the one showing in this window' };
       if (elsewhere.window.isMinimized()) elsewhere.window.restore();
       elsewhere.window.focus();
-      return { ok: false, reason: 'that plan is already open in another window' };
+      return { ok: false, reason: 'that plan is already open in the other window, now in front' };
     }
   }
   const bounds = besideBounds(anchor);
@@ -5632,6 +6004,7 @@ function openPlanWindowBeside(
   const win = new BrowserWindow(planWindowOptions(bounds.beside));
   const ctx = freshPlanContext(win, false);
   ctx.initial = initial;
+  ctx.openedInFront = !!anchor && !bounds.anchor;
   const contentsId = win.webContents.id;
   planContexts.set(contentsId, ctx);
 
@@ -5665,6 +6038,10 @@ function openPlanWindowBeside(
     planTabWindows.delete(contentsId);
     restoreAnchor?.();
     settleBesideClose(contentsId, true);
+    refreshWindowMenu();
+  });
+  onPageLoad(win, () => {
+    ctx.reloaded = !!(liveContext === ctx ? session : ctx.session);
   });
   hardenAndLoad(win);
   return { ok: true, windowId: contentsId };
@@ -5693,6 +6070,8 @@ async function closeBesideWindows(contexts: PlanWindowContext[]): Promise<boolea
 
 /** A small window holding only the calculator, so it can sit beside a plan. */
 let calculatorWindow: BrowserWindow | null = null;
+/** The plan window the calculator was moved out of; Place projector goes back there. */
+let calculatorPlan: BrowserWindow | null = null;
 
 /** The calculator's native title bar follows nativeTheme, so match the app's theme. */
 function calculatorTheme(query: string): 'dark' | 'light' | null {
@@ -5701,6 +6080,7 @@ function calculatorTheme(query: string): 'dark' | 'light' | null {
 }
 
 function openCalculatorWindow(anchor: BrowserWindow | null, query: string): void {
+  calculatorPlan = anchor;
   const theme = calculatorTheme(query);
   if (theme) nativeTheme.themeSource = theme;
   if (calculatorWindow && !calculatorWindow.isDestroyed()) {
@@ -5726,11 +6106,13 @@ function openCalculatorWindow(anchor: BrowserWindow | null, query: string): void
     backgroundColor: theme === 'light' ? '#ffffff' : '#141414',
   });
   const win = calculatorWindow;
+  refreshWindowMenu();
   // A small tool window: the app menu stays in the plan windows (and the Mac menu bar).
   if (process.platform !== 'darwin') win.removeMenu();
   win.on('ready-to-show', () => win.show());
   win.on('closed', () => {
     if (calculatorWindow === win) calculatorWindow = null;
+    refreshWindowMenu();
   });
   // The calculator page makes no plan calls; it is not in planContexts, so any
   // IPC it attempted would be refused like any other untrusted page.
@@ -5778,15 +6160,60 @@ function insertMenuFromTree(nodes: Array<InsertBranch | InsertLeaf>): MenuItemCo
   return nodes.map((node) => {
     if (isInsertLeaf(node)) {
       return {
-        label: node.label,
+        label: node.label.replaceAll('&', '&&'),
         click: () => focusedPlanWindow()?.webContents.send('menu:insert-leaf', node.id),
       };
     }
     return {
-      label: node.label,
+      label: node.label.replaceAll('&', '&&'),
       submenu: insertMenuFromTree(node.children),
     };
   });
+}
+
+/** Every VenueDraft window, by its title, so one behind another can be brought up. */
+function windowMenuList(): MenuItemConstructorOptions[] {
+  const windows = [...planContexts.values()].map((ctx) => ctx.window);
+  if (calculatorWindow) windows.push(calculatorWindow);
+  const rows = windows
+    .filter((win) => !win.isDestroyed())
+    .map((win) => ({
+      label: win.getTitle().replace(/ — VenueDraft$/, '').replace(/&/g, '&&'),
+      click: () => {
+        if (win.isDestroyed()) return;
+        if (win.isMinimized()) win.restore();
+        win.focus();
+      },
+    }));
+  return rows.length ? [{ type: 'separator' }, ...rows] : [];
+}
+
+let windowMenuShown = '';
+let windowMenuTimer: ReturnType<typeof setTimeout> | null = null;
+/** Rebuilds the menu once the open windows or their names have changed. */
+function refreshWindowMenu(): void {
+  if (windowMenuTimer) return;
+  windowMenuTimer = setTimeout(() => {
+    windowMenuTimer = null;
+    const now = JSON.stringify([besidePlanContexts().length, windowMenuList().map((row) => row.label)]);
+    if (now === windowMenuShown) return;
+    windowMenuShown = now;
+    buildMenu();
+  }, 200);
+}
+
+/** Closes the plan windows opened beside the first and leaves their plans as tabs in it. */
+async function joinPlanWindows(): Promise<void> {
+  const primary = primaryPlanContext();
+  const beside = besidePlanContexts();
+  if (!primary || !beside.length) return;
+  for (const ctx of beside) {
+    const path = (ctx === liveContext ? session : ctx.session)?.path;
+    // Each asks about its own unsaved work; Cancel keeps it and stops here.
+    if (!(await closeBesideWindows([ctx]))) return;
+    if (path && existsSync(path) && !primary.window.isDestroyed()) primary.window.webContents.send('plan:tab-added', path);
+  }
+  if (!primary.window.isDestroyed()) primary.window.focus();
 }
 
 function buildMenu(): void {
@@ -5933,14 +6360,41 @@ function buildMenu(): void {
        */
       label: '&Edit',
       submenu: [
-        { label: 'Undo', click: () => focusedPlanWindow()?.webContents.send('menu:undo') },
-        { label: 'Redo', click: () => focusedPlanWindow()?.webContents.send('menu:redo') },
+        // Elsewhere than on a Mac a shortcut can be shown without being taken.
+        {
+          label: 'Undo',
+          ...(isMac ? {} : { accelerator: 'Ctrl+Z', registerAccelerator: false }),
+          click: () => focusedPlanWindow()?.webContents.send('menu:undo'),
+        },
+        {
+          label: 'Redo',
+          ...(isMac ? {} : { accelerator: 'Ctrl+Shift+Z', registerAccelerator: false }),
+          click: () => focusedPlanWindow()?.webContents.send('menu:redo'),
+        },
         { type: 'separator' },
-        { role: 'cut' },
+        // The built-in Cut and Delete only know text fields. The page is told
+        // as well, and cuts or deletes the plan selection when no field has focus.
+        {
+          label: 'Cut',
+          accelerator: 'CmdOrCtrl+X',
+          registerAccelerator: false,
+          click: () => {
+            const contents = focusedPlanWindow()?.webContents;
+            contents?.cut();
+            contents?.send('menu:cut');
+          },
+        },
         { role: 'copy' },
         { role: 'paste' },
         ...(isMac ? [{ role: 'pasteAndMatchStyle' as const }] : []),
-        { role: 'delete' },
+        {
+          label: 'Delete',
+          click: () => {
+            const contents = focusedPlanWindow()?.webContents;
+            contents?.delete();
+            contents?.send('menu:delete');
+          },
+        },
         { type: 'separator' },
         {
           label: 'Group',
@@ -6028,7 +6482,7 @@ function buildMenu(): void {
         },
         { type: 'separator' },
         {
-          label: 'Panels & Tools',
+          label: 'Panels && Tools',
           submenu: [
             { label: 'Files', click: () => focusedPlanWindow()?.webContents.send('menu:mode-browse') },
             { label: 'Add Gear', click: () => focusedPlanWindow()?.webContents.send('menu:mode-place') },
@@ -6050,7 +6504,19 @@ function buildMenu(): void {
         { role: 'togglefullscreen' },
       ],
     },
-    { role: 'windowMenu' },
+    {
+      label: '&Window',
+      role: 'window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'zoom' },
+        ...(isMac ? [{ role: 'front' as const }] : [{ role: 'close' as const }]),
+        { type: 'separator' },
+        { label: 'Back to One Window', enabled: besidePlanContexts().length > 0, click: () => void joinPlanWindows() },
+        // The Mac lists its windows here itself.
+        ...(isMac ? [] : windowMenuList()),
+      ],
+    },
     {
       label: '&Help',
       submenu: [
@@ -6093,6 +6559,8 @@ function buildMenu(): void {
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+  // A new menu goes to every window; the calculator keeps none of its own.
+  if (!isMac && calculatorWindow && !calculatorWindow.isDestroyed()) calculatorWindow.removeMenu();
 }
 
 /**
@@ -6246,11 +6714,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       if (recovered.entry.sourcePath && existsSync(recovered.entry.sourcePath)) {
         grantPath(recovered.entry.sourcePath);
       }
+      return replacingPlan(async () => {
+      const next = new Session(planPath, recovered.data);
+      next.sideState = undoSideState;
+      await settlePlanRecovery();
       clearObjectLinks();
       resetPlanModel();
       planSidecarPending = false;
-      session = new Session(planPath, recovered.data);
-      session.sideState = undoSideState;
+      session = next;
       const associations = await loadDimensionAssociations(planPath);
       dimensionAssociations = associations.file;
       dimensionAssociationWarning = associations.warning;
@@ -6301,6 +6772,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       planSidecarPending = true;
       schedulePlanRecovery(session);
       return { kind: 'plan' as const, doc: describe(session) };
+      });
     }
 
     if (gearSaving) throw new Error('wait for the current gear-list save to finish');
@@ -6541,6 +7013,13 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return openPlanWindowBeside(anchor, { kind: 'open', path: chosen });
   });
 
+  /** Side by side back to one window. Not awaited: closing the others waits for this call to end. */
+  handle('window:join', () => {
+    if (!besidePlanContexts().length) return { ok: false, reason: 'only one plan window is open' };
+    setImmediate(() => void joinPlanWindows());
+    return { ok: true };
+  });
+
   /** The plan windows that are open, for the window menu and AI assistants. */
   handle('window:list', (event) => {
     return [...planContexts.entries()]
@@ -6569,7 +7048,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   /** Moves the calculator into a window of its own beside this one. */
   handle('window:calculator', (event, query: string) => {
-    const safe = typeof query === 'string' ? query.replace(/[^\w=&.%-]/g, '').slice(0, 300) : '';
+    const safe = typeof query === 'string' ? query.replace(/[^\w=&.%-]/g, '').slice(0, 8000) : '';
     openCalculatorWindow(BrowserWindow.fromWebContents(event.sender), safe);
     return { ok: true };
   });
@@ -6577,6 +7056,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('file:close-plan', async () => {
     if (!session) return true;
     if (!(await confirmDiscard('plan'))) return false;
+    await planRecoveryWrite;
     cancelPlanRecoverySchedule();
     session = null;
     clearObjectLinks();
@@ -6600,6 +7080,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       detail?: string;
       confirmLabel?: string;
       cancelLabel?: string;
+      otherLabel?: string;
       danger?: boolean;
     }) => {
       if (!options || typeof options.message !== 'string' || typeof options.title !== 'string') {
@@ -6610,7 +7091,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         title: options.title.slice(0, 120),
         message: options.message.slice(0, 500),
         detail: typeof options.detail === 'string' ? options.detail.slice(0, 2_000) : undefined,
-        buttons: [options.cancelLabel?.slice(0, 80) || 'Cancel', options.confirmLabel?.slice(0, 80) || 'Continue'],
+        buttons: [options.cancelLabel?.slice(0, 80) || 'Cancel', options.confirmLabel?.slice(0, 80) || 'Continue', ...(options.otherLabel ? [options.otherLabel.slice(0, 80)] : [])],
         // Naming both answers makes it a choice, and the offer is the first one.
         defaultId: options.cancelLabel ? 1 : 0,
         cancelId: 0,
@@ -6619,7 +7100,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const response = mainWindow
         ? await dialog.showMessageBox(mainWindow, messageOptions)
         : await dialog.showMessageBox(messageOptions);
-      return response.response === 1;
+      return response.response === 2 ? ('other' as const) : response.response === 1;
     },
     false,
   );
@@ -6639,6 +7120,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }
     const name = state?.name?.trim().slice(0, 240) || 'VenueDraft';
     mainWindow.setTitle(name === 'VenueDraft' ? name : `${name} — VenueDraft`);
+    refreshWindowMenu();
     if (process.platform === 'darwin') {
       mainWindow.setDocumentEdited(!!state.dirty);
       const represented =
@@ -6651,7 +7133,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   // --- editing ------------------------------------------------------------
 
-  handle('edit:clipboard-copy', (_event, ids: number[]) => copyPlanObjects(ids));
+  handle('edit:clipboard-copy', (_event, ids: number[], withChairs?: boolean) => copyPlanObjects(ids, withChairs !== false));
 
   /**
    * A selection dragged out of this window and let go at a screen point. When a
@@ -6728,6 +7210,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         const { sets: _sets, ...anywhere } = saved;
         copies.push({ from: s.path === clipboard.sourcePath ? saved : anywhere, to: imported.created[0] });
       }
+      if (created.length) addSpecs(s, clipboard.specs, unitSystem());
       return {
         ok: true,
         created,
@@ -6843,10 +7326,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       { sidecarOnly: true },
     );
     if (reply.ok && elevated) {
-      void savePlanModel(s.path, s.savedArchiveBody()).catch((error) => {
-        planSidecarPending = true;
-        console.error('[groundplan] could not save stack elevation:', error);
-      });
+      heightsChanged(s);
+      return { ...reply, doc: describe(s) };
     }
     return reply;
   });
@@ -6890,8 +7371,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      const centreX = (node.bounds.left + node.bounds.right) / 2;
-      const centreY = (node.bounds.top + node.bounds.bottom) / 2;
+      const { x: centreX, y: centreY } = reportedCentre(node);
       // A null axis is "leave this one alone", so X and Y can be committed
       // independently as the user tabs between the two fields.
       let dx = x == null ? 0 : x - centreX;
@@ -6908,7 +7388,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       }
       dx = resolved.dx;
       dy = resolved.dy;
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const chairs = options?.withChairs ? chairsOfTables(s, [nodeId]) : [];
+      const partners = expandPartners(s, [nodeId, ...chairs]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, dx, dy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -6937,7 +7418,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const moveDx = resolved.dx;
       const moveDy = resolved.dy;
       // Keep stack / stage partners with a solo nudge from older callers.
-      const partners = expandLinkedIds([nodeId]).filter((id) => id !== nodeId);
+      const partners = expandPartners(s, [nodeId]).filter((id) => id !== nodeId);
       const moved = moveNode(s.loaded.document, node, moveDx, moveDy);
       if (!moved.ok) return moved;
       for (const id of partners) {
@@ -6954,7 +7435,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return deleteNode(s.loaded.document, s.index, node);
+      const parts = withDimensionParts(s.loaded.document, [nodeId]).filter((id) => id !== nodeId);
+      const deleted = deleteNode(s.loaded.document, s.index, node);
+      for (const id of deleted.ok ? parts : []) {
+        const live = indexDocument(s.loaded.document);
+        const part = live.byId.get(id);
+        if (part) deleteNode(s.loaded.document, live, part);
+      }
+      return deleted;
     }),
   );
 
@@ -6979,8 +7467,10 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return renameNode(s.loaded.document, node, text);
-    }),
+      const renamed = renameItem(s, node, text, unitSystem());
+      if (renamed.ok) holdHeights();
+      return renamed;
+    }, { skipUnchanged: true }),
   );
 
   handle('edit:text-style', (_event, nodeId: number, patch: LabelStylePatch) =>
@@ -7476,9 +7966,13 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const copy = inventory.items.find((i) => !beforeIds.has(i.id) && normaliseName(i.name) === normaliseName(wanted));
     if (!copy) return { ok: false, reason: 'could not create the copy' };
     // A copy starts unused rather than inheriting the original's history.
-    copy.timesSeen = 1;
+    copy.timesSeen = 0;
+    copy.legacyTimesSeen = 0;
+    copy.provenanceIds = [];
     copy.peakQuantity = 0;
     copy.category = item.category;
+    const looksLike = lookKept(item.looksLike ?? item.name, copy.name, namedHeights);
+    if (looksLike) copy.looksLike = looksLike;
 
     await persistInventory();
     return inventoryMutateOk({ id: copy.id });
@@ -7642,57 +8136,35 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   });
 
   /** Places a inventory item, using its remembered footprint when it has one. */
-  handle(
-    'inventory:place',
-    async (_event, id: string, x: number, y: number, options?: PlaceMoveOverlapOptions) => {
+  const placeInventoryItem =
+    async (_event: unknown, id: string, x: number, y: number, options?: PlaceMoveOverlapOptions): Promise<EditRunResult & { doc?: OpenResult }> => {
     const item = locateInventoryItem(inventory, id);
     if (!item) return { ok: false, reason: 'item no longer exists' };
 
-    let atX = x;
-    let atY = y;
-    let alignAngle: number | null = null;
-    if (wantsWallSnap(item.name) && session) {
-      try {
-        const derived = deriveRoom(session.loaded.document);
-        const snap = nearestWallSnap(derived.room.walls, x, y);
-        if (snap) {
-          atX = snap.x;
-          atY = snap.y;
-          alignAngle = doorFacingTurn(snap, item.name, roomSideOf(derived.room, snap));
-        }
-      } catch {
-        // Keep free placement.
-      }
-    }
-
+    const seat = options?.outline ? null : wallSeatFor(item.name, x, y);
+    const atX = seat?.snap.x ?? x;
+    const atY = seat?.snap.y ?? y;
     const placeAt = { x: atX, y: atY };
-    const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => settlePlacedOverlap(s.loaded.document, paintNew(s, run(s), item.name), placeAt, options));
-
-    const extraTurn = placementTurnRadians(options);
-    const finish = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
-      const turn = (alignAngle ?? 0) + extraTurn;
-      if (!reply.ok || turn === 0 || !reply.created?.length) return reply;
-      const rotated = applyEdit((s) => {
-        const node = s.index.byId.get(reply.created![0]!);
-        if (!node) return { ok: false, reason: 'placed item missing' };
-        return rotateNode(s.loaded.document, node, turn);
-      });
-      if (!rotated.ok) return reply;
-      return { ...reply, doc: rotated.doc, created: reply.created, method: reply.method };
-    };
-
+    // Placing, turning and setting it in its wall are one edit, so one undo.
+    const guarded = (run: (s: Session) => EditRunResult): EditRunResult & { doc?: OpenResult } =>
+      options?.outline ? outlineOf(run) : applyEdit((s) =>
+        settlePlacedOverlap(
+          s.loaded.document,
+          seatPlaced(s.loaded.document, paintNew(s, run(s), item.name), item.name, seat, placementTurnRadians(options)),
+          placeAt,
+          options,
+          seat,
+        ),
+      );
     const placeAsBox = () =>
-      finish(
-        guarded((s) =>
-          placeGear(
-            s.loaded.document,
-            s.index,
-            item.name,
-            atX,
-            atY,
-            item.width && item.height ? { width: item.width, height: item.height } : undefined,
-          ),
+      guarded((s) =>
+        placeGear(
+          s.loaded.document,
+          s.index,
+          item.name,
+          atX,
+          atY,
+          item.width && item.height ? { width: item.width, height: item.height } : undefined,
         ),
       );
 
@@ -7715,10 +8187,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         // Prefer the item's own traced silhouette over a generic box when the
         // harvested symbol file is missing.
         if (item.tracedIcon?.paths?.length) {
-          return finish(
-            guarded((s) =>
-              placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
-            ),
+          return guarded((s) =>
+            placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
           );
         }
         return placeAsBox();
@@ -7734,12 +8204,12 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // the drawing.
       if (isLibrary(from)) {
         const built = guarded((s) => placeFromLibrary(s.loaded.document, from, lookFor, atX, atY));
-        if (built.ok) return finish({ ...built, method: built.method ?? 'library' });
+        if (built.ok) return { ...built, method: built.method ?? 'library' };
         if (built.overlaps) return built;
       }
       const imported = guarded((s) => importSymbol(s.loaded.document, s.index, from, lookFor, atX, atY));
       // Fall through to a drawn box only if the symbol could not be brought in.
-      if (imported.ok) return finish({ ...imported, method: imported.method ?? 'symbol' });
+      if (imported.ok) return { ...imported, method: imported.method ?? 'symbol' };
       if (imported.overlaps) return imported;
     }
 
@@ -7748,16 +8218,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (prefersDoorSynthesis(item.name, item.category)) return placeAsBox();
 
     if (item.tracedIcon?.paths?.length) {
-      return finish(
-        guarded((s) =>
-          placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
-        ),
+      return guarded((s) =>
+        placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
       );
     }
 
     return placeAsBox();
-  },
-  );
+  };
+  handle('inventory:place', placeInventoryItem);
 
   // --- gear lists ---------------------------------------------------------
 
@@ -7807,7 +8275,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
   handle('gear:new', async () => {
     if (gearSaving) throw new Error('wait for the current gear-list save to finish');
     if (!(await confirmDiscard('gear'))) return null;
-    gear = { lists: [createBlankGearList()], dirty: true };
+    // Nothing in it yet, so nothing to ask about when it is left.
+    gear = { lists: [createBlankGearList()], dirty: false };
     lastRemovedGear = null;
     activeGearRecoveryId = null;
     scheduleGearRecovery();
@@ -7930,15 +8399,30 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return grantPath(result.filePath);
   });
 
+  handle('gear:export-pdf', async (_event, listIndex: number) => {
+    const list = gear?.lists[listIndex];
+    if (!list) return null;
+    const result = await showSaveDialogHere({
+      title: 'Save gear list as PDF',
+      defaultPath: `${list.title.replace(/[\\/:*?"<>|]/g, '-')}.pdf`,
+      filters: [{ name: 'PDF', extensions: ['pdf'] }],
+    });
+    if (result.canceled || !result.filePath) return null;
+    await printHtmlToPdf(gearListHtml(list, new Date().toLocaleDateString('en-US')), result.filePath);
+    return grantPath(result.filePath);
+  });
+
   handle('gear:update', (_event, listIndex: number, itemId: string, patch: GearItemPatch) => {
     const list = gear?.lists[listIndex];
     if (!list || !gear) return { ok: false, reason: 'no gear list is open' };
     if (!patch || typeof itemId !== 'string') return { ok: false, reason: 'invalid gear edit' };
 
+    const before = structuredClone(gear.lists);
     if (patch.remove) {
       const removed = removeGearItem(list, itemId);
       if (!removed.ok) return { ok: false, reason: removed.reason };
       if (!removed.changed || !removed.value) return { ok: false, reason: 'the gear row was not removed' };
+      rememberGear(before);
       lastRemovedGear = { listId: list.id, listIndex, removed: removed.value };
       gear.dirty = true;
       scheduleGearRecovery();
@@ -7952,6 +8436,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     });
     if (!updated.ok) return { ok: false, reason: updated.reason };
     if (updated.changed) {
+      rememberGear(before);
       gear.dirty = true;
       lastRemovedGear = null;
       scheduleGearRecovery();
@@ -7966,14 +8451,19 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       lastRemovedGear = null;
       return { ok: false, reason: 'the deleted row belongs to a different gear list' };
     }
+    const before = structuredClone(gear.lists);
     const restored = restoreGearItem(list, lastRemovedGear.removed);
     if (!restored.ok) return { ok: false, reason: restored.reason };
     if (!restored.changed || !restored.value) return { ok: false, reason: 'the gear row was not restored' };
+    rememberGear(before);
     lastRemovedGear = null;
     gear.dirty = true;
     scheduleGearRecovery();
     return { ok: true, gear: gearState(), restoredId: restored.value.id };
   });
+
+  handle('gear:undo', () => stepGearHistory('undo'));
+  handle('gear:redo', () => stepGearHistory('redo'));
 
   handle(
     'gear:add',
@@ -7990,6 +8480,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       const department = list.departments.find((d) => d.id === departmentId);
       if (!department) return { ok: false, reason: 'department no longer exists' };
 
+      const before = structuredClone(gear.lists);
       const qty = Number.isInteger(quantity) && quantity >= 0 ? quantity : 1;
       const item = {
         id: nextId(),
@@ -8004,6 +8495,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       } else {
         department.items.push(item);
       }
+      rememberGear(before);
 
       list.revision = (Number.isSafeInteger(list.revision) ? list.revision! : 0) + 1;
       gear.dirty = true;
@@ -8018,6 +8510,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (!list || !gear) return { ok: false, reason: 'no gear list is open' };
     const located = locateGearItem(list, itemId);
     if (!located) return { ok: false, reason: 'item no longer exists' };
+    rememberGear(structuredClone(gear.lists));
     const copy = cloneGearItem(located.item, `${located.item.description} (copy)`);
     located.siblings.splice(located.index + 1, 0, copy);
     list.revision = (Number.isSafeInteger(list.revision) ? list.revision! : 0) + 1;
@@ -8035,6 +8528,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (list.departments.some((d) => normaliseName(d.name) === normaliseName(trimmed))) {
       return { ok: false, reason: 'that department already exists' };
     }
+    rememberGear(structuredClone(gear.lists));
     const department = { id: nextId('dept'), name: trimmed, items: [] };
     list.departments.push(department);
     list.revision = (Number.isSafeInteger(list.revision) ? list.revision! : 0) + 1;
@@ -8044,62 +8538,31 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     return { ok: true, gear: gearState(), createdId: department.id };
   });
 
-  handle(
-    'plan:place-gear',
-    async (_event, description: string, x: number, y: number, options?: PlaceMoveOverlapOptions) => {
+  const placeGearLine =
+    async (_event: unknown, description: string, x: number, y: number, options?: PlaceMoveOverlapOptions): Promise<EditRunResult & { doc?: OpenResult }> => {
     // Prefer the company inventory when this description is already sized or
     // has a real silhouette — absorb and harvest are wasted if gear placement
     // always synthesizes a bare box.
     const desc = description.trim();
-    let atX = x;
-    let atY = y;
-    let alignAngle: number | null = null;
     // Doors belong on the room perimeter — free-floating swings never match a print.
-    if (wantsWallSnap(desc) && session) {
-      try {
-        const derived = deriveRoom(session.loaded.document);
-        const snap = nearestWallSnap(derived.room.walls, x, y);
-        if (snap) {
-          atX = snap.x;
-          atY = snap.y;
-          alignAngle = doorFacingTurn(snap, desc, roomSideOf(derived.room, snap));
-        }
-      } catch {
-        // Leave the click where it was if the room cannot be derived.
-      }
-    }
-
+    const seat = options?.outline ? null : wallSeatFor(desc, x, y);
+    const atX = seat?.snap.x ?? x;
+    const atY = seat?.snap.y ?? y;
     const placeAt = { x: atX, y: atY };
     // Set when the drawing is borrowed: the item keeps the name it was asked
     // for, which carries its height ("Velour Drape 16'H") and the pull sheet row.
     let keepAs: string | null = null;
-    const guarded = (run: (s: Session) => EditRunResult) =>
-      applyEdit((s) => {
+    const guarded = (run: (s: Session) => EditRunResult): EditRunResult & { doc?: OpenResult } =>
+      options?.outline ? outlineOf(run) : applyEdit((s) => {
         const placed = run(s);
         if (keepAs && placed.ok && placed.created?.length) {
           const node = indexDocument(s.loaded.document).byId.get(placed.created[0]!);
           if (node) renameNode(s.loaded.document, node, keepAs);
         }
-        return settlePlacedOverlap(s.loaded.document, paintNew(s, placed, desc), placeAt, options);
+        // Placing, turning and setting it in its wall are one edit, so one undo.
+        const seated = seatPlaced(s.loaded.document, paintNew(s, placed, desc), desc, seat, placementTurnRadians(options));
+        return settlePlacedOverlap(s.loaded.document, seated, placeAt, options, seat);
       });
-
-    const extraTurn = placementTurnRadians(options);
-    const alignIfDoor = (reply: EditRunResult & { doc?: OpenResult; method?: string }) => {
-      const turn = (alignAngle ?? 0) + extraTurn;
-      if (!reply.ok || turn === 0 || !reply.created?.length) return reply;
-      const rotated = applyEdit((s) => {
-        const node = s.index.byId.get(reply.created![0]!);
-        if (!node) return { ok: false, reason: 'placed item missing' };
-        return rotateNode(s.loaded.document, node, turn);
-      });
-      if (!rotated.ok) return reply;
-      return {
-        ...reply,
-        doc: rotated.doc,
-        created: reply.created,
-        method: reply.method,
-      };
-    };
 
     const match = inventory.items.find(
       (item) => normaliseName(item.name) === normaliseName(desc),
@@ -8120,36 +8583,36 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             const built = guarded((s) =>
               placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY),
             );
-            if (built.ok) return alignIfDoor({ ...built, method: built.method ?? 'library' });
+            if (built.ok) return { ...built, method: built.method ?? 'library' };
             if (built.overlaps) return built;
           }
           const imported = guarded((s) =>
             importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY),
           );
-          if (imported.ok) return alignIfDoor({ ...imported, method: imported.method ?? 'symbol' });
+          if (imported.ok) return { ...imported, method: imported.method ?? 'symbol' };
           if (imported.overlaps) return imported;
         } catch {
           // Fall through to traced / sized box.
         }
       }
       if (prefersDoorSynthesis(item.name, item.category)) {
-        return alignIfDoor(
-          guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known)),
-        );
+        return guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known));
       }
       if (item.tracedIcon?.paths?.length) {
-        return alignIfDoor(
-          guarded((s) =>
-            placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
-          ),
+        return guarded((s) =>
+          placeTracedIcon(s.loaded.document, s.index, item.name, atX, atY, item.tracedIcon!),
         );
       }
-      return alignIfDoor(
-        guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known)),
-      );
+      return guarded((s) => placeGear(s.loaded.document, s.index, item.name, atX, atY, known));
     };
 
     if (match) return placeMatched(match);
+
+    // An opening is a gap with nothing hung in it; the nearest door symbol
+    // would put two leaves there.
+    if (/\bopening\b/i.test(desc) && prefersDoorSynthesis(desc) && !/\bdoors?\b/i.test(desc)) {
+      return guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY));
+    }
 
     // Exact miss — resolve under the fidelity contract. Ambiguous names
     // (Mixer vs Bottle - Mixer, Fastfold sizes) must not silently pick first.
@@ -8182,16 +8645,14 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     const named = namedFootprintFt(desc);
     if (named) {
       const known = { width: named.widthFt * UNITS_PER_FOOT, height: named.depthFt * UNITS_PER_FOOT };
-      const sized = alignIfDoor(guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known)));
-      return sized.ok ? { ...sized, method: 'named size' } : sized;
+      const sized = guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY, known));
+      return sized.ok ? { ...sized, method: 'synthesized' } : sized;
     }
 
     // A miniature camera with no inventory row still draws as itself.
     if (isMiniCamera(desc)) {
       const icon = miniCameraIcon(desc);
-      return alignIfDoor(
-        guarded((s) => placeTracedIcon(s.loaded.document, s.index, description, atX, atY, icon)),
-      );
+      return guarded((s) => placeTracedIcon(s.loaded.document, s.index, description, atX, atY, icon));
     }
 
     // Exact name miss — still try a classified symbol so gear lines like
@@ -8210,11 +8671,11 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         const borrowed = { drawnAs: lookFor, standIn: true };
         if (isLibrary(source)) {
           const built = guarded((s) => placeFromLibrary(s.loaded.document, source!, lookFor, atX, atY));
-          if (built.ok) return { ...alignIfDoor({ ...built, method: built.method ?? 'library' }), ...borrowed };
+          if (built.ok) return { ...built, method: built.method ?? 'library', ...borrowed };
           if (built.overlaps) return built;
         }
         const imported = guarded((s) => importSymbol(s.loaded.document, s.index, source!, lookFor, atX, atY));
-        if (imported.ok) return { ...alignIfDoor({ ...imported, method: imported.method ?? 'symbol' }), ...borrowed };
+        if (imported.ok) return { ...imported, method: imported.method ?? 'symbol', ...borrowed };
         if (imported.overlaps) return imported;
       } catch {
         // Fall through to synthesis.
@@ -8222,11 +8683,20 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       keepAs = null;
     }
 
-    return alignIfDoor(
-      guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY)),
-    );
-  },
-  );
+    return guarded((s) => placeGear(s.loaded.document, s.index, description, atX, atY));
+  };
+  handle('plan:place-gear', placeGearLine);
+
+  /** The drawing an item would place, about the point it is placed at, for the picture under the pointer. */
+  handle('plan:placement-outline', async (_event, what: 'gear' | 'inventory' | 'seating', key: string) => {
+    if (!session || typeof key !== 'string') return [];
+    if (what === 'seating') {
+      const reply = outlineOf(await seatingBank({ ...(JSON.parse(key) as SeatingRequest), x: 0, y: 0 }), true);
+      return reply.ok ? reply.outline ?? [] : [];
+    }
+    const reply = await (what === 'inventory' ? placeInventoryItem : placeGearLine)(null, key, 0, 0, { outline: true });
+    return reply.ok ? reply.outline ?? [] : [];
+  });
 
   handle('plan:rotate', (_event, nodeId: number, degrees: number) =>
     applyEdit((s) => {
@@ -8237,7 +8707,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     }),
   );
 
-  handle('plan:resize', (_event, nodeId: number, width: number, height: number) =>
+  handle('plan:resize', (_event, nodeId: number, width: number, height: number, options?: ResizeOptions) =>
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
@@ -8245,56 +8715,45 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       // against a different number than the one the user edited: a chair shown
       // as 20.5in wide but divided by its 30.4in box grows by 1.35x when asked
       // for 2x. `resizeNode` scales on the object's own axes to match.
-      // (`repeat-across` deliberately keeps the axis-aligned box — it spaces
+      // (`arrayGrid` deliberately keeps the axis-aligned box — it spaces
       // copies along world directions, where the footprint is what matters.)
-      const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
-      const current = own ?? measureNode(node);
+      const current = sidesOf(node);
       if (current.width <= 0 || current.height <= 0) {
         return { ok: false, reason: 'this item has no size to change' };
       }
-      return resizeNode(s.loaded.document, node, width / current.width, height / current.height);
-    }),
+      const chairs = options?.withChairs !== false && isTableNode(node) ? chairsOfTables(s, [nodeId]) : [];
+      return resizeAnchored(s.loaded.document, node, { width, height }, {
+        hold: options?.hold,
+        angle: options?.angle,
+        pin: options?.pin,
+        chairs: chairs.flatMap((id) => s.index.byId.get(id) ?? []),
+      });
+    }, { skipUnchanged: true }),
   );
 
-  handle('plan:add-seating', async (_event, request: SeatingRequest & {
+  type SeatingBankRequest = SeatingRequest & {
     gridColumns?: number;
     gridRows?: number;
     tableSpacingX?: number;
     tableSpacingY?: number;
-  }) => {
+    /** Turn while placing, degrees clockwise on screen. */
+    rotate?: number;
+    /** Rows look where the room's front is, as a filled room does. */
+    faceFront?: boolean;
+  };
+  /** One bank of seats, as an edit that can run on the plan or on a copy of it. */
+  const seatingBank = async (request: SeatingBankRequest, linked = false): Promise<(s: Session) => EditRunResult> => {
     // Create → Place seating must land real inventory silhouettes on a blank
     // plan, not labelled boxes. Equipment placement already resolves symbols;
     // seating used to call placeGear alone, so the first chair synthesized a
     // box and every later clone copied that box. Seed the chair/table from the
     // inventory once (off-plan), let addSeating clone them, then drop the seeds.
-    const byName = (name: string) =>
-      inventory.items.find((item) => normaliseName(item.name) === normaliseName(name));
-
-    const loadSymbolDoc = async (symbolPath: string | undefined) => {
-      if (!symbolPath || !existsSync(symbolPath)) return undefined;
-      try {
-        let source = symbolCache.get(symbolPath);
-        if (!source) {
-          source = loadBuffer(await readFile(symbolPath), symbolPath).document;
-          symbolCache.set(symbolPath, source);
-        }
-        return source;
-      } catch {
-        return undefined;
-      }
-    };
-
-    const chairItem = byName(request.chair);
-    const tableItem = request.table ? byName(request.table) : undefined;
-    const chairChoice =
-      chairItem?.symbolPath ? null : chooseSymbol(inventory, request.chair);
-    const tableChoice =
-      request.table && !tableItem?.symbolPath
-        ? chooseSymbol(inventory, request.table)
-        : null;
-
-    const chairSource = await loadSymbolDoc(chairItem?.symbolPath ?? chairChoice?.symbolPath);
-    const tableSource = await loadSymbolDoc(tableItem?.symbolPath ?? tableChoice?.symbolPath);
+    const chairItem = inventoryItemByName(request.chair);
+    const tableItem = inventoryItemByName(request.table);
+    const chairChoice = borrowedSymbol(request.chair, chairItem);
+    const tableChoice = request.table ? borrowedSymbol(request.table, tableItem) : null;
+    const chairSource = await loadInventorySymbolDoc(chairItem?.symbolPath ?? chairChoice?.symbolPath);
+    const tableSource = await loadInventorySymbolDoc(tableItem?.symbolPath ?? tableChoice?.symbolPath);
 
     const enriched: SeatingRequest = {
       ...request,
@@ -8315,68 +8774,27 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       gridColumns >= 1 &&
       gridRows >= 1 &&
       gridColumns * gridRows >= 2;
+    const turn = placementTurnRadians({ rotate: request.rotate });
 
-    return applyEdit((s) => {
-      // Far outside any real room so the seed never collides with the stamp.
-      const PARK = 500_000;
+    return (s) => {
       const seeds: number[] = [];
-      let live = s.index;
-
-      const placeSeed = (
-        name: string,
-        item: InventoryItem | undefined,
-        source: ReturnType<typeof loadBuffer>['document'] | undefined,
-        symbolName?: string,
-      ) => {
-        if (findMatchingShape(s.loaded.document, name)) return;
-        const known =
-          item?.width && item?.height ? { width: item.width, height: item.height } : undefined;
-        const lookFor = item?.symbolName ?? symbolName ?? name;
-        let placed:
-          | { ok: boolean; reason?: string; created?: number[]; method?: string }
-          | undefined;
-
-        if (source) {
-          if (isLibrary(source)) {
-            placed = placeFromLibrary(s.loaded.document, source, lookFor, PARK, PARK);
-          }
-          if (!placed?.ok) {
-            placed = importSymbol(s.loaded.document, live, source, lookFor, PARK, PARK);
-          }
-        }
-        if (
-          !placed?.ok &&
-          item?.tracedIcon?.paths?.length &&
-          !prefersDoorSynthesis(item.name, item.category)
-        ) {
-          placed = placeTracedIcon(
-            s.loaded.document,
-            live,
-            item.name,
-            PARK,
-            PARK,
-            item.tracedIcon,
-          );
-        }
-        if (!placed?.ok) {
-          placed = placeGear(s.loaded.document, live, name, PARK, PARK, known);
-        }
-        if (placed.ok && placed.created?.length) {
-          const seedId = placed.created[0];
-          live = indexDocument(s.loaded.document);
-          const seedNode = live.byId.get(seedId);
-          // Catalogue name on the stamp must match the Create dialog chair —
-          // library symbols often ship under a shorter name ("Chair").
-          if (seedNode) renameNode(s.loaded.document, seedNode, name);
-          seeds.push(seedId);
-          live = indexDocument(s.loaded.document);
-        }
-      };
-
-      placeSeed(request.chair, chairItem, chairSource, chairChoice?.symbolName);
+      const chairSeed = seedSeatingTemplate(s.loaded.document, s.index, request.chair, chairItem, chairSource, chairChoice?.symbolName);
+      let live = chairSeed.live;
+      if (chairSeed.seedId != null) seeds.push(chairSeed.seedId);
+      let tableSeedId: number | undefined;
       if (request.table) {
-        placeSeed(request.table, tableItem, tableSource, tableChoice?.symbolName);
+        const seeded = seedSeatingTemplate(s.loaded.document, live, request.table, tableItem, tableSource, tableChoice?.symbolName);
+        live = seeded.live;
+        tableSeedId = seeded.seedId;
+        if (tableSeedId != null) seeds.push(tableSeedId);
       }
+      enriched.templates = { chair: chairSeed.seedId, table: tableSeedId };
+      const house = request.faceFront && request.kind !== 'round' ? houseFocusOf(s) : null;
+      const front = house ? { x: house.focus.x - house.from.x, y: house.focus.y - house.from.y } : { x: 0, y: -1 };
+      // Rows face down the page and turn from there, front row first.
+      const facing = Math.abs(front.x) > Math.abs(front.y) ? (front.x > 0 ? 90 : -90) : front.y > 0 ? 180 : 0;
+      enriched.faceDown = request.faceFront ? true : request.faceDown;
+      enriched.angle = (request.angle ?? 0) + (request.faceFront && request.kind !== 'round' ? facing : 0) + (turn * 180) / Math.PI;
 
       const result = useGrid
         ? stampTableGrid(s.loaded.document, live, {
@@ -8397,6 +8815,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             seats: request.seats ?? 10,
             chairSize: enriched.chairSize,
             tableSize: enriched.tableSize,
+            templates: enriched.templates,
           })
         : addSeating(s.loaded.document, live, enriched);
       if (!result.ok) return result;
@@ -8411,9 +8830,17 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
       const seedSet = new Set(seeds);
       const created = result.created?.filter((id) => !seedSet.has(id));
+      if (useGrid && turn) {
+        for (const id of created ?? []) {
+          const node = live.byId.get(id);
+          if (node) rotateNodeAbout(s.loaded.document, node, turn, { x: request.x, y: request.y });
+        }
+      }
 
       // Group each banquet set so move/delete keep table+chairs together.
-      if (useGrid) {
+      if (!linked) {
+        // Only a picture: nothing to keep together.
+      } else if (useGrid) {
         const stamped = result as ReturnType<typeof stampTableGrid>;
         stamped.tableIds?.forEach((tableId, i) => {
           for (const chairId of stamped.chairIdsByTable?.[i] ?? []) {
@@ -8439,8 +8866,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           ? `Stamped ${tables} tables · ${result.placed ?? created?.length ?? 0} pieces`
           : undefined,
       };
-    });
-  });
+    };
+  };
+  handle('plan:add-seating', async (_event, request: SeatingBankRequest) => applyEdit(await seatingBank(request, true)));
 
   handle(
     'plan:set-table-seats',
@@ -8469,8 +8897,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             const node = s.index.byId.get(id);
             return node != null && isChairNode(node);
           });
-          const chairIds =
-            linkedChairs.length > 0 ? linkedChairs : nearbyChairIds(s.loaded.document, tableId);
+          const chairIds = linkedChairs.length > 0 ? linkedChairs : chairsOfTables(s, [tableId]);
 
           let chairName = typeof request.chair === 'string' ? request.chair.trim() : '';
           if (!chairName && chairIds.length) {
@@ -8570,7 +8997,6 @@ if (!MCP_MODE) app.whenReady().then(async () => {
           tableIds,
           spacingX,
           spacingY,
-          request?.order ?? 'left-right',
         );
         if (!deltas.ok) return deltas;
 
@@ -8621,7 +9047,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) => {
       let registered = false;
       const reply = applyEdit((s) => {
-        const created = createDimension(s.loaded.document, s.index, x1, y1, x2, y2, undefined, {
+        const created = createDimension(s.loaded.document, s.index, x1, y1, x2, y2, unitSystem(), {
           color: defaultColor('measurements'),
         });
         if (created.ok && created.created) {
@@ -8632,6 +9058,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
             created.created,
             { x: x1, y: y1, nodeId: startNodeId },
             { x: x2, y: y2, nodeId: endNodeId },
+            unitSystem(),
           );
         }
         return created;
@@ -8654,15 +9081,45 @@ if (!MCP_MODE) app.whenReady().then(async () => {
 
   handle('plan:model', () => (session ? planModelView(session, unitSystem()) : null), null);
 
+  // A build from a PDF is one thing to the person, so it is one Undo: walls,
+  // furniture and the page underneath come and go together.
+  handle('plan:build-group', async (_event, open: boolean) => {
+    if (!session) return { ok: false, reason: 'no plan is open' };
+    if (open) {
+      session.beginGroup();
+      buildGroups.add(session);
+      return { ok: true };
+    }
+    buildGroups.delete(session);
+    session.endGroup();
+    if (planSidecarPending && !session.dirty) await saveSidecarNow(session, 'the background');
+    return { ok: true };
+  });
+
   handle('plan:background-set', async (_event, background: unknown) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     try {
-      const reply = await updatePlanBackground(session, background, unitSystem());
+      const s = session;
+      const step = (change: () => void) => {
+        s.checkpoint();
+        change();
+        s.refresh({ bodyChanged: false });
+      };
+      if (buildGroups.has(s)) {
+        // Part of a build: it goes to disk with the drawing, on Save, and comes off with it.
+        const held = await updatePlanBackground(s, background, unitSystem(), step, false);
+        if (held.ok) {
+          planSidecarPending = true;
+          schedulePlanRecovery(s);
+        }
+        return held;
+      }
+      const reply = await updatePlanBackground(s, background, unitSystem(), step);
       if (reply.ok) {
-        grantPath(companionPathFor(session.path));
+        grantPath(companionPathFor(s.path));
         planSidecarPending = false;
       }
-      return reply;
+      return session === s && reply.ok ? { ...reply, doc: describe(s) } : reply;
     } catch (err) {
       planSidecarPending = true;
       schedulePlanRecovery(session);
@@ -8776,7 +9233,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     ) => {
       let extra: { wall?: unknown; buildList?: unknown; warnings?: string[] } = {};
       const reply = applyEdit((s) => {
-        const result = addLedWall(s, x, y, request);
+        const result = request.replace != null ? replaceLedWall(s, request) : addLedWall(s, x, y, request);
         extra = { wall: result.wall, buildList: result.buildList, warnings: result.warnings };
         return result;
       });
@@ -8894,8 +9351,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       { sidecarOnly: true },
     );
     if (!reply.ok) return { ok: false as const, reason: reply.reason ?? 'could not change the patch list' };
-    await persistSavedViews(session);
-    return { ok: true as const, text, doc: reply.doc, report: planPatchReport(session, cableStock()) };
+    heightsChanged(session);
+    return { ok: true as const, text, doc: describe(session), report: planPatchReport(session, cableStock()) };
   };
 
   handle('plan:set-patches', async (_event, list: unknown) => writePatches(list, 'Patch list updated'));
@@ -8952,7 +9409,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     if (options?.returnText) return { ok: true, csv };
     let target = typeof options?.path === 'string' ? options.path.trim() : '';
     if (!target) {
-      const base = session.loaded.name.replace(/\.[^.]+$/, '');
+      const base = planTitle(session.loaded.name);
       const result = await showSaveDialogHere({
         title: 'Export patch list',
         defaultPath: `${base} patch list.csv`,
@@ -8988,6 +9445,10 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
+    if (heightsHeld()) {
+      await saveSidecarNow(session, 'room details');
+      return { ok: true, note: 'Room details changed', doc: describe(session) };
+    }
     // Companion-only: persist immediately so name/ceiling survive quit without a
     // plan-body edit marking the session dirty. Fingerprint the last-saved
     // archive so a dirty RV body cannot make the sidecar look fresher than disk.
@@ -9079,6 +9540,15 @@ async function loadInventorySymbolDoc(symbolPath: string | undefined) {
 }
 
 /**
+ * A library symbol to stand in for an item that has no drawing of its own. An
+ * item that carries its outline is drawn from that: borrowing first gave a 60"
+ * round the outline of an 18" plate.
+ */
+function borrowedSymbol(name: string, item: InventoryItem | undefined): ReturnType<typeof chooseSymbol> {
+  return item?.symbolPath || item?.tracedIcon?.paths?.length ? null : chooseSymbol(inventory, name);
+}
+
+/**
  * Parks a real inventory silhouette off-plan so seating clones copy the symbol
  * rather than synthesizing a labelled box.
  */
@@ -9090,7 +9560,15 @@ function seedSeatingTemplate(
   source: Awaited<ReturnType<typeof loadInventorySymbolDoc>>,
   symbolName?: string,
 ): { live: ReturnType<typeof indexDocument>; seedId?: number } {
-  if (findMatchingShape(doc, name)) return { live };
+  // A drawing already on the plan is the one to copy, corrections and all, but
+  // only the same item at its own size: "Round 60\"" also answers to a longer
+  // name, and older plans hold tables drawn as an 18" plate.
+  const own = findMatchingShape(doc, name);
+  if (own && normaliseName(shapeCatalogueName(own)) === normaliseName(name)) {
+    const size = orientedExtent(own) ?? measureNode(own);
+    const near = (a: number, b: number | undefined) => !b || Math.abs(a - b) <= b * 0.2;
+    if (near(size.width, item?.width) && near(size.height, item?.height)) return { live };
+  }
   const PARK = 500_000;
   const known = item?.width && item?.height ? { width: item.width, height: item.height } : undefined;
   const lookFor = item?.symbolName ?? symbolName ?? name;
@@ -9128,7 +9606,7 @@ function seedSeatingTemplate(
   handle(
     'plan:seating-preview',
     (_event, request: SeatingRequestView) =>
-      session ? previewSeating(session, enrichSeatingRequestView(request)) : null,
+      session ? previewSeating(session, enrichSeatingRequestView(request), unitSystem()) : null,
     null,
   );
 
@@ -9140,12 +9618,9 @@ function seedSeatingTemplate(
     });
     const chairItem = inventoryItemByName(chair);
     const tableItem = table ? inventoryItemByName(table) : undefined;
-    const chairChoice = chairItem?.symbolPath ? null : chooseSymbol(inventory, chair);
-    const tableChoice =
-      table && !tableItem?.symbolPath ? chooseSymbol(inventory, table) : null;
-    const chairSource = await loadInventorySymbolDoc(
-      chairItem?.symbolPath ?? chairChoice?.symbolPath,
-    );
+    const chairChoice = borrowedSymbol(chair, chairItem);
+    const tableChoice = table ? borrowedSymbol(table, tableItem) : null;
+    const chairSource = await loadInventorySymbolDoc(chairItem?.symbolPath ?? chairChoice?.symbolPath);
     const tableSource = table
       ? await loadInventorySymbolDoc(tableItem?.symbolPath ?? tableChoice?.symbolPath)
       : undefined;
@@ -9162,6 +9637,7 @@ function seedSeatingTemplate(
         chairChoice?.symbolName,
       );
       live = chairSeed.live;
+      let tableSeedId: number | undefined;
       if (chairSeed.seedId != null) seeds.push(chairSeed.seedId);
       if (table) {
         const tableSeed = seedSeatingTemplate(
@@ -9173,12 +9649,13 @@ function seedSeatingTemplate(
           tableChoice?.symbolName,
         );
         live = tableSeed.live;
+        tableSeedId = tableSeed.seedId;
         if (tableSeed.seedId != null) seeds.push(tableSeed.seedId);
       }
 
       // applySeatingModel reads session.index; refresh after seeds land.
       s.index = live;
-      const result = applySeatingModel(s, enriched, chair, table);
+      const result = applySeatingModel(s, enriched, chair, table, { chair: chairSeed.seedId, table: tableSeedId });
 
       live = indexDocument(s.loaded.document);
       for (const id of seeds) {
@@ -9237,29 +9714,44 @@ function seedSeatingTemplate(
           replaceExistingSeating: Boolean(options?.replaceExistingSeating),
           replaceExistingGear: Boolean(options?.replaceExistingGear),
           createRoomIfMissing: true,
+          // A template brings a layout. The open plan is still its own show:
+          // "Ballroom, Banquet for 120" ended up on its title block.
+          applyIdentity: false,
           fitToExistingRoom: options?.fitToExistingRoom !== false,
           includeStage: options?.includeStage,
           includeSeating: options?.includeSeating,
           includeGear: options?.includeGear,
           includeAnnotations: options?.includeAnnotations,
           units: unitSystem(),
+          name: layout.identity?.event,
         });
         if (!result.ok) return { ok: false, reason: result.reason };
         // Kit seating is flattened stamps — drop the fill-room spine so Update
         // does not try to replace kit chairs with a stale parametric request.
         if (options?.includeSeating !== false) {
-          clearManagedSeating();
+          if ((layout.floors?.length ?? 0) > 1) clearManagedSeating();
+          else clearFloorSeating();
         }
         let cablesAdded = 0;
         const withCables = options?.includeCables ?? options?.includeGear !== false;
-        if (withCables && layout.cables?.cables.length) {
-          const merged = mergeCablePackage(planPatchList(), layout.cables);
+        const list = planPatchList();
+        // The last template's cables leave with it.
+        const retired = new Set(result.retiredCables ?? []);
+        if (withCables) {
+          const current = retired.size ? { ...list, cables: list.cables.filter((c) => !retired.has(c.id)) } : list;
+          const had = new Set(current.cables.map((c) => c.id));
+          const merged = mergeCablePackage(current, layout.cables ?? { cables: [] });
           cablesAdded = merged.added;
-          if (merged.added || merged.devicesChanged) setPatchList(s, merged.list, unitSystem());
-        }
+          if (merged.added || merged.devicesChanged || current !== list) {
+            setPatchList(s, merged.list, unitSystem());
+            holdHeights();
+            planSidecarPending = true;
+          }
+          recordKitCables(merged.list.cables.filter((c) => !had.has(c.id)).map((c) => c.id), layout.identity?.event);
+        } else recordKitCables([...retired], layout.identity?.event);
         return {
           ok: true,
-          text: cablesAdded ? `${result.status} · ${cablesAdded} cable${cablesAdded === 1 ? '' : 's'} added to the patch list` : result.status,
+          text: cablesAdded ? `${result.status} ${cablesAdded} cable${cablesAdded === 1 ? '' : 's'} added to the patch list.` : result.status,
           created: result.created,
           placed: result.chairsPlaced,
         };
@@ -9269,7 +9761,7 @@ function seedSeatingTemplate(
 
   handle('plan:save-open-as-kit', (_event, fileName?: string) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
-    const recipe = exportLayoutRecipe(session.loaded.document);
+    const recipe = layoutOfPlan(session);
     // The plan's patch list rides along as the template's cable package.
     const patches = planPatchList();
     if (patches.cables.length) recipe.cables = patches;
@@ -9287,8 +9779,9 @@ function seedSeatingTemplate(
     applyEdit((s) => {
       let removed = 0;
       if (kind === 'seating' || kind === 'all') {
-        removed += clearSeatingShapes(s);
-        clearManagedSeating();
+        // The floor being edited only: the chairs upstairs are another room's.
+        removed += clearSeatingShapes(s, floorItemIds(s));
+        clearFloorSeating();
       }
       if (kind === 'gear' || kind === 'all') removed += clearGearShapes(s);
       return {
@@ -9302,9 +9795,12 @@ function seedSeatingTemplate(
   );
 
   handle('file:duplicate-path', async (_event, sourcePath: string) => {
-    if (!sourcePath || !existsSync(sourcePath)) {
+    if (typeof sourcePath !== 'string' || !sourcePath || !existsSync(sourcePath)) {
       return { ok: false, reason: 'that plan could not be found' };
     }
+    // Asked before the copy is made: Cancel leaves nothing behind, and Save on
+    // the plan being copied puts its newest work in the copy.
+    if (!(await confirmDiscard('plan'))) return { ok: false, cancelled: true };
     try {
       const dir = dirname(sourcePath);
       const extension = extname(sourcePath) || VD_EXTENSION;
@@ -9317,7 +9813,7 @@ function seedSeatingTemplate(
       }
       copyFileSync(sourcePath, target);
       await copyPlanSidecars(sourcePath, target);
-      return openPath(target);
+      return { ok: true, doc: await openPath(target) };
     } catch (err) {
       return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
@@ -9403,7 +9899,7 @@ function seedSeatingTemplate(
 
   handle('plan:export-layout-recipe', async () => {
     if (!session) return { ok: false, reason: 'no plan is open' };
-    const recipe = exportLayoutRecipe(session.loaded.document);
+    const recipe = layoutOfPlan(session);
     const defaultName = `${recipe.identity?.event ?? 'show-kit'}.json`.replace(/[^\w.\- ]+/g, '');
     const picked = await dialog.showSaveDialog(mainWindow!, {
       title: 'Export layout recipe',
@@ -9455,25 +9951,18 @@ function seedSeatingTemplate(
       },
     ) => {
       let extra: { buildList?: unknown; warnings?: string[] } = {};
+      let old: { x: number; y: number; turn: number } | null = null;
+      // A stage that is edited stays on its own floor, whichever one is shown.
+      const rebuilt = more?.replace && session ? stageNodeIds(session)[0] : undefined;
+      const home = rebuilt != null ? floorOfItem(session!, rebuilt) : null;
+      const view = activeFloorId();
+      if (home) setActiveFloor(home);
       const reply = applyEdit((s) => {
         if (more?.replace) {
           let live = s.index;
-          let previous = stageNodeIds();
-          if (!previous.length) {
-            // The ids of the built stage only live in memory. After the plan is
-            // reopened the build is restored from the companion but the ids are
-            // not, so Edit stage drew a second stage beside the first. Find the
-            // decks and stairs the builder made by the names it gives them.
-            previous = [...live.byId.values()]
-              .filter(
-                (node) =>
-                  node.cls === 'RVShape' &&
-                  node.labels.some((label) =>
-                    /^(Stairs · )?(Stage \d+' x \d+' x \d+"|Tiered stage \d+' x \d+')$/.test(label),
-                  ),
-              )
-              .map((node) => node.id);
-          }
+          const previous = stageNodeIds(s);
+          const deck = placedItems(s.loaded.document).find((item) => item.nodeId === previous[0]);
+          if (deck) old = { x: deck.x, y: deck.y, turn: placementTurnRadians({ rotate: deck.rotation }) };
           for (const id of previous) {
             const node = live.byId.get(id);
             if (!node) continue;
@@ -9493,8 +9982,20 @@ function seedSeatingTemplate(
           skirted: more?.skirted,
         });
         extra = { buildList: result.buildList, warnings: result.warnings };
+        if (old?.turn && result.ok) {
+          // A stage that was turned after it was built stays turned, in place.
+          const live = indexDocument(s.loaded.document);
+          const deck = placedItems(s.loaded.document).find((item) => item.nodeId === result.created?.[0]);
+          for (const id of deck ? result.created ?? [] : []) {
+            const node = live.byId.get(id);
+            if (!node) continue;
+            moveNode(s.loaded.document, node, old.x - deck!.x, old.y - deck!.y);
+            rotateNodeAbout(s.loaded.document, node, old.turn, old);
+          }
+        }
         return result;
       });
+      if (home && view) setActiveFloor(view);
       if (reply.ok && reply.created) {
         const [deck, ...flights] = reply.created;
         for (const flight of flights) linkObjects(deck!, flight, 'stage-stairs');
@@ -9535,12 +10036,17 @@ function seedSeatingTemplate(
     return columnsView(s.loaded.document);
   });
 
+  const withOutsideNote = <R extends { ok: boolean; created?: number[] }>(s: Session, result: R): R & { text?: string } => {
+    const text = result.ok ? outsideNote(s.loaded.document, result.created ?? []) : null;
+    return text ? { ...result, text } : result;
+  };
+
   handle('plan:column-add', (_event, spec: ColumnSpec) =>
-    applyEdit((s) => addColumn(s.loaded.document, spec)),
+    applyEdit((s) => withOutsideNote(s, addColumn(s.loaded.document, spec))),
   );
 
   handle('plan:column-grid', (_event, grid: ColumnGridSpec) =>
-    applyEdit((s) => addColumnGrid(s.loaded.document, grid)),
+    applyEdit((s) => withOutsideNote(s, addColumnGrid(s.loaded.document, grid))),
   );
 
   handle('plan:column-update', (_event, ids: number[], patch: ColumnPatch) =>
@@ -9555,7 +10061,7 @@ function seedSeatingTemplate(
         if (!result.ok) return result;
         created.push(...(result.created ?? [id]));
       }
-      return { ok: true, created };
+      return withOutsideNote(s, { ok: true, created });
     }),
   );
 
@@ -9644,16 +10150,19 @@ function seedSeatingTemplate(
           }
           return placeGear(doc, index, name, x, y, footprint);
         },
+        unitSystem(),
       )),
     );
     const done = outcome as ReturnType<typeof placeProjection> | null;
-    return reply.ok ? { ...reply, note: done?.note, primary: done?.primary } : reply;
+    return reply.ok ? { ...reply, note: done?.note, primary: done?.primary, outside: done?.outside } : reply;
   });
 
   handle('plan:set-elevation', async (_event, key: string, elevation: number | null) => {
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
     if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
+    const refused = heightTooHigh(s, elevation == null ? null : Number(elevation), unitSystem());
+    if (refused) return { ok: false, reason: refused };
     let note: string | undefined;
     const result = applyEdit(
       () => {
@@ -9669,14 +10178,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    try {
-      await savePlanModel(s.path, s.savedArchiveBody());
-      planSidecarPending = false;
-    } catch (error) {
-      planSidecarPending = true;
-      schedulePlanRecovery(s);
-      console.error('[groundplan] could not save elevation:', error);
-    }
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -9700,14 +10202,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    try {
-      await savePlanModel(s.path, s.savedArchiveBody());
-      planSidecarPending = false;
-    } catch (error) {
-      planSidecarPending = true;
-      schedulePlanRecovery(s);
-      console.error('[groundplan] could not save elevation:', error);
-    }
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -9717,15 +10212,30 @@ function seedSeatingTemplate(
   handle('plan:aims', () => (session ? aimOverrides(session) : []));
   handle('plan:cable-rises', () => (session ? cableRises(session) : []));
 
-  /** Point lights at a plan point and height (one undo step), or clear their aim with null. */
-  handle('plan:set-aim', async (_event, ids: number[], target: { x: number; y: number; z: number } | null) => {
+  /**
+   * Point lights at a plan point and height (one undo step), or clear their aim
+   * with null. Without a height they point at what is under the spot: the
+   * stage deck there, or the floor.
+   */
+  handle('plan:set-aim', async (_event, ids: number[], target: { x: number; y: number; z?: number | null } | null) => {
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
     if (!s.editable) return { ok: false, reason: 'this plan is read-only' };
     if (!Array.isArray(ids) || !ids.length) return { ok: false, reason: 'Nothing selected. Select a light first.' };
+    const under = (x: number, y: number): number =>
+      Math.max(
+        0,
+        ...spatialItems(s)
+          .filter((item) => item.category === 'riser' && x >= item.minX && x <= item.maxX && y >= item.minY && y <= item.maxY)
+          .map((item) => item.top),
+      );
     const clean =
-      target && [target.x, target.y, target.z].every((n) => Number.isFinite(Number(n)))
-        ? { x: Number(target.x), y: Number(target.y), z: Math.max(0, Number(target.z)) }
+      target && [target.x, target.y].every((n) => Number.isFinite(Number(n)))
+        ? {
+            x: Number(target.x),
+            y: Number(target.y),
+            z: target.z == null || !Number.isFinite(Number(target.z)) ? under(Number(target.x), Number(target.y)) : Math.max(0, Number(target.z)),
+          }
         : null;
     let note: string | undefined;
     const result = applyEdit(
@@ -9737,14 +10247,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    try {
-      await savePlanModel(s.path, s.savedArchiveBody());
-      planSidecarPending = false;
-    } catch (error) {
-      planSidecarPending = true;
-      schedulePlanRecovery(s);
-      console.error('[groundplan] could not save aim:', error);
-    }
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -9761,28 +10264,26 @@ function seedSeatingTemplate(
     if (e.op !== 'add' && e.op !== 'update' && e.op !== 'remove') return { ok: false, reason: 'op must be add, update or remove' };
     let note: string | undefined;
     let floor: unknown;
+    const change: FloorEdit = {
+      op: e.op,
+      floor: typeof e.floor === 'string' || typeof e.floor === 'number' ? e.floor : undefined,
+      name: typeof e.name === 'string' ? e.name : undefined,
+      elevation: typeof e.elevation === 'number' ? e.elevation : undefined,
+      height: typeof e.height === 'number' ? e.height : undefined,
+      area: e.area,
+      withItems: e.withItems === true,
+    };
     const result = applyEdit(
       () => {
-        const r = editFloors(
-          s,
-          {
-            op: e.op as 'add' | 'update' | 'remove',
-            floor: typeof e.floor === 'string' || typeof e.floor === 'number' ? e.floor : undefined,
-            name: typeof e.name === 'string' ? e.name : undefined,
-            elevation: typeof e.elevation === 'number' ? e.elevation : undefined,
-            height: typeof e.height === 'number' ? e.height : undefined,
-            area: e.area,
-          },
-          unitSystem(),
-        );
+        const r = editFloors(s, change, unitSystem());
         note = r.note;
         floor = r.floor;
         return r.ok ? { ok: true, text: r.note } : { ok: false, reason: r.reason };
       },
-      { sidecarOnly: true },
+      { sidecarOnly: !floorEditDraws(change) },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'floors');
+    heightsChanged(s);
     return { ok: true, note, floor, doc: describe(s) };
   });
 
@@ -9813,7 +10314,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'sets');
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -9832,7 +10333,7 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'floor');
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
@@ -9851,7 +10352,7 @@ function seedSeatingTemplate(
     const result = applyEdit((ss) => {
       const r = addFloorLink(
         ss,
-        { kind: v.kind as 'stair' | 'elevator', from: v.from, to: v.to, x, y, width: num(v.width), length: num(v.length), rotationDeg: num(v.rotationDeg) },
+        { kind: v.kind as 'stair' | 'elevator', from: v.from, to: v.to, x, y, width: num(v.width), length: num(v.length), rotationDeg: num(v.rotationDeg), findRoom: v.findRoom === true },
         unitSystem(),
       );
       note = r.note;
@@ -9859,7 +10360,7 @@ function seedSeatingTemplate(
       return r.ok ? { ok: true, text: r.note, created: r.created } : { ok: false, reason: r.reason };
     });
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'stair');
+    heightsChanged(s);
     return { ...result, ok: true, note, created };
   });
 
@@ -9878,13 +10379,20 @@ function seedSeatingTemplate(
       { sidecarOnly: true },
     );
     if (!result.ok) return result;
-    await saveSidecarNow(s, 'floor link');
+    heightsChanged(s);
     return { ok: true, note, doc: describe(s) };
   });
 
   /** Chairs that follow the selected tables when they move or turn (for live previews). */
   handle('plan:chairs-of-tables', (_event, ids: number[]) =>
-    session && Array.isArray(ids) ? chairsOfTables(session, ids.map(Number).filter(Number.isFinite)) : [],
+    session && Array.isArray(ids) ? carriedWith(session, ids.map(Number).filter(Number.isFinite)) : [],
+  );
+
+  /** What a box select takes: tables with their chairs, whole or not at all. */
+  handle('plan:complete-sets', (_event, ids: number[], crossing: boolean) =>
+    session && Array.isArray(ids)
+      ? completeTableSets(session.index.byId, objectLinks, ids.map(Number).filter(Number.isFinite), crossing === true, sameFloor(session))
+      : [],
   );
 
   /** Items that overlap other gear or block a door's clear space (all items, or just these ids). */
@@ -9942,8 +10450,7 @@ function seedSeatingTemplate(
       const elev = selectionElevation(session!, id);
       const name =
         node?.labels.find((s) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(s)) ??
-        node?.cls.replace(/^RV/, '') ??
-        `Object ${id}`;
+        (node ? shapeWord(node.cls, session!.scene.primitives.find((p) => p.selectId === id)) : `Object ${id}`);
       const kind =
         id === primary
           ? 'focus'
@@ -9959,12 +10466,11 @@ function seedSeatingTemplate(
     });
   });
 
-  handle('plan:sightline-markers', () => (session ? sightlineMarkers(session) : []), []);
 
   handle('plan:stage-clear', () => {
     return applyEdit((s) => {
       let live = s.index;
-      const previous = stageNodeIds();
+      const previous = stageNodeIds(s);
       for (const id of previous) {
         const node = live.byId.get(id);
         if (!node) continue;
@@ -10148,7 +10654,10 @@ function seedSeatingTemplate(
         }
       }
     } else if (ceilingHeight && session) {
-      const applied = updateRoomMeta(session, { ceilingHeight }, unitSystem());
+      // An empty sheet has a size but no walls yet. Setting the ceiling on it
+      // recorded the sheet itself as a finished room.
+      const applied =
+        width > 0 && depth > 0 ? updateRoomMeta(session, { ceilingHeight }, unitSystem()) : { ok: false };
       if (!applied.ok) {
         // Custom / site-plan path: walls come later — hold ceiling until then.
         setPendingCeilingHeight(ceilingHeight);
@@ -10170,20 +10679,20 @@ function seedSeatingTemplate(
   handle('file:discard-empty-plan', async () => {
     if (!session) return { ok: false, reason: 'no plan is open' };
     const path = session.path;
-    const model = planModelView(session, unitSystem());
-    const walls = model?.room?.walls ?? 0;
-    const hasRoom = walls >= 3 && model?.room?.source !== 'extent' && model?.room?.source !== 'none';
-    if (hasRoom) {
+    // The blank sheet's own frame reads as a four-sided room to the model, so
+    // this asks what the window asks: are there walls on the plan?
+    if (describe(session).hasRoom) {
       return { ok: false, reason: 'this plan already has a room. Close it normally instead' };
     }
-    if (session.dirty) {
+    const drawn = session.scene.primitives.some((p) => p.layer !== 'region' && p.layer !== 'walls');
+    if (session.dirty || drawn) {
       const confirmed = await dialog.showMessageBox(mainWindow!, {
         type: 'warning',
         buttons: ['Discard', 'Keep'],
         defaultId: 1,
         cancelId: 1,
-        title: 'Discard empty plan?',
-        message: 'Delete this empty plan file and close it?',
+        title: 'Discard this plan?',
+        message: drawn ? 'This plan has no walls yet, but there are things on it. Delete it and close it?' : 'Delete this empty plan file and close it?',
         detail: basename(path),
       });
       if (confirmed.response !== 0) return { ok: false, cancelled: true };
@@ -10204,8 +10713,10 @@ function seedSeatingTemplate(
       if (existsSync(path)) await unlink(path);
     } catch (error) {
       console.error('[groundplan] could not delete empty plan:', error);
-      return { ok: false, reason: 'the empty plan was closed but the file could not be deleted' };
+      return { ok: true, warning: 'The plan is closed, but its file could not be deleted.' };
     }
+    // What a plan keeps beside itself goes with it.
+    for (const suffix of PLAN_SIDECAR_SUFFIXES) await unlink(`${path}${suffix}`).catch(() => undefined);
     return { ok: true };
   });
 
@@ -10255,14 +10766,28 @@ function seedSeatingTemplate(
         const created: number[] = [];
 
         // Linked sets (stage↔stairs, stack-on, groups) travel together on
-        // move / rotate / delete / duplicate. rotate-each and orient spin only
-        // the ids you picked (straighten a bank of chairs without orbiting).
+        // move / rotate / delete / duplicate. rotate-each and orient turn each
+        // picked item on its own spot (straighten a bank of chairs without
+        // orbiting); a table takes its chairs round with it, a truss its lights.
+        const flips = kind === 'flip-horizontal' || kind === 'flip-vertical';
         const withChairs =
-          options?.withChairs && (kind === 'move' || kind === 'rotate' || kind === 'duplicate') ? chairsOfTables(s, ids) : [];
+          !options?.withChairs
+            ? []
+            : flips || kind === 'move' || kind === 'rotate' || kind === 'duplicate'
+              ? carriedWith(s, ids)
+              : kind === 'delete'
+                ? options.withLights ? carriedWith(s, ids) : chairsOfTables(s, ids)
+                : [];
+        // The lights a deleted truss leaves on the plan: the reply names them, so nobody misses them.
+        const hanging = kind === 'delete' && !options?.withLights ? hungOnTrusses(trussesAmong(s, ids), standingItems(s)).filter((id) => !ids.includes(id)) : [];
+        const inPlace = options?.withChairs && (kind === 'rotate-each' || kind === 'orient') ? carriedByEach(s, ids) : null;
+        const goRound = new Set([...(inPlace?.values() ?? [])].flatMap((nodes) => nodes.map((n) => n.id)));
         const expanded =
           kind === 'move' || kind === 'delete' || kind === 'duplicate' || kind === 'rotate'
-            ? expandLinkedIds([...ids, ...withChairs])
-            : ids;
+            ? expandPartners(s, [...ids, ...withChairs])
+            : kind === 'recolor'
+              ? withDimensionParts(s.loaded.document, ids)
+              : [...ids, ...withChairs];
 
         let moveDx = a;
         let moveDy = b;
@@ -10311,7 +10836,7 @@ function seedSeatingTemplate(
 
         const duplicatePairs: Array<{ from: number; to: number }> = [];
         if (kind === 'duplicate') {
-          for (const id of ids) {
+          for (const id of expanded) {
             for (const partner of objectLinks.get(id) ?? []) {
               if (id < partner) duplicatePairs.push({ from: id, to: partner });
             }
@@ -10335,9 +10860,20 @@ function seedSeatingTemplate(
             n++;
           }
           if (n > 0) rotatePivot = { x: sx / n, y: sy / n };
+          // A quarter turn of a selection goes about the middle of the blue box,
+          // so it stays where it was. Other angles keep the average of the
+          // items: the box of a tilted set has another middle, and turning it
+          // back would not land where it started.
+          if (ids.length > 1 && a % 90 === 0) rotatePivot = middleOf(ids.flatMap((id) => s.index.byId.get(id) ?? [])) ?? middleOf(targets) ?? rotatePivot;
         }
 
+        // Flip mirrors what is selected as one picture, about the middle of the
+        // selection (of the table, when its chairs come along).
+        const mirror = flips && !options?.each ? middleOf(ids.flatMap((id) => s.index.byId.get(id) ?? [])) : null;
+
         for (const node of targets) {
+          // Turned already, with the table or truss it belongs to.
+          if (goRound.has(node.id)) continue;
           let result: { ok: boolean; reason?: string; created?: number[] };
           switch (kind) {
             case 'move':
@@ -10364,7 +10900,7 @@ function seedSeatingTemplate(
               break;
             }
             case 'rotate-each': {
-              result = rotateNode(s.loaded.document, node, clockwiseToPlanRadians(a));
+              result = turnInPlace(s.loaded.document, node, clockwiseToPlanRadians(a), inPlace?.get(node.id));
               break;
             }
             case 'turn-drawing':
@@ -10374,11 +10910,11 @@ function seedSeatingTemplate(
               // Absolute facing in degrees clockwise on screen — spin each
               // piece in place to that angle.
               const target = clockwiseToPlanRadians(a);
-              const current = shapeFacing(node) ?? 0;
+              const current = shapeFacing(node) ?? sidesOf(node).angle;
               let delta = target - current;
               while (delta > Math.PI) delta -= Math.PI * 2;
               while (delta < -Math.PI) delta += Math.PI * 2;
-              result = rotateNode(s.loaded.document, node, delta);
+              result = turnInPlace(s.loaded.document, node, delta, inPlace?.get(node.id));
               break;
             }
             case 'delete': {
@@ -10400,10 +10936,10 @@ function seedSeatingTemplate(
               result = recolorNode(s.loaded.document, node, a);
               break;
             case 'flip-horizontal':
-              result = flipNode(s.loaded.document, node, 'horizontal');
+              result = mirrorNode(s.loaded.document, node, 'horizontal', mirror);
               break;
             case 'flip-vertical':
-              result = flipNode(s.loaded.document, node, 'vertical');
+              result = mirrorNode(s.loaded.document, node, 'vertical', mirror);
               break;
             case 'bring-to-front':
               result = reorderChild(s.loaded.document, s.index, node, 'front');
@@ -10441,6 +10977,8 @@ function seedSeatingTemplate(
         if (touched === 0) {
           return { ok: false, reason: reasons[0] ?? 'nothing could be changed' };
         }
+        const left = hanging.filter((id) => s.index.byId.has(id));
+        if (left.length) return { ok: true, hanging: left };
         // The next section of a staggered drape run: mirror the copy across its
         // long axis and put its near joint back on the joint it joins, all in
         // this one Undo step (see nextSectionOffset).
@@ -10469,40 +11007,11 @@ function seedSeatingTemplate(
           copies: [...newByOld].map(([from, to]) => ({ from, to })),
           text: moveText,
         };
-      }, { skipRoundTripVerify });
+      }, {
+        skipRoundTripVerify,
+        joinSteps: kind === 'recolor' && options?.joinSteps ? `recolor ${ids.join(' ')}` : undefined,
+      });
     },
-  );
-
-  handle('edit:repeat-across', (_event, nodeId: number, count: number, direction = 'right') =>
-    applyEdit((s) => {
-      const n = Math.floor(Number(count));
-      if (!(n >= 2 && n <= 40)) {
-        return { ok: false, reason: 'enter a repeat count between 2 and 40' };
-      }
-      let node = s.index.byId.get(nodeId);
-      if (!node) return { ok: false, reason: 'object no longer exists' };
-      const size = measureNode(node);
-      const dir = direction === 'left' || direction === 'up' || direction === 'down' ? direction : 'right';
-      const spacing = dir === 'right' || dir === 'left' ? size.width : size.height;
-      if (!(spacing > 0)) {
-        return { ok: false, reason: 'that item has no size to space copies by' };
-      }
-      const dx = dir === 'right' ? spacing : dir === 'left' ? -spacing : 0;
-      const dy = dir === 'down' ? spacing : dir === 'up' ? -spacing : 0;
-      const created: number[] = [nodeId];
-      for (let i = 1; i < n; i++) {
-        const result = duplicateNode(s.loaded.document, s.index, node, dx, dy);
-        if (!result.ok) return result;
-        // The copy, not its outline: these ids become the selection.
-        if (result.created?.length) created.push(result.created[0]!);
-        s.index = indexDocument(s.loaded.document);
-        const nextId = result.created?.[0];
-        const next = nextId != null ? s.index.byId.get(nextId) : undefined;
-        if (!next) return { ok: false, reason: 'the copy could not be located' };
-        node = next;
-      }
-      return { ok: true, created, copies: created.slice(1).map((to) => ({ from: nodeId, to })) };
-    }),
   );
 
   handle(
@@ -10514,6 +11023,7 @@ function seedSeatingTemplate(
       rows: number,
       gapX?: number | null,
       gapY?: number | null,
+      direction?: string,
     ) =>
       applyEdit((s) => {
         const node = s.index.byId.get(nodeId);
@@ -10521,11 +11031,14 @@ function seedSeatingTemplate(
         const result = arrayGrid(s.loaded.document, s.index, node, {
           columns,
           rows,
-          gapX: gapX != null && Number(gapX) > 0 ? Number(gapX) : undefined,
-          gapY: gapY != null && Number(gapY) > 0 ? Number(gapY) : undefined,
+          gapX: gapX != null ? Number(gapX) : undefined,
+          gapY: gapY != null ? Number(gapY) : undefined,
+          towardX: direction === 'left' ? -1 : 1,
+          towardY: direction === 'up' ? 1 : -1,
+          with: chairsOfTables(s, [nodeId]).flatMap((id) => s.index.byId.get(id) ?? []),
         });
         if (result.ok) s.index = indexDocument(s.loaded.document);
-        return { ...result, copies: result.created?.slice(1).map((to) => ({ from: nodeId, to })) };
+        return result;
       }),
   );
 
@@ -10618,7 +11131,7 @@ function seedSeatingTemplate(
       // Large production plans can contain thousands of primitives. Accumulate
       // all selected bounds in one scene pass rather than rescanning the scene
       // once per selected object.
-      const selected = new Set(ids);
+      const selected = new Set(expandLinkedIds(ids));
       const boundsById = new Map<number, ArrangeBounds>();
       for (const primitive of s.scene.primitives) {
         if (!selected.has(primitive.selectId)) continue;
@@ -10635,10 +11148,11 @@ function seedSeatingTemplate(
         }
       }
 
-      const items = ids.flatMap((id) => {
+      // A table with its chairs lines up as one thing, by the table.
+      const items = arrangeUnits(s.index.byId, objectLinks, ids, (id) => {
         const bounds = boundsById.get(id);
-        return bounds && Number.isFinite(bounds.minX) ? [{ id, bounds }] : [];
-      });
+        return bounds && Number.isFinite(bounds.minX) ? bounds : undefined;
+      }, sameFloor(s));
       const moves = arrangeMoves(items, mode);
       if (!moves.length) {
         return {
@@ -10652,9 +11166,10 @@ function seedSeatingTemplate(
       let touched = 0;
       for (const move of moves) {
         if (move.dx === 0 && move.dy === 0) continue;
-        const node = s.index.byId.get(move.id);
-        if (!node) continue;
-        if (moveNode(s.loaded.document, node, move.dx, move.dy).ok) touched++;
+        for (const id of items.find((item) => item.id === move.id)?.members ?? []) {
+          const node = s.index.byId.get(id);
+          if (node && moveNode(s.loaded.document, node, move.dx, move.dy).ok) touched++;
+        }
       }
       return touched
         ? { ok: true }
@@ -10708,54 +11223,27 @@ function seedSeatingTemplate(
       node.cls === 'RVLabel' && node.labels.length >= 2
         ? node.labels[1]
         : node.labels.find((s) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(s));
-    const measured = measureNode(node);
-    // Prefer the object's own rectangle. `measureNode` returns the axis-aligned
-    // box, and `node.angle` is a running total of turns applied rather than an
-    // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
-    // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
-    const own = node.cls === 'RVShape' ? orientedExtent(node) : null;
-    /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
-    const normalise = (degrees: number): number => {
-      const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
-      return wrapped === -180 ? 180 : wrapped;
-    };
-    // Both angles are plan radians (counterclockwise on screen); Properties
-    // shows and takes degrees clockwise on screen.
-    // A rectangle reads the same half a turn round, so the item's own facing
-    // settles which end is its front.
-    const front = own ? facingClockwiseDegrees(node) : null;
-    const ownAngle = own ? normalise(planRadiansToClockwise(own.angleRadians)) : 0;
-    const facing = own
-      ? front != null && Math.abs(Math.abs(normalise(front - ownAngle)) - 180) < 1
-        ? normalise(ownAngle + 180)
-        : ownAngle
-      : shapeFacing(node) != null
-        ? normalise(planRadiansToClockwise(shapeFacing(node)!))
-        : null;
+    const shown = shownRectangle(node);
     const chairsAround = isTableNode(node)
-      ? (() => {
-          const linked = (objectLinks.get(nodeId) ?? []).filter((id) => {
-            const candidate = session!.index.byId.get(id);
-            return candidate != null && isChairNode(candidate);
-          });
-          return linked.length || nearbyChairIds(session!.loaded.document, nodeId).length;
-        })()
+      ? [...chairOwners(session.index.byId, objectLinks, sameFloor(session)).values()].filter((table) => table === nodeId).length
       : undefined;
     const info: SelectionInfo = {
       nodeId,
       cls: node.cls,
+      kindWord: shapeWord(node.cls, session.scene.primitives.find((primitive) => primitive.selectId === nodeId)),
       name,
       text: node.cls === 'RVLabel' ? name : undefined,
       color: session.scene.primitives.find((primitive) => primitive.selectId === nodeId)?.color ?? node.color,
       canDelete: !session.index.shared.has(node),
       canRelabel:
         (node.cls === 'RVLabel' && node.fields.textAt != null) || node.fields.nameAt != null,
-      widthUnits: own?.width ?? measured.width,
-      heightUnits: own?.height ?? measured.height,
-      x: (node.bounds.left + node.bounds.right) / 2,
-      y: (node.bounds.top + node.bounds.bottom) / 2,
-      angleDegrees: facing,
+      widthUnits: shown.width,
+      heightUnits: shown.height,
+      ...reportedCentre(node),
+      angleDegrees: shown.facing,
+      squareToPlan: !shown.own,
       chairsAround,
+      ledWall: builtLedWall(session, nodeId) ?? undefined,
       textStyle:
         node.cls === 'RVLabel'
           ? {
@@ -10803,6 +11291,17 @@ function seedSeatingTemplate(
         .filter((path): path is NonNullable<typeof path> => path != null)
         .filter((path, index, paths) => paths.findIndex((candidate) => candidate.nodeId === path.nodeId) === index),
     };
+    const onWalls = session.scene.primitives.some((p) => p.selectId === nodeId && p.layer === 'walls');
+    if (/^RVSegment(Line|Rect|Poly|Arc)$/.test(node.cls) && !onWalls) {
+      const [a, b] = node.points;
+      const straight = node.cls === 'RVSegmentLine' && node.points.length === 2 && a && b;
+      info.line = {
+        length: straight ? Math.hypot(b.x - a.x, b.y - a.y) : null,
+        angleDegrees: straight ? (Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI : null,
+        weight: node.pen?.width ?? 0,
+        dash: node.pen?.style ?? 0,
+      };
+    }
     if (node.cls === 'RVDimensionLine' && node.points.length >= 2) {
       const a = node.points[0]!;
       const b = node.points[1]!;
@@ -10903,7 +11402,7 @@ function seedSeatingTemplate(
         const next = node.points.map((point) => ({ ...point }));
         next[pointIndex] = { x: x - offsetX, y: y - offsetY };
         return setPoints(s.loaded.document, node, next);
-      }),
+      }, { skipUnchanged: true }),
   );
 
   handle(
@@ -10973,6 +11472,19 @@ function seedSeatingTemplate(
       }),
   );
 
+  handle(
+    'edit:line-look',
+    (_event, nodeId: number, patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number }) =>
+      applyEdit((s) => {
+        const node = s.index.byId.get(nodeId);
+        if (!node) return { ok: false, reason: 'that object is gone' };
+        if (s.scene.primitives.some((p) => p.selectId === nodeId && p.layer === 'walls')) {
+          return { ok: false, reason: 'That is a wall. Change it with Edit walls, so its doors and dimensions follow.' };
+        }
+        return setLineLook(s.loaded.document, node, patch ?? {});
+      }),
+  );
+
   handle('edit:scale-to-dimension', async (_event, nodeId: number, knownLength: number) => {
     let scaleFactor = 1;
     const result = applyEdit((s) => {
@@ -10996,52 +11508,27 @@ function seedSeatingTemplate(
     return result;
   });
 
-  // "Fix this show": repair what an old plan got wrong, then save the result
-  // as a copy. The original file is never overwritten (Prince, Dec 10).
-  async function fixShow(agentTarget?: string) {
+  // "Fix this show": repairs what an old plan got wrong, in the open plan, as
+  // one undo step. It writes no file, so the original on disk stays as it was
+  // until the person saves. It used to save a "(fixed)" copy and carry on in
+  // that copy, which threw away whatever the original had not saved yet.
+  handle('plan:fix-show', (_event, only?: number[]) => {
     const s = session;
     if (!s) return { ok: false, reason: 'no plan is open' };
-    const fixes = findDuplicateItems(s.scene);
-    const doubled = new Set(fixes.map((f) => f.id));
-    const backward = findBackwardDrawings(s.scene).filter((b) => !doubled.has(b.id));
-    if (fixes.length || backward.length) {
+    const ids = Array.isArray(only) ? only.filter((id) => typeof id === 'number') : undefined;
+    let fixes: ShowFixes = { removed: [], turnedRound: [], stepsTurned: [] };
+    if (fixCount(findShowFixes(s.scene, itemLevels(s)))) {
       const result = applyEdit((live) => {
-        for (const b of backward) {
-          const node = live.index.byId.get(b.id);
-          if (node) turnDrawingRound(live.loaded.document, node);
-        }
-        let index = indexDocument(live.loaded.document);
-        for (const f of fixes) {
-          const node = index.byId.get(f.id);
-          if (!node) continue;
-          deleteNode(live.loaded.document, index, node);
-          index = indexDocument(live.loaded.document);
-        }
+        fixes = applyShowFixes(live.loaded.document, live.scene, ids, itemLevels(live));
+        // Nothing done takes no undo step.
+        if (!fixCount(fixes)) return { ok: false, reason: '' };
+        pruneObjectLinks(fixes.removed.map((f) => f.id));
         return { ok: true };
       });
-      if (!result.ok) return { ok: false, reason: result.reason };
+      if (!result.ok && result.reason) return { ok: false, reason: result.reason };
     }
-    const changes = [
-      ...fixes.map((f) => `Removed a second "${f.name}" drawn on top of another`),
-      ...backward.map((b) => `Turned the "${b.name}" drawing the right way round`),
-    ];
-    const filePath = agentTarget
-      ? agentTarget
-      : (
-          await showSaveDialogHere({
-            title: 'Save the fixed show as a copy',
-            defaultPath: fixedCopyName(saveAsDefaultPath(s.path)),
-            filters: saveAsFilters(s.path),
-          })
-        ).filePath;
-    if (!filePath) return { ok: true, cancelled: true, changes };
-    if (samePath(filePath, s.path)) {
-      return { ok: false, reason: 'Pick a new name: the fixed show is saved as a copy, never over the original.', changes };
-    }
-    const saved = await savePlanDocument(true, grantPath(filePath));
-    return { ...saved, changes };
-  }
-  handle('plan:fix-show', () => fixShow());
+    return { ok: true, changes: describeFixes(fixes), fixes, left: leftToCheck(s.scene, itemLevels(s)), doc: describe(s) };
+  });
 
   // --- saving -------------------------------------------------------------
 
@@ -11281,7 +11768,7 @@ function seedSeatingTemplate(
   handle('schedule:export', async (_event, summary: boolean) => {
     if (!session) return null;
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: summary ? 'Export item counts' : 'Export schedule',
       defaultPath: `${base}${summary ? ' counts' : ' schedule'}.csv`,
@@ -11291,7 +11778,7 @@ function seedSeatingTemplate(
     const elevations = summary ? undefined : placementElevations(session);
     await atomicWriteFile(
       result.filePath,
-      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations),
+      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations, ownSizes(session.loaded.document)),
       {
         backupPath: existsSync(result.filePath) ? `${result.filePath}.bak` : undefined,
       },
@@ -11309,8 +11796,8 @@ function seedSeatingTemplate(
         reason: 'No flown items — set AFF height on truss, fixtures, or screens first',
       };
     }
-    const csv = hangPlotToCsv(items);
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const csv = hangPlotToCsv(items, ownSizes(session.loaded.document));
+    const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: 'Export hang plot',
       defaultPath: `${base} hang plot.csv`,
@@ -11331,7 +11818,7 @@ function seedSeatingTemplate(
     if (!session) return { ok: false, reason: 'no plan is open' };
     const company = await rememberCompany(options?.company);
     const input = pullSheetInput(session, { inventory: inventory.items, company });
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     let target = typeof options?.path === 'string' && options.path ? options.path : '';
     if (!target) {
       const result = await showSaveDialogHere({
@@ -11374,7 +11861,7 @@ function seedSeatingTemplate(
     const identity = planIdentity(session.loaded.document);
     // A spot marked "guess" is kept with the item's schedule row (evidence tool).
     const rows = await scheduleEntriesById(session.loaded.document, session.path, placedItems(session.loaded.document));
-    const base = session.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+    const base = planTitle(session.loaded.name);
     return {
       show: brief?.name?.trim() || identity?.event?.trim() || base,
       venue: brief?.venue?.trim() || identity?.venue?.trim() || undefined,
@@ -11396,7 +11883,7 @@ function seedSeatingTemplate(
     if (roomApp && roomApp.state !== 'ready') return { ok: false, reason: noRoomApp(roomApp) };
     let folder: string;
     if (roomApp) {
-      const name = s.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+      const name = planTitle(s.loaded.name);
       folder = await roomAppFolder(app.getPath('appData'), name, await roomShowId(s, unitSystem()));
     } else if (typeof request?.path === 'string' && request.path.trim()) {
       folder = request.path.trim();
@@ -11404,7 +11891,7 @@ function seedSeatingTemplate(
       if (!isAbsolute(folder)) throw new Error('path must be a full folder path, e.g. /Users/name/Desktop/Show Room App');
       if (!existsSync(dirname(folder))) throw new Error(`the folder ${dirname(folder)} does not exist`);
     } else {
-      const base = s.loaded.name.replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+      const base = planTitle(s.loaded.name);
       const result = await showSaveDialogHere({
         title: 'Export to Room App',
         defaultPath: `${base} Room App`,
@@ -11433,7 +11920,7 @@ function seedSeatingTemplate(
     const { buildPullSheet } = await import('../format/report.js');
     const { lines } = planAllocation(session, Array.isArray(owned) ? owned : [], cableStock());
     const csv = buildPullSheet(lines);
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: 'Export pull sheet',
       defaultPath: `${base} pull sheet.csv`,
@@ -11448,6 +11935,17 @@ function seedSeatingTemplate(
 
   handle('print:scales', () => SCALES.map((s2) => ({ id: s2.id, label: s2.label })), []);
 
+  // What the sheet's legend lists. The window asks before it lays the sheet
+  // out, because the legend takes room the drawing then cannot have.
+  handle('print:legend', (_event, shown: { layers?: string[]; hiddenIds?: number[] }) =>
+    session
+      ? planLegend(session, {
+          layers: Array.isArray(shown?.layers) ? shown.layers.map(String) : undefined,
+          hiddenIds: Array.isArray(shown?.hiddenIds) ? shown.hiddenIds.filter(Number.isFinite) : undefined,
+        })
+      : [],
+  );
+
   /**
    * DXF for Vectorworks and other CAD.
    *
@@ -11458,7 +11956,7 @@ function seedSeatingTemplate(
   handle('export:dxf', async (_event, layers?: string[], includeSchedule = true) => {
     if (!session) return { ok: false, reason: 'no plan is open' };
 
-    const base = session.loaded.name.replace(/\.[^.]+$/, '');
+    const base = planTitle(session.loaded.name);
     const chosen = await showSaveDialogHere({
       title: 'Export DXF for CAD',
       defaultPath: `${base}.dxf`,
@@ -11477,13 +11975,15 @@ function seedSeatingTemplate(
     // The schedule rides along unless asked not to; nobody wants to remember to
     // export it separately.
     const csvPath = chosen.filePath.replace(/\.dxf$/i, '') + ' schedule.csv';
+    let wroteSchedule = false;
     try {
       if (!includeSchedule) throw new Error('skipped by preference');
       const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations), {
+      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations, ownSizes(session.loaded.document)), {
         backupPath: existsSync(csvPath) ? `${csvPath}.bak` : undefined,
       });
       grantPath(csvPath);
+      wroteSchedule = true;
     } catch {
       // A missing schedule should not fail the drawing export.
     }
@@ -11494,6 +11994,7 @@ function seedSeatingTemplate(
       blocks: result.blocks,
       inserts: result.inserts,
       loose: result.loose,
+      schedule: wroteSchedule,
     };
   });
 
@@ -11507,15 +12008,11 @@ function seedSeatingTemplate(
       });
       if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
 
-      let fit: { fits: boolean; overBy: number };
+      let fit: { fits: boolean; pages: number };
       try {
         fit = await printPlanToPdf(
           {
             ...payload,
-            // The legend comes from the drawing, not from the window: the main
-            // process is the one holding the document, so it is the one that
-            // can answer "what is on this sheet".
-            legend: session ? planLegend(session) : undefined,
             printedOn: new Date().toLocaleDateString(),
           },
           result.filePath,
@@ -11523,9 +12020,7 @@ function seedSeatingTemplate(
       } catch (err) {
         return { ok: false, reason: err instanceof Error ? err.message : String(err) };
       }
-      // A fixed scale prints to size, so an oversized room crops rather than
-      // shrinking. Say so — a silently cropped sheet is worse than no sheet.
-      return { ok: true, path: grantPath(result.filePath), fits: fit.fits, overBy: fit.overBy };
+      return { ok: true, path: grantPath(result.filePath), fits: fit.fits, pages: fit.pages };
     },
   );
 
@@ -11557,8 +12052,15 @@ function seedSeatingTemplate(
     const ctx = planContexts.get(event.sender.id)!;
     const start = ctx.initial;
     ctx.initial = undefined;
+    if (ctx.reloaded) {
+      ctx.reloaded = false;
+      void withPlanContext(ctx, () => {
+        if (session && !event.sender.isDestroyed()) event.sender.send('plan:resumed', describe(session));
+      });
+    }
     if (start?.kind === 'open') event.sender.send('menu:open-path', start.path);
     else if (start?.kind === 'new') event.sender.send('menu:new');
+    if (start && ctx.openedInFront) event.sender.send('menu:note', 'This screen is too narrow for two plans side by side, so this one opened in front.');
     flushPendingControlCommand();
   });
 
@@ -11570,6 +12072,17 @@ function seedSeatingTemplate(
     if (!controlContexts.has(id)) event.sender.once('destroyed', () => controlContexts.delete(id));
     controlContexts.set(id, context as ControlContext);
     publishControlContext();
+  });
+
+  // Place projector in the calculator's own window: the plan it came from does
+  // the placing, with its own selection and undo.
+  ipcMain.on('calculator:place', (event, placement: unknown) => {
+    if (event.sender !== calculatorWindow?.webContents || !placement || typeof placement !== 'object') return;
+    const plan = calculatorPlan && !calculatorPlan.isDestroyed() ? calculatorPlan : focusedPlanWindow();
+    if (!plan || plan.isDestroyed()) return;
+    if (plan.isMinimized()) plan.restore();
+    plan.focus();
+    plan.webContents.send('calculator:place', placement);
   });
 
   handle('control-surface:status', async () => controlSurfaceStatus());
@@ -11742,7 +12255,9 @@ function seedSeatingTemplate(
     });
     agentAskedAt = Date.now();
     const link = typeof appId === 'string' ? askLink(appId, message) : null;
-    if (link && !e2eAutomationEnabled()) {
+    // With no app on this computer to take the link, opening it does nothing and
+    // says nothing, so the request is copied instead.
+    if (link && !e2eAutomationEnabled() && app.getApplicationNameForProtocol(link)) {
       try {
         await shell.openExternal(link);
         return { ok: true, how: 'opened', message };
@@ -11781,6 +12296,11 @@ function seedSeatingTemplate(
     return connectApp(id, pairingPlaces(), pairingLaunch());
   });
   handle('agent:disconnect-app', async (_event, id: PairingTargetId) => disconnectApp(id, pairingPlaces()));
+
+  handle('catalog:check-update', async () => {
+    await runCatalogUpdate(true);
+    return { ok: true };
+  });
 
   handle('app:check-update', async () => {
     await runAppUpdate(true);

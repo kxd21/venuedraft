@@ -117,5 +117,9 @@ const side = floorLinkProfile(info.items[2]!, sorted, stair.run, 'front');
 assert.ok(side && side.height >= 14 * FT - 1, `stair profile height ${side?.height}`);
 const lift = floorLinkProfile(info.items[3]!, sorted, 7 * FT, 'side');
 assert.ok(lift && lift.height >= 17 * FT - 1, `elevator profile height ${lift?.height}`);
+// Its doors show from the side they are on, and only from there.
+const doorsSeen = (view: 'front' | 'side', climb: number) =>
+  floorLinkProfile({ ...info.items[3]!, climb }, sorted, 7 * FT, view)!.ops.filter((op) => op.k === 'shape').length > 1;
+assert.deepEqual([doorsSeen('front', 0), doorsSeen('side', 0), doorsSeen('side', Math.PI / 2), doorsSeen('front', Math.PI)], [true, false, true, false]);
 
 console.log('floors: ok');

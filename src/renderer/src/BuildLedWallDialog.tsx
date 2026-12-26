@@ -7,7 +7,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { HD_PANEL, PANEL_TYPES, panelSpec, panelsForPixels, parsePixels, solveWall, type LedWallRequest } from '../../format/led.js';
+import { arcChord, HD_PANEL, PANEL_TYPES, panelSpec, panelsForPixels, parsePixels, solveWall, type BuiltLedWall, type LedWallRequest } from '../../format/led.js';
 import SheetHeader from './SheetHeader.js';
 import { Select } from './ui/Select.js';
 import './led-wall.css';
@@ -20,6 +20,10 @@ interface Props {
   open: boolean;
   /** Center of the wall, in plan units, and its turn when the room is the other way up. */
   origin: { x: number; y: number; rotationDeg?: number };
+  /** A wall that stands, to build again with other numbers in the same place. */
+  rebuild?: (BuiltLedWall & { nodeId: number }) | null;
+  /** Room width in feet, 0 when there is no room. */
+  roomWidthFt?: number;
   disabled?: boolean;
   onClose: () => void;
   onBuilt: (doc?: unknown, created?: number[]) => void;
@@ -57,6 +61,8 @@ function feet(mm: number): string {
 export default function BuildLedWallDialog({
   open,
   origin,
+  rebuild = null,
+  roomWidthFt = 0,
   disabled,
   onClose,
   onBuilt,
@@ -79,7 +85,21 @@ export default function BuildLedWallDialog({
   useEffect(() => {
     if (!open) return;
     setBusy(false);
-  }, [open]);
+    if (!rebuild) return;
+    setName(rebuild.name);
+    setPanel(rebuild.panel);
+    setColumnsText(String(rebuild.columns));
+    setRowsText(String(rebuild.rows));
+    setPicture('');
+    setCurveText(String(rebuild.curveDeg));
+    const wings = rebuild.wings;
+    setWingsOn(!!wings);
+    if (!wings) return;
+    setWingColumnsText(String(wings.columns));
+    setWingCurveText(String(wings.curveDeg ?? 0));
+    setOverlapText(String(wings.overlapFt ?? 1));
+    setGapText(String(wings.walkGapFt ?? 3));
+  }, [open, rebuild]);
 
   const columns = count(columnsText);
   const rows = count(rowsText);
@@ -89,10 +109,12 @@ export default function BuildLedWallDialog({
     () => (columns && rows ? solveWall({ panel, columns, rows }) : null),
     [panel, columns, rows],
   );
+  // Wings built taller or lower than their wall stay so; the rest follow its rows.
+  const wingRows = rebuild?.wings?.rows && rebuild.wings.rows !== rebuild.rows ? rebuild.wings.rows : rows;
   const wingSolved = useMemo(
     () =>
-      wingsOn && wingColumns && rows ? solveWall({ panel, columns: wingColumns, rows }) : null,
-    [wingsOn, panel, wingColumns, rows],
+      wingsOn && wingColumns && wingRows ? solveWall({ panel, columns: wingColumns, rows: wingRows }) : null,
+    [wingsOn, panel, wingColumns, wingRows],
   );
 
   if (!open) return null;
@@ -113,6 +135,11 @@ export default function BuildLedWallDialog({
     return !px || (!!spec && px.wide % spec.pixelsWide === 0 && px.high % spec.pixelsHigh === 0);
   };
 
+  /** Straight across, wings and all. */
+  const acrossFt = solved
+    ? (arcChord(solved.widthMm, ((num(curveText) ?? 0) * Math.PI) / 180) +
+        2 * Math.max(0, arcChord(wingSolved?.widthMm ?? 0, ((num(wingCurveText) ?? 0) * Math.PI) / 180) - (wingSolved ? num(overlapText) ?? 0 : 0) * MM_PER_FOOT)) / MM_PER_FOOT
+    : 0;
   const totals = solved
     ? {
         panels: solved.panels + 2 * (wingSolved?.panels ?? 0),
@@ -138,6 +165,7 @@ export default function BuildLedWallDialog({
       name: name.trim() || undefined,
       curveDeg: curveDeg || undefined,
       rotationDeg: origin.rotationDeg,
+      ...(rebuild ? { replace: rebuild.nodeId } : {}),
     };
     if (wingsOn) {
       const wingCurve = num(wingCurveText);
@@ -147,7 +175,14 @@ export default function BuildLedWallDialog({
         onError('Enter wing columns, curve, overlap and gap');
         return;
       }
-      request.wings = { columns: wingColumns, curveDeg: wingCurve, overlapFt, walkGapFt };
+      request.wings = {
+        columns: wingColumns,
+        ...(wingRows ? { rows: wingRows } : {}),
+        curveDeg: wingCurve,
+        overlapFt,
+        walkGapFt,
+        ...(rebuild?.wings ? { angleDeg: rebuild.wings.angleDeg, names: rebuild.wings.names } : {}),
+      };
     }
     setBusy(true);
     try {
@@ -157,7 +192,7 @@ export default function BuildLedWallDialog({
         return;
       }
       const warn = Array.isArray(reply.warnings) ? reply.warnings.filter(Boolean) : [];
-      const note = reply.note ?? 'LED wall added';
+      const note = reply.note ?? (rebuild ? 'LED wall rebuilt' : 'LED wall added');
       onStatus(warn.length ? `${note}: ${warn.join(' · ')}` : note);
       onBuilt(reply.doc, reply.created);
       onClose();
@@ -180,7 +215,7 @@ export default function BuildLedWallDialog({
         className="sheet stage-sheet led-wall-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label="Build LED wall"
+        aria-label={rebuild ? 'Edit LED wall' : 'Build LED wall'}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT') {
@@ -191,8 +226,8 @@ export default function BuildLedWallDialog({
       >
         <SheetHeader
           eyebrow="Video"
-          title="Build LED wall"
-          subtitle="Pick a panel and a count."
+          title={rebuild ? 'Edit LED wall' : 'Build LED wall'}
+          subtitle={rebuild ? (rebuild.wings ? 'Replaces this wall and its wings where they stand.' : 'Replaces this wall where it stands.') : 'Pick a panel and a count.'}
           mark={<IconLedWall />}
           onClose={onClose}
           closeDisabled={busy}
@@ -296,7 +331,7 @@ export default function BuildLedWallDialog({
             </div>
           </div>
 
-          <details className="ds-more led-wall-more">
+          <details className="ds-more led-wall-more" open={rebuild?.wings ? true : undefined}>
             <summary>Wings{wingsOn ? ' · on' : ''}</summary>
             <label className="check-row">
               <input
@@ -402,6 +437,11 @@ export default function BuildLedWallDialog({
             ) : (
               'Enter columns and rows'
             )}
+            {solved && roomWidthFt > 0 && acrossFt > roomWidthFt && (
+              <div className="stage-caution">
+                {acrossFt.toFixed(1)}′ across is wider than the {roomWidthFt.toFixed(1).replace(/\.0$/, '')}′ room.
+              </div>
+            )}
           </div>
 
           <div className="actions-row stage-actions led-wall-actions">
@@ -414,7 +454,7 @@ export default function BuildLedWallDialog({
               disabled={off || !solved}
               onClick={() => void build()}
             >
-              {busy ? 'Building…' : 'Build'}
+              {busy ? 'Building…' : rebuild ? 'Rebuild' : 'Build'}
             </button>
           </div>
         </div>

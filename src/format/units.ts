@@ -27,6 +27,49 @@ export const UNITS_PER_MILLIMETRE = UNITS_PER_METRE / 1000;
 const SQ_UNITS_PER_SQ_FOOT = UNITS_PER_FOOT * UNITS_PER_FOOT;
 const SQ_UNITS_PER_SQ_METRE = UNITS_PER_METRE * UNITS_PER_METRE;
 
+/** Grid spacings offered for each unit system, smallest first. */
+export const GRID_STEPS: Record<UnitSystem, ReadonlyArray<readonly [step: number, label: string]>> = {
+  imperial: [
+    [UNITS_PER_INCH, '1″'],
+    [UNITS_PER_INCH * 3, '3″'],
+    [UNITS_PER_INCH * 6, '6″'],
+    [UNITS_PER_FOOT, '1′'],
+    [UNITS_PER_FOOT * 5, '5′'],
+  ],
+  metric: [
+    [UNITS_PER_CENTIMETRE, '1 cm'],
+    [UNITS_PER_CENTIMETRE * 5, '5 cm'],
+    [UNITS_PER_CENTIMETRE * 10, '10 cm'],
+    [UNITS_PER_CENTIMETRE * 25, '25 cm'],
+    [UNITS_PER_CENTIMETRE * 50, '50 cm'],
+    [UNITS_PER_METRE, '1 m'],
+    [UNITS_PER_METRE * 2, '2 m'],
+  ],
+};
+
+/** Metric spacing to use in place of each imperial one, and back. */
+const GRID_STEP_PAIRS: ReadonlyArray<readonly [imperial: number, metric: number]> = [
+  [UNITS_PER_INCH, UNITS_PER_CENTIMETRE],
+  [UNITS_PER_INCH * 3, UNITS_PER_CENTIMETRE * 5],
+  [UNITS_PER_INCH * 6, UNITS_PER_CENTIMETRE * 10],
+  [UNITS_PER_FOOT, UNITS_PER_CENTIMETRE * 25],
+  [UNITS_PER_FOOT, UNITS_PER_CENTIMETRE * 50],
+  [UNITS_PER_FOOT * 5, UNITS_PER_METRE],
+  [UNITS_PER_FOOT * 5, UNITS_PER_METRE * 2],
+];
+
+export const sameGridStep = (a: number, b: number): boolean => Math.abs(a - b) < 0.01;
+
+/**
+ * The grid spacing after a change of units. An offered spacing becomes its
+ * neighbour in the new system, so 1″ turns into 1 cm and not 2.5 cm; one the
+ * user typed in stays exactly what it was.
+ */
+export function gridStepIn(step: number, system: UnitSystem): number {
+  const [from, to] = system === 'metric' ? [0, 1] : [1, 0];
+  return GRID_STEP_PAIRS.find((pair) => sameGridStep(pair[from]!, step))?.[to] ?? step;
+}
+
 export interface FormatOptions {
   /** Decimal places on the smallest unit shown. */
   precision?: number;
@@ -69,10 +112,25 @@ export function formatLength(units: number, system: UnitSystem = 'imperial', opt
     inches = rounded;
   }
 
-  const inchText = inches.toFixed(precision).replace(/\.?0+$/, '');
-  if (!inchText || inchText === '0') return `${sign}${feet}'`;
+  // `inches` is already rounded. Trimming zeros off its text cut 10 to 1 when
+  // whole inches were asked for.
+  const inchText = String(inches);
+  if (inches === 0) return `${sign}${feet}'`;
   if (feet === 0) return `${sign}${inchText}"`;
   return `${sign}${feet}' ${inchText}"`;
+}
+
+/**
+ * A message written in feet ("12.5 ft", "4' 6\" center to center") as a metric
+ * plan says it. Only for the app's own sentences: an item called "10' truss"
+ * keeps its name, so the quote mark alone is not enough to convert.
+ */
+export function inUnits(text: string, system: UnitSystem): string {
+  if (system !== 'metric') return text;
+  return text
+    .replace(/(\d[\d,]*(?:\.\d+)?) ft\b(?!\.? ?\d)/g, (_all, feet: string) => formatLength(Number(feet.replace(/,/g, '')) * UNITS_PER_FOOT, system))
+    .replace(/(\d+)'(?: (\d+)")?(?= center to center)/g, (_all, feet: string, inches?: string) =>
+      formatLength(Number(feet) * UNITS_PER_FOOT + Number(inches ?? 0) * UNITS_PER_INCH, system));
 }
 
 /** Renders an area in the system's usual unit. */

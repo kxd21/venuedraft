@@ -1180,8 +1180,13 @@
   padding-inline: var(--ds-space-2);
   font-size: var(--ds-font-sm);
 }
+:is(.app, :root)[data-theme]:not(#vd) .layer-manager .layer-row-main > .layer-eye {
+  height: var(--ds-h-xs);
+  align-self: center;
+}
 :is(.app, :root)[data-theme]:not(#vd) .layer-search input {
   min-height: var(--ds-h-sm) !important;
+  background: transparent !important;
   height: var(--ds-h-sm) !important;
   font-size: var(--ds-font-sm);
 }

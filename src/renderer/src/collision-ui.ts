@@ -10,6 +10,8 @@ import { describeOverlap, type Overlap } from '../../format/overlap.js';
 export type OverlapHit = Overlap;
 
 export type PlaceMoveOverlapOptions = {
+  /** Recolor only: a drag through a color picker counts as one undo step. */
+  joinSteps?: boolean;
   allowOverlap?: boolean;
   nudge?: boolean;
   /**

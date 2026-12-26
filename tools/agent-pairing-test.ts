@@ -47,6 +47,10 @@ try {
   states = await pairingStates(places, launch);
   check('it now reads as connected', claude().connected && !claude().stale);
 
+  check('Windsurf, not on this computer, can be set up ahead', (await connectApp('windsurf', places, launch)).ok);
+  const windsurf = (await pairingStates(places, launch)).find((s) => s.id === 'windsurf')!;
+  check('and still reads as not found, with "install it" as the next step', windsurf.connected && !windsurf.installed && /^Install Windsurf/.test(windsurf.finish), windsurf);
+
   const moved = { command: '/Users/me/Downloads/VenueDraft.app/Contents/MacOS/VenueDraft', args: ['--mcp'] };
   states = await pairingStates(places, moved);
   check('another copy of VenueDraft reads as stale, not connected', claude().stale && !claude().connected);

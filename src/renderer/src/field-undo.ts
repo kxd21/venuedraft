@@ -37,9 +37,10 @@ export function installFieldUndoTracking(doc: Document = document): void {
     if (event.target) typing.delete(event.target);
   }, true);
   // Enter commits Properties fields even where the value ends up unchanged
-  // (so no `change` fires); treat it as the end of typing too.
+  // (so no `change` fires); treat it as the end of typing too. Escape puts the
+  // value back, which leaves nothing typed either.
   doc.addEventListener('keydown', (event) => {
-    if ((event as KeyboardEvent).key === 'Enter' && event.target && isTextLike(event.target)) {
+    if (/^(Enter|Escape)$/.test((event as KeyboardEvent).key) && event.target && isTextLike(event.target)) {
       const target = event.target as HTMLElement;
       if (target.tagName !== 'TEXTAREA') typing.delete(target);
     }

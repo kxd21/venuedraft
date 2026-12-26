@@ -10,6 +10,8 @@ import { normaliseName } from '../inventory/model.js';
 import { weightOf } from '../format/load-check.js';
 import type { PacketPatchRow } from '../format/crew-packet.js';
 import type { PullSheetHeader, PullSheetInput, PullSheetRow } from '../format/pull-sheet-standard.js';
+import { isBlankPatch } from '../format/patch.js';
+import { sheetPlanName } from '../format/print-sheet.js';
 import type { ShowBrief } from '../format/show-brief.js';
 import { longDate } from '../format/crew-packet.js';
 import { spatialItems } from './agent-tools.js';
@@ -58,6 +60,7 @@ export function pullSheetRows(session: Session, inventory: InventoryItem[], repo
         name: line.name,
         qty: line.placed,
         sQty: line.shortfall || undefined,
+        stockUnknown: line.owned == null || undefined,
         weightLb: w?.lb,
         estimated: w?.estimated || line.estimated || undefined,
         sourceDepartment: departments.get(key),
@@ -71,7 +74,7 @@ export function pullSheetHeader(brief: Partial<ShowBrief> | null, planName: stri
   return {
     company: ctx.company?.trim() || undefined,
     jobNumber: b.jobNumber,
-    show: b.name?.trim() || planName.replace(/\.[^.]+$/, ''),
+    show: b.name?.trim() || sheetPlanName(planName),
     productUnavailable: longDate(b.loadIn) || undefined,
     loadIn: longDate(b.loadIn) || undefined,
     showStart: longDate(b.eventStart) || undefined,
@@ -94,7 +97,7 @@ export function pullSheetInput(session: Session, ctx: PaperworkContext, report?:
 /** Patch rows for the packet's patch list page. */
 export function packetPatchRows(report: PatchReport): PacketPatchRow[] {
   const byId = new Map(report.rows.map((r) => [r.id, r]));
-  return report.cables.map((c) => {
+  const listed: PacketPatchRow[] = report.cables.filter((c) => !isBlankPatch(c)).map((c) => {
     const row = byId.get(c.id);
     return {
       type: c.type,
@@ -108,6 +111,11 @@ export function packetPatchRows(report: PatchReport): PacketPatchRow[] {
       note: c.note,
     };
   });
+  // A run drawn on the plan is pulled too, so the page and the pull sheet count the same cables.
+  const drawn: PacketPatchRow[] = report.runs
+    .filter((r) => !r.linked)
+    .map((r) => ({ type: r.type, from: r.name, fromPort: '', to: 'Drawn on the plan', toPort: '', needFt: r.lengthFt, pull: r.pullName }));
+  return [...listed, ...drawn];
 }
 
 export function patchStock(inventory: InventoryItem[]) {

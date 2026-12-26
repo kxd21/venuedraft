@@ -195,7 +195,7 @@ check('elevation: a light over the pipe hangs under it', near(ep.bottom + ep.pro
   check('drape joins: open at the left end', !join(0).left && join(0).right, join(0));
   check('drape joins: the middle carries on both ways', join(1).left && join(1).right, join(1));
   check('drape joins: a corner carries on too', join(2).left && join(2).right, join(2));
-  check('drape joins: edge-on, the corner end is nearest', join(3).near, join(3));
+  check('drape joins: edge-on from the audience, the open end is nearest', !join(3).near, join(3));
   const seen = placeItems([...line, { id: 5, name: "Triple Upright 10'-25' on 24\" Base", x: 5 * FT, y: 10 * FT, width: 2 * FT, height: 2 * FT }], 'front', new Set(), 16 * FT);
   // A pole is a stroked line standing the height of the drape.
   const poles = (id: number) =>

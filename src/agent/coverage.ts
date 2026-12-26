@@ -54,7 +54,7 @@ export const AI_FEATURES: readonly string[] = [
   'Room App export: a show folder with every screen (place, size, pixels) and the 3D room, for playing live video on the screens, opened straight in the Room App on a Mac that has it (export_room_app).',
   'Floors: several levels in one plan, linked by stairs and elevators; walk between them in 3D (floors, walk_3d).',
   'Layout kits: apply a saved room setup or save this one (layout_kits).',
-  'Fix old Room Viewer shows: remove items drawn twice and turn backward drawings round (fix_show).',
+  'Fix old Room Viewer shows: remove items drawn twice and turn backward drawings and steps round (fix_show).',
   'Gear list document: departments, packages, prep ticks, compare with the plan (or a pull sheet PDF in one call), CSV (gear_list).',
   'Stacks and stairs that move together (stacks); schedule row fields (schedule_field).',
   'Rescale a plan from one known dimension (scale_plan); saved seating presets (seating_presets).',
@@ -83,13 +83,17 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'window.open-beside': 'open_plan_beside',
   'window.new-beside': 'open_plan_beside',
   'window.next': 'use_window',
+  'window.join': 'run_command',
   'plan.next-tab': 'run_command',
   'plan.previous-tab': 'run_command',
+  'plan.move-tab-left': 'run_command',
+  'plan.move-tab-right': 'run_command',
   'plan.open-folder': 'list_recent_plans',
   'plan.save': 'save_plan',
   'plan.fix-show': 'fix_show',
   'plan.save-as': 'save_plan',
   'plan.rename': 'rename_plan',
+  'plan.versions': 'plan_versions',
   'plan.close': 'run_command',
   'plan.print': 'export_plan',
   'plan.export-dxf': 'export_plan',
@@ -170,6 +174,7 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'edit.delete': 'delete_objects',
   'edit.group': 'group_objects',
   'edit.ungroup': 'ungroup_objects',
+  'edit.cut': 'delete_objects',
   'edit.copy': 'copy_objects',
   'edit.paste': 'paste_objects',
   'edit.rotate-cw': 'rotate_objects',
@@ -212,12 +217,15 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
 export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
   'reached another way (a tool does this through another handler or the host)': [
     'command:list', // run_command list
+    'gear:export-pdf', // gear_list export-pdf (ctx.gearListPdf, no dialog)
     'gear:export-csv', // gear_list export-csv writes the CSV itself (toCsv), no dialog
-    'plan:fix-show', // fix_show finds and removes the doubles; save_plan writes the copy without a dialog
+    'plan:build-group', // build_from_pdf (the window opens and closes it, so the build is one undo step)
     'plan:space-warnings', // plan_check (the same list), check_space (with detail)
     'plan:elevation-overrides', // get_object elevationFt (same heights)
     'plan:cable-rises', // add_cable_run heightFt sets them; only the 3D view reads them back
-    'plan:chairs-of-tables', // move_objects / duplicate_objects withChairs
+    'plan:chairs-of-tables', // move_objects / duplicate_objects / delete_objects withChairs
+    'plan:placement-outline', // the picture under the pointer while placing
+    'plan:complete-sets', // box select only; an assistant names ids, and tables bring their chairs
     'ui:scale', // set_view interfaceSize (the renderer calls it)
     'plan:pull-sheet-export', // export_plan pull-sheet (host writes the file, no dialog)
     'plan:pull-sheet-pdf', // export_plan pull-sheet-pdf (ctx.pullSheetPdf, no dialog)
@@ -235,15 +243,16 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'edit:duplicate', // duplicate_objects → edit:batch
     'edit:move', // move_objects → edit:batch
     'edit:move-to', // set_object
+    'edit:line-look', // set_object
     'edit:recolor', // set_color → edit:batch
     'edit:selection', // get_selection
     'edit:clipboard-status', // paste_objects reports what was pasted
     'edit:point-move', // set_room_outline
     'edit:point-kind', // set_room_outline
-    'edit:repeat-across', // array_grid
     'edit:dimension-props', // add_dimension
     'export:dxf', // export_plan dxf (host dxf())
     'export:svg', // export_plan svg
+    'print:legend', // export_plan pdf (the window asks for it while laying out the sheet)
     'print:pdf', // export_plan pdf (host printPdf())
     'print:scales', // export_plan scale
     'schedule:build', // get_report counts
@@ -275,7 +284,6 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'plan:space-tables', // fill_seating / array_grid
     'plan:place-av-pair', // place_projector / place_items
     'plan:selection-elevation', // get_object elevationFt
-    'plan:sightline-markers', // calculate_projection sight-line warnings
     'plan:identity-set', // set_show_info
     'show:get', // set_show_info / get_report brief
     'plan:model', // get_plan
@@ -303,6 +311,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'file:discard-empty-plan',
     'file:duplicate-path',
     'window:calculator',
+    'window:join', // run_command window.join
     'window:drop-selection',
     'shell:reveal',
     'inventory:thumbnails',
@@ -320,6 +329,7 @@ export const IPC_NOT_BRIDGED: Readonly<Record<string, readonly string[]>> = {
     'agent:pairing',
     'agent:connect-app',
     'agent:disconnect-app',
+    'catalog:check-update', // the Check now button; get_app_info checkForUpdate looks at the catalog too
     'app:restart-to-update',
     'app:revert-info',
     'app:revert-update',

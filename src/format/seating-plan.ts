@@ -25,7 +25,7 @@
  *     question the plan can answer rather than a thing to try.
  */
 
-import { containsPoint, roomBounds, type RoomModel } from './room.js';
+import { roomBounds, roomPolygon, type RoomModel } from './room.js';
 import type { Point } from './rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from './rv.js';
 
@@ -143,7 +143,7 @@ export interface BanquetOptions {
 export interface BlockOptions {
   /** Seat the inside of the U as well as the outside. */
   chairsBothSides: boolean;
-  /** Tables across the head of the block. */
+  /** Tables across the head of a block, or the most in one row of tables. Zero picks. */
   tablesAcross: number;
 }
 
@@ -167,8 +167,10 @@ export interface SeatingPlan {
   /** Actual selected table footprint. Used for capacity and collision checks. */
   tableWidth?: number;
   tableDepth?: number;
-  /** Conference, U and hollow square: draw the tables the seats sit at. */
-  blockTables?: boolean;
+  /** Long and square tables seat people along their sides, not in a ring. */
+  tableShape?: 'round' | 'long';
+  /** How far the stage or screens reach into the room from the front wall. */
+  showLine?: number;
   clearances: Clearances;
   /** Offset alternate rows by half a seat, so nobody sits behind a head. */
   stagger: boolean;
@@ -242,6 +244,10 @@ const FT = UNITS_PER_FOOT;
 
 /** A hard stop, so a bad number cannot generate a million objects. */
 const MAX_SEATS = 5000;
+const MAX_ROWS = 400;
+
+/** The turn of a chevron's wings when nobody has said. */
+export const DEFAULT_WING_ANGLE = 30;
 
 export const DEFAULT_CLEARANCES: Clearances = {
   front: 8 * FT,
@@ -309,8 +315,7 @@ export function reservedFromObstacles(
     });
 }
 
-/** Clear floor between the stage line and the first row, and in front of front of house. */
-const STAGE_GAP = 8 * UNITS_PER_FOOT;
+/** Clear floor in front of front of house. */
 const FOH_GAP = 4 * UNITS_PER_FOOT;
 
 /** Something on the floor that says where the show is, or where it is run from. */
@@ -331,6 +336,8 @@ export function audienceLimits(
   marks: HouseMark[],
   room: { minX: number; minY: number; maxX: number; maxY: number },
   focus: Point,
+  /** Clear floor between the stage line and the first row. */
+  stageGap = DEFAULT_CLEARANCES.front,
 ): ReservedArea[] {
   const midX = (room.minX + room.maxX) / 2;
   const midY = (room.minY + room.maxY) / 2;
@@ -350,12 +357,36 @@ export function audienceLimits(
   };
   const out: ReservedArea[] = [];
   const show = marks.filter((m) => m.kind === 'show' && along(m) > 0);
-  if (show.length) out.push(strip(Math.min(...show.map((m) => along(m) - half(m))) - STAGE_GAP, end, 'Stage area'));
+  if (show.length) out.push(strip(Math.min(...show.map((m) => along(m) - half(m))) - stageGap, end, 'Stage area'));
   // A console at the back of the room; one backstage says nothing about the house.
   const foh = marks.filter((m) => m.kind === 'foh' && along(m) < -end * 0.3);
   if (foh.length) out.push(strip(-end, Math.max(...foh.map((m) => along(m) + half(m))) + FOH_GAP, 'Front of house'));
   return out.filter((area) => area.width > 0 && area.height > 0);
 }
+
+/**
+ * Where the audience looks: a point beyond the wall the stage stands at. With
+ * no stage, or one out on the floor, the front is the bottom of the page.
+ */
+export function houseFocus(marks: HouseMark[], room: { minX: number; minY: number; maxX: number; maxY: number }): Point {
+  const beyond = 6 * FT;
+  const midX = (room.minX + room.maxX) / 2;
+  const midY = (room.minY + room.maxY) / 2;
+  const front = { x: midX, y: room.minY - beyond };
+  const show = marks.filter((m) => m.kind === 'show').sort((a, b) => b.width * b.depth - a.width * a.depth)[0];
+  if (!show) return front;
+  const walls = [
+    { gap: show.y - show.depth / 2 - room.minY, reach: room.maxY - room.minY, focus: front },
+    { gap: room.maxY - show.y - show.depth / 2, reach: room.maxY - room.minY, focus: { x: midX, y: room.maxY + beyond } },
+    { gap: show.x - show.width / 2 - room.minX, reach: room.maxX - room.minX, focus: { x: room.minX - beyond, y: midY } },
+    { gap: room.maxX - show.x - show.width / 2, reach: room.maxX - room.minX, focus: { x: room.maxX + beyond, y: midY } },
+  ];
+  const best = walls.reduce((a, b) => (b.gap < a.gap - 1 * FT ? b : a));
+  return best.gap < best.reach / 4 ? best.focus : front;
+}
+
+/** Styles set with separate tables that people sit round. */
+const ROUND_STYLES = new Set<SeatingStyle>(['banquet', 'cabaret', 'crescent']);
 
 /** A plan with everything filled in, ready to solve. */
 export function createSeatingPlan(style: SeatingStyle, focus: Point, overrides: Partial<SeatingPlan> = {}): SeatingPlan {
@@ -373,11 +404,12 @@ export function createSeatingPlan(style: SeatingStyle, focus: Point, overrides: 
     sections: [],
     sectioning: { enabled: false, centre: 0, wing: 0 },
     banquet: { stagger: 'half', endChairs: 0, rotate90: false },
-    block: { chairsBothSides: false, tablesAcross: 2 },
+    block: { chairsBothSides: false, tablesAcross: 0 },
     optimum: false,
     crescent: false,
     tableDiameter: 60 * UNITS_PER_INCH,
-    seatsPerTable: 8,
+    // Long tables take what their length holds unless a number is given.
+    ...(ROUND_STYLES.has(style) ? { seatsPerTable: 8 } : {}),
     lockedRows: [],
     reserved: [],
     ...overrides,
@@ -391,20 +423,17 @@ export function createSeatingPlan(style: SeatingStyle, focus: Point, overrides: 
 interface Frame {
   /** Unit vector from the seats toward the focus. */
   forward: Point;
-  /** Unit vector across a row, to the audience's right. */
+  /** Unit vector across a row. */
   right: Point;
 }
 
-function frameFor(plan: SeatingPlan, room: RoomModel): Frame {
-  const bounds = roomBounds(room);
-  const centre = bounds
-    ? { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 }
-    : { x: plan.focus.x, y: plan.focus.y + 1 };
+function frameFor(plan: SeatingPlan, bounds: { minX: number; minY: number; maxX: number; maxY: number }): Frame {
+  const centre = { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 };
 
   // Facing a named wall squares the layout to the room, which is how a room is
   // specified before anything has been drawn in it. The focus still decides
   // *which* of the two opposite walls, so the stage stays where it was put.
-  if (plan.orientation !== 'focus' && bounds) {
+  if (plan.orientation !== 'focus') {
     const wide = bounds.maxX - bounds.minX >= bounds.maxY - bounds.minY;
     // The short walls stand at the ends of the room's longer dimension.
     const shortWallsFaceX = wide;
@@ -418,80 +447,10 @@ function frameFor(plan: SeatingPlan, room: RoomModel): Frame {
   const dx = plan.focus.x - centre.x;
   const dy = plan.focus.y - centre.y;
   const length = Math.hypot(dx, dy);
-  // A focus at the centre of the room gives no heading; face up the page,
+  // A focus at the centre of the room gives no heading; face the bottom wall,
   // which is where a stage is drawn by default.
   const forward = length < 1e-6 ? { x: 0, y: -1 } : { x: dx / length, y: dy / length };
   return { forward, right: { x: -forward.y, y: forward.x } };
-}
-
-/** True when a position is on floor that seats may use. */
-function usable(point: Point, room: RoomModel, reserved: ReservedArea[]): boolean {
-  if (room.walls.length >= 3 && !containsPoint(room, point)) return false;
-  return !reserved.some(
-    (r) => point.x >= r.x && point.x <= r.x + r.width && point.y >= r.y && point.y <= r.y + r.height,
-  );
-}
-
-/**
- * True when an entire rotated furniture footprint is on usable floor.
- *
- * Checking only the insertion point let a chair whose centre was in the room
- * hang through a wall, and let chair centres miss an obstacle while their
- * outlines still overlapped it. The conservative axis-aligned extent below is
- * deliberate: it never promises a fit that the drawn symbol cannot make.
- */
-function usableFootprint(
-  point: Point,
-  width: number,
-  depth: number,
-  rotation: number,
-  room: RoomModel,
-  reserved: ReservedArea[],
-): boolean {
-  if (width <= 0 || depth <= 0) return usable(point, room, reserved);
-
-  const cos = Math.abs(Math.cos(rotation));
-  const sin = Math.abs(Math.sin(rotation));
-  const extentWidth = width * cos + depth * sin;
-  const extentDepth = width * sin + depth * cos;
-  const halfW = extentWidth / 2;
-  const halfD = extentDepth / 2;
-  const corners = [
-    { x: point.x - halfW, y: point.y - halfD },
-    { x: point.x + halfW, y: point.y - halfD },
-    { x: point.x + halfW, y: point.y + halfD },
-    { x: point.x - halfW, y: point.y + halfD },
-  ];
-  if (room.walls.length >= 3 && corners.some((corner) => !containsPoint(room, corner))) return false;
-
-  return !reserved.some(
-    (area) =>
-      point.x + halfW > area.x &&
-      point.x - halfW < area.x + area.width &&
-      point.y + halfD > area.y &&
-      point.y - halfD < area.y + area.height,
-  );
-}
-
-/** How far back a row sits, once cross aisles are counted. */
-function rowDepth(plan: SeatingPlan, row: number): number {
-  const { front, frontWall, aisle, rowsPerBlock } = plan.clearances;
-  const aisles = rowsPerBlock > 0 ? Math.floor(row / rowsPerBlock) : 0;
-  // The front wall gap sits behind the stage, so it pushes every row back.
-  return frontWall + front + row * plan.rowSpacing + aisles * aisle;
-}
-
-/** The farthest a seat could be from the focus and still be in the room. */
-function reach(room: RoomModel, focus: Point): number {
-  const bounds = roomBounds(room);
-  if (!bounds) return 100 * FT;
-  const corners: Point[] = [
-    { x: bounds.minX, y: bounds.minY },
-    { x: bounds.maxX, y: bounds.minY },
-    { x: bounds.maxX, y: bounds.maxY },
-    { x: bounds.minX, y: bounds.maxY },
-  ];
-  return corners.reduce((max, c) => Math.max(max, Math.hypot(c.x - focus.x, c.y - focus.y)), 0);
 }
 
 /**
@@ -504,30 +463,7 @@ function headingTurn(dx: number, dy: number): number {
   return Math.atan2(dy, dx) - Math.PI / 2;
 }
 
-function facing(from: Point, focus: Point): number {
-  return headingTurn(focus.x - from.x, focus.y - from.y);
-}
-
-interface Accumulator {
-  seats: SeatPosition[];
-  tables: TablePosition[];
-  dropped: number;
-  notes: string[];
-  full: boolean;
-  occupied: Map<string, Array<{ minX: number; minY: number; maxX: number; maxY: number; corners: Point[] }>>;
-  /** Compare turned chairs by their outlines rather than their boxes (chairs round a table). */
-  exactOutlines?: boolean;
-}
-
-function footprintBounds(point: Point, width: number, depth: number, rotation: number) {
-  const cos = Math.abs(Math.cos(rotation));
-  const sin = Math.abs(Math.sin(rotation));
-  const halfW = (width * cos + depth * sin) / 2;
-  const halfD = (width * sin + depth * cos) / 2;
-  return { minX: point.x - halfW, minY: point.y - halfD, maxX: point.x + halfW, maxY: point.y + halfD };
-}
-
-/** The four corners of a turned chair footprint. */
+/** The four corners of a turned footprint. */
 function footprintCorners(point: Point, width: number, depth: number, rotation: number): Point[] {
   const cos = Math.cos(rotation);
   const sin = Math.sin(rotation);
@@ -546,556 +482,853 @@ function outlinesOverlap(a: Point[], b: Point[]): boolean {
       const p = shape[i]!;
       const q = shape[(i + 1) % shape.length]!;
       const axis = { x: q.y - p.y, y: p.x - q.x };
-      const project = (pts: Point[]) => pts.map((v) => v.x * axis.x + v.y * axis.y);
+      const length = Math.hypot(axis.x, axis.y);
+      if (length < 1e-9) continue;
+      const project = (pts: Point[]) => pts.map((v) => (v.x * axis.x + v.y * axis.y) / length);
       const pa = project(a);
       const pb = project(b);
-      const slack = 1e-6 * Math.hypot(axis.x, axis.y);
-      if (Math.max(...pa) <= Math.min(...pb) + slack || Math.max(...pb) <= Math.min(...pa) + slack) return false;
+      if (Math.max(...pa) <= Math.min(...pb) + SLACK || Math.max(...pb) <= Math.min(...pa) + SLACK) return false;
     }
   }
   return true;
 }
 
-/** Claims a chair footprint in a small spatial grid, rejecting chair-on-chair overlap. */
-function claimSeat(acc: Accumulator, plan: SeatingPlan, seat: SeatPosition): boolean {
-  const width = plan.chairWidth ?? 0;
-  const depth = plan.chairDepth ?? 0;
-  if (width <= 0 || depth <= 0) return true;
+/** Half a tenth of an inch: footprints this close are touching, not overlapping. */
+const SLACK = 0.5;
 
-  const box = {
-    ...footprintBounds({ x: seat.x, y: seat.y }, width, depth, seat.rotation),
-    corners: footprintCorners({ x: seat.x, y: seat.y }, width, depth, seat.rotation),
+interface Box {
+  minU: number;
+  maxU: number;
+  minV: number;
+  maxV: number;
+}
+
+function boxOf(corners: Point[]): Box {
+  const us = corners.map((c) => c.x);
+  const vs = corners.map((c) => c.y);
+  return { minU: Math.min(...us), maxU: Math.max(...us), minV: Math.min(...vs), maxV: Math.max(...vs) };
+}
+
+function insidePolygon(polygon: Point[], u: number, v: number): boolean {
+  let hit = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const a = polygon[i]!;
+    const b = polygon[j]!;
+    if (a.y > v !== b.y > v && u < ((b.x - a.x) * (v - a.y)) / (b.y - a.y) + a.x) hit = !hit;
+  }
+  return hit;
+}
+
+/** True when a wall passes through the inside of a box. */
+function crossesBox(a: Point, b: Point, box: Box): boolean {
+  let from = 0;
+  let to = 1;
+  const clip = (start: number, delta: number, min: number, max: number): boolean => {
+    if (Math.abs(delta) < 1e-9) return start > min && start < max;
+    const t1 = (min - start) / delta;
+    const t2 = (max - start) / delta;
+    from = Math.max(from, Math.min(t1, t2));
+    to = Math.min(to, Math.max(t1, t2));
+    return from < to;
   };
-  const cell = Math.max(width, depth);
-  const minCol = Math.floor(box.minX / cell);
-  const maxCol = Math.floor(box.maxX / cell);
-  const minRow = Math.floor(box.minY / cell);
-  const maxRow = Math.floor(box.maxY / cell);
-
-  for (let row = minRow; row <= maxRow; row++) {
-    for (let col = minCol; col <= maxCol; col++) {
-      for (const other of acc.occupied.get(`${col}:${row}`) ?? []) {
-        // The boxes round two turned chairs overlap long before the chairs
-        // do: around a round table that dropped every chair at a diagonal,
-        // so "crescent rounds of 6" came out with 4. Round tables test the
-        // real outlines; rows keep the boxes, which also keep aisles clear.
-        if (
-          box.maxX > other.minX &&
-          box.minX < other.maxX &&
-          box.maxY > other.minY &&
-          box.minY < other.maxY &&
-          (!acc.exactOutlines || outlinesOverlap(box.corners, other.corners))
-        ) {
-          return false;
-        }
-      }
-    }
-  }
-
-  for (let row = minRow; row <= maxRow; row++) {
-    for (let col = minCol; col <= maxCol; col++) {
-      const key = `${col}:${row}`;
-      const bucket = acc.occupied.get(key);
-      if (bucket) bucket.push(box);
-      else acc.occupied.set(key, [box]);
-    }
-  }
-  return true;
+  return clip(a.x, b.x - a.x, box.minU + SLACK, box.maxU - SLACK) && clip(a.y, b.y - a.y, box.minV + SLACK, box.maxV - SLACK);
 }
 
-function push(acc: Accumulator, plan: SeatingPlan, room: RoomModel, seat: SeatPosition): void {
-  if (acc.full) return;
-  if (
-    !usableFootprint(
-      { x: seat.x, y: seat.y },
-      plan.chairWidth ?? 0,
-      plan.chairDepth ?? 0,
-      seat.rotation,
-      room,
-      plan.reserved,
-    )
-  ) {
-    acc.dropped++;
-    return;
-  }
-  if (!claimSeat(acc, plan, seat)) {
-    acc.dropped++;
-    return;
-  }
-  acc.seats.push(seat);
-  // Only the runaway backstop stops generation. A user's own cap is applied at
-  // the end, after the aisles have been trimmed, or asking for 100 seats would
-  // return 90 of them.
-  if (acc.seats.length >= MAX_SEATS) {
-    acc.full = true;
-    acc.notes.push(`Stopped at ${MAX_SEATS} seats.`);
-  }
+/** A piece of furniture on the solver's own sheet: u across the audience, v back from the front wall. */
+interface Piece {
+  u: number;
+  v: number;
+  /** Radians, on the solver's sheet; zero for a chair looking at the front wall. */
+  turn: number;
+  width: number;
+  depth: number;
 }
 
-/** Straight or angled rows: theatre, chevron, schoolroom. */
-function solveRows(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number {
-  const { forward, right } = frameFor(plan, room);
-  const span = reach(room, plan.focus);
-  const maxRows = Math.max(1, Math.ceil(span / plan.rowSpacing) + 2);
-  const perSide = Math.ceil(span / plan.seatSpacing) + 2;
+/**
+ * The room turned so the audience looks at v = 0.
+ *
+ * Every clearance is measured here, once, for every style: the aisle down each
+ * side, the gap behind the last row and the floor in front of the first one are
+ * distances from walls, not from whatever block of chairs happened to come out.
+ */
+class Floor {
+  readonly forward: Point;
+  readonly right: Point;
+  /** The middle of the front wall, on the plan. */
+  private readonly origin: Point;
+  /** Usable half width, from the middle to the side aisle. */
+  readonly half: number;
+  /** Where the first row's front edge goes. */
+  readonly front: number;
+  /** Where the last row's back edge stops. */
+  readonly back: number;
+  private readonly side: number;
+  private readonly rear: number;
+  private readonly lead: number;
+  private readonly outline: Point[] | null;
+  private readonly holes: Point[][];
+  private readonly reserved: Array<{ corners: Point[]; box: Box }>;
 
-  const sections: Section[] = sectionsFor(plan);
-  const half = plan.clearances.centreAisle / 2;
-  // Chairs in a turned bank sit shoulder to shoulder: compare the chairs, not
-  // the upright boxes round them, or every other one is thrown out.
-  acc.exactOutlines = true;
-
-  let rows = 0;
-
-  for (let row = 0; row < maxRows && !acc.full; row++) {
-    const depth = rowDepth(plan, row);
-    if (depth > span) break;
-    let placedInRow = 0;
-
-    sections.forEach((section, s) => {
-      const turn = (section.splay * Math.PI) / 180;
-      const cos = Math.cos(turn);
-      const sin = Math.sin(turn);
-      // Each bank pivots about the focus, which keeps its rows concentric with
-      // the centre block rather than fanning apart at the back.
-      const back = { x: -(forward.x * cos - forward.y * sin), y: -(forward.x * sin + forward.y * cos) };
-      const across = { x: -back.y, y: back.x };
-      // Ganged chairs share one heading, square to their row. Turning each one
-      // at the stage made them too wide for the row and left gaps.
-      const rotation = headingTurn(-back.x, -back.y);
-
-      const limit = section.width ? Math.ceil(section.width / 2) : perSide;
-      const offset = plan.stagger && row % 2 === 1 ? plan.seatSpacing / 2 : 0;
-      const sideShift = half + section.gap;
-
-      for (let i = -limit; i <= limit && !acc.full; i++) {
-        const along = i * plan.seatSpacing + offset;
-        // Leave the centre aisle empty rather than straddling it.
-        if (half > 0 && Math.abs(along) < half) continue;
-        const shifted = along + (along >= 0 ? sideShift : -sideShift) - (half > 0 ? Math.sign(along) * half : 0);
-
-        const at = {
-          x: plan.focus.x + back.x * depth + across.x * shifted,
-          y: plan.focus.y + back.y * depth + across.y * shifted,
-        };
-        const before = acc.seats.length;
-        push(acc, plan, room, {
-          x: at.x,
-          y: at.y,
-          rotation,
-          row,
-          seat: i + limit,
-          section: s,
-        });
-        if (acc.seats.length > before) placedInRow++;
-      }
+  constructor(plan: SeatingPlan, room: RoomModel) {
+    const open = 50 * FT;
+    const bounds = roomBounds(room) ?? {
+      minX: plan.focus.x - open,
+      maxX: plan.focus.x + open,
+      minY: plan.focus.y,
+      maxY: plan.focus.y + 2 * open,
+    };
+    const { forward, right } = frameFor(plan, bounds);
+    this.forward = forward;
+    this.right = right;
+    const wide = bounds.maxX - bounds.minX;
+    const tall = bounds.maxY - bounds.minY;
+    const reach = (Math.abs(forward.x) * wide + Math.abs(forward.y) * tall) / 2;
+    const across = (Math.abs(right.x) * wide + Math.abs(right.y) * tall) / 2;
+    this.origin = {
+      x: (bounds.minX + bounds.maxX) / 2 + forward.x * reach,
+      y: (bounds.minY + bounds.maxY) / 2 + forward.y * reach,
+    };
+    const c = plan.clearances;
+    this.side = Math.max(c.side, c.perimeter);
+    this.rear = Math.max(c.rear, c.perimeter);
+    this.lead = Math.max(c.front, c.perimeter);
+    this.half = across - this.side;
+    this.front = Math.max(c.frontWall, plan.showLine ?? 0) + this.lead;
+    this.back = reach * 2 - this.rear;
+    this.outline = room.walls.length >= 3 ? roomPolygon(room.walls).map((p) => this.toSheet(p)) : null;
+    this.holes = room.holes.map((hole) => roomPolygon(hole).map((p) => this.toSheet(p)));
+    this.reserved = plan.reserved.map((area) => {
+      const corners = [
+        { x: area.x, y: area.y },
+        { x: area.x + area.width, y: area.y },
+        { x: area.x + area.width, y: area.y + area.height },
+        { x: area.x, y: area.y + area.height },
+      ].map((p) => this.toSheet(p));
+      return { corners, box: boxOf(corners) };
     });
-
-    if (placedInRow > 0) rows = row + 1;
   }
 
-  void right;
-  return rows;
-}
+  private toSheet(p: Point): Point {
+    const dx = p.x - this.origin.x;
+    const dy = p.y - this.origin.y;
+    return { x: dx * this.right.x + dy * this.right.y, y: -(dx * this.forward.x + dy * this.forward.y) };
+  }
 
-/** Rows bent onto the focus, so every seat faces it square. */
-function solveCurvedRows(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number {
-  const { forward } = frameFor(plan, room);
-  const heading = Math.atan2(-forward.y, -forward.x);
-  const span = reach(room, plan.focus);
-  const maxRows = Math.max(1, Math.ceil(span / plan.rowSpacing) + 2);
-  // As in straight rows: neighbors turn a little, so compare the chairs.
-  acc.exactOutlines = true;
-  let rows = 0;
+  toPlan(u: number, v: number): Point {
+    return {
+      x: this.origin.x + this.right.x * u - this.forward.x * v,
+      y: this.origin.y + this.right.y * u - this.forward.y * v,
+    };
+  }
 
-  for (let row = 0; row < maxRows && !acc.full; row++) {
-    const radius = rowDepth(plan, row);
-    if (radius > span) break;
+  /** A turn on the solver's sheet as a plan rotation: the sheet is the plan, turned and not mirrored. */
+  toPlanTurn(turn: number): number {
+    return headingTurn(this.forward.x, this.forward.y) + turn;
+  }
 
-    // Seat spacing is an arc length, so rows keep their spacing as they widen.
-    const step = plan.seatSpacing / radius;
-    const limit = Math.ceil(Math.PI / 2 / step);
-    const offset = plan.stagger && row % 2 === 1 ? step / 2 : 0;
-    let placedInRow = 0;
-
-    for (let i = -limit; i <= limit && !acc.full; i++) {
-      const angle = heading + i * step + offset;
-      const at = {
-        x: plan.focus.x + radius * Math.cos(angle),
-        y: plan.focus.y + radius * Math.sin(angle),
-      };
-      const before = acc.seats.length;
-      push(acc, plan, room, {
-        x: at.x,
-        y: at.y,
-        rotation: facing(at, plan.focus),
-        row,
-        seat: i + limit,
-        section: 0,
-      });
-      if (acc.seats.length > before) placedInRow++;
+  private clear(polygon: Point[], box: Box): boolean {
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      if (crossesBox(polygon[j]!, polygon[i]!, box)) return false;
     }
-    if (placedInRow > 0) rows = row + 1;
+    return true;
   }
 
-  return rows;
+  /** Inside the walls, clear of every aisle, and on floor nothing else has. */
+  fits(piece: Piece): boolean {
+    const corners = footprintCorners({ x: piece.u, y: piece.v }, piece.width, piece.depth, piece.turn);
+    const box = boxOf(corners);
+    if (box.minU < -this.half - SLACK || box.maxU > this.half + SLACK) return false;
+    if (box.minV < this.front - SLACK || box.maxV > this.back + SLACK) return false;
+    if (this.outline) {
+      if (!insidePolygon(this.outline, piece.u, piece.v)) return false;
+      // An aisle runs along every side wall and behind the last row, wherever
+      // that wall is: beside a pilaster, or where an L steps in.
+      if (!this.clear(this.outline, { ...box, minU: box.minU - this.side, maxU: box.maxU + this.side })) return false;
+      if (!this.clear(this.outline, { ...box, minV: box.minV - this.lead, maxV: box.maxV + this.rear })) return false;
+    }
+    for (const hole of this.holes) {
+      if (insidePolygon(hole, piece.u, piece.v) || !this.clear(hole, box)) return false;
+    }
+    return !this.reserved.some(
+      (area) =>
+        box.maxU > area.box.minU + SLACK &&
+        box.minU < area.box.maxU - SLACK &&
+        box.maxV > area.box.minV + SLACK &&
+        box.minV < area.box.maxV - SLACK &&
+        outlinesOverlap(corners, area.corners),
+    );
+  }
 }
 
-/** Round tables on a staggered grid, with chairs around each. */
-function solveRounds(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number {
-  const bounds = roomBounds(room);
-  if (!bounds) return 0;
+/** One chair, or one table with its chairs: what a layout is made of and what a seat target adds or leaves out. */
+interface Unit {
+  row: number;
+  u: number;
+  v: number;
+  section: number;
+  table?: Piece;
+  chairs: Piece[];
+  /** The same unit with fewer chairs, set out again for that many. */
+  reseat?: (count: number) => Piece[];
+}
 
+interface Accumulator {
+  units: Unit[];
+  dropped: number;
+  notes: Set<string>;
+}
+
+/** Refuses a chair that lands on one already placed. */
+class Claims {
+  private readonly cells = new Map<string, Point[][]>();
+  constructor(private readonly cell: number) {}
+
+  take(piece: Piece): boolean {
+    if (piece.width <= 0 || piece.depth <= 0) return true;
+    const corners = footprintCorners({ x: piece.u, y: piece.v }, piece.width, piece.depth, piece.turn);
+    const box = boxOf(corners);
+    const keys: string[] = [];
+    for (let col = Math.floor(box.minU / this.cell); col <= Math.floor(box.maxU / this.cell); col++) {
+      for (let row = Math.floor(box.minV / this.cell); row <= Math.floor(box.maxV / this.cell); row++) keys.push(`${col}:${row}`);
+    }
+    if (keys.some((key) => this.cells.get(key)?.some((other) => outlinesOverlap(corners, other)))) return false;
+    for (const key of keys) {
+      const bucket = this.cells.get(key);
+      if (bucket) bucket.push(corners);
+      else this.cells.set(key, [corners]);
+    }
+    return true;
+  }
+}
+
+const chairWidth = (plan: SeatingPlan) => plan.chairWidth ?? 0;
+const chairDepth = (plan: SeatingPlan) => plan.chairDepth ?? 0;
+
+/** Behind the first row: rows plus the cross aisles between blocks of them. */
+function rowOffset(plan: SeatingPlan, row: number, pitch: number): number {
+  const { aisle, rowsPerBlock } = plan.clearances;
+  return row * pitch + (rowsPerBlock > 0 ? Math.floor(row / rowsPerBlock) * aisle : 0);
+}
+
+/**
+ * Places across one straight bank, mirrored about the middle.
+ *
+ * `pitch` is center to center and `width` what one place takes up, so the aisle
+ * and the ends come out as clear floor rather than as chair centers.
+ */
+function across(half: number, aisle: number, pitch: number, width: number, shift: boolean, count?: number): number[] {
+  const out: number[] = [];
+  if (aisle > 0) {
+    const start = aisle / 2 + width / 2 + (shift ? pitch / 2 : 0);
+    const wanted = count == null ? Infinity : count;
+    for (let i = 0; out.length < wanted; i++) {
+      const u = start + i * pitch;
+      if (u + width / 2 > half + SLACK) break;
+      out.push(u);
+      if (out.length < wanted) out.push(-u);
+    }
+  } else {
+    const most = Math.floor((2 * half - width + SLACK) / pitch) + 1;
+    let n = count == null ? most : Math.min(count, most);
+    // One place fewer, centered, is what sits an offset row between the heads
+    // of the row in front.
+    if (shift) n = n > 1 ? n - 1 : n;
+    for (let i = 0; i < n; i++) out.push((i - (n - 1) / 2) * pitch);
+  }
+  return out.sort((a, b) => a - b);
+}
+
+interface Banks {
+  /** Turn of each wing, in radians. */
+  angle: number;
+  centre?: number;
+  wing?: number;
+  gap: number;
+}
+
+/** The three banks a sectioned or angled layout asks for, or none. */
+function banksFor(plan: SeatingPlan): Banks | null {
+  const splayed = plan.sections.filter((s) => Math.abs(s.splay) > 0.5);
+  const degrees = splayed.length
+    ? Math.max(...splayed.map((s) => Math.abs(s.splay)))
+    : plan.style === 'chevron'
+      ? DEFAULT_WING_ANGLE
+      : 0;
+  if (!degrees && !plan.sectioning.enabled) return null;
+  const square = plan.sections.find((s) => Math.abs(s.splay) <= 0.5);
+  const pick = (n: number | undefined) => (n && n > 0 ? Math.floor(n) : undefined);
+  return {
+    angle: (Math.min(60, degrees) * Math.PI) / 180,
+    centre: pick(plan.sectioning.enabled ? plan.sectioning.centre : square?.width),
+    wing: pick(plan.sectioning.enabled ? plan.sectioning.wing : splayed[0]?.width),
+    gap: Math.max(plan.clearances.wing, ...plan.sections.map((s) => s.gap)),
+  };
+}
+
+/** Rows of chairs or of long tables: theatre, chevron, classroom. */
+function solveRows(plan: SeatingPlan, floor: Floor, acc: Accumulator, place: RowPlace): void {
+  const { pitch, width, depth, make } = place;
+  const banks = banksFor(plan);
+  const aisle = plan.clearances.centreAisle;
+  const limit = plan.block.tablesAcross > 0 && place.tables ? plan.block.tablesAcross : undefined;
+  const claims = new Claims(Math.max(width, depth, FT));
+  const slip = plan.stagger ? pitch / 2 : 0;
+
+  let half = floor.half;
+  let wingFrom = 0;
+  if (banks) {
+    const lean = depth * Math.sin(banks.angle);
+    const run = (n: number) => ((n - 1) * pitch + width + slip) * Math.cos(banks.angle) + lean;
+    if (banks.centre != null) {
+      half = aisle > 0 ? aisle / 2 + (Math.ceil(banks.centre / 2) - 1) * pitch + width + slip : ((banks.centre - 1) * pitch + width) / 2;
+    } else if (banks.wing != null) {
+      half = floor.half - banks.gap - run(banks.wing);
+    } else {
+      half = floor.half / 2;
+    }
+    half = Math.min(half, floor.half);
+    // The gap is clear floor from the last chair of the bank, not from the
+    // width the bank was allowed.
+    const reached = [0, 1].flatMap((r) => across(half, aisle, pitch, width, plan.stagger && r === 1, banks.centre));
+    wingFrom = (reached.length ? Math.max(...reached) + width / 2 : half) + banks.gap;
+  }
+
+  const put = (row: number, section: number, u: number, v: number, turn: number): void => {
+    const unit = make(row, section, u, v, turn);
+    const pieces = unit.table ? [unit.table, ...unit.chairs] : unit.chairs;
+    if (!pieces.every((piece) => floor.fits(piece)) || !pieces.every((piece) => claims.take(piece))) {
+      acc.dropped++;
+      return;
+    }
+    acc.units.push(unit);
+  };
+
+  const straight = floor.back - floor.front - depth;
+  for (let row = 0; row < MAX_ROWS; row++) {
+    const offset = rowOffset(plan, row, plan.rowSpacing);
+    if (offset > straight + SLACK) break;
+    const v = floor.front + depth / 2 + offset;
+    const shift = plan.stagger && row % 2 === 1;
+    for (const u of across(half, aisle, pitch, width, shift, banks?.centre ?? limit)) put(row, banks ? 1 : 0, u, v, 0);
+    if (banks && !banks.angle) {
+      for (let i = 0; i < (banks.wing ?? Infinity); i++) {
+        const u = wingFrom + width / 2 + i * pitch + (shift ? slip : 0);
+        if (u + width / 2 > floor.half + SLACK) break;
+        put(row, 0, -u, v, 0);
+        put(row, 2, u, v, 0);
+      }
+    }
+  }
+
+  if (banks?.angle) {
+    const cos = Math.cos(banks.angle);
+    const sin = Math.sin(banks.angle);
+    // Rows start at the aisle beside the center bank and run out towards the
+    // stage, each square to the same angle and one row spacing apart.
+    const firstU = wingFrom + (width / 2) * cos + (depth / 2) * sin;
+    const firstV = floor.front + (width / 2) * sin + (depth / 2) * cos;
+    const longest = Math.ceil((floor.half - wingFrom) / (pitch * cos)) + 1;
+    const count = Math.min(banks.wing ?? Infinity, longest);
+    for (let row = 0; row < MAX_ROWS; row++) {
+      const v = firstV + rowOffset(plan, row, plan.rowSpacing) / cos;
+      if (v - count * pitch * sin > floor.back) break;
+      const shift = plan.stagger && row % 2 === 1 ? slip : 0;
+      for (let i = 0; i < count; i++) {
+        const along = i * pitch + shift;
+        const u = firstU + along * cos;
+        const at = v - along * sin;
+        if (u > floor.half || at < floor.front || at > floor.back) continue;
+        put(row, 0, -u, at, banks.angle);
+        put(row, 2, u, at, -banks.angle);
+      }
+    }
+    dropLoneChairs(acc);
+  }
+}
+
+/** The stage corner of a turned wing can leave one chair on its own ahead of the first real row. */
+function dropLoneChairs(acc: Accumulator): void {
+  for (const wing of [0, 2]) {
+    const rows = new Map<number, Unit[]>();
+    for (const unit of acc.units) if (unit.section === wing) rows.set(unit.row, [...(rows.get(unit.row) ?? []), unit]);
+    const [first, second] = [...rows.keys()].sort((a, b) => a - b).map((row) => rows.get(row)!);
+    if (first?.length !== 1 || first[0]!.table || (second?.length ?? 0) < 3) continue;
+    acc.units.splice(acc.units.indexOf(first[0]!), 1);
+    acc.dropped++;
+  }
+}
+
+interface RowPlace {
+  pitch: number;
+  width: number;
+  depth: number;
+  tables: boolean;
+  make: (row: number, section: number, u: number, v: number, turn: number) => Unit;
+}
+
+/** Moves a point out from (u, v) along a piece's own axes: right of it, and behind it. */
+function beside(u: number, v: number, turn: number, right: number, behind: number): Point {
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  return { x: u + right * cos - behind * sin, y: v + right * sin + behind * cos };
+}
+
+function chairAt(plan: SeatingPlan, u: number, v: number, turn: number): Piece {
+  return { u, v, turn, width: chairWidth(plan), depth: chairDepth(plan) };
+}
+
+function chairPlace(plan: SeatingPlan): RowPlace {
+  return {
+    pitch: plan.seatSpacing,
+    width: chairWidth(plan),
+    depth: chairDepth(plan),
+    tables: false,
+    make: (row, section, u, v, turn) => ({ row, section, u, v, chairs: [chairAt(plan, u, v, turn)] }),
+  };
+}
+
+interface LongTable {
+  long: number;
+  deep: number;
+}
+
+/** A table's long side and its short side, whichever way its symbol is drawn. */
+function longTable(plan: SeatingPlan): LongTable {
+  const width = plan.tableWidth ?? 6 * FT;
+  const depth = plan.tableDepth ?? 18 * UNITS_PER_INCH;
+  return { long: Math.max(width, depth), deep: Math.min(width, depth) };
+}
+
+/** Chairs along one side of a table: the number asked for, or what its length takes at a comfortable width. */
+function chairsAlong(plan: SeatingPlan, length: number, acc: Accumulator, wanted = plan.seatsPerTable): number {
+  const each = Math.max(chairWidth(plan), 1);
+  const most = chairWidth(plan) > 0 ? Math.max(1, Math.floor((length + SLACK) / each)) : Infinity;
+  const asked = wanted && wanted > 0 ? wanted : Math.max(1, Math.floor((length + SLACK) / Math.max(each, 24 * UNITS_PER_INCH)));
+  if (asked > most) acc.notes.add(`Chairs per table reduced from ${asked} to ${most} so chairs do not overlap.`);
+  return Math.min(asked, most);
+}
+
+/** Even places along a side of the given length. */
+function evenly(count: number, length: number): number[] {
+  return Array.from({ length: count }, (_, i) => ((i + 0.5) / count - 0.5) * length);
+}
+
+/** Classroom: a long table with its chairs behind it, all looking at the front. */
+function classroomPlace(plan: SeatingPlan, acc: Accumulator): RowPlace {
+  const { long, deep } = longTable(plan);
+  const count = chairsAlong(plan, long, acc);
+  const depth = deep + chairDepth(plan);
+  return {
+    pitch: long,
+    width: long,
+    depth,
+    tables: true,
+    make: (row, section, u, v, turn) => {
+      const at = beside(u, v, turn, 0, -chairDepth(plan) / 2);
+      const seat = (n: number) =>
+        evenly(n, long).map((along) => {
+          const spot = beside(u, v, turn, along, deep / 2);
+          return chairAt(plan, spot.x, spot.y, turn);
+        });
+      return { row, section, u, v, table: { u: at.x, v: at.y, turn, width: long, depth: deep }, chairs: seat(count), reseat: seat };
+    },
+  };
+}
+
+/** Rows bent round a point behind the stage, each chair square to its own arc. */
+function solveCurvedRows(plan: SeatingPlan, floor: Floor, acc: Accumulator): void {
+  const width = chairWidth(plan);
+  const depth = chairDepth(plan);
+  const claims = new Claims(Math.max(width, depth, FT));
+  // A gentle bend: tight enough to turn the ends of a row to the stage, open
+  // enough that the front row is a row and not three chairs.
+  const first = Math.max(1.8 * floor.half, 10 * FT);
+  const chord = floor.half / 2;
+  const centre = floor.front + depth / 2 + first - Math.sqrt(first * first - chord * chord) - first;
+  const aisle = plan.clearances.centreAisle / 2;
+
+  for (let row = 0; row < MAX_ROWS; row++) {
+    const radius = first + rowOffset(plan, row, plan.rowSpacing);
+    if (centre + radius + depth / 2 > floor.back + SLACK) break;
+    // The fronts of neighbours come together on the inside of a curve.
+    const step = Math.max(plan.seatSpacing, (width * radius) / (radius - depth / 2)) / radius;
+    const start = aisle > 0 ? Math.asin(Math.min(1, (aisle + width / 2 + depth / 8) / radius)) : 0;
+    const shift = plan.stagger && row % 2 === 1 ? 0.5 : 0;
+    for (let i = 0; ; i++) {
+      const angle = start + (i + shift) * step;
+      if (angle > Math.PI / 2 || radius * Math.sin(angle) > floor.half) break;
+      for (const side of angle === 0 ? [1] : [-1, 1]) {
+        const u = side * radius * Math.sin(angle);
+        const v = centre + radius * Math.cos(angle);
+        const chair = chairAt(plan, u, v, -side * angle);
+        if (aisle > 0) {
+          const box = boxOf(footprintCorners({ x: u, y: v }, width, depth, chair.turn));
+          if (side > 0 ? box.minU < aisle - SLACK : box.maxU > -aisle + SLACK) continue;
+        }
+        if (!floor.fits(chair)) {
+          // Past the front line is how a curve starts, not floor it lost.
+          if (v - depth / 2 >= floor.front) acc.dropped++;
+          continue;
+        }
+        if (!claims.take(chair)) {
+          acc.dropped++;
+          continue;
+        }
+        acc.units.push({ row, section: 0, u, v, chairs: [chair] });
+      }
+    }
+  }
+}
+
+/** Clear floor between a table's edge and the center of its chairs. */
+const CHAIR_REACH = 13 * UNITS_PER_INCH;
+
+/** One banquet table and its chairs, round or long, about its own center. */
+interface TableSet {
+  width: number;
+  depth: number;
+  table: Omit<Piece, 'u' | 'v'>;
+  seats: number;
+  round: boolean;
+  chairs: (count: number) => Piece[];
+}
+
+function roundSet(plan: SeatingPlan, acc: Accumulator): TableSet {
   const diameter = plan.tableDiameter ?? 60 * UNITS_PER_INCH;
   const seats = Math.max(1, Math.min(24, plan.seatsPerTable ?? 8));
-  // Chairs need room behind them, and a service path between tables.
-  const chairDepth = plan.chairDepth ?? 0;
-  const occupiedDiameter = diameter + 26 * UNITS_PER_INCH + chairDepth;
-  // Row spacing is table centre-to-centre for table layouts. Never let the
-  // table/chair envelopes overlap even when a smaller value was entered.
-  const pitch = Math.max(plan.rowSpacing, occupiedDiameter);
-  const inset = plan.clearances.perimeter + occupiedDiameter / 2;
+  const radius = diameter / 2 + CHAIR_REACH;
+  const arc = plan.style === 'cabaret' ? Math.PI * 1.4 : plan.style === 'crescent' || plan.crescent ? Math.PI * 1.2 : 2 * Math.PI;
+  const open = arc < 2 * Math.PI;
+  const wanted = open ? Math.max(1, Math.round((seats * arc) / (2 * Math.PI))) : seats;
+  // Chairs meet at their inner corners first, so that is the ring to share out.
+  const inner = radius - chairDepth(plan) / 2;
+  const each = chairWidth(plan) > 0 ? 2 * Math.atan(chairWidth(plan) / 2 / inner) : 0;
+  const most = each > 0 ? Math.max(1, Math.floor(arc / each + 1e-6)) : wanted;
+  const count = Math.min(wanted, most);
+  if (count < wanted) acc.notes.add(`Chairs per table reduced from ${wanted} to ${count} so adjacent chairs do not overlap.`);
+  if (open) acc.notes.add(`${count} chairs at each table: the side facing the stage is left open.`);
+  const outer = Math.hypot(radius + chairDepth(plan) / 2, chairWidth(plan) / 2);
+  return {
+    width: outer * 2,
+    depth: outer * 2,
+    round: true,
+    seats: count,
+    table: { turn: 0, width: diameter, depth: diameter },
+    chairs: (n) =>
+      Array.from({ length: n }, (_, i) => {
+        // Measured from straight back; an open side is the one at the stage.
+        const bearing = open ? arc * ((i + 0.5) / n - 0.5) : (i * 2 * Math.PI) / n;
+        return chairAt(plan, radius * Math.sin(bearing), radius * Math.cos(bearing), -bearing);
+      }),
+  };
+}
 
-  const { forward } = frameFor(plan, room);
-  const stageSide = Math.atan2(forward.y, forward.x);
+function longSet(plan: SeatingPlan, acc: Accumulator): TableSet {
+  const { long, deep } = longTable(plan);
+  const open = plan.style !== 'banquet' || plan.crescent;
+  const wanted = Math.max(1, Math.min(24, plan.seatsPerTable ?? 6));
+  const ends = !open && plan.banquet.endChairs > 0 ? 2 : 0;
+  const perSide = chairWidth(plan) > 0 ? Math.max(1, Math.floor((long + SLACK) / chairWidth(plan))) : wanted;
+  const most = perSide * (open ? 1 : 2) + ends;
+  const count = Math.min(wanted, most);
+  if (count < wanted) acc.notes.add(`Chairs per table reduced from ${wanted} to ${count} so adjacent chairs do not overlap.`);
+  // Chairs tuck to the table edge; a round needs more room for elbows.
+  const reach = chairDepth(plan) / 2 + 3 * UNITS_PER_INCH;
+  const width = long + (ends ? 2 * (reach + chairDepth(plan) / 2) : 0);
+  const depth = deep + (open ? 1 : 2) * (reach + chairDepth(plan) / 2);
+  const middle = open ? -(reach + chairDepth(plan) / 2) / 2 : 0;
+  const turned = plan.banquet.rotate90 && !open;
+  const chairs = (n: number): Piece[] => {
+    const atEnds = Math.min(ends, Math.max(0, n - 2));
+    const rest = n - atEnds;
+    const behind = open ? rest : Math.min(perSide, Math.ceil(rest / 2));
+    const spots = [
+      ...evenly(behind, long).map((u) => ({ u, v: middle + deep / 2 + reach, turn: 0 })),
+      ...evenly(rest - behind, long).map((u) => ({ u, v: middle - deep / 2 - reach, turn: Math.PI })),
+      ...(atEnds > 0 ? [{ u: long / 2 + reach, v: middle, turn: -Math.PI / 2 }] : []),
+      ...(atEnds > 1 ? [{ u: -long / 2 - reach, v: middle, turn: Math.PI / 2 }] : []),
+    ];
+    return spots.map((s) => (turned ? chairAt(plan, -s.v, s.u, s.turn + Math.PI / 2) : chairAt(plan, s.u, s.v, s.turn)));
+  };
+  return {
+    width: turned ? depth : width,
+    depth: turned ? width : depth,
+    round: false,
+    seats: count,
+    table: { turn: turned ? Math.PI / 2 : 0, width: long, depth: deep },
+    chairs,
+  };
+}
 
-  let index = 0;
-  let rows = 0;
+/** Separate tables on a grid: banquet, cabaret, crescent, and standing cocktail tables. */
+function solveTables(plan: SeatingPlan, floor: Floor, acc: Accumulator): void {
+  const standing = plan.style === 'reception';
+  const round = plan.tableShape !== 'long';
+  let set: TableSet;
+  if (standing) {
+    const width = plan.tableWidth ?? 30 * UNITS_PER_INCH;
+    const depth = plan.tableDepth ?? width;
+    set = { width, depth, round, seats: 0, table: { turn: 0, width, depth }, chairs: () => [] };
+  } else {
+    set = round ? roundSet(plan, acc) : longSet(plan, acc);
+  }
 
-  // Rows start at the stage end, so a seat cap leaves the back of the room
-  // empty rather than the front. Plan y points up: a stage at the top of the
-  // page (forward.y > 0) starts from maxY.
-  const fromTop = forward.y > 0.5;
-  for (let row = 0; ; row++) {
-    const step = row * pitch * 0.87; // staggered rows nest closer
-    // The front clearance is floor kept clear in front of the first row (for a
-    // stage, a dance floor, a camera riser). Rounds used to ignore it.
-    const lead = inset + Math.max(0, plan.clearances.frontWall + plan.clearances.front - plan.clearances.perimeter);
-    const y = fromTop ? bounds.maxY - lead - step : bounds.minY + lead + step;
-    if (fromTop ? y < bounds.minY + inset : y > bounds.maxY - inset) break;
-    const shift = plan.stagger && row % 2 === 1 ? pitch / 2 : 0;
-    let placedInRow = 0;
+  // Row spacing is table center to table center. Never let the chairs of two
+  // tables overlap, even when a smaller number was entered.
+  const least = standing ? set.depth + 3 * FT : set.depth;
+  const pitch = Math.max(plan.rowSpacing, least);
+  if (plan.rowSpacing < least - SLACK) {
+    acc.notes.add(`Tables are ${feetInches(least)} center to center: closer and their chairs would touch.`);
+  }
+  const acrossPitch = Math.max(set.width, set.width + pitch - set.depth);
+  // Offset rows of rounds nest between the tables in front of them.
+  const rowPitch = plan.stagger && round ? pitch * Math.sqrt(0.75) : pitch;
+  const long = !round && plan.style !== 'banquet';
+  const limit = plan.block.tablesAcross > 0 ? plan.block.tablesAcross : undefined;
 
-    for (let col = 0; ; col++) {
-      const x = bounds.minX + inset + shift + col * pitch;
-      if (x > bounds.maxX - inset) break;
-      const centre = { x, y };
-      if (!usableFootprint(centre, diameter, diameter, 0, room, plan.reserved)) {
-        acc.dropped++;
-        continue;
-      }
+  for (let row = 0; row < MAX_ROWS; row++) {
+    const offset = rowOffset(plan, row, rowPitch);
+    const v = floor.front + set.depth / 2 + offset;
+    if (v + set.depth / 2 > floor.back + SLACK) break;
+    const shift = plan.stagger && row % 2 === 1;
+    for (const u of across(floor.half, plan.clearances.centreAisle, acrossPitch, set.width, shift, limit)) {
+      const seat = (n: number) => set.chairs(n).map((c) => ({ ...c, u: c.u + u, v: c.v + v }));
+      const nudge = long ? -(chairDepth(plan) + 3 * UNITS_PER_INCH) / 2 : 0;
+      const table: Piece = { ...set.table, u, v: v + nudge };
+      const chairs = seat(set.seats);
       // Every chair must land on usable floor too, or the table is in a corner
       // it does not fit into.
-      const radius = diameter / 2 + 13 * UNITS_PER_INCH;
-      const arc = plan.style === 'banquet' ? 2 * Math.PI : plan.style === 'cabaret' ? Math.PI * 1.4 : Math.PI * 1.2;
-      const wanted = plan.style === 'banquet' ? seats : Math.max(1, Math.round((seats * arc) / (2 * Math.PI)));
-      const chairAcross = plan.chairWidth ?? 0;
-      const maxAround = chairAcross > 0 ? Math.max(1, Math.floor((arc * radius) / chairAcross)) : wanted;
-      const count = Math.min(wanted, maxAround);
-      if (count < wanted && !acc.notes.some((note) => note.startsWith('Chairs per table reduced'))) {
-        acc.notes.push(`Chairs per table reduced from ${wanted} to ${count} so adjacent chairs do not overlap.`);
-      }
-
-      const chairs: SeatPosition[] = [];
-      let blocked = false;
-      for (let i = 0; i < count; i++) {
-        // Open side faces the stage: start half the closed arc away from it.
-        const bearing =
-          plan.style === 'banquet'
-            ? (i * 2 * Math.PI) / count
-            : stageSide + Math.PI - arc / 2 + (arc * (i + 0.5)) / count;
-        const at = { x: x + radius * Math.cos(bearing), y: y + radius * Math.sin(bearing) };
-        if (
-          !usableFootprint(
-            at,
-            plan.chairWidth ?? 0,
-            plan.chairDepth ?? 0,
-            headingTurn(x - at.x, y - at.y),
-            room,
-            plan.reserved,
-          )
-        ) {
-          blocked = true;
-          break;
-        }
-        chairs.push({
-          x: at.x,
-          y: at.y,
-          rotation: headingTurn(x - at.x, y - at.y),
-          row,
-          seat: i,
-          section: 0,
-          table: index,
-        });
-      }
-
-      if (blocked) {
+      if (![table, ...chairs].every((piece) => floor.fits(piece))) {
         acc.dropped++;
         continue;
       }
-
-      const seatStart = acc.seats.length;
-      acc.exactOutlines = true;
-      for (const chair of chairs) push(acc, plan, room, chair);
-      acc.exactOutlines = false;
-      const placedChairs = acc.seats.length - seatStart;
-      if (placedChairs < 1) {
-        acc.dropped++;
-        continue;
-      }
-      acc.tables.push({ index, x, y, rotation: 0, seats: placedChairs, width: diameter, length: diameter });
-      index++;
-      placedInRow++;
-      if (acc.full) break;
+      acc.units.push({ row, section: 0, u, v, table, chairs, reseat: seat });
     }
-
-    if (placedInRow > 0) rows = row + 1;
-    if (acc.full) break;
   }
-
-  return rows;
 }
 
-/** Seats along the edges of a rectangle: conference, U, hollow square. */
-function solvePerimeterBlock(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number {
-  const bounds = roomBounds(room);
-  if (!bounds) return 0;
+/** A finished shape made of long tables: a solid block, a U, or a closed square. */
+interface BlockShape {
+  tables: Piece[];
+  /** Chairs in the order they are given up when fewer are wanted: last goes first. */
+  chairs: Array<Piece & { table: number }>;
+  width: number;
+  depth: number;
+}
 
-  const { forward } = frameFor(plan, room);
-  const inset = plan.clearances.perimeter;
-
-  // The block sits in the middle of the room for conference work, and takes the
-  // whole floor for a perimeter layout.
-  const wide = bounds.maxX - bounds.minX;
-  const tall = bounds.maxY - bounds.minY;
-  const scale = plan.style === 'perimeter' ? 1 : 0.55;
-  const halfW = (wide * scale) / 2 - inset;
-  const halfH = (tall * scale) / 2 - inset;
-  const cx = (bounds.minX + bounds.maxX) / 2;
-  const cy = (bounds.minY + bounds.maxY) / 2;
-  if (halfW <= 0 || halfH <= 0) return 0;
-
-  // Which edge the open end of a U faces: the one nearest the focus.
-  const openEdge = Math.abs(forward.x) > Math.abs(forward.y) ? (forward.x > 0 ? 'right' : 'left') : forward.y > 0 ? 'bottom' : 'top';
-
-  const edges: Array<{ name: string; from: Point; to: Point; outward: Point }> = [
-    { name: 'top', from: { x: cx - halfW, y: cy - halfH }, to: { x: cx + halfW, y: cy - halfH }, outward: { x: 0, y: -1 } },
-    { name: 'right', from: { x: cx + halfW, y: cy - halfH }, to: { x: cx + halfW, y: cy + halfH }, outward: { x: 1, y: 0 } },
-    { name: 'bottom', from: { x: cx + halfW, y: cy + halfH }, to: { x: cx - halfW, y: cy + halfH }, outward: { x: 0, y: 1 } },
-    { name: 'left', from: { x: cx - halfW, y: cy + halfH }, to: { x: cx - halfW, y: cy - halfH }, outward: { x: -1, y: 0 } },
-  ];
-
-  let seat = 0;
-  for (const edge of edges) {
-    if (plan.style === 'u-shape' && edge.name === openEdge) continue;
-
-    const dx = edge.to.x - edge.from.x;
-    const dy = edge.to.y - edge.from.y;
-    const length = Math.hypot(dx, dy);
-    const count = Math.floor(length / plan.seatSpacing);
-
-    if (plan.blockTables && plan.style !== 'perimeter') {
-      // Tables just inside the chairs; the sides stop short of the end runs.
-      const deep = Math.min(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 30 * UNITS_PER_INCH);
-      const inside = ((plan.chairDepth ?? 18 * UNITS_PER_INCH) + deep) / 2 - 18 * UNITS_PER_INCH;
-      const trim = edge.outward.x !== 0 ? inside + deep / 2 : 0;
-      const ux = dx / length;
-      const uy = dy / length;
-      const inX = -edge.outward.x * inside;
-      const inY = -edge.outward.y * inside;
-      tableRun(
-        acc,
-        plan,
-        { x: edge.from.x + ux * trim + inX, y: edge.from.y + uy * trim + inY },
-        { x: edge.to.x - ux * trim + inX, y: edge.to.y - uy * trim + inY },
-        count,
-        false,
-      );
-    }
-    if (count < 1) continue;
-
-    for (let i = 0; i < count && !acc.full; i++) {
-      const t = (i + 0.5) / count;
-      // Seats sit outside a conference block and inside a perimeter run.
-      const offset = plan.style === 'perimeter' ? -18 * UNITS_PER_INCH : 18 * UNITS_PER_INCH;
-      const at = {
-        x: edge.from.x + dx * t + edge.outward.x * offset,
-        y: edge.from.y + dy * t + edge.outward.y * offset,
-      };
-      const inward = { x: cx, y: cy };
-      push(acc, plan, room, {
-        x: at.x,
-        y: at.y,
-        rotation:
-          plan.style === 'perimeter'
-            ? facing(at, inward)
-            : headingTurn(-edge.outward.x, -edge.outward.y),
-        row: 0,
-        seat: seat++,
-        section: 0,
+function blockShape(
+  plan: SeatingPlan,
+  acc: Accumulator,
+  kind: 'conference' | 'u-shape' | 'hollow-square',
+  acrossCount: number,
+  deepCount: number,
+  turned = false,
+): BlockShape | null {
+  const { long, deep } = longTable(plan);
+  const each = chairsAlong(plan, long, acc, plan.seatsPerTable && plan.seatsPerTable > 0 ? plan.seatsPerTable : Math.max(1, Math.floor((long + SLACK) / plan.seatSpacing)));
+  const reach = chairDepth(plan) / 2 + 3 * UNITS_PER_INCH;
+  const tables: Piece[] = [];
+  const chairs: Array<Piece & { table: number; keep: number }> = [];
+  /** A run of chairs along one side of table `t`, `nx, nv` pointing away from it. */
+  const run = (t: number, count: number, length: number, off: number, nu: number, nv: number, keep: number) => {
+    const table = tables[t]!;
+    // The chair looks back at the table: zero looks at v = 0, so behind it.
+    const turn = Math.atan2(-nu, nv);
+    for (const along of evenly(count, length)) {
+      chairs.push({
+        ...chairAt(plan, table.u + nu * (off + reach) + Math.abs(nv) * along, table.v + nv * (off + reach) + Math.abs(nu) * along, turn),
+        table: t,
+        keep,
       });
     }
-  }
-
-  return 1;
-}
-
-/** Cocktail tables on a loose grid, with nobody seated. */
-function solveReception(plan: SeatingPlan, room: RoomModel, acc: Accumulator): number {
-  const bounds = roomBounds(room);
-  if (!bounds) return 0;
-
-  const pitch = Math.max(plan.seatSpacing, 8 * FT);
-  const inset = plan.clearances.perimeter + 2 * FT;
-  let index = 0;
-
-  for (let y = bounds.minY + inset; y <= bounds.maxY - inset; y += pitch) {
-    for (let x = bounds.minX + inset; x <= bounds.maxX - inset; x += pitch) {
-      const centre = { x, y };
-      const tableWidth = plan.tableWidth ?? 30 * UNITS_PER_INCH;
-      const tableDepth = plan.tableDepth ?? tableWidth;
-      if (!usableFootprint(centre, tableWidth, tableDepth, 0, room, plan.reserved)) {
-        acc.dropped++;
-        continue;
-      }
-      acc.tables.push({
-        index: index++,
-        x,
-        y,
-        rotation: 0,
-        seats: 0,
-        width: 30 * UNITS_PER_INCH,
-        length: 30 * UNITS_PER_INCH,
-      });
-      if (acc.tables.length >= 400) return 1;
-    }
-  }
-  return 1;
-}
-
-/**
- * Trims the side aisles and the rear clearance off a solved block.
- *
- * Done afterwards rather than by shrinking the room first, because the room is
- * an arbitrary outline: the only place a "side" reliably is, is at the ends of
- * the rows that were actually produced. Measuring from those is exact for any
- * room shape, where insetting a polygon is not.
- */
-function trimAisles(plan: SeatingPlan, acc: Accumulator): void {
-  const { side, rear } = plan.clearances;
-  if (side <= 0 && rear <= 0) return;
-
-  if (side > 0) {
-    const byRow = new Map<number, SeatPosition[]>();
-    for (const seat of acc.seats) {
-      const list = byRow.get(seat.row);
-      if (list) list.push(seat);
-      else byRow.set(seat.row, [seat]);
-    }
-
-    const drop = new Set<SeatPosition>();
-    for (const seats of byRow.values()) {
-      if (seats.length < 2) continue;
-      // Distance along the row is measured from the row's own first seat, which
-      // holds however the row is angled.
-      const origin = seats[0];
-      const along = seats.map((s) => Math.hypot(s.x - origin.x, s.y - origin.y));
-      const far = Math.max(...along);
-      seats.forEach((seat, i) => {
-        if (along[i] < side || along[i] > far - side) drop.add(seat);
-      });
-    }
-    if (drop.size) {
-      acc.dropped += drop.size;
-      acc.seats = acc.seats.filter((s) => !drop.has(s));
-    }
-  }
-
-  if (rear > 0 && acc.seats.length) {
-    const deepest = acc.seats.reduce(
-      (max, s) => Math.max(max, Math.hypot(s.x - plan.focus.x, s.y - plan.focus.y)),
-      0,
-    );
-    const before = acc.seats.length;
-    acc.seats = acc.seats.filter(
-      (s) => Math.hypot(s.x - plan.focus.x, s.y - plan.focus.y) <= deepest - rear,
-    );
-    acc.dropped += before - acc.seats.length;
-  }
-}
-
-/** Builds the three banks a sectioned layout asks for. */
-function sectionsFor(plan: SeatingPlan): Section[] {
-  if (plan.sections.length) return plan.sections;
-  if (!plan.sectioning.enabled) return [{ splay: 0, gap: 0 }];
-
-  const gap = plan.clearances.wing;
-  const wing = plan.sectioning.wing > 0 ? plan.sectioning.wing : undefined;
-  const centre = plan.sectioning.centre > 0 ? plan.sectioning.centre : undefined;
-  return [
-    { splay: 0, width: wing, gap },
-    { splay: 0, width: centre, gap: 0 },
-    { splay: 0, width: wing, gap },
-  ];
-}
-
-/**
- * Tables butted end to end along a line, centered on it: as many of the picked
- * table as the line holds. `turn` lays the table's long side along the line.
- */
-function tableRun(acc: Accumulator, plan: SeatingPlan, from: Point, to: Point, seats: number, atLeastOne: boolean): void {
-  const span = Math.hypot(to.x - from.x, to.y - from.y);
-  const long = Math.max(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 0);
-  const deep = Math.min(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 18 * UNITS_PER_INCH);
-  const count = Math.max(atLeastOne ? 1 : 0, Math.floor(span / long + 0.05));
-  if (!count || span <= 0) return;
-  const ux = (to.x - from.x) / span;
-  const uy = (to.y - from.y) / span;
-  const drawnUpright = (plan.tableDepth ?? 0) > (plan.tableWidth ?? 6 * FT);
-  for (let i = 0; i < count; i++) {
-    const along = span / 2 + (i - (count - 1) / 2) * long;
-    acc.tables.push({
-      index: acc.tables.length,
-      x: from.x + ux * along,
-      y: from.y + uy * along,
-      rotation: Math.atan2(uy, ux) + (drawnUpright ? Math.PI / 2 : 0),
-      seats: Math.floor(seats / count) + (i < seats % count ? 1 : 0),
-      width: drawnUpright ? deep : long,
-      length: drawnUpright ? long : deep,
-    });
-  }
-}
-
-/** Classroom tables: a run in front of each stretch of chairs between aisles. */
-function classroomTables(plan: SeatingPlan, acc: Accumulator): void {
-  const deep = Math.min(plan.tableWidth ?? 6 * FT, plan.tableDepth ?? 18 * UNITS_PER_INCH);
-  const standoff = ((plan.chairDepth ?? 18 * UNITS_PER_INCH) + deep) / 2;
-  let run: SeatPosition[] = [];
-  const close = () => {
-    const first = run[0];
-    const last = run[run.length - 1];
-    if (!first || !last) return;
-    // The way the chairs look, and along the row.
-    const ahead = { x: -Math.sin(first.rotation), y: Math.cos(first.rotation) };
-    const along = { x: ahead.y, y: -ahead.x };
-    const sign = (last.x - first.x) * along.x + (last.y - first.y) * along.y < 0 ? -1 : 1;
-    const half = (sign * plan.seatSpacing) / 2;
-    tableRun(
-      acc,
-      plan,
-      { x: first.x + ahead.x * standoff - along.x * half, y: first.y + ahead.y * standoff - along.y * half },
-      { x: last.x + ahead.x * standoff + along.x * half, y: last.y + ahead.y * standoff + along.y * half },
-      run.length,
-      true,
-    );
-    run = [];
   };
-  for (const seat of acc.seats) {
-    const last = run[run.length - 1];
-    if (last && (last.row !== seat.row || last.section !== seat.section || Math.hypot(seat.x - last.x, seat.y - last.y) > plan.seatSpacing * 1.5)) close();
-    run.push(seat);
+
+  let width: number;
+  let depth: number;
+  if (kind === 'conference') {
+    // One solid table, `acrossCount` tables wide and `deepCount` long.
+    width = acrossCount * deep;
+    depth = deepCount * long;
+    for (let i = 0; i < acrossCount; i++) {
+      for (let j = 0; j < deepCount; j++) {
+        tables.push({ u: (i - (acrossCount - 1) / 2) * deep, v: (j + 0.5) * long, turn: Math.PI / 2, width: long, depth: deep });
+      }
+    }
+    for (let j = 0; j < deepCount; j++) {
+      run(j, each, long, deep / 2, -1, 0, 0);
+      run((acrossCount - 1) * deepCount + j, each, long, deep / 2, 1, 0, 0);
+    }
+    const heads = Math.max(1, Math.floor((width + SLACK) / Math.max(30 * UNITS_PER_INCH, chairWidth(plan))));
+    for (const [v, nv, keep] of [
+      [depth, 1, 1],
+      [0, -1, 2],
+    ] as const) {
+      for (const along of evenly(heads, width)) {
+        const i = Math.max(0, Math.min(acrossCount - 1, Math.floor((along + width / 2) / deep)));
+        chairs.push({ ...chairAt(plan, along, v + nv * reach, nv > 0 ? 0 : Math.PI), table: i * deepCount + (nv > 0 ? deepCount - 1 : 0), keep });
+      }
+    }
+  } else {
+    width = acrossCount * long;
+    const closed = kind === 'hollow-square';
+    depth = deepCount * long + (closed ? 2 : 1) * deep;
+    if (width - 2 * deep < 3 * FT) return null;
+    const top = closed ? deep : 0;
+    const both = plan.block.chairsBothSides;
+    const insideWidth = width - 2 * deep;
+    const seat = 2 * (reach + chairDepth(plan) / 2);
+    if (both && (insideWidth < seat + 2 * FT || (closed && deepCount * long < seat + 2 * FT))) return null;
+    for (let i = 0; i < acrossCount; i++) {
+      const u = (i - (acrossCount - 1) / 2) * long;
+      tables.push({ u, v: depth - deep / 2, turn: 0, width: long, depth: deep });
+      run(tables.length - 1, each, long, deep / 2, 0, 1, 0);
+      if (both) run(tables.length - 1, each, long, deep / 2, 0, -1, 3);
+      if (closed) {
+        tables.push({ u, v: deep / 2, turn: 0, width: long, depth: deep });
+        run(tables.length - 1, each, long, deep / 2, 0, -1, 2);
+        if (both) run(tables.length - 1, each, long, deep / 2, 0, 1, 3);
+      }
+    }
+    for (let j = 0; j < deepCount; j++) {
+      for (const side of [-1, 1]) {
+        tables.push({ u: side * (width / 2 - deep / 2), v: top + (j + 0.5) * long, turn: Math.PI / 2, width: long, depth: deep });
+        run(tables.length - 1, each, long, deep / 2, side, 0, 1);
+        if (both) run(tables.length - 1, each, long, deep / 2, -side, 0, 3);
+      }
+    }
+    // Inside a corner the chairs of two sides want the same floor, and a table
+    // may be standing on it.
+    if (both) {
+      const claims = new Claims(2 * FT);
+      const solid = tables.map((t) => footprintCorners({ x: t.u, y: t.v }, t.width, t.depth, t.turn));
+      for (let i = chairs.length - 1; i >= 0; i--) {
+        const c = chairs[i]!;
+        const corners = footprintCorners({ x: c.u, y: c.v }, c.width || 1, c.depth || 1, c.turn);
+        if (solid.some((t) => outlinesOverlap(corners, t)) || !claims.take(c)) chairs.splice(i, 1);
+      }
+    }
   }
-  close();
+
+  // Middle of a side first, so what is left out comes off the corners evenly.
+  chairs.sort((a, b) => a.keep - b.keep || Math.abs(a.u) - Math.abs(b.u) || a.v - b.v);
+  const pieces = [...tables, ...chairs];
+  if (turned) for (const p of pieces) [p.u, p.v, p.turn] = [-p.v, p.u, p.turn + Math.PI / 2];
+  const box = boxOf(pieces.flatMap((p) => footprintCorners({ x: p.u, y: p.v }, p.width, p.depth, p.turn)));
+  const midU = (box.minU + box.maxU) / 2;
+  for (const p of pieces) {
+    p.u -= midU;
+    p.v -= box.minV;
+  }
+  return { tables, chairs, width: box.maxU - box.minU, depth: box.maxV - box.minV };
+}
+
+/**
+ * Conference, U and hollow square: one shape in the middle of the floor.
+ *
+ * Every size the floor could take is tried. With a number to seat, the smallest
+ * shape that seats it wins, the squarer the better; without one, the largest.
+ */
+function solveBlock(plan: SeatingPlan, floor: Floor, acc: Accumulator, target: number | null): void {
+  const kind = plan.style as 'conference' | 'u-shape' | 'hollow-square';
+  const { long, deep } = longTable(plan);
+  const roomWide = floor.half * 2;
+  const roomDeep = floor.back - floor.front;
+  const most = (span: number, each: number) => Math.min(60, Math.max(0, Math.floor(span / each)));
+  const wanted = plan.block.tablesAcross;
+  const options: BlockShape[] = [];
+  const consider = (a: number, d: number, turned = false) => {
+    const shape = blockShape(plan, acc, kind, a, d, turned);
+    if (shape && shape.width <= roomWide + SLACK && shape.depth <= roomDeep + SLACK) options.push(shape);
+  };
+  if (kind === 'conference') {
+    // Two narrow tables side by side make a table people can work across.
+    const usual = wanted || Math.max(1, Math.round((4 * FT) / Math.max(deep, 1)));
+    for (const turned of [false, true]) {
+      const deepest = most(turned ? roomWide : roomDeep, long);
+      for (let d = 1; d <= deepest; d++) consider(usual, d, turned);
+    }
+  } else {
+    for (let a = wanted || 1; a <= (wanted || most(roomWide, long)); a++) {
+      for (let d = 1; d <= most(roomDeep, long); d++) consider(a, d);
+    }
+  }
+
+  const enough = target == null ? [] : options.filter((o) => o.chairs.length >= target);
+  const long2 = (o: BlockShape) => Math.max(o.width, o.depth) / Math.min(o.width, o.depth);
+  // Along the room is how a table is set; across it only when it has to be.
+  const order = enough.length
+    ? enough.sort((a, b) => a.chairs.length - b.chairs.length || (kind === 'conference' ? 0 : long2(a) - long2(b)))
+    : options.sort((a, b) => b.chairs.length - a.chairs.length || long2(a) - long2(b));
+
+  for (const shape of order) {
+    const spare = roomDeep - shape.depth;
+    // The middle of the floor first, then forward and back of it, for a column
+    // or a piece of gear in the way.
+    for (const share of [0.5, 0.25, 0.75, 0, 1]) {
+      const dv = floor.front + spare * share;
+      const move = <T extends Piece>(p: T): T => ({ ...p, v: p.v + dv });
+      const tables = shape.tables.map(move);
+      const chairs = shape.chairs.map(move);
+      if (![...tables, ...chairs].every((p) => floor.fits(p))) continue;
+      const kept = target == null ? chairs : chairs.slice(0, target);
+      tables.forEach((table, t) => {
+        acc.units.push({ row: 0, section: 0, u: table.u, v: table.v, table, chairs: kept.filter((c) => c.table === t) });
+      });
+      return;
+    }
+    acc.dropped++;
+  }
+}
+
+/** One line of chairs round the floor, backs to the walls, looking in. */
+function solvePerimeter(plan: SeatingPlan, floor: Floor, acc: Accumulator): void {
+  const depth = chairDepth(plan) || 18 * UNITS_PER_INCH;
+  const { half, front, back } = floor;
+  const put = (row: number, u: number, v: number, turn: number) => {
+    const chair = chairAt(plan, u, v, turn);
+    if (floor.fits(chair)) acc.units.push({ row, section: 0, u, v, chairs: [chair] });
+    else acc.dropped++;
+  };
+  const line = (span: number) => {
+    const n = Math.max(0, Math.floor((span - chairWidth(plan) + SLACK) / plan.seatSpacing) + 1);
+    return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * plan.seatSpacing);
+  };
+  // Knees need floor in the corners.
+  const corner = depth + 18 * UNITS_PER_INCH;
+  for (const u of line(2 * half)) put(0, u, back - depth / 2, 0);
+  for (const v of line(back - front - 2 * corner)) {
+    const at = (front + back) / 2 + v;
+    put(1, -(half - depth / 2), at, Math.PI / 2);
+    put(1, half - depth / 2, at, -Math.PI / 2);
+  }
+  // The side with its back to the stage is the first to go.
+  for (const u of line(2 * half)) put(2, u, front + depth / 2, Math.PI);
+}
+
+function feetInches(units: number): string {
+  const inches = Math.ceil(units / UNITS_PER_INCH);
+  return `${Math.floor(inches / 12)}'${inches % 12 ? ` ${inches % 12}"` : ''}`;
+}
+
+/**
+ * Keeps as many units as the target asks for, nearest the stage first. The last
+ * row is filled from the middle out, and a table that is only part needed is
+ * set for the people at it rather than left with a gap.
+ */
+function takeSeats(units: Unit[], target: number): Unit[] {
+  const out: Unit[] = [];
+  let left = target;
+  const rows = [...new Set(units.map((u) => u.row))].sort((a, b) => a - b);
+  for (const row of rows) {
+    const inRow = units.filter((u) => u.row === row).sort((a, b) => Math.abs(a.u) - Math.abs(b.u) || a.u - b.u);
+    for (const unit of inRow) {
+      if (left <= 0) return out;
+      if (unit.chairs.length <= left) out.push(unit);
+      else out.push({ ...unit, chairs: unit.reseat ? unit.reseat(left) : unit.chairs.slice(0, left) });
+      left -= unit.chairs.length;
+    }
+  }
+  return out;
 }
 
 /**
@@ -1105,108 +1338,131 @@ function classroomTables(plan: SeatingPlan, acc: Accumulator): void {
  * regeneration safe and lets capacity be answered without drawing anything.
  */
 export function solveSeating(plan: SeatingPlan, room: RoomModel): SeatingSolution {
-  const acc: Accumulator = { seats: [], tables: [], dropped: 0, notes: [], full: false, occupied: new Map() };
-
-  const minimumSeatSpacing = plan.chairWidth ?? 0;
-  const minimumRowSpacing =
-    plan.style === 'schoolroom'
-      ? (plan.chairDepth ?? 0) + (plan.tableDepth ?? 0)
-      : plan.chairDepth ?? 0;
-  const requestedSeatSpacing = plan.seatSpacing;
-  const requestedRowSpacing = plan.rowSpacing;
-  if (minimumSeatSpacing > plan.seatSpacing || minimumRowSpacing > plan.rowSpacing) {
-    plan = {
-      ...plan,
-      seatSpacing: Math.max(plan.seatSpacing, minimumSeatSpacing),
-      rowSpacing: Math.max(plan.rowSpacing, minimumRowSpacing),
-    };
-    const adjusted: string[] = [];
-    if (plan.seatSpacing > requestedSeatSpacing) adjusted.push('chair spacing');
-    if (plan.rowSpacing > requestedRowSpacing) adjusted.push('row spacing');
-    acc.notes.push(`${adjusted.join(' and ')} increased to prevent the selected furniture from overlapping.`);
-  }
-
+  const acc: Accumulator = { units: [], dropped: 0, notes: new Set() };
   if (plan.seatSpacing <= 0 || plan.rowSpacing <= 0) {
     return { seats: [], tables: [], rowCount: 0, dropped: 0, notes: ['Spacing must be more than zero.'] };
   }
+
+  const inRows = plan.style === 'theatre' || plan.style === 'theatre-curved' || plan.style === 'chevron';
+  const leastSeat = inRows || plan.style === 'perimeter' ? chairWidth(plan) : 0;
+  const leastRow = inRows ? chairDepth(plan) : plan.style === 'schoolroom' ? chairDepth(plan) + longTable(plan).deep : 0;
+  if (leastSeat > plan.seatSpacing || leastRow > plan.rowSpacing) {
+    const adjusted: string[] = [];
+    if (leastSeat > plan.seatSpacing) adjusted.push(`Chairs are ${feetInches(leastSeat)} center to center`);
+    if (leastRow > plan.rowSpacing) adjusted.push(`rows are ${feetInches(leastRow)} center to center`);
+    plan = { ...plan, seatSpacing: Math.max(plan.seatSpacing, leastSeat), rowSpacing: Math.max(plan.rowSpacing, leastRow) };
+    const said = adjusted.join(' and ');
+    acc.notes.add(`${said[0]!.toUpperCase()}${said.slice(1)}, increased to prevent this furniture from overlapping.`);
+  }
   if (room.walls.length < 3) {
-    acc.notes.push('This room has no outline, so seats were not trimmed to it.');
+    acc.notes.add('This room has no outline, so seats were not trimmed to it.');
   }
 
-  let rowCount = 0;
+  const asked = plan.maxSeats && plan.maxSeats > 0 ? Math.floor(plan.maxSeats) : null;
+  const target = asked == null ? null : Math.min(asked, MAX_SEATS);
+  const floor = new Floor(plan, room);
+
   switch (plan.style) {
     case 'theatre':
     case 'chevron':
+      solveRows(plan, floor, acc, chairPlace(plan));
+      break;
     case 'schoolroom':
-      rowCount = solveRows(plan, room, acc);
+      solveRows(plan, floor, acc, classroomPlace(plan, acc));
       break;
     case 'theatre-curved':
-      rowCount = solveCurvedRows(plan, room, acc);
+      solveCurvedRows(plan, floor, acc);
       break;
     case 'banquet':
     case 'cabaret':
     case 'crescent':
-      rowCount = solveRounds(plan, room, acc);
+    case 'reception':
+      solveTables(plan, floor, acc);
       break;
     case 'conference':
     case 'u-shape':
     case 'hollow-square':
+      solveBlock(plan, floor, acc, target);
+      break;
     case 'perimeter':
-      rowCount = solvePerimeterBlock(plan, room, acc);
-      break;
-    case 'reception':
-      rowCount = solveReception(plan, room, acc);
+      solvePerimeter(plan, floor, acc);
       break;
   }
 
-  // Side and rear clearances come off whatever the block turned out to be.
-  if (plan.style === 'theatre' || plan.style === 'chevron' || plan.style === 'schoolroom') {
-    trimAisles(plan, acc);
-  }
-
-  const cap = plan.maxSeats && plan.maxSeats > 0 ? Math.min(plan.maxSeats, MAX_SEATS) : null;
-  if (cap != null && acc.seats.length > cap) {
-    // Tables whose every chair was cut would otherwise stay on the floor
-    // empty: "200 seats at rounds of 10" drew 78 tables. Drop them, but only
-    // where every table was seated to begin with, so standing cocktail tables
-    // (which never carry chairs) are left alone.
-    const seatedBefore = new Set(acc.seats.map((seat) => seat.table).filter((t) => t != null));
-    const allTablesSeated = acc.tables.length > 0 && acc.tables.every((table) => seatedBefore.has(table.index));
-    // A last row that is only part used keeps its middle seats, not one end.
-    const lastRow = acc.seats[cap - 1]!;
-    if (lastRow.table == null) {
-      const from = acc.seats.findIndex((seat) => seat.row === lastRow.row);
-      const row = acc.seats.filter((seat) => seat.row === lastRow.row);
-      const mid = { x: row.reduce((t, s) => t + s.x, 0) / row.length, y: row.reduce((t, s) => t + s.y, 0) / row.length };
-      const far = (s: SeatPosition) => Math.hypot(s.x - mid.x, s.y - mid.y);
-      const keep = new Set([...row].sort((p, q) => far(p) - far(q)).slice(0, cap - from));
-      acc.seats.splice(from, acc.seats.length - from, ...row.filter((seat) => keep.has(seat)));
-    }
-    acc.seats.length = Math.min(acc.seats.length, cap);
-    if (allTablesSeated) {
-      const seatedAfter = new Map<number, number>();
-      for (const seat of acc.seats) {
-        if (seat.table != null) seatedAfter.set(seat.table, (seatedAfter.get(seat.table) ?? 0) + 1);
+  let units = acc.units;
+  const total = units.reduce((n, unit) => n + unit.chairs.length, 0);
+  if (plan.style === 'reception') {
+    const each = Math.max(1, plan.seatsPerTable ?? 4);
+    if (asked != null) {
+      const need = Math.ceil(asked / each);
+      if (units.length > need) {
+        units = takeSeats(units.map((unit) => ({ ...unit, chairs: [chairAt(plan, unit.u, unit.v, 0)] })), need).map((unit) => ({ ...unit, chairs: [] }));
+      } else if (units.length < need) {
+        acc.notes.add(`${asked.toLocaleString('en-US')} guests need ${need} tables and only ${units.length} fit.`);
       }
-      acc.tables = acc.tables
-        .filter((table) => seatedAfter.has(table.index))
-        .map((table) => ({ ...table, seats: seatedAfter.get(table.index)! }));
     }
-    acc.notes.push(`Stopped at ${cap} seats.`);
+    acc.notes.add(`Standing: about ${(units.length * each).toLocaleString('en-US')} guests at ${each} to a table, no chairs.`);
+  } else if (target != null && total > target) {
+    units = takeSeats(units, target);
+  } else if (total > MAX_SEATS) {
+    units = takeSeats(units, MAX_SEATS);
+    acc.notes.add(`Stopped at ${MAX_SEATS} seats.`);
+  } else if (asked != null && total < asked) {
+    acc.notes.add(`You asked for ${asked.toLocaleString('en-US')} seats. ${total.toLocaleString('en-US')} fit with this spacing.`);
   }
 
-  // After the trimming, so no table is left in front of seats that were cut.
-  if (plan.style === 'schoolroom') classroomTables(plan, acc);
+  units.sort((a, b) => a.row - b.row || a.section - b.section || a.u - b.u || a.v - b.v);
+  const seats: SeatPosition[] = [];
+  const tables: TablePosition[] = [];
+  const seatInRow = new Map<number, number>();
+  // A symbol drawn taller than wide has its long side up the page.
+  const upright = (plan.tableDepth ?? 0) > (plan.tableWidth ?? Infinity);
+  for (const unit of units) {
+    let index: number | undefined;
+    if (unit.table) {
+      index = tables.length;
+      const at = floor.toPlan(unit.table.u, unit.table.v);
+      const lying = unit.table.width !== unit.table.depth && upright;
+      tables.push({
+        index,
+        ...at,
+        rotation: tidyTurn(floor.toPlanTurn(unit.table.turn) + (lying ? Math.PI / 2 : 0)),
+        seats: unit.chairs.length,
+        width: lying ? unit.table.depth : unit.table.width,
+        length: lying ? unit.table.width : unit.table.depth,
+      });
+    }
+    for (const chair of unit.chairs) {
+      const seat = seatInRow.get(unit.row) ?? 0;
+      seatInRow.set(unit.row, seat + 1);
+      seats.push({
+        ...floor.toPlan(chair.u, chair.v),
+        rotation: floor.toPlanTurn(chair.turn),
+        row: unit.row,
+        seat,
+        section: unit.section,
+        ...(index != null ? { table: index } : {}),
+      });
+    }
+  }
 
   if (acc.dropped > 0) {
-    acc.notes.push(
+    acc.notes.add(
       `${acc.dropped} position${acc.dropped === 1 ? '' : 's'} fell outside the usable floor and ${
         acc.dropped === 1 ? 'was' : 'were'
       } left out.`,
     );
   }
 
-  return { seats: acc.seats, tables: acc.tables, rowCount, dropped: acc.dropped, notes: acc.notes };
+  return { seats, tables, rowCount: new Set(units.map((u) => u.row)).size, dropped: acc.dropped, notes: [...acc.notes] };
+}
+
+/** A table looks the same from either end: turn it by the smaller amount. */
+function tidyTurn(turn: number): number {
+  let t = turn % Math.PI;
+  if (t > Math.PI / 2 + 1e-9) t -= Math.PI;
+  if (t <= -Math.PI / 2 + 1e-9) t += Math.PI;
+  return Math.abs(t) < 1e-9 ? 0 : t;
 }
 
 /**
@@ -1256,7 +1512,9 @@ export function seatingCapacity(plan: SeatingPlan, room: RoomModel): number {
 export function solveOptimum(plan: SeatingPlan, room: RoomModel): SeatingSolution {
   if (!plan.optimum) return solveSeating(plan, room);
 
-  const orientations: Orientation[] = ['focus', 'short-wall', 'long-wall'];
+  // With a stage on the floor the room already faces something: turning the
+  // chairs to another wall would buy seats that look away from the show.
+  const orientations: Orientation[] = plan.showLine ? ['focus'] : ['focus', 'short-wall', 'long-wall'];
   let best: { solution: SeatingSolution; plan: SeatingPlan } | null = null;
 
   for (const orientation of orientations) {

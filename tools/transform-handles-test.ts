@@ -13,6 +13,7 @@ import {
   cursorFor,
   frameCorners,
   handlePoints,
+  heldShift,
   hitHandle,
   resizeFrom,
   rotateFrom,
@@ -55,13 +56,14 @@ check(
   JSON.stringify(turnedCorners[0]),
 );
 
-const east = handlePoints(square, view, true).find((p) => p.id === 'e')!;
-check('east handle sits on the right edge midpoint', near(east.x, 120) && near(east.y, 100));
+const big: TransformFrame = { ...square, width: 80, height: 60 };
+const east = handlePoints(big, view, true).find((p) => p.id === 'e')!;
+check('east handle sits on the right edge midpoint', near(east.x, 140) && near(east.y, 100));
 
-const turnedEast = handlePoints(turned, view, true).find((p) => p.id === 'e')!;
+const turnedEast = handlePoints({ ...big, angle: 90 }, view, true).find((p) => p.id === 'e')!;
 check(
   'east handle follows the rotation to the north',
-  near(turnedEast.x, 100) && near(turnedEast.y, 80),
+  near(turnedEast.x, 100) && near(turnedEast.y, 60),
   `${turnedEast.x},${turnedEast.y}`,
 );
 
@@ -98,8 +100,7 @@ check('rotate grip is absent when the object cannot turn', !handlePoints(square,
 
 // The east handle needs vertical clearance; a 20px-tall frame has none, so it
 // is correctly suppressed. Give the frame room and it comes back.
-const tall: TransformFrame = { ...square, height: 60 };
-check('a click on the east handle finds it', hitHandle(tall, view, 120, 100, true) === 'e');
+check('a click on the east handle finds it', hitHandle(big, view, 140, 100, true) === 'e');
 check('a click in open space finds nothing', hitHandle(square, view, 60, 60, true) === null);
 check('the rotate grip is hit-testable', hitHandle(square, view, grip!.x, grip!.y, true) === 'rotate');
 check('the rotate grip is not hit when rotation is off', hitHandle(square, view, grip!.x, grip!.y, false) === null);
@@ -112,16 +113,29 @@ check('edge handles drop out on a small frame', hitHandle(tiny, view, 10, 0, tru
 // Per-axis clearance: a long thin truss keeps the end handles it has room for
 // and loses only the ones that would sit on top of a corner.
 const truss: TransformFrame = { cx: 0, cy: 0, width: 400, height: 12, angle: 0 };
-check('a long thin frame keeps its north/south handles', hitHandle(truss, view, 0, 194, true) === 'n');
-check('a long thin frame drops its east/west handles', hitHandle(truss, view, 200, 200, true) !== 'e');
-check('corner handles survive on a small frame', hitHandle(tiny, view, 10, 210, true) === 'se');
+check('a long thin frame keeps its north/south handles', hitHandle(truss, view, 0, 183, true) === 'n');
+{
+  const end = handlePoints(truss, view, true).find((p) => p.id === 'e')!;
+  check('a long thin frame has its end handles, for its length', hitHandle(truss, view, end.x, end.y, true) === 'e');
+}
+check('corner handles survive on a small frame', hitHandle(tiny, view, 21, 221, true) === 'se');
+// Pressing anywhere on an item this small moves it: the handles stand clear.
+for (const small of [tiny, truss, { ...truss, angle: 33 }, { cx: 0, cy: 0, width: 5, height: 5, angle: 0 }]) {
+  const onItem = [-0.5, -0.25, 0, 0.25, 0.5].flatMap((u) => [-0.5, 0, 0.5].map((v) => {
+    const a = (small.angle * Math.PI) / 180;
+    const x = u * small.width;
+    const y = v * small.height;
+    return hitHandle(small, view, x * Math.cos(a) - y * Math.sin(a), 200 - (x * Math.sin(a) + y * Math.cos(a)), true);
+  }));
+  check(`no handle over a ${small.width} by ${small.height} item`, onItem.every((hit) => hit === null), JSON.stringify(onItem));
+}
 
 // ---- resize ---------------------------------------------------------------
 
-const free = { lockAspect: false, snapStep: 0 };
+const free = { lockAspect: false, snapStep: 0, fromCentre: true };
 
-// Centre-anchored: the grabbed corner tracks the pointer, so the width grows by
-// twice the local delta. This matches `resizeNode`, which scales about centre.
+// From the middle (Alt): the grabbed corner tracks the pointer, so the width grows by
+// twice the local delta.
 check(
   'dragging east by 5 widens by 10',
   near(resizeFrom(square, 'e', 5, 0, free).width, 50) && near(resizeFrom(square, 'e', 5, 0, free).height, 20),
@@ -144,6 +158,15 @@ check(
 
 check('a size can never go negative', resizeFrom(square, 'e', -500, 0, free).width >= 2);
 
+// Without Alt the side across stays put and the grabbed one follows the pointer.
+{
+  const size = resizeFrom({ ...square, angle: 30 }, 'w', -10 * Math.cos(Math.PI / 6), -5, { lockAspect: false, snapStep: 0 });
+  check('a side drag widens by the drag', near(size.width, 50), String(size.width));
+  const shift = heldShift({ ...square, angle: 30 }, 'w', size);
+  const eastEdge = (cx: number, width: number) => cx + (width / 2) * Math.cos(Math.PI / 6);
+  check('and the far side stays put', near(eastEdge(100 + shift.dx, 50), eastEdge(100, 40)), JSON.stringify(shift));
+}
+
 const locked = resizeFrom(square, 'se', 5, 0, { lockAspect: true, snapStep: 0 });
 check(
   'shift locks the aspect ratio',
@@ -151,7 +174,15 @@ check(
   `${locked.width}x${locked.height}`,
 );
 
-const snapped = resizeFrom(square, 'e', 5.7, 0, { lockAspect: false, snapStep: 10 });
+{
+  // An 8 ft x 2 ft 6 in table, its corner pulled 3 ft straight down.
+  const table = { ...square, width: 960, height: 300 };
+  const size = resizeFrom(table, 'se', 0, -360, { lockAspect: true, snapStep: 60 });
+  check('a locked corner does not run ahead of the pointer', size.width - 960 <= 360 && size.width >= 960, `${size.width}x${size.height}`);
+  check('and snapping keeps the proportions', near(size.width / size.height, 3.2), `${size.width}x${size.height}`);
+}
+
+const snapped = resizeFrom(square, 'e', 11.4, 0, { lockAspect: false, snapStep: 10 });
 check('sizes snap to the step', near(snapped.width, 50), String(snapped.width));
 check(
   'an edge drag does not re-round the axis it is not driving',
@@ -175,6 +206,13 @@ check(
   near((offTrue.angle + snappedDelta) % 15, 0),
   String(offTrue.angle + snappedDelta),
 );
+
+check('a turn lets go square when it is close', near(rotateFrom(square, 0, 91.5, false, false), 90));
+check('but not when it is not, or with Alt', near(rotateFrom(square, 0, 80, false, false), 80) && near(rotateFrom(square, 0, 91.5, false, true), 91.5));
+
+const bigBox = { ...square, width: 1000, height: 1000 };
+const crushed = resizeFrom(bigBox, 'e', -5000, 0, free).width / 1000;
+check('a handle pulled past the far edge stops at a size the plan takes', crushed > 0.01 && crushed < 0.011);
 
 // ---- cursors --------------------------------------------------------------
 

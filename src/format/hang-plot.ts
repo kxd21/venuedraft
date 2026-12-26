@@ -36,7 +36,11 @@ export function hangPlotTableRows(
 }
 
 /** CSV hang plot — one row per flown item. */
-export function hangPlotToCsv(items: PlacedItem[]): string {
+export function hangPlotToCsv(
+  items: PlacedItem[],
+  /** Turns as Properties and the schedule show them (ownSizes). */
+  sizes?: ReadonlyMap<number, { rotation: number }>,
+): string {
   const escape = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const rows = ['Item,X (ft),Y (ft),AFF (ft),Top (ft),Rotation'];
   for (const item of hangPlotItems(items)) {
@@ -47,7 +51,7 @@ export function hangPlotToCsv(items: PlacedItem[]): string {
         (item.y / UNITS_PER_FOOT).toFixed(2),
         (item.elevation / UNITS_PER_FOOT).toFixed(2),
         (item.top / UNITS_PER_FOOT).toFixed(2),
-        `${Math.round(item.rotation)}`,
+        `${sizes?.get(item.nodeId)?.rotation ?? Math.round(item.rotation)}`,
       ].join(','),
     );
   }

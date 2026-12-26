@@ -19,7 +19,7 @@
  */
 
 import { findPdfBlocks, guessScaleFromChairs, type PdfBlock } from './pdf-symbols.js';
-import { UNITS_PER_FOOT, UNITS_PER_INCH, parseLength } from './units.js';
+import { formatLength, UNITS_PER_FOOT, UNITS_PER_INCH, parseLength, type UnitSystem } from './units.js';
 import type { PdfPageVectors, PdfPath, PdfPoint, PdfTextRun } from './pdf-vectors.js';
 
 export interface FoundationPoint {
@@ -50,6 +50,8 @@ export interface FoundationTable {
   seats: number;
   /** Direction of one chair from the centre, degrees counter-clockwise; the rest follow evenly. */
   chairAngle: number;
+  /** Every chair's direction, when they are not even all round (a crescent open to the stage). */
+  chairAngles?: number[];
 }
 
 export interface FoundationStage {
@@ -636,12 +638,7 @@ function nearestStock(diameterIn: number): number {
   return STOCK_ROUNDS_IN.reduce((best, d) => (Math.abs(d - diameterIn) < Math.abs(best - diameterIn) ? d : best));
 }
 
-/** Clusters angles (degrees) that are within `gap` of each other, around the circle. */
-function countAngleClusters(angles: number[], gap: number): number {
-  return angleClusters(angles, gap).length;
-}
-
-/** Mean direction of each cluster of angles, degrees. */
+/** Mean direction of each cluster of angles (degrees) within `gap` of each other, around the circle. */
 function angleClusters(angles: number[], gap: number): number[] {
   if (!angles.length) return [];
   const sorted = angles.map((a) => ((a % 360) + 360) % 360).sort((a, b) => a - b);
@@ -671,6 +668,25 @@ function ringPhase(directions: number[]): number {
   }
   const mean = ((Math.atan2(y, x) / (2 * Math.PI)) * step + step) % step;
   return mean;
+}
+
+/** The ring as drawn when it has an open side; nothing for an even one. */
+function unevenRing(directions: number[]): number[] | undefined {
+  if (directions.length < 2) return undefined;
+  const sorted = directions.map((d) => ((d % 360) + 360) % 360).sort((a, b) => a - b);
+  const widest = Math.max(...sorted.map((d, i) => (i ? d - sorted[i - 1]! : d + 360 - sorted.at(-1)!)));
+  return widest > (360 / sorted.length) * 1.5 ? sorted : undefined;
+}
+
+/** Leaves out the directions farthest from any other until `count` are left: a prop beside the chairs. */
+function closestTogether(directions: number[], count: number): number[] {
+  const left = [...directions];
+  const apart = (a: number, b: number) => Math.abs(((a - b + 540) % 360) - 180);
+  while (left.length > count) {
+    const alone = left.map((d, i) => Math.min(...left.filter((_, j) => j !== i).map((o) => apart(d, o))));
+    left.splice(alone.indexOf(Math.max(...alone)), 1);
+  }
+  return left;
 }
 
 function findTables(paths: PdfPath[], room: PdfPoint[] | null, k: number): FoundationTable[] {
@@ -726,6 +742,7 @@ function findTables(paths: PdfPath[], room: PdfPoint[] | null, k: number): Found
       stockDiameterIn: nearestStock(diameterIn),
       seats: directions.length,
       chairAngle: ringPhase(directions),
+      chairAngles: unevenRing(directions),
     };
   });
 }
@@ -1001,19 +1018,20 @@ function classifyShapes(
     else if (s.fill > 0.86 && hFt >= 1.4 && wFt >= 3.5 && wFt <= 24) rects.push(s);
   }
   const roundTables: FoundationTable[] = rounds.map((r) => {
-    const angles = chairs
+    const angles = angleClusters(chairs
       .filter((c) => {
         const gap = dist(c, r) - r.w / 2;
         return gap > -0.4 * ft && gap < 2.6 * ft;
       })
-      .map((c) => (Math.atan2(c.y - r.y, c.x - r.x) * 180) / Math.PI);
+      .map((c) => (Math.atan2(c.y - r.y, c.x - r.x) * 180) / Math.PI), 14);
     return {
       x: r.x,
       y: r.y,
       diameter: r.w * k,
       stockDiameterIn: nearestStock((r.w / ft) * 12),
-      seats: countAngleClusters(angles, 14),
-      chairAngle: ringPhase(angleClusters(angles, 14)),
+      seats: angles.length,
+      chairAngle: ringPhase(angles),
+      chairAngles: unevenRing(angles),
     };
   });
   const atRound = (c: PageShape) => rounds.some((r) => dist(c, r) - r.w / 2 < 2.6 * ft);
@@ -1189,7 +1207,13 @@ export function analyzePdfFoundation(page: PdfPageVectors, options: FoundationOp
   // drawn beside a table (a laptop, a podium) would otherwise inflate.
   for (const stated of statedTotals) {
     const m = stated.match(/(\d+)\s+(?:round\s+)?tables?\s+of\s+(\d+)/i);
-    if (m && Number(m[1]) === tables.length) for (const t of tables) t.seats = Number(m[2]);
+    if (m && Number(m[1]) === tables.length) {
+      for (const t of tables) {
+        t.seats = Number(m[2]);
+        if (!t.chairAngles) continue;
+        t.chairAngles = t.chairAngles.length < t.seats ? undefined : unevenRing(closestTogether(t.chairAngles, t.seats));
+      }
+    }
   }
   const items: FoundationItem[] = [];
   if (options.shapes?.length) {
@@ -1239,9 +1263,10 @@ export function foundationSeatCount(f: PdfFoundation): number {
 }
 
 /** One-line summary, e.g. "66′ 8″ × 102′ 6″ room, 22 rounds (132 seats), 1 stage". */
-export function describeFoundation(f: PdfFoundation): string {
+export function describeFoundation(f: PdfFoundation, units: UnitSystem = 'imperial'): string {
   if (!f.room || !f.scale.unitsPerPoint) return f.reason ?? 'Nothing found.';
   const feet = (u: number) => {
+    if (units === 'metric') return formatLength(u, units);
     const inches = Math.round(u / UNITS_PER_INCH);
     const ft = Math.floor(inches / 12);
     const inch = inches - ft * 12;

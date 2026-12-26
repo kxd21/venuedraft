@@ -82,7 +82,7 @@
   gap: var(--ds-space-3, 12px);
   max-height: min(56vh, 520px);
   overflow-y: auto;
-  padding-right: 4px;
+  padding-right: var(--ds-space-3, 12px);
   border-right: 1px solid var(--ds-border, rgba(0, 0, 0, 0.1));
 }
 
@@ -102,7 +102,6 @@
   display: grid;
   gap: 1px;
   width: 100%;
-  margin-right: var(--ds-space-3, 12px);
   padding: 7px 10px;
   text-align: left;
   border: 0;

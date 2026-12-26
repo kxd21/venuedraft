@@ -14,7 +14,7 @@
 
 import { UNITS_PER_FOOT } from './rv.js';
 
-export type CableKind = 'power' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx';
+export type CableKind = 'power' | 'signal' | 'audio' | 'video' | 'network' | 'fiber' | 'dmx';
 
 export interface CableSpec {
   id: CableKind;
@@ -45,6 +45,16 @@ export const CABLE_KINDS: CableSpec[] = [
     strokePoints: 1.2,
     stroke: '#b3453a',
     match: /\b(power|feeder|soca|edison|distro|circuit|l6-?20|cam ?lock)\b/i,
+  },
+  // A run nobody has said more about than "signal": not power, and not guessed at.
+  {
+    id: 'signal',
+    label: 'Signal',
+    shortLabel: 'SIG',
+    dash: [6, 2, 1, 2],
+    strokePoints: 0.9,
+    stroke: '#5a6472',
+    match: /\bsignal\b/i,
   },
   {
     id: 'audio',
@@ -116,6 +126,7 @@ const MATCH_PRECEDENCE: readonly CableKind[] = [
   'network',
   'audio',
   'video',
+  'signal',
   'power',
 ];
 

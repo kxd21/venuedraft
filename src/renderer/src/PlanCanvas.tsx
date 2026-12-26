@@ -22,6 +22,7 @@ import {
 import {
   collectJointItems,
   drapePivot,
+  joinedJoints,
   snapDrapeJoints,
   snapSwing,
   turnAbout,
@@ -44,13 +45,16 @@ import {
   frameCorners,
   handlePoints,
   hitHandle,
+  heldShift,
+  pulledSide,
+  resizedPoint,
   resizeFrom,
   rotateFrom,
   HANDLE_HALF,
   type HandleId,
   type TransformFrame,
 } from './transform-handles.js';
-import { distanceToSegment, hitTest, hitTestCandidates } from './plan-hit.js';
+import { bandBetween, distanceToSegment, hitTest, hitTestCandidates } from './plan-hit.js';
 import { findJoinedEnds, stretchedPoints, wallBodyUnder, type JoinedEnd, type JoinPrimitive } from './wall-joins.js';
 import {
   frameToScreen,
@@ -58,6 +62,7 @@ import {
   readableDegrees,
   readsUpsideDown,
   rotateVector,
+  rulerAxes,
   screenToFrame,
   snapDegrees,
   visibleFrameBox,
@@ -66,7 +71,8 @@ import {
   twoFingerView,
   bearingDegrees,
 } from './view-rotation.js';
-import type { ViewSpot } from './view-spot.js';
+import { GRADE_COLORS, GRADE_HINTS, GRADE_NAMES, type SeatGrade } from './seat-ratings.js';
+import { sameSpot, type ViewSpot } from './view-spot.js';
 
 const UNITS_PER_FOOT = 120;
 const UNITS_PER_INCH = 10;
@@ -133,14 +139,19 @@ interface Props {
   /** Raster underlay rendered in plan coordinates below the editable geometry. */
   background?: PlanBackground | null;
   /** Seat dots tinted by A/V sightline verdict (clear / blocked / …). */
-  sightlineMarkers?: Array<{ x: number; y: number; verdict: string }>;
+  /** Every seat's grade; null while Sightlines is off. */
+  sightlineMarkers?: Array<{ x: number; y: number; grade: SeatGrade }> | null;
   /** The active floor's part of the room (a balcony, a mezzanine): a dashed outline with its name. */
   floorArea?: { x: number; y: number; width: number; height: number; label: string } | null;
   fitToken: number;
   /** Where you were working, kept for the next view (view-spot.ts). */
   spot?: { current: ViewSpot | null };
+  /** Hears where the view came to rest, to open the plan there next time. */
+  onSpot?: (spot: { x: number; y: number; span: number }) => void;
   /** What the bars and panels over the plan cover; fits and jumps use the clear part. */
   insets?: ViewInsets;
+  /** Where the selected lights point: a dashed line from each to its spot. */
+  aimLines?: ReadonlyArray<{ id: number; x: number; y: number }>;
   /** Where the zoom and turn buttons go; over the plan without one. */
   zoomSlot?: HTMLElement | null;
   /** Zoom by `factor` each time `n` changes (deck Zoom In / Zoom Out buttons). */
@@ -224,9 +235,18 @@ interface Props {
     angleDegrees: number | null;
     canResize: boolean;
     canRotate: boolean;
+    /** Width and height are of the box square to the plan, not a turned rectangle. */
+    squareToPlan?: boolean;
+    /** Corner drags keep the proportions (Properties says Locked); Shift lets go. */
+    keepProportions?: boolean;
   } | null;
-  /** Commit an absolute size from a handle drag, in logical units. */
-  onResizeTo?: (nodeId: number, width: number, height: number) => void;
+  /**
+   * Commit an absolute size from a handle drag, in logical units. `hold` is the
+   * side that was pulled: the side across from it stays put.
+   */
+  onResizeTo?: (nodeId: number, width: number, height: number, hold?: { x: number; y: number }, angle?: number, pin?: { x: number; y: number }) => void;
+  /** A box select. The caller keeps table sets whole; `exact` (Alt) takes just what was caught. */
+  onBoxSelect?: (ids: number[], crossing: boolean, exact: boolean) => void;
   /** Commits a grip turn, in degrees clockwise on screen. */
   onRotateBy?: (nodeId: number, degrees: number, pivot?: { x: number; y: number }) => void;
   editable: boolean;
@@ -273,8 +293,15 @@ interface Props {
    * modes are exclusive by construction.
    */
   pointerMode: PointerSpec;
+  /**
+   * The drawing of the item in hand, about the point it is placed at, and how
+   * far it is turned (degrees clockwise). Shown under the pointer.
+   */
+  stampOutline?: { parts: Array<{ type: string; pts: number[]; owner?: string }>; turn: number } | null;
   /** The start point of a half-made span, for the rubber band. */
   spanFrom?: PlanPoint | null;
+  /** The bow typed into the Arc tool's size box, shown instead of the pointer's. */
+  arcBulge?: number | null;
   /** Corners already clicked for a multi-point room outline. */
   pathPoints?: PlanPoint[];
   /** Optional dashed W×D guide while tracing a custom room. */
@@ -285,6 +312,8 @@ interface Props {
   readout?: { points: PlanPoint[] } | null;
   /** Set only while measuring: a double-click stops adding points. */
   onFinishMeasure?: () => void;
+  /** Set while a cable run is being drawn: a double click ends it. */
+  onFinishRun?: () => void;
   /** A click that the pointer mode says means something. Already snapped. */
   onCanvasClick?: (at: PlanPoint) => void;
   /** The Hand button and H both ask for the same tool, which App owns. */
@@ -308,6 +337,8 @@ interface Props {
   onPickWall?: (index: number) => void;
   /** Commit a push (perpendicular), curve (bow), or length (chord) drag on one wall. */
   onWallGesture?: (index: number, gesture: 'push' | 'curve' | 'length', amount: number) => void;
+  /** A room corner was dragged to a new place. */
+  onMoveWallCorner?: (index: number, x: number, y: number) => void;
 }
 
 /**
@@ -321,6 +352,9 @@ const SCREEN_PIXELS_PER_POINT = 1.7;
 function pointsToScreenPixels(points: number): number {
   return Math.max(0.9, points * SCREEN_PIXELS_PER_POINT);
 }
+
+/** Stands in for the id of the item in hand, which has none yet. */
+const STAMP_ID = -1;
 
 interface PreparedPrimitive extends Bounds {
   primitive: ScenePrimitive;
@@ -490,8 +524,8 @@ function gridStepUnits(scale: number, targetPx: number, system: UnitSystem): num
 function rulerLabel(logical: number, system: UnitSystem): string {
   if (system === 'metric') {
     const metres = logical / UNITS_PER_METRE;
-    if (Math.abs(metres) < 1) return `${Math.round(metres * 100)}cm`;
-    return Number.isInteger(metres) ? `${metres}m` : `${metres.toFixed(1)}m`;
+    // One unit all along the ruler: -5m, -0.5m, 0m.
+    return `${Number(metres.toFixed(1)) || 0}m`;
   }
   return `${Math.round(logical / UNITS_PER_FOOT)}′`;
 }
@@ -507,11 +541,13 @@ export function PlanCanvas({
   showGrid = true,
   objectSnap = true,
   background = null,
-  sightlineMarkers = [],
+  sightlineMarkers = null,
   floorArea = null,
   fitToken,
   spot,
+  onSpot,
   insets = NO_INSETS,
+  aimLines,
   zoomSlot,
   zoomRequest,
   focusRequest,
@@ -535,6 +571,8 @@ export function PlanCanvas({
   clientToPlanRef,
   transformTarget = null,
   onResizeTo,
+  onBoxSelect,
+  stampOutline,
   onRotateBy,
   editable,
   onCursor,
@@ -551,11 +589,13 @@ export function PlanCanvas({
   units = 'imperial',
   pointerMode,
   spanFrom,
+  arcBulge = null,
   pathPoints = [],
   pathGuide = null,
   pathAngleLock = 'free',
   readout,
   onFinishMeasure,
+  onFinishRun,
   onCanvasClick,
   onToggleHand,
   directPaths = [],
@@ -569,6 +609,7 @@ export function PlanCanvas({
   wallEdit = null,
   onPickWall,
   onWallGesture,
+  onMoveWallCorner,
 }: Props) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   /**
@@ -595,8 +636,16 @@ export function PlanCanvas({
   targetRotationRef.current = normalizeDegrees(viewRotation);
   /** Set while the compass or a trackpad drives the angle: follow it directly. */
   const followRotationRef = useRef(false);
+  const turnedTo = useRef(normalizeDegrees(viewRotation));
   useEffect(() => {
     const target = normalizeDegrees(viewRotation);
+    // Still the whole room as it was fitted: fit it again the way it now lies,
+    // or a wide room turned on end runs off the sheet. A drag of the compass
+    // or a twist follows the fingers and leaves the zoom alone.
+    if (turnedTo.current !== target) {
+      turnedTo.current = target;
+      if (!followRotationRef.current && fittedRef.current && viewRef.current === fittedRef.current) refitRef.current();
+    }
     const from = rotationRef.current;
     const delta = normalizeDegrees(target - from);
     const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -711,6 +760,8 @@ export function PlanCanvas({
     baseAmount: number;
     amount: number;
   } | null>(null);
+  const cornerDragRef = useRef<{ index: number; x: number; y: number; moved: boolean } | null>(null);
+  const [cornerPreview, setCornerPreview] = useState<{ index: number; x: number; y: number } | null>(null);
   const [wallDragPreview, setWallDragPreview] = useState<{
     index: number;
     amount: number;
@@ -742,6 +793,8 @@ export function PlanCanvas({
     width: number;
     height: number;
     rotateBy: number;
+    /** Alt: growing both ways from the middle. */
+    fromCentre?: boolean;
     /** A joined drape section swings about its joint rather than its middle. */
     pivot?: JointPoint;
     /** That section's other joint, which can click onto a joint it swings past. */
@@ -752,6 +805,9 @@ export function PlanCanvas({
     width: number;
     height: number;
     rotateBy: number;
+    /** How far the middle moves while the far side is held. */
+    dx?: number;
+    dy?: number;
     pivot?: JointPoint;
     /** The joint the free end has clicked onto, while it holds. */
     caught?: JointPoint | null;
@@ -876,6 +932,18 @@ export function PlanCanvas({
         : preparedAll,
     [preparedAll, hiddenObjectIds],
   );
+  const preparedRef = useRef(prepared);
+  preparedRef.current = prepared;
+
+  /**
+   * Painting order. Filled surfaces (stage decks) go down first, as they do on
+   * the printed sheet, so a deck never paints over a label or a lectern that
+   * happens to come before it in the file.
+   */
+  const paintOrder = useMemo(() => {
+    const surfaces = prepared.filter((item) => item.style.fill);
+    return surfaces.length ? [...surfaces, ...prepared.filter((item) => !item.style.fill)] : prepared;
+  }, [prepared]);
 
   /** What can be clicked: drawn objects minus the ones locked one by one. */
   // Small text draws at a readable minimum, so its box grows with it. Stepped
@@ -995,6 +1063,53 @@ export function PlanCanvas({
       ),
     [prepared, visibleLayers],
   );
+  /**
+   * `pickable` plus the body of every drape section. Drape is drawn as a thin
+   * open zigzag, so a click between its strokes used to fall through to the
+   * floor and start a selection box.
+   */
+  const pickTargets = useMemo(() => {
+    const reach = Math.min(1, Math.max(0.5, 6 / labelScale / UNITS_PER_FOOT)) * UNITS_PER_FOOT;
+    const bodies: typeof pickable = [];
+    const done = new Set<number>();
+    for (const item of pickable) {
+      const id = item.primitive.selectId;
+      if (done.has(id)) continue;
+      const drape = jointItems.get(id);
+      if (drape?.family !== 'drape' || drape.joints.length !== 2) continue;
+      done.add(id);
+      const pts = bandBetween(drape.joints[0]!, drape.joints[1]!, reach);
+      const xs = pts.filter((_, i) => i % 2 === 0);
+      const ys = pts.filter((_, i) => i % 2 === 1);
+      bodies.push({
+        ...item,
+        primitive: { ...item.primitive, type: 'polygon', pts },
+        minX: Math.min(...xs),
+        maxX: Math.max(...xs),
+        minY: Math.min(...ys),
+        maxY: Math.max(...ys),
+      });
+    }
+    return bodies.length ? [...pickable, ...bodies] : pickable;
+  }, [pickable, jointItems, labelScale]);
+  /** The item in hand as it will be drawn, turned, about its placing point. */
+  const stampParts = useMemo(
+    () =>
+      stampOutline?.parts.map((part) => {
+        const pts = part.pts.slice();
+        for (let i = 0; i + 1 < pts.length; i += 2) {
+          const at = turnAbout({ x: pts[i]!, y: pts[i + 1]! }, { x: 0, y: 0 }, -stampOutline.turn);
+          pts[i] = at.x;
+          pts[i + 1] = at.y;
+        }
+        return { ...part, pts };
+      }) ?? null,
+    [stampOutline],
+  );
+  const stampJoints = useMemo(
+    () => (stampParts ? collectJointItems(stampParts.map((part) => ({ ...part, selectId: STAMP_ID }))).get(STAMP_ID) ?? null : null),
+    [stampParts],
+  );
 
   /** Round tables use a circular selection ring instead of a square AABB. */
   const roundSelectionIds = useMemo(() => {
@@ -1034,11 +1149,16 @@ export function PlanCanvas({
       cy: (b.minY + b.maxY) / 2,
       width: transformTarget.width,
       height: transformTarget.height,
-      angle: transformTarget.angleDegrees ?? 0,
+      angle: transformTarget.squareToPlan ? 0 : transformTarget.angleDegrees ?? 0,
+      facing: transformTarget.angleDegrees ?? 0,
     };
   }, [editable, transformTarget, selection, objectBounds]);
 
   /** Handles are a select-mode affordance; they must not fight another tool. */
+  // The caller passes paths while Edit points is on, and for a picked straight line.
+  const pointHandles =
+    directPaths.length > 0 &&
+    (pointerMode.mode === 'direct-select' || (pointerMode.mode === 'select' && !wallEdit?.editable));
   const handlesLive = transformFrame != null && pointerMode.mode === 'select' && !wallEdit?.editable;
 
   useEffect(() => {
@@ -1098,6 +1218,8 @@ export function PlanCanvas({
 
   const stackPeekTimerRef = useRef<number | null>(null);
   const lastStackPeekKeyRef = useRef('');
+  /** The stack whose list Esc put away. */
+  const closedPeekRef = useRef('');
   const publishStackCandidates = useCallback(
     (peek: Array<{ id: number; name: string }>) => {
       if (!onStackCandidates) return;
@@ -1234,6 +1356,19 @@ export function PlanCanvas({
       maxX: Math.min(Math.max(room.maxX, all.maxX), room.maxX + reach),
       maxY: Math.min(Math.max(room.maxY, all.maxY), room.maxY + reach),
     };
+    // A note beside the room is fitted whole, not just the point it stands on.
+    const by = Math.max(roomW, roomH) * 0.35;
+    const most = Math.max(roomW, roomH) * 0.6;
+    for (const item of preparedRef.current) {
+      const p = item.primitive;
+      if (p.type !== 'text' || p.discipline === 'measurements') continue;
+      const [x, y] = p.pts;
+      if (x == null || y == null || x < room.minX - by || x > room.maxX + by || y < room.minY - by || y > room.maxY + by) continue;
+      near.minX = Math.min(near.minX, Math.max(item.minX, room.minX - most));
+      near.maxX = Math.max(near.maxX, Math.min(item.maxX, room.maxX + most));
+      near.minY = Math.min(near.minY, Math.max(item.minY, room.minY - most));
+      near.maxY = Math.max(near.maxY, Math.min(item.maxY, room.maxY + most));
+    }
     const margin = Math.max(near.maxX - near.minX, near.maxY - near.minY) * 0.04;
     const target = {
       minX: near.minX - margin,
@@ -1257,10 +1392,10 @@ export function PlanCanvas({
     sheetSizeRef.current = { width, height };
 
     // A turned view is fitted by the room's footprint as it shows on screen,
-    // and centred on the point the view turns about. Rulers are hidden while
-    // turned, so their gutter is not reserved.
+    // and centred on the point the view turns about. Rulers are hidden at an
+    // odd angle, so their gutter is not reserved then.
     const turned = targetRotationRef.current;
-    const gutter = turned ? 0 : RULER;
+    const gutter = turned % 90 ? 0 : RULER;
     const area = clearArea(width, height, insetsRef.current);
     const frame = rulerFrame(width, height, insetsRef.current);
     const gutterX = gutter ? frame.x + gutter - area.x : 0;
@@ -1341,7 +1476,16 @@ export function PlanCanvas({
   const fitRef = useRef(fit);
   fitRef.current = fit;
   refitRef.current = fit;
+  // Turning the view while the whole room is showing keeps the whole room
+  // showing: a long room turned on end would run off the sheet.
+  const turnedRef = useRef(viewRotation);
+  useLayoutEffect(() => {
+    if (turnedRef.current === viewRotation) return;
+    turnedRef.current = viewRotation;
+    if (fittedRef.current && viewRef.current === fittedRef.current) refitRef.current();
+  }, [viewRotation]);
   const fittedFor = useRef<number | null>(null);
+  const fittedSpot = useRef(spot);
 
   useEffect(() => {
     if (fittedFor.current === fitToken) return;
@@ -1349,10 +1493,11 @@ export function PlanCanvas({
     // Only record the token once a fit actually happened, so a canvas that has
     // no size yet is fitted on the render that gives it one.
     if (fitRef.current()) {
-      // Back from 3D: the same part of the plan as you left it.
-      const was = fittedFor.current == null ? spot?.current : null;
+      // Back from 3D, or from another plan's tab: the same part as you left it.
+      const was = fittedFor.current == null || fittedSpot.current !== spot || spot?.current?.restore ? spot?.current : null;
+      fittedSpot.current = spot;
       const el = wrapRef.current;
-      if (was && !was.whole && was.fit === fitToken && el) {
+      if (was && !was.whole && (was.restore || was.fit === fitToken) && el) {
         const area = clearArea(el.clientWidth, el.clientHeight, insetsRef.current);
         const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
         const at = screenToFrame(middle, { x: el.clientWidth / 2, y: el.clientHeight / 2 }, targetRotationRef.current);
@@ -1361,30 +1506,52 @@ export function PlanCanvas({
         viewRef.current = next;
         setView(next);
       }
+      if (was?.restore && spot) spot.current = null;
       fittedFor.current = fitToken;
     }
   }, [fitToken, scene, size.width, spot]);
+
+  const spotNow = useCallback((): ViewSpot | null => {
+    if (fittedFor.current == null) return null;
+    const { width, height } = sheetSizeRef.current;
+    if (width < 10 || height < 10) return null;
+    const v = viewRef.current;
+    const area = clearArea(width, height, insetsRef.current);
+    const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
+    const at = screenToFrame(middle, { x: width / 2, y: height / 2 }, targetRotationRef.current);
+    return {
+      x: (at.x - v.offsetX) / v.scale,
+      y: (v.offsetY - at.y) / v.scale,
+      span: area.height / v.scale,
+      whole: v === fittedRef.current,
+      fit: fittedFor.current,
+    };
+  }, []);
 
   // Closing (3D, Front, another page): remember what was in view.
   useLayoutEffect(() => {
     const el = wrapRef.current;
     return () => {
-      if (!spot || !el || fittedFor.current == null) return;
-      const { width, height } = sheetSizeRef.current;
-      if (width < 10 || height < 10) return;
-      const v = viewRef.current;
-      const area = clearArea(width, height, insetsRef.current);
-      const middle = { x: area.x + area.width / 2, y: area.y + area.height / 2 };
-      const at = screenToFrame(middle, { x: width / 2, y: height / 2 }, targetRotationRef.current);
-      spot.current = {
-        x: (at.x - v.offsetX) / v.scale,
-        y: (v.offsetY - at.y) / v.scale,
-        span: area.height / v.scale,
-        whole: v === fittedRef.current,
-        fit: fittedFor.current,
-      };
+      const now = spot && el ? spotNow() : null;
+      if (!now) return;
+      // Not moved since 3D closed: 3D opens again just as it was.
+      const from3d = spot!.current;
+      if (from3d?.pose && sameSpot(from3d, now)) now.pose = from3d.pose;
+      spot!.current = now;
     };
-  }, [spot]);
+  }, [spot, spotNow]);
+
+  const onSpotRef = useRef(onSpot);
+  onSpotRef.current = onSpot;
+  useEffect(() => {
+    // Named for the plan it was seen on, even if another is open by then.
+    const tell = onSpotRef.current;
+    const timer = window.setTimeout(() => {
+      const now = spotNow();
+      if (now) tell?.(now);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [view, spotNow]);
 
   useEffect(() => {
     onZoom?.(view.scale);
@@ -1590,10 +1757,33 @@ export function PlanCanvas({
       else stretchByPrimitive.set(end.primitiveId, [end]);
     }
 
+    // The item itself grows or turns with its handles, not only the frame.
+    const reshape =
+      transformPreview && transformFrame && selection.length === 1 && selection[0] === transformRef.current?.nodeId
+        ? (pts: number[]) => {
+            const turn = transformPreview.handle === 'rotate';
+            const about = transformPreview.pivot ?? { x: transformFrame.cx, y: transformFrame.cy };
+            const out = pts.slice();
+            for (let i = 0; i + 1 < pts.length; i += 2) {
+              const at = turn
+                ? turnAbout({ x: pts[i]!, y: pts[i + 1]! }, about, transformPreview.rotateBy)
+                : resizedPoint(
+                    transformFrame,
+                    { ...transformPreview, dx: transformPreview.dx ?? 0, dy: transformPreview.dy ?? 0 },
+                    pts[i]!,
+                    pts[i + 1]!,
+                  );
+              out[i] = at.x;
+              out[i + 1] = at.y;
+            }
+            return out;
+          }
+        : null;
+
     // 'base' draws everything that sits still into the cached picture;
     // 'live' draws the selected, dragged, stretched and hovered items over it.
     const drawPrimitives = (ctx: CanvasRenderingContext2D, pass: 'base' | 'live') => {
-      for (const item of prepared) {
+      for (const item of paintOrder) {
         const stretch = nudge ? stretchByPrimitive.get(item.primitive.id) : undefined;
         const selectId = item.primitive.selectId;
         const isSelected = selectionSet.has(selectId);
@@ -1602,7 +1792,9 @@ export function PlanCanvas({
         if (pass === 'base' ? live : !live && (hover == null || selectId !== hover)) continue;
         const p = stretch
           ? { ...item.primitive, pts: stretchedPoints(item.primitive.pts, stretch, nudge!.dx, nudge!.dy) }
-          : item.primitive;
+          : isSelected && reshape && item.primitive.type !== 'text'
+            ? { ...item.primitive, pts: reshape(item.primitive.pts) }
+            : item.primitive;
         if (!visibleLayers.has(p.discipline)) continue;
         const isIsolatedOut = focusSet != null && !focusSet.has(p.selectId);
         const ox = (isSelected || isFollowing) && nudge ? nudge.dx : 0;
@@ -1721,7 +1913,7 @@ export function PlanCanvas({
             // Solid, like the export and like a drawing. The dashes here were a
             // hardcoded consequence of the primitive's type, with no way to ask
             // for anything else.
-            ctx.globalAlpha = 0.85;
+            ctx.globalAlpha *= 0.85;
             ctx.beginPath();
             ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
             for (let i = 2; i < p.pts.length; i += 2) ctx.lineTo(tx(p.pts[i] + ox), ty(p.pts[i + 1] + oy));
@@ -1730,7 +1922,7 @@ export function PlanCanvas({
             // here only: the file has no arrow of its own to change, so this
             // costs nothing on save.
             const n = p.pts.length;
-            if (n >= 4) {
+            if (n >= 4 && !p.witness) {
               const head = dimensionArrowPx(scale);
               drawArrowhead(ctx, tx(p.pts[0] + ox), ty(p.pts[1] + oy), tx(p.pts[2] + ox), ty(p.pts[3] + oy), head);
               drawArrowhead(
@@ -1821,6 +2013,31 @@ export function PlanCanvas({
     // Overloads and clashes: a red outline, so problems show without the list.
     if (warningIds?.length) drawWarningFrames(ctx, objectBounds, warningIds, view);
     if (patchLines?.length) drawPatchLines(ctx, objectBounds, patchLines, view);
+    if (aimLines?.length) {
+      ctx.save();
+      ctx.strokeStyle = '#4d94ff';
+      ctx.lineWidth = 1.4;
+      for (const aim of aimLines) {
+        const from = objectBounds.get(aim.id);
+        if (!from) continue;
+        const ax = tx(aim.x);
+        const ay = ty(aim.y);
+        ctx.setLineDash([6, 5]);
+        ctx.beginPath();
+        ctx.moveTo(tx((from.minX + from.maxX) / 2 + (nudge?.dx ?? 0)), ty((from.minY + from.maxY) / 2 + (nudge?.dy ?? 0)));
+        ctx.lineTo(ax, ay);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(ax, ay, 6, 0, Math.PI * 2);
+        ctx.moveTo(ax - 10, ay);
+        ctx.lineTo(ax + 10, ay);
+        ctx.moveTo(ax, ay - 10);
+        ctx.lineTo(ax, ay + 10);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // One editable object in select mode gets the real transform frame; every
     // other case keeps the plain highlight.
@@ -2005,7 +2222,52 @@ export function PlanCanvas({
       }
     }
 
-    if (pointerMode.mode === 'direct-select') {
+    // Room corners: every one can be dragged, and the one the corner tools
+    // will act on is filled in, so "corner 3" is never a guess.
+    if (wallEdit && wallEdit.editable && wallEdit.walls.length) {
+      const line = paper ? '#0b6ecb' : '#8ec5ff';
+      const count = wallEdit.walls.length;
+      ctx.save();
+      ctx.strokeStyle = line;
+      ctx.lineWidth = 1.5;
+      wallEdit.walls.forEach((wall, at) => {
+        const dragged = cornerPreview?.index === wall.index ? cornerPreview : null;
+        const marked = Boolean(dragged) || wall.index === wallEdit.selected;
+        const named = Boolean(dragged) || (marked && wallEdit.cornerMarked === true);
+        const cx = tx(dragged?.x ?? wall.startX);
+        const cy = ty(dragged?.y ?? wall.startY);
+        if (dragged) {
+          const before = wallEdit.walls[(at - 1 + count) % count]!;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(tx(before.startX), ty(before.startY));
+          ctx.lineTo(cx, cy);
+          ctx.lineTo(tx(wall.endX), ty(wall.endY));
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        const half = marked ? 6 : 4;
+        ctx.fillStyle = marked ? line : paper ? '#fff' : '#141414';
+        ctx.fillRect(cx - half, cy - half, half * 2, half * 2);
+        ctx.strokeRect(cx - half, cy - half, half * 2, half * 2);
+        if (named) {
+          ctx.fillStyle = line;
+          ctx.font = '600 11px Inter, system-ui, sans-serif';
+          ctx.textAlign = 'left';
+          let label = `Corner ${wall.index + 1}`;
+          if (dragged) {
+            const before = wallEdit.walls[(at - 1 + count) % count]!;
+            const a = Math.hypot(dragged.x - before.startX, dragged.y - before.startY);
+            const b = Math.hypot(wall.endX - dragged.x, wall.endY - dragged.y);
+            label = `${formatLength(a, units)} · ${formatLength(b, units)}`;
+          }
+          ctx.fillText(label, cx + 12, cy - 10);
+        }
+      });
+      ctx.restore();
+    }
+
+    if (pointHandles) {
       for (const path of directPaths) {
         const points = path.points.map((point) =>
           pointPreview && pointPreview.pathNodeId === path.nodeId && pointPreview.pointIndex === point.index
@@ -2064,6 +2326,28 @@ export function PlanCanvas({
       drawPointSnap(ctx, pointSnap, view);
     }
 
+    if (stampParts && pointer && pointerMode.mode === 'stamp' && !moveRef.current) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(22,135,248,0.9)';
+      ctx.fillStyle = 'rgba(22,135,248,0.08)';
+      ctx.lineWidth = 1.5;
+      for (const { type, pts } of stampParts) {
+        if (pts.length < 4) continue;
+        const px = (i: number) => (pts[i]! + pointer.x) * view.scale + view.offsetX;
+        const py = (i: number) => screenY(view, pts[i + 1]! + pointer.y);
+        ctx.beginPath();
+        ctx.moveTo(px(0), py(0));
+        if (type === 'bezier' && pts.length >= 8) ctx.bezierCurveTo(px(2), py(2), px(4), py(4), px(6), py(6));
+        else for (let i = 2; i + 1 < pts.length; i += 2) ctx.lineTo(px(i), py(i));
+        if (type === 'polygon') {
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // One rubber band, chosen by the tool rather than by testing three cells:
     // a draw tool previews its own shape, a measure or dimension previews the
     // measurement, and a line wants no dimension text because it is drawing.
@@ -2078,10 +2362,10 @@ export function PlanCanvas({
         const chain = readout?.points.length ? readout.points : [spanFrom];
         drawMeasureChain(ctx, [...chain, to], view, paper, units, measureColor);
       } else if (pointerMode.preview !== 'room' && pointerMode.preview !== 'cable' && pointerMode.preview !== 'arc') {
-        drawShapePreview(ctx, spanFrom, to, pointerMode.preview, view);
+        drawShapePreview(ctx, spanFrom, to, pointerMode.preview, view, paper, units);
       }
     } else if (pointerMode.preview === 'arc') {
-      drawArcPreview(ctx, pathPoints, pointer, view, paper, units, shiftHeld);
+      drawArcPreview(ctx, pathPoints, pointer, view, paper, units, shiftHeld, arcBulge);
     } else if (pointerMode.preview === 'room' || pointerMode.preview === 'cable') {
       const cable = pointerMode.preview === 'cable';
       // The working-size guide belongs to room tracing; a cable run has no
@@ -2118,20 +2402,12 @@ export function PlanCanvas({
       ctx.restore();
     }
 
-    if (sightlineMarkers.length) {
+    if (sightlineMarkers) {
       for (const marker of sightlineMarkers) {
         const sx = marker.x * view.scale + view.offsetX;
         const sy = screenY(view, marker.y);
-        const fill =
-          marker.verdict === 'clear'
-            ? 'rgba(46, 160, 67, 0.55)'
-            : marker.verdict === 'blocked'
-              ? 'rgba(207, 34, 46, 0.65)'
-              : marker.verdict === 'too-far' || marker.verdict === 'too-close'
-                ? 'rgba(245, 200, 0, 0.75)'
-                : 'rgba(95, 95, 95, 0.5)';
         ctx.beginPath();
-        ctx.fillStyle = fill;
+        ctx.fillStyle = `${GRADE_COLORS[marker.grade]}bf`;
         ctx.arc(sx, sy, Math.max(3, 4 * view.scale * 12), 0, Math.PI * 2);
         ctx.fill();
       }
@@ -2140,10 +2416,11 @@ export function PlanCanvas({
     restoreText?.();
     ctx.restore();
 
-    // Rulers measure along the screen edges, which no longer run along the
-    // plan's axes once the view is turned, so they step aside until it is
-    // turned back. The compass in the zoom cluster says which way is north.
-    if (!rotation) drawRulers(ctx, rulers, view, paper, units);
+    // Rulers measure along the screen edges. At a quarter turn those still run
+    // along the plan's axes, only the other way or the other axis; at an odd
+    // angle they do not, so the rulers step aside. The compass in the zoom
+    // cluster says which way is north.
+    drawRulers(ctx, rulers, view, paper, units, rotation, pivot);
   }, [
     insets,
     rotation,
@@ -2151,6 +2428,8 @@ export function PlanCanvas({
     levelLabels,
     scene,
     prepared,
+    paintOrder,
+    aimLines,
     objectBounds,
     view,
     size,
@@ -2165,6 +2444,7 @@ export function PlanCanvas({
     hover,
     nudge,
     spanFrom,
+    arcBulge,
     pathPoints,
     pathGuide,
     pathAngleLock,
@@ -2175,6 +2455,7 @@ export function PlanCanvas({
     floorArea,
     pointerMode,
     pointer,
+    stampParts,
     pointPreview,
     directPaths,
     marquee,
@@ -2185,6 +2466,7 @@ export function PlanCanvas({
     textEditor,
     wallEdit,
     wallDragPreview,
+    cornerPreview,
     placeOnParentId,
     placeOnLabel,
     warningIds,
@@ -2313,27 +2595,41 @@ export function PlanCanvas({
    * Shared by the press and by the release of a drag-to-draw, so both ends of
    * a dragged shape snap exactly as two clicks would.
    */
+  /** Where the item in hand lands: a drape or truss section clicks onto a run's open end. */
+  const stampPoint = (point: { x: number; y: number }, keys: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }) => {
+    const free = keys.altKey || keys.metaKey || keys.ctrlKey;
+    const joint =
+      stampJoints && !free && objectSnap
+        ? snapDrapeJoints(new Map([...jointItems, [STAMP_ID, stampJoints]]), [STAMP_ID], { dx: point.x, dy: point.y }, view.scale)
+        : null;
+    if (joint) return { x: joint.dx, y: joint.dy };
+    return pointerMode.snap === 'grid' ? snapPlanPoint(point, snapStep, units, { shift: keys.shiftKey, alt: keys.altKey }) : point;
+  };
+
   const resolveToolPoint = (
     e: React.PointerEvent<HTMLCanvasElement>,
     from: PlanPoint | null | undefined,
+    follow = true,
   ): PlanPoint => {
     const point = toPlan(e);
     // Association is decided at the actual click location, before optional
     // grid snapping changes the coordinate. This lets a dimension follow the
     // object that was clicked instead of becoming a detached drawing line.
-    const nodeId = pointerMode.associate
-      ? (hitTest(pickable, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
+    const nodeId = follow && pointerMode.associate
+      ? (hitTest(pickTargets, visibleLayers, point.x, point.y, 8 / view.scale, lockedLayers, focusSet) ?? undefined)
       : undefined;
     // A wall corner, line end or object corner within reach wins over the
     // grid, the way an endpoint snap does in any CAD tool. Stamps are left
     // to the grid: a stamped item is placed by its centre, and its centre
     // on a wall corner is never what was meant.
     const caught =
-      pointerMode.mode !== 'stamp' && !e.altKey && !e.metaKey && !e.ctrlKey
+      objectSnap && pointerMode.mode !== 'stamp' && !e.altKey && !e.metaKey && !e.ctrlKey
         ? snapToFeaturePoint(point, objectBounds, snapFeatures, view.scale)
         : null;
     const coordinate = caught
       ? caught
+      : pointerMode.mode === 'stamp'
+      ? stampPoint(point, e)
       : pointerMode.snap === 'grid'
         ? snapPlanPoint(point, snapStep, units, { shift: e.shiftKey, alt: e.altKey })
         : point;
@@ -2379,7 +2675,7 @@ export function PlanCanvas({
       return;
     }
 
-    if (pointerMode.mode === 'direct-select' && editable && onMovePoint && e.button === 0) {
+    if (pointHandles && editable && onMovePoint && e.button === 0) {
       const at = toPlan(e);
       let nearest: { pathNodeId: number; pointIndex: number; x: number; y: number; distance: number } | null = null;
       for (const path of directPaths) {
@@ -2451,6 +2747,15 @@ export function PlanCanvas({
     // cannot steal the click meant for push / curve.
     if (wallEdit && wallEdit.editable && e.button === 0 && pointerMode.mode === 'select') {
       const at = toPlan(e);
+      const corner = wallEdit.walls.find(
+        (wall) => Math.hypot(at.x - wall.startX, at.y - wall.startY) <= 9 / view.scale,
+      );
+      if (corner) {
+        onPickWall?.(corner.index);
+        onSelect([]);
+        cornerDragRef.current = { index: corner.index, x: corner.startX, y: corner.startY, moved: false };
+        return;
+      }
       const wallHit = hitTestWall(wallEdit.walls, at.x, at.y, 14 / view.scale);
       if (wallHit != null) {
         onPickWall?.(wallHit);
@@ -2585,7 +2890,7 @@ export function PlanCanvas({
     if (scene) {
       const { x, y } = toPlan(e);
       const tolerance = 8 / view.scale;
-      const candidates = hitTestCandidates(pickable, visibleLayers, x, y, tolerance, lockedLayers, focusSet);
+      const candidates = hitTestCandidates(pickTargets, visibleLayers, x, y, tolerance, lockedLayers, focusSet);
 
       if (candidates.length >= 2) {
         onStackCandidates?.(candidates.map((c) => ({ id: c.id, name: c.name })));
@@ -2604,7 +2909,7 @@ export function PlanCanvas({
         }
         stackCycleRef.current = cycle;
         const pick = cycle.ids[cycle.index]!;
-        const name = candidates.find((c) => c.id === pick)?.name ?? `Object ${pick}`;
+        const name = candidates.find((c) => c.id === pick)?.name ?? 'Item';
         const next = e.shiftKey
           ? selection.includes(pick)
             ? selection.filter((id) => id !== pick)
@@ -2673,6 +2978,11 @@ export function PlanCanvas({
   };
 
   const onDoubleClick = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    if (onFinishRun) {
+      e.preventDefault();
+      onFinishRun();
+      return;
+    }
     if (!editable || !onEditText || !scene || pointerMode.mode !== 'select') return;
     const { x, y } = toPlan(e);
     const hit = hitTest(
@@ -2706,6 +3016,34 @@ export function PlanCanvas({
     onStackCandidates?.([]);
   }, [onStackCandidates]);
 
+  // Esc puts the list away until the pointer has been somewhere else. It only
+  // comes from hovering, so the key still does its own job as well.
+  const peekShown = showStackPeek && peekStack.length >= 2 && peekCardPos != null;
+  useEffect(() => {
+    if (!peekShown) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('[aria-modal="true"]')) return;
+      closedPeekRef.current = peekStack.map((item) => item.id).join(',');
+      clearStackPeek();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [peekShown, peekStack, clearStackPeek]);
+
+  // Something in the stack was moved, deleted, hidden or replaced since the
+  // pointer last moved: the list would name an item that is no longer there.
+  const peekPlacesRef = useRef({ ids: '', places: '' });
+  useEffect(() => {
+    const listed = [...new Set([...peekStack, ...(stackPeekItems ?? [])].map((item) => item.id))];
+    if (!listed.length) return;
+    const at = new Map<number, string>();
+    for (const { primitive } of prepared) if (!at.has(primitive.selectId)) at.set(primitive.selectId, primitive.pts.slice(0, 4).join());
+    const now = { ids: listed.join(), places: listed.map((id) => at.get(id)).join('|') };
+    const moved = now.ids === peekPlacesRef.current.ids && now.places !== peekPlacesRef.current.places;
+    peekPlacesRef.current = now;
+    if (moved || listed.some((id) => !at.has(id))) clearStackPeek();
+  }, [prepared, peekStack, stackPeekItems, clearStackPeek]);
+
   const peekCardItems = useMemo(() => {
     if (peekStack.length < 2) return [];
     const byId = new Map((stackPeekItems ?? []).map((item) => [item.id, item]));
@@ -2734,17 +3072,23 @@ export function PlanCanvas({
     }
 
     const plan = toPlan(e);
-    scheduleCursor(plan);
     setShiftHeld(e.shiftKey);
     if (pointerMode.mode === 'span' || pointerMode.mode === 'path') {
       const caught =
-        e.altKey || e.metaKey || e.ctrlKey
+        !objectSnap || e.altKey || e.metaKey || e.ctrlKey
           ? null
           : snapToFeaturePoint(plan, objectBounds, snapFeatures, view.scale);
       setPointSnap(caught);
-      setPointer(caught ?? plan);
-    } else if (pointSnap) {
-      setPointSnap(null);
+      // The preview and the readout show where the click will land, not where
+      // the mouse is.
+      const landing = resolveToolPoint(e, spanFrom, false);
+      setPointer(landing);
+      scheduleCursor(landing);
+    } else {
+      const landing = pointerMode.mode === 'stamp' ? resolveToolPoint(e, null, false) : plan;
+      if (stampParts && pointerMode.mode === 'stamp') setPointer(landing);
+      scheduleCursor(landing);
+      if (pointSnap) setPointSnap(null);
     }
 
     const transforming = transformRef.current;
@@ -2758,6 +3102,7 @@ export function PlanCanvas({
             ? (Math.atan2(plan.y - pivot.y, plan.x - pivot.x) * 180) / Math.PI
             : angleAt(transforming.frame, plan.x, plan.y),
           e.shiftKey,
+          e.altKey || !!pivot,
         );
         let caught: JointPoint | null = null;
         if (pivot && transforming.free && objectSnap && !e.metaKey && !e.ctrlKey) {
@@ -2775,20 +3120,48 @@ export function PlanCanvas({
           plan.x - transforming.startX,
           plan.y - transforming.startY,
           {
-            lockAspect: e.shiftKey,
-            snapStep: editSnapStep(snapStep, units, { shift: false, alt: e.altKey }),
+            lockAspect:
+              transforming.handle.length === 2 && transformTarget?.keepProportions ? !e.shiftKey : e.shiftKey,
+            snapStep: editSnapStep(snapStep, units, { shift: false, alt: e.metaKey || e.ctrlKey }),
+            fromCentre: e.altKey,
           },
         );
         transforming.width = size.width;
         transforming.height = size.height;
-        setTransformPreview({ handle: transforming.handle, ...size, rotateBy: 0 });
+        transforming.fromCentre = e.altKey;
+        const held = e.altKey ? { dx: 0, dy: 0 } : heldShift(transforming.frame, transforming.handle, size);
+        setTransformPreview({ handle: transforming.handle, ...size, ...held, rotateBy: 0 });
       }
       return;
     }
 
     if (pointMoveRef.current) {
-      const next = snapPlanPoint(plan, snapStep, units, { shift: e.shiftKey, alt: e.altKey });
+      const next = snapPlanPoint(plan, snapStep, units, {
+        shift: e.shiftKey,
+        alt: e.altKey || e.metaKey || e.ctrlKey,
+      });
       setPointPreview({ ...pointMoveRef.current, ...next });
+      return;
+    }
+
+    if (cornerDragRef.current && wallEdit) {
+      const drag = cornerDragRef.current;
+      const at = wallEdit.walls.findIndex((wall) => wall.index === drag.index);
+      const wall = wallEdit.walls[at];
+      if (!wall) return;
+      if (!drag.moved && Math.hypot(plan.x - wall.startX, plan.y - wall.startY) * view.scale < 4) return;
+      const next = snapPlanPoint(plan, snapStep, units, { shift: e.shiftKey, alt: e.altKey });
+      if (!e.altKey) {
+        // Line up with the corners on either side, so walls stay square.
+        const before = wallEdit.walls[(at - 1 + wallEdit.walls.length) % wallEdit.walls.length]!;
+        const reach = 8 / view.scale;
+        for (const other of [{ x: before.startX, y: before.startY }, { x: wall.endX, y: wall.endY }]) {
+          if (Math.abs(plan.x - other.x) <= reach) next.x = other.x;
+          if (Math.abs(plan.y - other.y) <= reach) next.y = other.y;
+        }
+      }
+      cornerDragRef.current = { index: drag.index, x: next.x, y: next.y, moved: true };
+      setCornerPreview({ index: drag.index, x: next.x, y: next.y });
       return;
     }
 
@@ -2911,7 +3284,7 @@ export function PlanCanvas({
           const point = hoverPointRef.current;
           if (!point) return;
           const candidates = hitTestCandidates(
-            pickable,
+            pickTargets,
             visibleLayers,
             point.x,
             point.y,
@@ -2920,7 +3293,8 @@ export function PlanCanvas({
             focusSet,
           );
           setHover(candidates[0]?.id ?? null);
-          if (!candidates.length && onUnlockLayer && lockedLayers?.size && pointerMode.mode === 'select') {
+          // Editing walls, the card would sit on the wall being pushed.
+          if (!candidates.length && onUnlockLayer && lockedLayers?.size && pointerMode.mode === 'select' && !wallEdit?.editable) {
             const under = hitTestCandidates(
               prepared,
               visibleLayers,
@@ -2957,8 +3331,12 @@ export function PlanCanvas({
           } else {
             dropLockedHover();
           }
-          const peek =
+          let peek =
             candidates.length >= 2 ? candidates.map((c) => ({ id: c.id, name: c.name })) : [];
+          if (closedPeekRef.current) {
+            if (peek.map((item) => item.id).join(',') === closedPeekRef.current) peek = [];
+            else closedPeekRef.current = '';
+          }
           setPeekStack(peek);
           publishStackCandidates(peek);
           if (peek.length >= 2 && wrapRef.current) {
@@ -2967,10 +3345,15 @@ export function PlanCanvas({
             const rawX = client ? client.x - rect.left + 14 : point.x * viewRef.current.scale + viewRef.current.offsetX + 14;
             const rawY = client ? client.y - rect.top + 10 : point.y * viewRef.current.scale + viewRef.current.offsetY + 10;
             const cardW = 188;
-            const cardH = 28 + peek.length * 28;
+            const cardH = 34 + peek.length * 29;
+            // In the part of the plan the bars and panels leave clear; above
+            // the pointer when there is no room under it.
+            const area = clearArea(rect.width, rect.height, insetsRef.current);
+            const right = area.x + area.width - cardW - 8;
+            const bottom = area.y + area.height - cardH - 8;
             setPeekCardPos({
-              x: Math.max(8, Math.min(rect.width - cardW - 8, rawX)),
-              y: Math.max(8, Math.min(rect.height - cardH - 8, rawY)),
+              x: Math.max(area.x + 8, Math.min(right, rawX)),
+              y: Math.max(area.y + 8, rawY <= bottom ? rawY : Math.min(bottom, rawY - 20 - cardH)),
             });
           } else {
             setPeekCardPos(null);
@@ -3007,6 +3390,8 @@ export function PlanCanvas({
     moveRef.current = null;
     pointMoveRef.current = null;
     wallDragRef.current = null;
+    cornerDragRef.current = null;
+    setCornerPreview(null);
     transformRef.current = null;
     dragSpanRef.current = null;
     marqueeRef.current = null;
@@ -3142,16 +3527,36 @@ export function PlanCanvas({
         Math.abs(drag.width - drag.frame.width) >= 1 ||
         Math.abs(drag.height - drag.frame.height) >= 1
       ) {
-        onResizeTo?.(drag.nodeId, drag.width, drag.height);
+        const side = drag.fromCentre ? undefined : pulledSide(drag.handle);
+        const turn = (drag.frame.angle * Math.PI) / 180;
+        // The end joined to the next drape or truss stays on its joint.
+        const pin =
+          side &&
+          joinedJoints(jointItems, drag.nodeId).find((j) => {
+            const x = j.x - drag.frame.cx;
+            const y = j.y - drag.frame.cy;
+            return (x * Math.cos(turn) + y * Math.sin(turn)) * side.x + (-x * Math.sin(turn) + y * Math.cos(turn)) * side.y < 0;
+          });
+        onResizeTo?.(drag.nodeId, drag.width, drag.height, side, turn, pin);
       }
       return;
     }
 
     if (pointMoveRef.current) {
-      const moved = pointPreview ?? pointMoveRef.current;
+      const from = pointMoveRef.current;
+      const moved = pointPreview ?? from;
       pointMoveRef.current = null;
       setPointPreview(null);
+      if (Math.hypot(moved.x - from.x, moved.y - from.y) * view.scale < 2) return;
       onMovePoint?.(moved.pathNodeId, moved.pointIndex, moved.x, moved.y);
+      return;
+    }
+
+    if (cornerDragRef.current) {
+      const drag = cornerDragRef.current;
+      cornerDragRef.current = null;
+      setCornerPreview(null);
+      if (drag.moved) onMoveWallCorner?.(drag.index, drag.x, drag.y);
       return;
     }
 
@@ -3181,7 +3586,7 @@ export function PlanCanvas({
         const caught = new Set<number>(e.shiftKey ? selection : []);
         const crossing = marquee.x1 < marquee.x0;
         for (const [id, bounds] of objectBounds) {
-          if (lockedIds.has(id)) continue;
+          if (lockedIds.has(id) || (focusSet && !focusSet.has(id))) continue;
           const intersects =
             bounds.maxX >= box.minX &&
             bounds.minX <= box.maxX &&
@@ -3196,7 +3601,8 @@ export function PlanCanvas({
           // right-to-left is a crossing window.
           if (crossing ? intersects : enclosed) caught.add(id);
         }
-        onSelect([...caught]);
+        if (onBoxSelect && caught.size) onBoxSelect([...caught], crossing, e.altKey);
+        else onSelect([...caught]);
       } else if (lockedPressRef.current) {
         onLockedClick?.(lockedPressRef.current);
       }
@@ -3237,8 +3643,8 @@ export function PlanCanvas({
           planY: at.y,
           clientX: e.clientX,
           clientY: e.clientY,
-          nodeId: hitTest(pickable, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet),
-          stack: hitTestCandidates(pickable, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet)
+          nodeId: hitTest(pickTargets, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet),
+          stack: hitTestCandidates(pickTargets, visibleLayers, at.x, at.y, 8 / view.scale, lockedLayers, focusSet)
             .slice(0, 12)
             .map((candidate) => ({ id: candidate.id, name: candidate.name })),
         });
@@ -3377,6 +3783,7 @@ export function PlanCanvas({
         const related = e.relatedTarget;
         if (related instanceof Node && e.currentTarget.contains(related)) return;
         scheduleCursor(null);
+        if (pointerMode.mode === 'stamp') setPointer(null);
         setHover(null);
         clearStackPeek();
         setPointSnap(null);
@@ -3521,6 +3928,7 @@ export function PlanCanvas({
       )}
       {/* Not while clicking out points: the card sits under the pointer and would swallow the next click. */}
       {showStackPeek &&
+        !nudge &&
         pointerMode.mode !== 'span' &&
         pointerMode.mode !== 'path' &&
         peekCardItems.length >= 2 &&
@@ -3563,6 +3971,18 @@ export function PlanCanvas({
               );
             })}
           </ul>
+        </div>
+      )}
+      {sightlineMarkers && (
+        <div className="sight-legend" role="status" style={{ left: insets?.left ?? 0, right: insets?.right ?? 0, top: (insets?.top ?? 0) + 34 }}>
+          {sightlineMarkers.length
+            ? GRADE_NAMES.map((name, grade) => (
+                <span key={name} title={GRADE_HINTS[grade]}>
+                  <i style={{ background: GRADE_COLORS[grade] }} aria-hidden="true" />
+                  {sightlineMarkers.filter((seat) => seat.grade === grade).length.toLocaleString('en-US')} {name.toLowerCase()}
+                </span>
+              ))
+            : 'Sightlines need chairs on this floor, and a screen or a stage to look at'}
         </div>
       )}
       {zoomSlot ? createPortal(zoomCluster, zoomSlot) : zoomCluster}
@@ -3906,6 +4326,8 @@ function drawShapePreview(
   to: { x: number; y: number },
   tool: 'line' | 'rect' | 'ellipse',
   view: View,
+  paper: boolean,
+  units: UnitSystem,
 ): void {
   const x0 = from.x * view.scale + view.offsetX;
   const y0 = screenY(view, from.y);
@@ -3937,6 +4359,25 @@ function drawShapePreview(
   }
 
   ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Its size, live, beside the pointer.
+  const across = Math.abs(to.x - from.x);
+  const down = Math.abs(to.y - from.y);
+  if (Math.hypot(across, down) * view.scale >= 6) {
+    const text =
+      tool === 'line'
+        ? formatLength(Math.hypot(across, down), units)
+        : `${formatLength(across, units)} × ${formatLength(down, units)}`;
+    ctx.font = '600 12px -apple-system, "Segoe UI", system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    const width = ctx.measureText(text).width + 12;
+    ctx.fillStyle = paper ? 'rgba(255,255,255,0.92)' : 'rgba(20,20,20,0.88)';
+    ctx.fillRect(x1 + 10, y1 - 24, width, 20);
+    ctx.fillStyle = paper ? '#0b4f9c' : '#bcdcff';
+    ctx.fillText(text, x1 + 16, y1 - 10);
+  }
   ctx.restore();
 }
 
@@ -3952,9 +4393,11 @@ function drawArcPreview(
   paper: boolean,
   units: UnitSystem,
   shiftHeld: boolean,
+  typedBulge: number | null,
 ): void {
-  if (!points.length || !pointer) return;
+  if (!points.length || (!pointer && typedBulge == null)) return;
   if (points.length === 1) {
+    if (!pointer) return;
     // Shift keeps the chord level or plumb, like the line tool.
     const to = constrainSpanEnd(points[0]!, pointer, spanConstraintFor('line', shiftHeld));
     drawMeasurement(ctx, points[0]!, to, view, paper, units);
@@ -3962,7 +4405,9 @@ function drawArcPreview(
   }
   const start = points[0]!;
   const end = points[1]!;
-  const bulge = bulgeThroughPoint(start, pointer, end);
+  // A typed size is what Enter will draw, so it is what shows.
+  const bulge = typedBulge ?? bulgeThroughPoint(start, pointer!, end);
+  const near = pointer ?? end;
   const sx = (p: { x: number }) => p.x * view.scale + view.offsetX;
   const sy = (p: { y: number }) => screenY(view, p.y);
 
@@ -4004,8 +4449,8 @@ function drawArcPreview(
     : [`straight · ${formatLength(read.chord, units)}`];
   ctx.font = '600 12px -apple-system, "Segoe UI", system-ui, sans-serif';
   ctx.textAlign = 'left';
-  const x = sx(pointer) + 14;
-  let y = sy(pointer) - 8 - (lines.length - 1) * 15;
+  const x = sx(near) + 14;
+  let y = sy(near) - 8 - (lines.length - 1) * 15;
   const width = Math.max(...lines.map((line) => ctx.measureText(line).width)) + 12;
   ctx.fillStyle = paper ? 'rgba(255,255,255,0.92)' : 'rgba(20,20,20,0.88)';
   ctx.fillRect(x - 6, y - 13, width, lines.length * 15 + 6);
@@ -4215,6 +4660,8 @@ function drawMeasurement(
   const y1 = screenY(view, to.y);
 
   const span = Math.hypot(to.x - from.x, to.y - from.y);
+  // Right after a click the pointer is still on the point: nothing to read yet.
+  if (span < 1) return;
   const label = formatLength(span, system);
 
   const red = measureRed(paper, color);
@@ -4312,6 +4759,8 @@ function drawTransformFrame(
     width: number;
     height: number;
     rotateBy: number;
+    dx?: number;
+    dy?: number;
     pivot?: { x: number; y: number };
     caught?: { x: number; y: number } | null;
   } | null,
@@ -4327,11 +4776,12 @@ function drawTransformFrame(
       ? turnAbout({ x: frame.cx, y: frame.cy }, preview.pivot, preview.rotateBy)
       : { x: frame.cx, y: frame.cy };
   const live: TransformFrame = {
-    cx: centre.x + (nudge?.dx ?? 0),
-    cy: centre.y + (nudge?.dy ?? 0),
+    cx: centre.x + (nudge?.dx ?? 0) + (preview?.dx ?? 0),
+    cy: centre.y + (nudge?.dy ?? 0) + (preview?.dy ?? 0),
     width: preview && preview.handle !== 'rotate' ? preview.width : frame.width,
     height: preview && preview.handle !== 'rotate' ? preview.height : frame.height,
     angle: frame.angle + (preview?.rotateBy ?? 0),
+    facing: (frame.facing ?? frame.angle) + (preview?.rotateBy ?? 0),
   };
 
   const corners = frameCorners(live, view);
@@ -4391,7 +4841,7 @@ function drawTransformFrame(
     const label =
       preview.handle === 'rotate'
         ? // Plan degrees run counterclockwise; read it out clockwise, as Properties does.
-          `${(((((-live.angle + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
+          `${(((((-live.facing! + 180) % 360) + 360) % 360) - 180).toFixed(1)}°`
         : `${formatLength(live.width, units)} × ${formatLength(live.height, units)}`;
     ctx.font = '600 11px -apple-system, "Segoe UI", system-ui, sans-serif';
     const textWidth = ctx.measureText(label).width;
@@ -4777,7 +5227,12 @@ function drawRulers(
   view: View,
   paper: boolean,
   system: UnitSystem,
+  rotation = 0,
+  pivot = { x: 0, y: 0 },
 ): void {
+  const axes = rulerAxes(view, pivot, rotation);
+  if (!axes) return;
+  const { across, down } = axes;
   const bg = paper ? '#ffffff' : '#000000';
   const line = paper ? 'rgba(25,25,25,0.16)' : 'rgba(255,255,255,0.18)';
   const text = paper ? 'rgba(25,25,25,0.72)' : 'rgba(235,235,235,0.78)';
@@ -4816,9 +5271,9 @@ function drawRulers(
   // Horizontal ruler.
   ctx.textAlign = 'left';
   ctx.textBaseline = 'alphabetic';
-  const firstX = Math.ceil((inX - view.offsetX) / gap) * gap + view.offsetX;
+  const firstX = Math.ceil((inX - across.zero) / gap) * gap + across.zero;
   for (let x = firstX; x < right; x += gap) {
-    const logical = Math.round((x - view.offsetX) / view.scale / step) * step;
+    const logical = across.sign * Math.round((x - across.zero) / view.scale / step) * step || 0;
     ctx.beginPath();
     ctx.moveTo(Math.round(x) + 0.5, inY - 5);
     ctx.lineTo(Math.round(x) + 0.5, inY);
@@ -4827,9 +5282,9 @@ function drawRulers(
   }
 
   // Vertical ruler, labels rotated to read along the edge.
-  const firstY = Math.ceil((inY - view.offsetY) / gap) * gap + view.offsetY;
+  const firstY = Math.ceil((inY - down.zero) / gap) * gap + down.zero;
   for (let y = firstY; y < bottom; y += gap) {
-    const logical = Math.round(planY(view, y) / step) * step;
+    const logical = down.sign * Math.round((y - down.zero) / view.scale / step) * step || 0;
     ctx.beginPath();
     ctx.moveTo(inX - 5, Math.round(y) + 0.5);
     ctx.lineTo(inX, Math.round(y) + 0.5);

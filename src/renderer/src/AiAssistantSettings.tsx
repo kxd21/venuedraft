@@ -188,7 +188,7 @@ export function AiAssistantSettings({ enabled, onChange }: Props) {
     try {
       const reply = (await (connect ? api.agentConnectApp(app.id) : api.agentDisconnectApp(app.id))) as PairingReply;
       if (reply.ok) {
-        setNotice(connect ? null : { text: `VenueDraft was removed from ${app.label}. ${reply.finish}` });
+        setNotice(connect ? (app.installed || app.stale ? null : { text: `${app.label} was not found on this computer. VenueDraft is set up for it, and it will connect once you install and open it.` }) : { text: `VenueDraft was removed from ${app.label}. ${reply.finish}` });
         if (connect) {
           setChoosing(false);
           markRestarted(false);
@@ -286,7 +286,7 @@ export function AiAssistantSettings({ enabled, onChange }: Props) {
     },
     {
       key: 'restart',
-      title: `Restart ${connected[0]?.label ?? 'your AI app'}`,
+      title: `${connected[0] && !connected[0].installed ? 'Open' : 'Restart'} ${connected[0]?.label ?? 'your AI app'}`,
       icon: 'restart',
       done: heard || (restarted && connected.length > 0),
       description: `It reads its tools when it starts. ${finish}`,

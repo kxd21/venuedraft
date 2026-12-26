@@ -76,7 +76,7 @@ export function seatMapSvg(plan: Room3D, planSeats: ReportSeat[], colors: readon
   for (const it of room.items) {
     if (it.kind === 'table-round')
       parts.push(
-        `<circle cx="${n(it.x)}" cy="${n(it.y)}" r="${n(Math.max(it.w, it.d) / 2)}" fill="#fff" stroke="#999" stroke-width="${n(stroke)}"/>`,
+        `<ellipse rx="${n(it.w / 2)}" ry="${n(it.d / 2)}" transform="translate(${n(it.x)} ${n(it.y)}) rotate(${n((it.facing * 180) / Math.PI + 90)})" fill="#fff" stroke="#999" stroke-width="${n(stroke)}"/>`,
       );
     else if (it.kind === 'table-rect') parts.push(rect(it, '#fff', '#999'));
     else if (it.kind === 'screen' || it.kind === 'flat-panel' || it.kind === 'led-wall') parts.push(rect(it, '#222', '#222'));

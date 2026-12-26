@@ -7,7 +7,7 @@
  * Calculate panel or in a window of its own.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo } from 'react';
 
 import { formatLength, type UnitSystem } from '../../../format/units.js';
 import {
@@ -28,6 +28,7 @@ import {
 } from '../../../format/projection.js';
 import { CUSTOM_PROJECTOR_ID, PROJECTORS, shiftFor, type LensModel, type ProjectorModel } from '../../../format/projector-lenses.js';
 import { Dual, LengthField, Segmented, lengthOr, ratio } from './shared.js';
+import { useKept } from './kept.js';
 import './calculators.css';
 import { Select } from '../ui/Select.js';
 
@@ -72,20 +73,20 @@ const DEFAULT_LENS_RATIO = 2;
 
 export default function LensCalculator({ units, seed, onPlace, placeHint }: Props) {
   const metric = units === 'metric';
-  const [mode, setMode] = useState<Mode>('throw');
-  const [projectorId, setProjectorId] = useState(PROJECTORS[0]!.id);
-  const [lensId, setLensId] = useState('auto');
-  const [customMin, setCustomMin] = useState('1.5');
-  const [customMax, setCustomMax] = useState('2.0');
-  const [customNative, setCustomNative] = useState('16:10');
-  const [customLumens, setCustomLumens] = useState('20000');
-  const [aspectId, setAspectId] = useState('16:9');
-  const [sizeBy, setSizeBy] = useState<SizeBy>('width');
-  const [size, setSize] = useState(metric ? '5m' : "16'");
-  const [distance, setDistance] = useState('');
-  const [bottom, setBottom] = useState(metric ? '1.5m' : "5'");
-  const [lensHeight, setLensHeight] = useState('');
-  const [gain, setGain] = useState('1.0');
+  const [mode, setMode] = useKept<Mode>('lens.mode', 'throw');
+  const [projectorId, setProjectorId] = useKept('lens.projectorId', PROJECTORS[0]!.id);
+  const [lensId, setLensId] = useKept('lens.lensId', 'auto');
+  const [customMin, setCustomMin] = useKept('lens.customMin', '1.5');
+  const [customMax, setCustomMax] = useKept('lens.customMax', '2.0');
+  const [customNative, setCustomNative] = useKept('lens.customNative', '16:10');
+  const [customLumens, setCustomLumens] = useKept('lens.customLumens', '20000');
+  const [aspectId, setAspectId] = useKept('lens.aspectId', '16:9');
+  const [sizeBy, setSizeBy] = useKept<SizeBy>('lens.sizeBy', 'width');
+  const [size, setSize] = useKept('lens.size', metric ? '5m' : "16'");
+  const [distance, setDistance] = useKept('lens.distance', '');
+  const [bottom, setBottom] = useKept('lens.bottom', metric ? '1.5m' : "5'");
+  const [lensHeight, setLensHeight] = useKept('lens.lensHeight', '');
+  const [gain, setGain] = useKept('lens.gain', '1.0');
 
   useEffect(() => {
     if (!seed) return;

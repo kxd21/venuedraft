@@ -165,11 +165,11 @@ function rectCarriesAngle(doc: RVDocument): boolean {
  * else on a rectangle, so borrowing across classes would write one class's
  * field into another's slot.
  */
-function borrowStyle(doc: RVDocument, cls: string): Buffer | null {
-  for (const node of walk(doc)) {
+function borrowStyle(doc: RVDocument, cls: string, from?: RVNode): Buffer | null {
+  for (const node of from ? [from] : walk(doc)) {
     if (node.cls !== cls) continue;
     if (node.fields.pointsAt == null) continue;
-    const from = node.span.bodyAt + SEG_STYLE_FROM;
+    const start = node.span.bodyAt + SEG_STYLE_FROM;
     const to = node.span.bodyAt + SEG_POINTS;
     const body = node.headerOverride;
     if (body) {
@@ -177,7 +177,7 @@ function borrowStyle(doc: RVDocument, cls: string): Buffer | null {
       return Buffer.from(body.subarray(SEG_STYLE_FROM, SEG_POINTS));
     }
     if (to > doc.source.length) continue;
-    return Buffer.from(doc.source.subarray(from, to));
+    return Buffer.from(doc.source.subarray(start, to));
   }
   return null;
 }
@@ -194,6 +194,17 @@ function borrowStyle(doc: RVDocument, cls: string): Buffer | null {
  * what the readiness and allocation passes measure.
  */
 export function curveBounds(curve: Point[]): Rect {
+  const box = curveExtent(curve);
+  return {
+    left: Math.round(box.left),
+    top: Math.round(box.top),
+    right: Math.round(box.right),
+    bottom: Math.round(box.bottom),
+  };
+}
+
+/** The same, before rounding to whole units. */
+export function curveExtent(curve: Point[]): Rect {
   const axis = (a: number, b: number, c: number, d: number): [number, number] => {
     let lo = Math.min(a, d);
     let hi = Math.max(a, d);
@@ -227,12 +238,7 @@ export function curveBounds(curve: Point[]): Rect {
   if (curve.length !== 4) return boundsOf(curve);
   const [left, right] = axis(curve[0].x, curve[1].x, curve[2].x, curve[3].x);
   const [top, bottom] = axis(curve[0].y, curve[1].y, curve[2].y, curve[3].y);
-  return {
-    left: Math.round(left),
-    top: Math.round(top),
-    right: Math.round(right),
-    bottom: Math.round(bottom),
-  };
+  return { left, top, right, bottom };
 }
 
 /**
@@ -342,6 +348,8 @@ export interface SegmentSpec {
    * from holds the pen and brush Room Viewer drew it with.
    */
   styleFrom?: RVDocument;
+  /** An object of this document whose pen the new one takes: the wall it stands in for. */
+  styleNode?: RVNode;
 }
 
 export interface SynthesisResult {
@@ -384,7 +392,7 @@ export function createSegment(doc: RVDocument, spec: SegmentSpec): SynthesisResu
     }
   }
 
-  const style = borrowStyle(doc, spec.cls) ?? (spec.styleFrom ? borrowStyle(spec.styleFrom, spec.cls) : null);
+  const style = (spec.styleNode ? borrowStyle(doc, spec.cls, spec.styleNode) : null) ?? borrowStyle(doc, spec.cls) ?? (spec.styleFrom ? borrowStyle(spec.styleFrom, spec.cls) : null);
   // An arc's rect is the box of the curve it draws, which is the last four of
   // its eight points; the leading four are the same curve in its authored frame
   // and reach three times as far.
@@ -1004,7 +1012,7 @@ const QUARTER_CIRCLE_K = (4 / 3) * (Math.SQRT2 - 1);
 
 export type DoorSwing = {
   /** One leaf or a pair meeting in the middle. */
-  leaves: 1 | 2;
+  leaves: 0 | 1 | 2;
   /** Into the room (+) or away from it (−), relative to the jamb edge. */
   out: boolean;
   /** Hinge on the left (−X) or right (+X) for a single leaf. */
@@ -1026,8 +1034,8 @@ export function doorOutline(
   const d = Math.max(depth, 1);
   const hw = w / 2;
   const hh = d / 2;
-  // ~6″ jamb thickness, clamped so a tiny door still draws.
-  const jamb = Math.min(Math.max(w * 0.08, 40), Math.min(w, d) * 0.25);
+  // ~6″ jamb thickness, clamped so a tiny door still draws. An opening is all jamb.
+  const jamb = swing.leaves === 0 ? d : Math.min(Math.max(w * 0.08, 40), Math.min(w, d) * 0.25);
   const wallY = hh;
   const roomDir = swing.out ? -1 : 1;
   // jamb thickness used below; openY was only for the old tip placement.
@@ -1041,6 +1049,17 @@ export function doorOutline(
       ],
     },
   ];
+
+  // An opening has no leaf: the gap in the wall, and a short line at each side.
+  if (swing.leaves === 0) {
+    for (const x of [-hw, hw]) {
+      runs.push([
+        { x, y: wallY },
+        { x, y: wallY - roomDir * jamb },
+      ]);
+    }
+    return runs;
+  }
 
   const leaf = (hingeX: number, tipX: number) => {
     const closedY = wallY - roomDir * jamb;
@@ -1073,7 +1092,7 @@ export function doorOutline(
 /** Reads swing style from stock names like `Door - Single (In) Left Swing`. */
 export function doorSwingFromName(description: string): DoorSwing {
   const text = description.toLowerCase();
-  const leaves: 1 | 2 = /\bdouble\b/.test(text) ? 2 : 1;
+  const leaves: 0 | 1 | 2 = /\bopening\b/.test(text) && !/\bdoors?\b/.test(text) ? 0 : /\bdouble\b/.test(text) ? 2 : 1;
   const explicitIn = /\(\s*in\s*\)/.test(text);
   const explicitOut = /\(\s*out\s*\)/.test(text);
   const out = explicitOut ? true : explicitIn ? false : true;

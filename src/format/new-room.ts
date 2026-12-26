@@ -21,6 +21,7 @@ import {
   wall,
   type RoomModel,
 } from './room.js';
+import { UNITS_PER_FOOT } from './units.js';
 
 export type NewRoomShape = 'rectangle' | 'rounded' | 'circle' | 'stadium' | 'l-shape' | 'u-shape';
 export type NewRoomCurveMethod = 'radius' | 'sagitta' | 'angle' | 'arc-length';
@@ -180,8 +181,15 @@ function curveRoom(room: RoomModel, spec: NewRoomCurveSpec): RoomEditResult {
 }
 
 /** Build and validate the exact room that New Plan will write. */
+/** The longest side a plan can hold, the same as Show Setup allows. */
+export const MAX_ROOM_SIDE = 2000 * UNITS_PER_FOOT;
+export const ROOM_TOO_BIG = 'A side can be up to 2,000 ft (609 m).';
+
 export function buildNewRoom(spec: NewRoomSpec, name = 'Room'): NewRoomBuildResult {
   let built: NewRoomBuildResult;
+  if ([spec.width, spec.depth, spec.diameter].some((side) => (side ?? 0) > MAX_ROOM_SIDE)) {
+    return { ok: false, reason: ROOM_TOO_BIG };
+  }
 
   if (spec.shape === 'circle') {
     if (!validSize(spec.diameter)) return { ok: false, reason: 'Enter a positive room diameter.' };

@@ -74,6 +74,9 @@ export type EffectResult = {
   suggested?: { x: number; y: number };
 };
 
+const runFeet = (points: Array<{ x: number; y: number }>): number =>
+  Math.round(points.slice(1).reduce((sum, p, i) => sum + Math.hypot(p.x - points[i]!.x, p.y - points[i]!.y), 0) / 120);
+
 export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<EffectResult> {
   switch (effect.do) {
     case 'placeGear': {
@@ -126,7 +129,7 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
       return {
         ...reply,
         status: reply.ok
-          ? `Drew a ${effect.shape === 'rect' ? 'rectangle' : effect.shape}`
+          ? `Drew ${effect.shape === 'rect' ? 'a rectangle' : effect.shape === 'ellipse' ? 'an ellipse' : 'a line'}`
           : undefined,
       };
     }
@@ -153,7 +156,9 @@ export async function runEffect(effect: PendingEffect, api: ToolApi): Promise<Ef
       );
       return {
         ...reply,
-        status: reply.ok ? `Placed ${effect.name}` : undefined,
+        // Left unpicked, so the next run can be drawn straight away.
+        created: undefined,
+        status: reply.ok ? `Placed ${effect.name} · ${runFeet(effect.points)} ft` : undefined,
       };
     }
     case 'placeAvPair': {

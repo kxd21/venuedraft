@@ -24,6 +24,8 @@ export interface NavTarget {
   moving?: (on: boolean) => void;
   /** The scene point under a screen point (NDC), for grabbing what is clicked. */
   pick?: (ndc: THREE.Vector2) => THREE.Vector3 | null;
+  /** A Shift-click that never became a pan: it belongs to the selection. */
+  click?: (e: PointerEvent) => void;
 }
 
 /**
@@ -202,7 +204,7 @@ export function attachNav(canvas: HTMLCanvasElement, nav: NavTarget, fit: () => 
   // (OrbitControls pans by the distance to its target, which is wrong for
   // anything nearer or farther than that).
   let space = false;
-  let drag: { id: number; last: THREE.Vector2; planeY: number } | null = null;
+  let drag: { id: number; last: THREE.Vector2; planeY: number; x: number; y: number; still: boolean } | null = null;
   const ndcOf = (e: PointerEvent) => {
     const rect = canvas.getBoundingClientRect();
     return new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
@@ -215,13 +217,17 @@ export function attachNav(canvas: HTMLCanvasElement, nav: NavTarget, fit: () => 
     e.stopImmediatePropagation();
     const at = ndcOf(e);
     const hit = nav.pick?.(at) ?? null;
-    drag = { id: e.pointerId, last: at, planeY: hit ? hit.y : nav.controls.target.y };
+    drag = { id: e.pointerId, last: at, planeY: hit ? hit.y : nav.controls.target.y, x: e.clientX, y: e.clientY, still: e.button === 0 && e.shiftKey };
     canvas.setPointerCapture(e.pointerId);
     nav.moving?.(true);
   };
   const onMove = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return;
     e.stopImmediatePropagation();
+    if (drag.still) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) <= 4) return;
+      drag.still = false;
+    }
     const at = ndcOf(e);
     if (!panGrab(nav, drag.last, at, drag.planeY)) {
       const rect = canvas.getBoundingClientRect();
@@ -234,9 +240,11 @@ export function attachNav(canvas: HTMLCanvasElement, nav: NavTarget, fit: () => 
   const onUp = (e: PointerEvent) => {
     if (!drag || e.pointerId !== drag.id) return;
     e.stopImmediatePropagation();
+    const clicked = drag.still && e.type === 'pointerup';
     drag = null;
     if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
     nav.moving?.(false);
+    if (clicked) nav.click?.(e);
   };
   const onContext = (e: MouseEvent) => e.preventDefault();
   const onSpace = (e: KeyboardEvent) => {
@@ -269,9 +277,9 @@ export function attachNav(canvas: HTMLCanvasElement, nav: NavTarget, fit: () => 
 /** Preset camera directions: from the audience, from above, from each side. */
 export type ViewPreset = 'front' | 'top' | 'left' | 'right';
 
-export function presetDirection(preset: ViewPreset, audienceToStage: THREE.Vector2): THREE.Vector3 {
-  // `audienceToStage` is the "view from" direction (target to camera, on the floor).
-  const back = new THREE.Vector3(audienceToStage.x, 0, audienceToStage.y).normalize();
+export function presetDirection(preset: ViewPreset, stageToAudience: THREE.Vector2): THREE.Vector3 {
+  // The "view from" direction (target to camera, on the floor).
+  const back = new THREE.Vector3(stageToAudience.x, 0, stageToAudience.y).normalize();
   const side = new THREE.Vector3().crossVectors(UP, back).normalize();
   switch (preset) {
     case 'top':

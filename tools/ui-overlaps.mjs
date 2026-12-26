@@ -10,7 +10,7 @@
  * window through its modes (Plan and Present, 2D and 3D, a selection, gear
  * being placed, side-by-side panels) at several window sizes and compares the
  * boxes. It fails when two overlap, one runs off the window, or one hides part
- * of its own buttons.
+ * of its own buttons with no way to scroll to them.
  *
  * The gate runs without WebGL, so it covers the flat views only. For the 3D half,
  * start the app with WEBGL=1 node tools/agent-cloud.mjs start, open a plan with a
@@ -48,7 +48,7 @@ const look = (lights) => ev(`(() => {
     const a = seen[i];
     if (a.l < -1 || a.t < -1 || a.r > innerWidth + 1 || a.b > innerHeight + 1) bad.push(a.name + ' runs off the window');
     if (a.el && a.el.matches('.rs-tabs, .seat-bar, .plan-3d-hud, .rs-options-row > *, .arming, .rs-bottom > *')) {
-      const cut = [...a.el.querySelectorAll('button')].find((b) => { const q = b.getBoundingClientRect(); return q.width > 0 && (q.right > a.r + 2 || q.left < a.l - 2 || q.bottom > a.b + 2); });
+      const cut = [...a.el.querySelectorAll('button')].find((b) => { const q = b.getBoundingClientRect(); return q.width > 0 && !b.closest('[data-more]') && (q.right > a.r + 2 || q.left < a.l - 2 || q.bottom > a.b + 2); });
       if (cut) bad.push(a.name + ' cuts off "' + (cut.textContent.trim() || cut.getAttribute('aria-label')) + '"');
     }
     for (const b of seen.slice(i + 1)) {
@@ -303,6 +303,30 @@ async function switches(with3d) {
   console.log(`· ${pairs} switches between views`);
 }
 
+/**
+ * A bar squeezed too narrow still gives up every tool: a plain mouse wheel over
+ * it brings the last button in, and the cut-off end is marked.
+ */
+async function squeezed() {
+  await escape();
+  await press('Gear');
+  await sleep(400);
+  for (const sel of ['.rs-steps', '.rs-options', '.rs-view', '.rs-tools > .editor-tool-actions']) {
+    checked++;
+    const spot = await ev(`(async () => { const b = document.querySelector(${JSON.stringify(sel)}); if (!b) return null; b.style.maxWidth = '120px'; await new Promise((r) => setTimeout(r, 250)); const q = b.getBoundingClientRect(); return { x: q.left + 40, y: q.top + q.height / 2, more: b.dataset.more ?? '' }; })()`);
+    let end = null;
+    if (spot) {
+      await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: spot.x, y: spot.y, deltaX: 0, deltaY: 2000 });
+      await sleep(350);
+      end = await ev(`(() => { const b = document.querySelector(${JSON.stringify(sel)}); const last = [...b.querySelectorAll('button')].filter((x) => x.checkVisibility()).at(-1); const q = last.getBoundingClientRect(); const hit = document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2); const more = b.dataset.more ?? ''; const ok = last.contains(hit); b.style.maxWidth = ''; b.scrollLeft = 0; return { more, ok }; })()`);
+    }
+    if (spot?.more !== 'right' || end?.more !== 'left' || !end?.ok) {
+      failed++;
+      console.log(`FAIL  squeezed:${sel} does not scroll to its last button (${JSON.stringify({ spot, end })})`);
+    }
+  }
+}
+
 /** Whatever opens over the plan when a button is pressed. */
 const MENUS = '.plan-context-menu, .seat-menu, .rs-pop, .vd-picker, .inventory-more-menu, .floors-panel';
 /** The smallest window the app allows, and two everyday ones. */
@@ -407,6 +431,7 @@ await press('Top', '.rs-bottom');
 await sleep(400);
 if (!process.env.ONLY || process.env.ONLY === 'flat') {
   await modes('plan');
+  await squeezed();
   await switches(false);
 }
 if (!process.env.ONLY || process.env.ONLY === 'menus') {

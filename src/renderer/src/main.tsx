@@ -23,10 +23,12 @@ import './ui/ease.css';
 import './ui/a11y.css';
 // The Room look. Must stay last.
 import './ui/room.css';
+import { installBarScroll } from './ui/bar-scroll.js';
 import { installGlide } from './ui/glide.js';
 import { installDialogFocus } from './ui/dialog-focus.js';
 
 installGlide();
+installBarScroll();
 installDialogFocus();
 
 const container = document.getElementById('root');

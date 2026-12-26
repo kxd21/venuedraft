@@ -12,6 +12,7 @@
 
 import { labelHalfBox, toLatin1 } from './latin1.js';
 import type { RVDocument, RVNode } from './rv.js';
+import { curveExtent } from './synthesize.js';
 
 export type EditKind = 'move' | 'delete' | 'duplicate' | 'recolor' | 'relabel' | 'rotate' | 'resize' | 'flip';
 
@@ -543,7 +544,15 @@ function localBounds(node: RVNode, depth = 0): { minX: number; minY: number; max
   // shapes.
   const drawn =
     node.cls === 'RVSegmentArc' && node.points.length >= 4 ? node.points.slice(-4) : node.points;
-  for (const p of drawn) add(p.x, p.y);
+  // And by the line it draws: control points stand outside the curve, which
+  // made an 8 ft round deck read 10 ft 8 in deep.
+  if (node.cls === 'RVSegmentArc' && drawn.length === 4) {
+    const curve = curveExtent(drawn);
+    add(curve.left, curve.top);
+    add(curve.right, curve.bottom);
+  } else {
+    for (const p of drawn) add(p.x, p.y);
+  }
   for (const slot of node.slots) {
     if (slot.kind !== 'object' || !slot.node) continue;
     const inner = localBounds(slot.node, depth + 1);
@@ -577,7 +586,9 @@ export function measureNode(node: RVNode): { width: number; height: number } {
   }
   const geometry = node.children.find((child) => child.cls === 'RVGeometry');
   const box = localBounds(geometry ?? node);
-  if (box && box.maxX > box.minX && box.maxY > box.minY) {
+  // A level or upright line has no thickness and is still measured: its stored
+  // rect can be the one of whatever it was copied from.
+  if (box && (box.maxX > box.minX || box.maxY > box.minY)) {
     return { width: box.maxX - box.minX, height: box.maxY - box.minY };
   }
   // Nothing measurable. A catalogue shape keeps its outline behind a shared
@@ -590,6 +601,39 @@ export function measureNode(node: RVNode): { width: number; height: number } {
     height: node.bounds.bottom - node.bounds.top,
   };
 }
+
+/**
+ * The separate pieces a shape is drawn as, relative to its insertion point,
+ * when they stand well apart: one item for the steps at both ends of a stage is
+ * two flights with the stage between them, not one box over the whole deck.
+ * Undefined when it is all one piece.
+ */
+export function separatePieces(node: RVNode, gap: number): Box2[] | undefined {
+  const geometry = node.children.find((child) => child.cls === 'RVGeometry') ?? node;
+  let pieces: Box2[] = [];
+  for (const child of geometry.children) {
+    const box = localBounds(child);
+    if (!box) continue;
+    const near = (p: Box2) =>
+      p.minX <= box.maxX + gap && box.minX <= p.maxX + gap && p.minY <= box.maxY + gap && box.minY <= p.maxY + gap;
+    const joined = pieces.filter(near);
+    pieces = pieces.filter((p) => !near(p));
+    pieces.push(
+      joined.reduce(
+        (sum, p) => ({
+          minX: Math.min(sum.minX, p.minX),
+          minY: Math.min(sum.minY, p.minY),
+          maxX: Math.max(sum.maxX, p.maxX),
+          maxY: Math.max(sum.maxY, p.maxY),
+        }),
+        { ...box },
+      ),
+    );
+  }
+  return pieces.length > 1 ? pieces : undefined;
+}
+
+type Box2 = { minX: number; minY: number; maxX: number; maxY: number };
 
 /**
  * The object's OWN rectangle — width, height, and the angle it is drawn at.
@@ -609,6 +653,11 @@ export function measureNode(node: RVNode): { width: number; height: number } {
  * A round table or a traced speaker outline has no meaningful own rectangle, so
  * this returns null and callers keep the axis-aligned box.
  */
+/** A rectangle drawn with the Rectangle tool: free geometry with corners of its own. */
+export function isDrawnRect(node: RVNode): boolean {
+  return node.cls === 'RVSegmentRect' && node.points.length === 4;
+}
+
 export function orientedExtent(
   node: RVNode,
 ): { width: number; height: number; angleRadians: number } | null {
@@ -648,13 +697,7 @@ export function orientedExtent(
     for (const child of m.children) consider(child, depth + 1);
   };
   consider(root);
-  // A long outline with no rectangle is measured on its drawn points only: an
-  // arc's leading points are construction data, often feet away.
-  let drawnOnly = false;
-  if (!best) {
-    best = longAxis(node, root);
-    drawnOnly = best != null;
-  }
+  if (!best) best = longAxis(node, root);
   if (!best) return null;
 
   const { angle } = best;
@@ -663,9 +706,14 @@ export function orientedExtent(
   let box: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
   const add = (m: RVNode, depth = 0): void => {
     if (depth > 64) return;
-    for (const q of drawnOnly ? drawnPoints(m) : m.points) {
-      const x = q.x * cos - q.y * sin;
-      const y = q.x * sin + q.y * cos;
+    // Only what is drawn: an arc's leading points are construction data, often
+    // feet away, and gave a 10 ft bar of lights a width of 26 ft.
+    const turned = drawnPoints(m).map((q) => ({ x: q.x * cos - q.y * sin, y: q.x * sin + q.y * cos }));
+    if (m.cls === 'RVSegmentArc' && turned.length === 4) {
+      const curve = curveExtent(turned);
+      turned.splice(0, 4, { x: curve.left, y: curve.top }, { x: curve.right, y: curve.bottom });
+    }
+    for (const { x, y } of turned) {
       box = box
         ? {
             minX: Math.min(box.minX, x),
@@ -761,14 +809,16 @@ function setBounds(doc: RVDocument, node: RVNode, l: number, t: number, r2: numb
 function refreshShapeBounds(doc: RVDocument, node: RVNode): void {
   const anchor = node.points[0];
   const geometry = node.children.find((c) => c.cls === 'RVGeometry');
+  // Room Viewer's own rects hold the curve as drawn.
   const box = localBounds(geometry ?? node);
   if (!box || !anchor) return;
 
   if (geometry) setBounds(doc, geometry, box.minX, box.minY, box.maxX, box.maxY);
-  // The shape's own rect is absolute; the geometry's is local to it.
-  const cx = (node.bounds.left + node.bounds.right) / 2;
-  const cy = (node.bounds.top + node.bounds.bottom) / 2;
-  setBounds(doc, node, cx + box.minX, cy + box.minY, cx + box.maxX, cy + box.maxY);
+  // The shape's own rect is absolute; the geometry's is local to the insertion
+  // point. Measuring from the middle of the old rect instead added the
+  // outline's offset again at every turn, so an item drawn off its insertion
+  // point read a new X and Y after turning away and back.
+  setBounds(doc, node, anchor.x + box.minX, anchor.y + box.minY, anchor.x + box.maxX, anchor.y + box.maxY);
 }
 
 /** World-space centre of a placed node (bounds midpoint). */
@@ -967,6 +1017,115 @@ export function turnDrawingRound(doc: RVDocument, node: RVNode): EditResult {
 }
 
 /**
+ * The rectangle an object shows as having: its own width, depth and turn.
+ *
+ * A placed shape gets it from its outline. So does a rectangle drawn straight
+ * on the sheet, whose turn lives only in its four corners; measured by its
+ * upright box instead, a rectangle turned 30° had handles off its corners and
+ * was sheared by the first resize. Null for anything without a rectangle.
+ */
+export function ownRectangle(node: RVNode): { width: number; height: number; angleRadians: number } | null {
+  if (node.cls === 'RVShape') return orientedExtent(node);
+  if (node.cls !== 'RVSegmentRect' && node.cls !== 'RVSegmentPoly') return null;
+  const [a, b, c, d] = node.points;
+  if (!a || !b || !c || !d) return null;
+  const closing = node.points[4];
+  if (node.points.length > 5 || (closing && Math.hypot(closing.x - a.x, closing.y - a.y) > 1)) return null;
+  const w = Math.hypot(b.x - a.x, b.y - a.y);
+  const h = Math.hypot(c.x - b.x, c.y - b.y);
+  if (!(w > 0) || !(h > 0)) return null;
+  const square = Math.abs((b.x - a.x) * (c.x - b.x) + (b.y - a.y) * (c.y - b.y)) <= w * h * 1e-3;
+  const closed = Math.hypot(a.x + c.x - b.x - d.x, a.y + c.y - b.y - d.y) <= Math.max(1, (w + h) * 1e-3);
+  if (!square || !closed) return null;
+  let angleRadians = Math.atan2(b.y - a.y, b.x - a.x);
+  // Square to the sheet: across is the width, however the corners are ordered.
+  if (Math.abs(Math.sin(2 * angleRadians)) < 1e-3) {
+    return Math.abs(Math.cos(angleRadians)) > 0.5
+      ? { width: w, height: h, angleRadians: 0 }
+      : { width: h, height: w, angleRadians: 0 };
+  }
+  // A rectangle looks the same half a turn round.
+  if (angleRadians > Math.PI / 2) angleRadians -= Math.PI;
+  if (angleRadians <= -Math.PI / 2) angleRadians += Math.PI;
+  return { width: w, height: h, angleRadians };
+}
+
+/**
+ * The width, depth and facing people are shown for an item, in Properties and
+ * in every list: its own rectangle, with the item's own facing settling which
+ * end is its front. Degrees clockwise on screen, in (-180, 180]; null when it
+ * has no facing.
+ */
+export function shownRectangle(node: RVNode): { width: number; height: number; facing: number | null; own: boolean } {
+  /** So nothing shows "512". */
+  const normalise = (degrees: number): number => {
+    const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    return wrapped === -180 ? 180 : wrapped;
+  };
+  // The upright box and the running total of turns gave a 20.5x23.2in chair
+  // drawn at -120 degrees as "0 degrees, 30.4 x 29.4in".
+  const own = ownRectangle(node);
+  const measured = measureNode(node);
+  if (!own) {
+    const facing = shapeFacing(node);
+    return { ...measured, facing: facing == null ? null : normalise(planRadiansToClockwise(facing)), own: false };
+  }
+  const front = node.cls === 'RVShape' ? facingClockwiseDegrees(node) : null;
+  const angle = normalise(planRadiansToClockwise(own.angleRadians));
+  const facing = front != null && Math.abs(Math.abs(normalise(front - angle)) - 180) < 1 ? normalise(angle + 180) : angle;
+  return { width: own.width, height: own.height, facing, own: true };
+}
+
+/**
+ * Sets a drawn line's length and angle, keeping its first end where it is, and
+ * the weight and dash of any drawn line, rectangle or curve. What is left out
+ * stays as it was.
+ */
+export function setLineLook(
+  doc: RVDocument,
+  node: RVNode,
+  patch: { length?: number; angleDegrees?: number; weight?: number; dash?: number },
+): EditResult {
+  if (!/^RVSegment(Line|Rect|Poly|Arc)$/.test(node.cls)) return { ok: false, reason: 'that is not a drawn line' };
+  if (patch.length != null || patch.angleDegrees != null) {
+    const [a, b] = node.points;
+    if (node.cls !== 'RVSegmentLine' || !a || !b || node.points.length !== 2) {
+      return { ok: false, reason: 'only a straight line has a length and an angle' };
+    }
+    const length = patch.length ?? Math.hypot(b.x - a.x, b.y - a.y);
+    const angle =
+      patch.angleDegrees != null ? (patch.angleDegrees * Math.PI) / 180 : Math.atan2(b.y - a.y, b.x - a.x);
+    if (!(length > 0) || !Number.isFinite(length) || !Number.isFinite(angle)) {
+      return { ok: false, reason: 'enter a length above zero and an angle' };
+    }
+    const moved = setPoints(doc, node, [
+      { ...a },
+      { x: a.x + Math.cos(angle) * length, y: a.y + Math.sin(angle) * length },
+    ]);
+    if (!moved.ok) return moved;
+  }
+  if (patch.weight == null && patch.dash == null) return { ok: true };
+  if (node.fields.penWidthAt == null || !node.pen) return { ok: false, reason: 'this line has no weight to change' };
+  const header = editableHeader(doc, node);
+  const at = rel(node, node.fields.penWidthAt);
+  if (at < 4 || at + 4 > header.length) return { ok: false, reason: 'this line has no weight to change' };
+  if (patch.weight != null) {
+    if (!Number.isFinite(patch.weight) || patch.weight < 0 || patch.weight > 1200) {
+      return { ok: false, reason: 'a line can be up to 10 ft thick' };
+    }
+    header.writeInt32LE(Math.round(patch.weight), at);
+    node.pen = { ...node.pen, width: Math.round(patch.weight) };
+  }
+  if (patch.dash != null) {
+    if (![0, 1, 2, 3, 4].includes(patch.dash)) return { ok: false, reason: 'that is not a line style' };
+    // The style sits in the four bytes before the width, in the file's own pen record.
+    header.writeUInt32LE(patch.dash, at - 4);
+    node.pen = { ...node.pen, style: patch.dash };
+  }
+  return { ok: true };
+}
+
+/**
  * Scales a placed item about its centre.
  *
  * Scale factors are relative to the item's current size, so 2 doubles it.
@@ -974,7 +1133,7 @@ export function turnDrawingRound(doc: RVDocument, node: RVNode): EditResult {
 export function resizeNode(doc: RVDocument, node: RVNode, scaleX: number, scaleY: number): EditResult {
   if (!Number.isFinite(scaleX) || !Number.isFinite(scaleY)) return { ok: false, reason: 'invalid scale' };
   if (scaleX <= 0.01 || scaleY <= 0.01 || scaleX > 100 || scaleY > 100) {
-    return { ok: false, reason: 'scale is out of range' };
+    return { ok: false, reason: 'that size is too big or too small: one change can make an item up to 100 times larger or smaller' };
   }
   if (scaleX === 1 && scaleY === 1) return { ok: true };
 
@@ -1010,7 +1169,17 @@ export function resizeNode(doc: RVDocument, node: RVNode, scaleX: number, scaleY
   const cx = (box.minX + box.maxX) / 2;
   const cy = (box.minY + box.maxY) / 2;
 
-  if (!transformGeometry(doc, node, (x, y) => [cx + (x - cx) * scaleX, cy + (y - cy) * scaleY])) {
+  // A drawn rectangle turned off the axes is scaled along its own sides, for
+  // the same reason a placed shape is.
+  const turn = ownRectangle(node)?.angleRadians ?? 0;
+  const cos = Math.cos(turn);
+  const sin = Math.sin(turn);
+  const scaled = (x: number, y: number): [number, number] => {
+    const along = ((x - cx) * cos + (y - cy) * sin) * scaleX;
+    const across = (-(x - cx) * sin + (y - cy) * cos) * scaleY;
+    return [cx + along * cos - across * sin, cy + along * sin + across * cos];
+  };
+  if (!transformGeometry(doc, node, scaled)) {
     return { ok: false, reason: 'this item has no geometry to resize' };
   }
   const after = localBounds(node)!;
@@ -1270,7 +1439,7 @@ export function setLabelStyle(
  */
 export function renameNode(doc: RVDocument, node: RVNode, name: string): EditResult {
   const trimmed = toLatin1(name.trim());
-  if (!trimmed) return { ok: false, reason: 'enter a name' };
+  if (!trimmed) return { ok: false, reason: node.cls === 'RVLabel' ? 'type some text, or delete the label' : 'enter a name' };
 
   if (node.cls === 'RVLabel') return relabelNode(doc, node, trimmed);
 

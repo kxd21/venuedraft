@@ -6,6 +6,8 @@
  * this module only decides what to offer and how to search for it.
  */
 
+import { classify } from './classify.js';
+
 export type InsertGroupId =
   | 'tables'
   | 'chairs'
@@ -147,7 +149,7 @@ export const INSERT_TREE: InsertBranch[] = [
           ]),
         ],
       },
-      leaf('tripod', 'Tripod screen', ['Tripod Screen', 'tripod'], ['screen'], "6' Tripod Screen"),
+      leaf('tripod', 'Tripod screen', ['Tripod Screen', "Tripod 6'x6'", "Tripod 7'x7'", "Tripod 8'x8'"], ['screen'], "6' Tripod Screen"),
       leaf('cradle', 'Cradle screen', ['Cradle Screen', 'cradle'], ['screen'], "8' Cradle Screen"),
       leaf('flat', 'Flat panel', ['Flat Panel', 'TV', 'monitor'], ['flat-panel'], "4' x 2' Flat Panel"),
     ],
@@ -212,7 +214,7 @@ export const INSERT_TREE: InsertBranch[] = [
         children: [
           leaf('distro', 'Power distro', ['Distro', 'Power Distro', 'Distribution'], ['distro'], "2' 6\" x 2' Distro"),
           leaf('power-drop', 'Power drop', ['Power Drop', 'Drop', 'Feeder'], ['power'], "1' x 1' Power Drop"),
-          leaf('switch', 'Network switch', ['Network Switch', 'Switch', 'Ethernet Switch'], ['network'], "2' x 1' 6\" Network Switch"),
+          leaf('switch', 'Network switch', ['Network Switch', 'Ethernet Switch'], ['network'], "2' x 1' 6\" Network Switch"),
           leaf('cable-ramp', 'Cable ramp', ['Cable Ramp', 'Yellow Jacket', 'Cable Cover'], ['cable'], "3' x 1' 6\" Cable Ramp"),
           leaf('cable-mat', 'Cable mat', ['Cable Mat', 'Walkway Mat'], ['cable'], "6' x 3' Cable Mat"),
         ],
@@ -521,10 +523,16 @@ function normalizeMatchText(value: string): string {
     .trim();
 }
 
+/** Hardware that carries the name of what it belongs to. */
+const PART_OF = /\b(upright|crossbar|cross bar|base plate|baseplate)s?\b/;
+
 export function matchInsertItem<T extends { id: string; name: string; category?: string | null }>(
   leaf: InsertLeaf,
   items: T[],
 ): T | null {
+  // "Speaker - EAW KF300 Sub (SV)" is that speaker seen from the side. It
+  // must not land on a plan as the thing somebody asked for.
+  items = items.filter((item) => classify(item.name).view === 'plan');
   if (!items.length) return null;
   const lowered = leaf.keywords.map((k) => normalizeMatchText(k));
   const stock = leaf.stockName ? normalizeMatchText(leaf.stockName) : '';
@@ -552,6 +560,19 @@ export function matchInsertItem<T extends { id: string; name: string; category?:
         return { item, score: 0 };
       }
       let score = keywordScore;
+      // Something of another kind needs more than one shared word: asking for a
+      // tripod screen must not hand over a camera on a tripod.
+      if (
+        leaf.categories?.length &&
+        item.category &&
+        !leaf.categories.includes(item.category) &&
+        name !== stock &&
+        !lowered.some((key) => name.startsWith(key) || (/[ \d]/.test(key) && name.includes(key)))
+      ) {
+        return { item, score: 0 };
+      }
+      // A part of the thing is not the thing: "Tech drape" is not its upright.
+      if (PART_OF.test(name) && !lowered.some((key) => PART_OF.test(key)) && !PART_OF.test(stock)) return { item, score: 0 };
       if (leaf.categories?.length && item.category && leaf.categories.includes(item.category)) {
         score += 8;
       }

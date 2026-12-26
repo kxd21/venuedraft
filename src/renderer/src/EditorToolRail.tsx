@@ -156,6 +156,8 @@ export default function EditorToolRail({ workspaces, tools }: Props) {
 
   const inBar = tools.filter((item) => !item.more || item.active);
   const rest = tools.filter((item) => item.more && !item.active);
+  // Front, Side and 3D leave out the drawing tools: what is left joins the one column.
+  const few = rest.length < 4;
   return (
     <aside ref={shell} className={`editor-tool-rail rs-tools rs-bar${labelled ? ' is-labelled' : ''}`} aria-label="Plan tools">
       <div className="editor-tool-actions" role="toolbar" aria-label="Canvas tools">
@@ -177,10 +179,12 @@ export default function EditorToolRail({ workspaces, tools }: Props) {
         </span>
       </button>
       {open && (
-        <div className="editor-rail-pop rs-pop" role="group" aria-label="More tools">
-          <div className="editor-tool-rest" role="toolbar" aria-label="More canvas tools">
-            {grouped(rest, true)}
-          </div>
+        <div className={`editor-rail-pop rs-pop${few ? ' is-one-column' : ''}`} role="group" aria-label="More tools">
+          {rest.length > 0 && (
+            <div className="editor-tool-rest" role="toolbar" aria-label="More canvas tools">
+              {grouped(rest, true)}
+            </div>
+          )}
           <nav className="editor-workspace-actions" aria-label="Plan workspaces">
             {grouped(workspaces, false)}
           </nav>

@@ -111,7 +111,7 @@ export function findSymbol(doc: RVDocument, name: string): RVNode | null {
  * Each copy takes its bytes with it, which is what makes it independent of the
  * file it came from.
  */
-function detach(node: RVNode, source: RVDocument, nextId: () => number, created: number[]): RVNode {
+function detach(node: RVNode, source: RVDocument, nextId: () => number): RVNode {
   const copy: RVNode = {
     ...node,
     id: nextId(),
@@ -131,11 +131,10 @@ function detach(node: RVNode, source: RVDocument, nextId: () => number, created:
     slots: [],
     children: [],
   };
-  created.push(copy.id);
 
   for (const slot of node.slots) {
     if (slot.kind === 'object' && slot.node) {
-      const child = detach(slot.node, source, nextId, created);
+      const child = detach(slot.node, source, nextId);
       copy.slots.push({ kind: 'object', node: child });
       copy.children.push(child);
     } else if (slot.kind === 'null') {
@@ -169,13 +168,13 @@ export function importDetachedObject(
     return { ok: false, reason: 'this plan has no room container to receive pasted objects' };
   }
 
-  const created: number[] = [];
-  const copy = detach(original, source, () => doc.nextId++, created);
+  const copy = detach(original, source, () => doc.nextId++);
   const moved = moveNode(doc, copy, dx, dy);
   if (!moved.ok) return moved;
   const added = appendChild(doc, host, copy);
   if (!added.ok) return added;
-  return { ok: true, created, name: original.labels[0] };
+  // The item itself, not the lines inside it, as every other way of placing reports it.
+  return { ok: true, created: [copy.id], name: original.labels[0] };
 }
 
 /**
@@ -213,8 +212,7 @@ export function importSymbol(
     return { ok: false, reason: 'this plan has no room container to add the shape to' };
   }
 
-  const created: number[] = [];
-  const copy = detach(original, source, () => doc.nextId++, created);
+  const copy = detach(original, source, () => doc.nextId++);
 
   host.slots.push({ kind: 'object', node: copy });
   host.children.push(copy);
@@ -268,5 +266,7 @@ export function importSymbol(
   }
 
   void index;
-  return { ok: true, created, name };
+  // The item itself. Reporting its lines as well selected each as an object of
+  // its own, and turning that selection swung them round different points.
+  return { ok: true, created: [copy.id], name };
 }

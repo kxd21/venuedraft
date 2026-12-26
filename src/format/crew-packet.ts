@@ -11,6 +11,7 @@
 
 import { patchColor, type PatchList } from './patch.js';
 import { PULL_SHEET_CSS, pullSheetBody, type PullSheetInput } from './pull-sheet-standard.js';
+import { sheetPlanName } from './print-sheet.js';
 import type { ShowBrief } from './show-brief.js';
 import { signalFlowSvg } from './signal-flow.js';
 
@@ -158,13 +159,14 @@ function infoRows(brief: Partial<ShowBrief>): Array<[string, string]> {
 export function buildCrewPacket(input: CrewPacketInput): CrewPacket {
   const want = new Set(input.sections?.length ? input.sections : PACKET_SECTIONS);
   const brief = input.brief ?? {};
-  const show = brief.name?.trim() || input.planName.replace(/\.[^.]+$/, '');
+  const show = brief.name?.trim() || sheetPlanName(input.planName);
   const skipped: CrewPacket['skipped'] = [];
   const used: PacketSection[] = [];
   const pages: string[] = [];
-  const titleBlock = (what: string) => `<div class="titleblock">
+  const titleBlock = (what: string, scale?: string) => `<div class="titleblock">
   <div><span class="muted">Show</span><b>${esc(show)}</b></div>
   <div><span class="muted">Sheet</span><b>${esc(what)}</b></div>
+  ${scale ? `<div><span class="muted">Scale</span><b>${esc(scale)}</b></div>` : ''}
   ${input.roomLine ? `<div><span class="muted">Room</span><b>${esc(input.roomLine)}</b></div>` : ''}
   ${input.drawnBy ? `<div><span class="muted">Drawn by</span><b>${esc(input.drawnBy)}</b></div>` : ''}
   ${input.revision ? `<div><span class="muted">Rev</span><b>${esc(input.revision)}</b></div>` : ''}
@@ -210,7 +212,7 @@ export function buildCrewPacket(input: CrewPacketInput): CrewPacket {
     if (input.planSvg) {
       pages.push(`<section class="sheet wide">
   <div class="drawing">${fluidSvg(input.planSvg)}</div>
-  ${titleBlock('Floor plan')}
+  ${titleBlock('Floor plan', 'Not to scale')}
 </section>`);
       used.push('plan');
     } else skipped.push({ section: 'plan', reason: 'no plan drawing' });

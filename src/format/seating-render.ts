@@ -32,11 +32,19 @@ function byId(doc: RVDocument, id: number): RVNode | null {
   return null;
 }
 
+/** Drawings to copy for each piece, by object id, when the plan's own are not to be used. */
+export interface SeatingTemplates {
+  chair?: number;
+  table?: number;
+}
+
 /**
  * Places every chair and table of a solution.
  *
- * `previous` is the id list from the last render. Those objects are removed
- * first, so calling this repeatedly leaves one layout rather than a pile.
+ * `previous` is the id list from the last render. Those objects are removed, so
+ * calling this repeatedly leaves one layout rather than a pile. They go after
+ * the new ones are in: they are what the new ones are copied from, and taking
+ * them away first turned the chairs into plain boxes on every update.
  */
 export function renderSeating(
   doc: RVDocument,
@@ -49,19 +57,11 @@ export function renderSeating(
     chairDepth?: number;
   },
   previous: number[] = [],
+  templates: SeatingTemplates = {},
 ): SeatingRenderResult {
   const result: SeatingRenderResult = { ok: true, created: [], removed: 0, chairs: 0, tables: 0 };
 
-  // Walk-based lookup (not a snapshot map): after a parent shape is deleted its
-  // child ids vanish from the tree, and must not be counted as extra removals.
-  // Sibling chairs share a parent, so one index covers the whole delete loop.
   let live = index;
-  for (const id of previous) {
-    const node = byId(doc, id);
-    if (!node) continue;
-    if (deleteNode(doc, live, node).ok) result.removed++;
-  }
-  if (result.removed > 0) live = indexDocument(doc);
 
   /**
    * Rebuild the index only when placement synthesizes a new shape.
@@ -71,8 +71,9 @@ export function renderSeating(
    * A synthesized (or template-renamed) first item must enter the index before
    * later placements can clone it by name — that is the only required rebuild.
    */
-  const put = (name: string, x: number, y: number, rotation: number, size?: { width: number; height: number }) => {
-    const placed = placeGear(doc, live, name, x, y, size);
+  const put = (name: string, x: number, y: number, rotation: number, size?: { width: number; height: number }, template?: number) => {
+    const source = template != null ? byId(doc, template) : null;
+    const placed = placeGear(doc, live, name, x, y, size, source ?? undefined);
     if (!placed.ok || !placed.created?.length) return placed;
     result.created.push(...placed.created);
     if (rotation) {
@@ -92,7 +93,7 @@ export function renderSeating(
       const placed = put(names.table, table.x, table.y, table.rotation, {
         width: table.width ?? 600,
         height: table.length ?? 600,
-      });
+      }, templates.table);
       if (!placed.ok) return { ...result, ok: false, reason: placed.reason };
       result.tables++;
     }
@@ -109,9 +110,20 @@ export function renderSeating(
       names.chairWidth && names.chairDepth
         ? { width: names.chairWidth, height: names.chairDepth }
         : undefined,
+      templates.chair,
     );
     if (!placed.ok) return { ...result, ok: false, reason: placed.reason };
     result.chairs++;
+  }
+
+  // Walk-based lookup (not a snapshot map): after a parent shape is deleted its
+  // child ids vanish from the tree, and must not be counted as extra removals.
+  // Sibling chairs share a parent, so one index covers the whole delete loop.
+  if (previous.length) live = indexDocument(doc);
+  for (const id of previous) {
+    const node = byId(doc, id);
+    if (!node) continue;
+    if (deleteNode(doc, live, node).ok) result.removed++;
   }
 
   return result;

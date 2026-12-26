@@ -53,6 +53,13 @@ console.log('\nthe gear a live event actually carries files itself correctly');
   const expected: Array<[string, string]> = [
     // Video — the ones that used to fall through to seating.
     ['PTZ Camera', 'video'],
+    // Named by maker or model alone.
+    ['d&b audiotechnik V8', 'audio'],
+    ['QSC K8.2', 'audio'],
+    ['Robe BMFL Spot', 'lighting'],
+    ['Barco RLM-W14', 'video'],
+    ["Tripod 6'x6'", 'video'],
+    ['Glass Top Table', 'seating'],
     ['Video Camera', 'video'],
     ['Confidence Monitor', 'video'],
     ['DSM', 'video'],
@@ -113,6 +120,8 @@ console.log('\nthe gear a live event actually carries files itself correctly');
     ['White Steps w/ Acrylic Handrail 24"', 'staging'],
     ['Triple Upright 10\'-25\' on 24" Base', 'drape'],
     ['6\' x 30"', 'seating'],
+    ["Elevator 7' x 7'", 'staging'],
+    ['Staircase 20 x 4', 'staging'],
   ];
 
   for (const [name, want] of expected) {
@@ -198,7 +207,7 @@ console.log('\nweight and power add up, and say what they could not count');
   const lighting = load.lines.find((l) => l.layer === 'Lighting');
   check('lighting carries the movers', lighting?.powerW === 1200, `${lighting?.powerW} W`);
 
-  const seating = load.lines.find((l) => l.layer === 'Seating');
+  const seating = load.lines.find((l) => l.layer === 'Seating, tables, crew');
   check(
     'seating reports two unrated items and no false total',
     seating?.unknown === 2 && seating?.weightLb === 0 && seating?.counted === 0,

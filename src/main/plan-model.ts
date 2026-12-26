@@ -18,7 +18,9 @@
  *     they are held here and persisted beside it.
  */
 
+import { heightRefusal } from '../format/height-limit.js';
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { classify } from '../inventory/classify.js';
 import { allocate, summariseAllocation, type Allocation } from '../format/allocation.js';
 import { createDimension } from '../format/annotate.js';
@@ -31,24 +33,24 @@ import {
   summariseSightlines,
   type Screen,
   type SightlineSummary,
-  type SightlineVerdict,
 } from '../format/av.js';
-import type { CompanionDocument, CompanionSeating, PlanBackground } from '../format/companion.js';
+import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
-import { instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
+import { drawnShapes, instanceKey, namedHeights, resolveInstances, SpecLibrary, type InstanceOverride, type ItemSpec, type PlacedItem } from '../format/definition.js';
 import {
   angleDimension,
   arcDimension,
   diameterDimension,
   dimensionCorners,
-  dimensionRoom as dimensionRoomDrawings,
   radiusDimension,
   type DimensionDrawing,
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
-import { buildLegend, defaultLayers, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, type LedWallRequest } from '../format/led.js';
+import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
+import { CONFIDENCE_MONITOR } from '../format/display-stand.js';
+import { smallGear } from '../format/small-gear.js';
+import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, ledWallSet, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -67,10 +69,11 @@ import {
   type CableRun,
 } from '../format/cable.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
-import { buildReport } from '../format/report.js';
+import { buildReport, type SeatViews } from '../format/report.js';
 import {
   allCapacities,
   arcOf,
+  containsPoint,
   circularRoom,
   deriveRoom,
   describeRoom,
@@ -103,9 +106,18 @@ import {
   offsetWall,
   type RoomEditResult,
 } from '../format/room-edit.js';
-import { applyRoom } from '../format/room-render.js';
+import { applyRoom, findDrawnRoom } from '../format/room-render.js';
+import {
+  clearRoomDimensions,
+  followRoom,
+  keepRectangleIds,
+  keepWallIds,
+  redimensionRoom,
+  wallDimension,
+} from '../format/room-follow.js';
 import {
   audienceLimits,
+  houseFocus,
   createSeatingPlan,
   type HouseMark,
   solveOptimum,
@@ -116,22 +128,22 @@ import {
   type SeatingStyle,
 } from '../format/seating-plan.js';
 import { estimateLayoutCapacity } from '../format/seating-capacity.js';
-import { renderSeating } from '../format/seating-render.js';
+import { renderSeating, type SeatingTemplates } from '../format/seating-render.js';
+import { isChairName } from '../format/table-ops.js';
 import {
   simpleStage,
   solveStage,
   stageBuildList,
-  stageReservedAreas,
   stageWarnings,
   stairDeckOutlines,
   multiLevelStage,
   tieredStage,
   type StageBuild,
 } from '../format/stage.js';
-import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
+import { formatArea, formatLength, inUnits, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
-import { UNITS_PER_FOOT, type Point, type RVDocument, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, indexDocument, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
+import { UNITS_PER_FOOT, walk, type Point, type RVDocument, type RVNode, UNITS_PER_INCH } from '../format/rv.js';
+import { addRoot, appendChild, deleteNode, indexDocument, moveNode, nodeCentre, relabelNode, renameNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex, type EditResult } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
 import {
@@ -156,11 +168,15 @@ import {
   type FloorsInfo,
 } from '../format/floors.js';
 import { parseScreenRecord, type ScreenFacts, type ScreenRecord } from '../format/room-show.js';
+import { sheetPlanName } from '../format/print-sheet.js';
+import { lookKept } from '../renderer/src/keep-look.js';
 import { companionPathFor, loadCompanion, readCompanionFile, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
 import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
 import {
   cablePullLines,
+  drawnRunPulls,
+  type DrawnRunPull,
   patchColor,
   parsePatchList,
   resolvePatches,
@@ -204,30 +220,16 @@ interface PlanModelState {
    * is exactly what the user needs to judge the area by.
    */
   derivedSource: 'walls' | 'region' | 'extent' | 'none';
-  /** Objects created by every currently managed seating section. */
-  seatingIds: number[];
-  /** Named seating banks (append creates a new bank; replace resets to one). */
-  seatingBanks: Array<{ id: string; label: string; ids: number[] }>;
-  /** Counts for managed seating on the drawing (preview counts are separate). */
-  placedSeatCounts: { chairs: number; tables: number } | null;
-  /** Clearances from the last seating preview/apply, for the status bar. */
-  lastClearances: {
-    front: number;
-    side: number;
-    wing: number;
-    rear: number;
-    centreAisle: number;
-    perimeter: number;
-    aisle: number;
-    frontWall: number;
-  } | null;
-  lastSeatCounts: { chairs: number; tables: number } | null;
   /** The stage as last built, for the report. */
   stage: StageBuild | null;
   /** Stage + stairs node ids from the last build (for rebuild / clear). */
   stageIds: number[];
   /** Multi-floor plans: the floor being edited (new items go on it). */
   activeFloor?: string | null;
+  /** Hand-set heights, aims, floors, stage sets and the patch list as they are in the file beside the plan. */
+  diskHeights?: string;
+  /** Any of them were changed since: they wait for Save, and Discard drops them. */
+  heightsHeld?: boolean;
 }
 
 const EMPTY: PlanModelState = {
@@ -236,16 +238,34 @@ const EMPTY: PlanModelState = {
   derived: true,
   derivedSource: 'none',
   rendered: null,
-  seatingIds: [],
-  seatingBanks: [],
-  placedSeatCounts: null,
-  lastClearances: null,
-  lastSeatCounts: null,
   stage: null,
   stageIds: [],
 };
 
 let state: PlanModelState = { ...EMPTY };
+
+function heightsOf(companion: CompanionDocument | null): string {
+  const rows = (companion?.overrides ?? [])
+    .filter((o) => o.elevation != null || o.aim || o.floor || o.toFloor || o.link || o.sets?.length || o.looksLike)
+    .map((o) => JSON.stringify([o.key, o.looksLike ?? null, o.elevation ?? null, o.aim ?? null, o.floor ?? null, o.toFloor ?? null, o.link ?? null, o.sets ?? null]));
+  return [...rows.sort(), JSON.stringify(companion?.floors ?? []), JSON.stringify(companion?.patches ?? null)].join('\n');
+}
+
+/** The whole model is on disk now. */
+function heightsSaved(): void {
+  state.diskHeights = heightsOf(state.companion);
+  state.heightsHeld = false;
+}
+
+/** A height, an aim, a floor, a stage set or the patch list was changed: part of the plan, so it is saved and discarded with it. */
+export function holdHeights(): void {
+  state.heightsHeld = heightsOf(state.companion) !== (state.diskHeights ?? heightsOf(null));
+}
+
+/** Whether heights, aims, floors, stage sets or patch list edits wait for the next Save. */
+export function heightsHeld(): boolean {
+  return !!state.heightsHeld;
+}
 
 /** Ceiling entered at New Plan before walls exist (custom / site-plan path). */
 let pendingCeilingHeight: number | undefined;
@@ -276,14 +296,16 @@ export function restorePlanModel(snapshot: PlanModelSnapshot): void {
 export interface PlanModelUndoState {
   state: PlanModelState;
   pendingCeilingHeight: number | undefined;
+  /** The trace image as it was: the same object, never copied (see below). */
+  background?: PlanBackground;
 }
 
 /**
  * Copies the model so an undo step can put it back.
  *
- * The background image is left out: it can be megabytes of data URL, it is
- * not changed by any edit that takes an undo step, and restoring an old copy
- * would make an image placed after that step vanish on undo.
+ * The trace image is kept by reference, not copied: it can be megabytes of
+ * data URL. Every change to it makes a new object, so the one held here stays
+ * as it was.
  */
 export function captureModelForUndo(): PlanModelUndoState {
   const background = state.companion?.background;
@@ -291,19 +313,19 @@ export function captureModelForUndo(): PlanModelUndoState {
   const companion = state.companion!;
   delete companion.background;
   try {
-    return { state: structuredClone(state), pendingCeilingHeight };
+    return { state: structuredClone(state), pendingCeilingHeight, background };
   } finally {
     companion.background = background;
   }
 }
 
 /**
- * Puts back a model copied by captureModelForUndo, keeping today's background
- * and the ids the Room App was given: an export is not undone. `doc` is the
+ * Puts back a model copied by captureModelForUndo, keeping the ids the Room
+ * App was given: an export is not undone. `doc` is the
  * plan as undo has put it back.
  */
 export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument): boolean {
-  const background = state.companion?.background;
+  const background = saved.background;
   const showId = state.companion?.showId;
   const next = structuredClone(saved.state);
   next.exported = state.exported;
@@ -322,19 +344,29 @@ export function restoreModelFromUndo(saved: PlanModelUndoState, doc?: RVDocument
     if (records.size) putScreenRecords(next.companion, doc, records);
     next.exported = seen;
   }
+  // Undoing the first image of a plan still has to take it out of the sidecar.
+  if (doc && state.companion?.background && !next.companion) next.companion = createCompanion(doc, state.companion.units);
   if (next.companion) {
     if (background) next.companion.background = background;
     else delete next.companion.background;
   }
-  const changed = !sameModel(state, next);
+  next.diskHeights = state.diskHeights;
+  const changed = !sameModel(state, next) || planBackgroundNow() !== background;
   state = next;
+  holdHeights();
   pendingCeilingHeight = saved.pendingCeilingHeight;
   return changed;
+}
+
+/** The trace image under the plan now, if there is one. */
+export function planBackgroundNow(): PlanBackground | undefined {
+  return state.companion?.background;
 }
 
 function sameModel(a: PlanModelState, b: PlanModelState): boolean {
   const strip = (m: PlanModelState) => ({
     ...m,
+    heightsHeld: undefined,
     companion: m.companion ? { ...m.companion, background: undefined } : null,
   });
   return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
@@ -362,9 +394,16 @@ function takePendingCeiling(room: RoomModel): RoomModel {
 /** Reads the companion beside a plan, or derives one from the drawing. */
 export async function openPlanModel(planPath: string, doc: RVDocument, units: UnitSystem): Promise<void> {
   const loaded = await loadCompanion(planPath, doc, units);
-  const spine = loaded.companion.seating;
-  const liveIds = spine ? liveSeatingNodeIds(doc, spine.nodeIds, [spine.chairName, spine.tableName]) : [];
-  const liveIdSet = new Set(liveIds);
+  const saved = loaded.companion;
+  for (const [floor, spine] of seatingSpines(saved)) {
+    // Another floor's chairs can have the same name: only this floor's count.
+    const onFloor = (item: PlacedItem) => (saved.overrides.find((o) => o.key === item.key)?.floor ?? '') === floor;
+    const live = new Set(liveSeatingNodeIds(doc, spine.nodeIds, [spine.chairName, spine.tableName], saved.floors?.length ? onFloor : undefined));
+    spine.nodeIds = [...live];
+    spine.banks = spine.banks.map((bank) => ({ ...bank, ids: bank.ids.filter((id) => live.has(id)) })).filter((bank) => bank.ids.length > 0);
+    // Stale ids name other things now; the layout is still all one section.
+    if (!spine.banks.length && live.size) spine.banks = [{ id: 'bank-1', label: STYLE_LABELS[spine.style], ids: [...live] }];
+  }
   state = {
     companion: loaded.companion,
     freshness: loaded.freshness,
@@ -375,27 +414,9 @@ export async function openPlanModel(planPath: string, doc: RVDocument, units: Un
     // what was last rendered. A derived one was read back off the drawing,
     // which amounts to the same thing.
     rendered: loaded.companion.rooms[0] ?? null,
-    seatingIds: liveIds,
-    seatingBanks: spine
-      ? spine.banks
-          .map((bank) => ({
-            id: bank.id,
-            label: bank.label,
-            ids: bank.ids.filter((id) => liveIdSet.has(id)),
-          }))
-          .filter((bank) => bank.ids.length > 0)
-      : [],
-    placedSeatCounts:
-      spine && (spine.chairs > 0 || spine.tables > 0)
-        ? { chairs: spine.chairs, tables: spine.tables }
-        : null,
-    lastClearances: spine?.clearances ?? null,
-    lastSeatCounts:
-      spine && (spine.chairs > 0 || spine.tables > 0)
-        ? { chairs: spine.chairs, tables: spine.tables }
-        : null,
     stage: loaded.companion.stage ?? null,
     stageIds: [],
+    diskHeights: heightsOf(loaded.companion),
   };
 }
 
@@ -410,14 +431,19 @@ export async function openPlanModel(planPath: string, doc: RVDocument, units: Un
  * chair or table of the managed kind; when any does not, the ids are stale and
  * the managed seating is found again by name.
  */
-function liveSeatingNodeIds(doc: RVDocument, ids: number[], names: Array<string | undefined> = []): number[] {
+function liveSeatingNodeIds(
+  doc: RVDocument,
+  ids: number[],
+  names: Array<string | undefined> = [],
+  onFloor: (item: PlacedItem) => boolean = () => true,
+): number[] {
   if (!ids.length) return [];
   const wanted = new Set(names.filter((n): n is string => !!n?.trim()).map((n) => n.trim().toLowerCase()));
   if (!wanted.size) {
     const index = indexDocument(doc);
     return ids.filter((id) => index.byId.has(id));
   }
-  const byId = new Map(placedItems(doc).map((item) => [item.nodeId, item.name.trim().toLowerCase()]));
+  const byId = new Map(placedItems(doc).filter(onFloor).map((item) => [item.nodeId, item.name.trim().toLowerCase()]));
   if (ids.every((id) => wanted.has(byId.get(id) ?? ''))) return ids;
   return [...byId].filter(([, name]) => wanted.has(name)).map(([id]) => id);
 }
@@ -453,9 +479,12 @@ export async function savePlanModel(planPath: string, body: Buffer): Promise<voi
     !!companion.showId ||
     companion.overrides.length > 0 ||
     companion.library.length > 0;
-  if (!worthKeeping) return;
-  await saveCompanion(planPath, body, companion);
-  state.freshness = 'fresh';
+  // A file already there still says what was just taken out (the last height).
+  if (worthKeeping || existsSync(companionPathFor(planPath))) {
+    await saveCompanion(planPath, body, companion);
+    state.freshness = 'fresh';
+  }
+  heightsSaved();
 }
 
 /**
@@ -495,28 +524,47 @@ export function adoptCompanionSnapshot(companion: CompanionDocument): void {
   state.rendered = companion.rooms[0] ?? null;
   state.derivedSource = state.derived ? state.derivedSource : 'none';
   state.stage = companion.stage ?? null;
-  const spine = companion.seating;
-  if (spine) {
-    state.seatingIds = [...spine.nodeIds];
-    state.seatingBanks = spine.banks.map((bank) => ({
-      id: bank.id,
-      label: bank.label,
-      ids: [...bank.ids],
-    }));
-    state.placedSeatCounts = { chairs: spine.chairs, tables: spine.tables };
-    state.lastSeatCounts = { chairs: spine.chairs, tables: spine.tables };
-    state.lastClearances = spine.clearances ?? null;
-  }
 }
 
-/** Clears managed seating tracking and the companion spine (after Clear seating / kit replace). */
-export function clearManagedSeating(): void {
-  state.seatingIds = [];
-  state.seatingBanks = [];
-  state.placedSeatCounts = null;
-  state.lastClearances = null;
-  state.lastSeatCounts = null;
-  if (state.companion?.seating) delete state.companion.seating;
+/** Every floor's saved seating, by floor id; the first floor is ''. */
+function seatingSpines(companion: CompanionDocument | null): Array<[string, CompanionSeating]> {
+  if (!companion) return [];
+  return [
+    ...(companion.seating ? [['', companion.seating] as [string, CompanionSeating]] : []),
+    ...Object.entries(companion.floorSeating ?? {}),
+  ];
+}
+
+/** Which floor's seating the panel is working on: '' for the first floor and for a plan with one. */
+function seatingFloor(): string {
+  const active = activeFloorId();
+  return !active || active === mainFloor(planFloors())?.id ? '' : active;
+}
+
+/** The seating laid out on the floor being edited. */
+function currentSeating(): CompanionSeating | null {
+  const floor = seatingFloor();
+  return (floor ? state.companion?.floorSeating?.[floor] : state.companion?.seating) ?? null;
+}
+
+function setSeating(floor: string, spine: CompanionSeating | null): void {
+  const companion = state.companion;
+  if (!companion) return;
+  if (!floor) {
+    if (spine) companion.seating = spine;
+    else delete companion.seating;
+    return;
+  }
+  const rest = { ...(companion.floorSeating ?? {}) };
+  if (spine) rest[floor] = spine;
+  else delete rest[floor];
+  if (Object.keys(rest).length) companion.floorSeating = rest;
+  else delete companion.floorSeating;
+}
+
+/** Forgets the managed seating after Clear seating or a kit replaced it: on every floor, or on one. */
+export function clearManagedSeating(floor?: string): void {
+  for (const [id] of seatingSpines(state.companion)) if (floor === undefined || id === floor) setSeating(id, null);
 }
 
 function persistSeatingSpine(
@@ -524,6 +572,7 @@ function persistSeatingSpine(
   request: SeatingRequestView,
   chair: string,
   table: string | undefined,
+  placed: Pick<CompanionSeating, 'nodeIds' | 'banks' | 'chairs' | 'tables' | 'clearances'>,
 ): void {
   if (!state.companion) state.companion = createCompanion(doc, 'imperial');
   const spine: CompanionSeating = {
@@ -560,25 +609,37 @@ function persistSeatingSpine(
     tablesAcross: request.tablesAcross,
     sectionCentre: request.sectionCentre,
     sectionWing: request.sectionWing,
-    nodeIds: [...state.seatingIds],
-    banks: state.seatingBanks.map((bank) => ({
-      id: bank.id,
-      label: bank.label,
-      ids: [...bank.ids],
-    })),
-    chairs: state.placedSeatCounts?.chairs ?? 0,
-    tables: state.placedSeatCounts?.tables ?? 0,
-    ...(state.lastClearances ? { clearances: { ...state.lastClearances } } : {}),
+    ...(request.maxSeats && request.maxSeats > 0 ? { maxSeats: Math.round(request.maxSeats) } : {}),
+    ...placed,
   };
-  state.companion.seating = spine;
+  setSeating(seatingFloor(), spine);
+}
+
+/**
+ * The room the drawing shows.
+ *
+ * The saved outline carries more than the lines do (exact arcs, the ceiling),
+ * so it is used whenever its walls are really the ones on the plan. When they
+ * are not, because the walls were changed in Room Viewer or by hand, the
+ * drawing wins: editing the saved copy would draw a second room.
+ */
+function roomOnPlan(doc: RVDocument): { room: RoomModel; derived?: ReturnType<typeof deriveRoom>['source'] } | null {
+  const saved = state.companion?.rooms[0];
+  if (saved && saved.walls.length >= 3) {
+    if (state.derived && state.freshness !== 'stale') return { room: saved };
+    const drawn = findDrawnRoom(doc, saved);
+    if (!drawn.missing.length || (!drawn.strays.length && state.freshness !== 'stale')) return { room: saved };
+  }
+  const derived = deriveRoom(doc);
+  if (derived.room.walls.length < 3) return saved && state.freshness !== 'stale' ? { room: saved } : null;
+  if (saved && !derived.closed && state.freshness !== 'stale') return { room: saved };
+  if (saved?.ceilingHeight && !derived.room.ceilingHeight) derived.room.ceilingHeight = saved.ceilingHeight;
+  return { room: derived.room, derived: derived.source };
 }
 
 /** The current room, from the companion or derived from the drawing. */
 function currentRoom(doc: RVDocument): RoomModel | null {
-  const saved = state.companion?.rooms[0];
-  if (saved && saved.walls.length >= 3 && state.freshness !== 'stale') return saved;
-  const derived = deriveRoom(doc);
-  return derived.room.walls.length >= 3 ? derived.room : null;
+  return roomOnPlan(doc)?.room ?? null;
 }
 
 function setRoom(doc: RVDocument, room: RoomModel, units: UnitSystem): void {
@@ -616,17 +677,28 @@ export function scaleCompanionBackground(factor: number): PlanBackground | null 
   return next;
 }
 
-/** Sets or removes the raster underlay and persists it without dirtying the RV file. */
+/**
+ * Sets or removes the raster underlay and persists it without dirtying the RV
+ * file. `step` takes the undo step, once the new image is known to be good.
+ * `write: false` leaves it for Save, when it is part of a larger edit.
+ */
 export async function updatePlanBackground(
   session: Session,
   value: unknown,
   units: UnitSystem,
+  step?: (change: () => void) => void,
+  write = true,
 ): Promise<{ ok: boolean; reason?: string; background?: PlanBackground | null }> {
   const background = value == null ? null : parsePlanBackground(value);
   if (value != null && !background) return { ok: false, reason: 'that background image is invalid' };
-  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
-  state.companion.background = background ?? undefined;
-  await persistSidecar(session);
+  if (!background && !state.companion?.background) return { ok: true, background };
+  const change = () => {
+    if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+    state.companion.background = background ?? undefined;
+  };
+  if (step) step(change);
+  else change();
+  if (write) await persistSidecar(session);
   return { ok: true, background };
 }
 
@@ -650,58 +722,41 @@ export function updateRoomMeta(
 
 export interface AvSummaryView {
   screens: number;
-  seatsGraded: number;
-  clear: number;
-  blocked: number;
-  tooFar: number;
-  tooClose: number;
-  offAxis: number;
   notes: string[];
   recommendWidthText: string;
 }
 
-/** Sightline / screen summary for the Event Room Data A/V tab. */
+/** The chairs on the plan as seats to rate. */
+const seatsOf = (items: PlacedItem[]) =>
+  items
+    .filter((item) => isChair(item.name))
+    .map((item, index) => ({ x: item.x, y: item.y, rotation: item.rotation, row: 0, seat: index, section: 0 }));
+
+/**
+ * What the audience watches a picture on: screens, displays and LED walls, and
+ * whatever the shape editor marked by hand. Not the stage, a lectern, a stage
+ * box or a monitor that faces the presenter. A wall's wings belong to the wall.
+ */
+function isPicture(item: PlacedItem): boolean {
+  if (LED_WALL.test(item.name)) return !/\bled\s*(?:video\s*)?(?:wings?|columns?)\b/i.test(item.name);
+  // Plans saved by older versions carry the mark on anything with "stage" in its name.
+  if (item.spec.inferred !== true && item.spec.sightTarget && !/\b(stage|stairs|podium|lectern)\b/i.test(item.name)) return true;
+  if (CONFIDENCE_MONITOR.test(item.name) || smallGear(item.name)) return false;
+  const { category } = classify(item.name);
+  return category === 'screen' || category === 'flat-panel';
+}
+
+/** The screens on the plan, and how wide one would have to be. Rate seats judges the seats. */
 export function avSummary(session: Session, units: UnitSystem): AvSummaryView {
-  const doc = session.loaded.document;
-  const items = placedItems(doc);
-  const screens = screensFromItems(items);
-  const seats = items
-    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
-    .map((item, index) => ({
-      x: item.x,
-      y: item.y,
-      rotation: item.rotation,
-      row: 0,
-      seat: index,
-      section: 0,
-    }));
-  if (!screens.length) {
-    return {
-      screens: 0,
-      seatsGraded: 0,
-      clear: 0,
-      blocked: 0,
-      tooFar: 0,
-      tooClose: 0,
-      offAxis: 0,
-      notes: ['No screen targets on the plan yet. Place a screen or mark a stage as a sight target.'],
-      recommendWidthText: '',
-    };
-  }
-  const primary = screens[0]!;
-  const summary = summariseSightlines(checkSightlines(seats, primary, items));
-  const recommend = recommendImageWidth(seats, primary);
-  return {
-    screens: screens.length,
-    seatsGraded: summary.total,
-    clear: summary.clear,
-    blocked: summary.blocked,
-    tooFar: summary.tooFar,
-    tooClose: summary.tooClose,
-    offAxis: summary.offAxis,
-    notes: summary.notes,
-    recommendWidthText: recommend > 0 ? formatLength(recommend, units) : '',
-  };
+  const items = placedItems(session.loaded.document);
+  const screens = screensFromItems(items.filter(isPicture).map((item) => (item.spec.sightTarget ? item : { ...item, spec: { ...item.spec, sightTarget: true } })));
+  if (!screens.length) return { screens: 0, notes: ['No screens on the plan yet.'], recommendWidthText: '' };
+  // Wide enough for the seat farthest from the screen nearest to it.
+  const recommend = Math.max(
+    0,
+    ...seatsOf(items).map((seat) => Math.min(...screens.map((screen) => recommendImageWidth([seat], screen)))),
+  );
+  return { screens: screens.length, notes: [], recommendWidthText: recommend > 0 ? formatLength(recommend, units) : '' };
 }
 
 // ---------------------------------------------------------------------------
@@ -789,12 +844,20 @@ export interface PlanModelView {
   primitiveCount: number;
   /** Last seating clearances / counts for the status bar. */
   seatingStatus: {
-    clearances: NonNullable<PlanModelState['lastClearances']>;
+    clearances: NonNullable<CompanionSeating['clearances']>;
     chairs: number;
     tables: number;
   } | null;
   /** Managed seating banks for isolation / section work. */
-  seatingBanks: Array<{ id: string; label: string; ids: number[] }>;
+  seatingBanks: Array<{ id: string; label: string; ids: number[]; chairs: number; tables: number }>;
+  /** Chairs and tables on the floor being edited that Replace layout takes away. */
+  seatingToReplace: { chairs: number; tables: number };
+  /** All the seating on the floor being edited: what a template takes. */
+  floorSeating: { chairs: number; tables: number };
+  /** Where the audience looks on this floor: beyond the wall the stage is at. */
+  houseFocus: { x: number; y: number } | null;
+  /** The template on the plan, by what is left of it: what the next one takes away. */
+  kit: { name: string; stages: number; gear: number; notes: number; cables: number } | null;
   /**
    * Parametric seating spine from the companion — restores planner controls and
    * marks that Update placed seating will replace managed nodes.
@@ -827,6 +890,7 @@ export interface PlanModelView {
     tablesAcross?: number;
     sectionCentre?: number;
     sectionWing?: number;
+    maxSeats?: number;
     managedIds: number[];
   } | null;
   stage: {
@@ -845,8 +909,8 @@ export interface PlanModelView {
 }
 
 const STYLE_LABELS: Record<SeatingStyle, string> = {
-  theatre: 'Theatre',
-  'theatre-curved': 'Theatre, curved',
+  theatre: 'Theater',
+  'theatre-curved': 'Theater, curved',
   chevron: 'Chevron',
   schoolroom: 'Classroom',
   banquet: 'Banquet rounds',
@@ -954,6 +1018,7 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
 
   const stageSolution = state.stage ? solveStage(state.stage) : null;
 
+  const items = placedItems(doc);
   return {
     units,
     room: summarise(room, source, units),
@@ -971,24 +1036,31 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
       label: STYLE_LABELS[id],
       needsTable: TABLE_STYLES.has(id),
     })),
-    itemCount: placedItems(doc).length,
+    itemCount: items.length,
     primitiveCount: session.scene.primitives.length,
-    seatingStatus:
-      state.lastClearances && state.lastSeatCounts
-        ? {
-            clearances: state.lastClearances,
-            chairs: state.lastSeatCounts.chairs,
-            tables: state.lastSeatCounts.tables,
-          }
-        : null,
-    seatingBanks: state.seatingBanks.map((bank) => ({
-      id: bank.id,
-      label: bank.label,
-      ids: [...bank.ids],
-    })),
+    seatingStatus: (() => {
+      const spine = currentSeating();
+      if (!spine?.clearances) return null;
+      const live = seatingCounts(items, spine.nodeIds);
+      return live.chairs || live.tables ? { clearances: spine.clearances, ...live } : null;
+    })(),
+    seatingBanks: (currentSeating()?.banks ?? [])
+      .map((bank) => ({ id: bank.id, label: bank.label, ids: [...bank.ids], ...seatingCounts(items, bank.ids) }))
+      .filter((bank) => bank.chairs || bank.tables),
+    seatingToReplace: seatingCounts(items, seatingToReplace(session, items)),
+    floorSeating: seatingCounts(items, floorSeating(session)),
+    houseFocus: houseFocusOf(session)?.focus ?? null,
+    kit: (() => {
+      const kit = kitOnPlan(session);
+      return kit && { name: kit.name, stages: kit.ids.stage.length, gear: kit.ids.gear.length, notes: kit.ids.note.length, cables: kit.cables.length };
+    })(),
     seatingSpine: (() => {
-      const spine = state.companion?.seating;
+      const spine = currentSeating();
       if (!spine) return null;
+      const placed = new Set(items.map((item) => item.nodeId));
+      const managedIds = spine.nodeIds.filter((id) => placed.has(id));
+      // Every chair of it deleted by hand: there is nothing left to update.
+      if (!managedIds.length) return null;
       return {
         style: spine.style,
         chairName: spine.chairName,
@@ -1017,7 +1089,8 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
         tablesAcross: spine.tablesAcross,
         sectionCentre: spine.sectionCentre,
         sectionWing: spine.sectionWing,
-        managedIds: [...state.seatingIds],
+        maxSeats: spine.maxSeats,
+        managedIds,
       };
     })(),
     stage:
@@ -1034,7 +1107,7 @@ export function planModelView(session: Session, units: UnitSystem): PlanModelVie
             // a general session needs.
             ...stageExtent(state.stage),
             build: structuredClone(state.stage),
-            nodeIds: [...state.stageIds],
+            nodeIds: stageNodeIds(session),
           }
         : null,
   };
@@ -1066,15 +1139,11 @@ export function resolvePlanRoom(doc: RVDocument): {
   source: RoomSummary['source'];
   derivedDetail?: ReturnType<typeof deriveRoom>['source'];
 } {
-  const saved = state.companion?.rooms[0];
-  const usingSaved = !!saved && saved.walls.length >= 3 && state.freshness !== 'stale';
-  if (usingSaved) {
-    return {
-      room: saved!,
-      source: state.derived ? state.derivedSource : 'companion',
-    };
+  const found = roomOnPlan(doc);
+  if (found && !found.derived) {
+    return { room: found.room, source: state.derived ? state.derivedSource : 'companion' };
   }
-  const derived = deriveRoom(doc);
+  const derived = found?.derived ? { room: found.room, source: found.derived } : deriveRoom(doc);
   return {
     room: derived.room,
     source: derived.source,
@@ -1095,6 +1164,11 @@ export function placedItems(doc: RVDocument): PlacedItem[] {
   return resolveInstances(doc, library, state.companion?.overrides ?? []);
 }
 
+/** Everything that stands on one floor: placed items, and lines and shapes drawn on the plan. */
+function floorShapes(doc: RVDocument): Array<{ nodeId: number; key: string; name: string; rotation?: number }> {
+  return [...placedItems(doc), ...drawnShapes(doc)];
+}
+
 // ---------------------------------------------------------------------------
 // Operations
 // ---------------------------------------------------------------------------
@@ -1107,33 +1181,46 @@ export interface ModelEdit {
   note?: string;
 }
 
-/** Replaces the authored room while preserving conflict reporting and undo. */
+/** Puts a changed room on the plan, with everything that hangs on its walls. */
+function drawRoom(
+  session: Session,
+  previous: RoomModel | null,
+  next: RoomModel,
+  units: UnitSystem,
+  outlineOnly: boolean,
+): ModelEdit {
+  const doc = session.loaded.document;
+  const drawn = applyRoom(doc, next, previous ?? undefined);
+  if (!drawn.ok) return { ok: false, reason: drawn.reason };
+  if (previous && outlineOnly) redimensionRoom(doc, previous, next, units);
+  else if (previous) followRoom(doc, previous, next, units);
+  state.rendered = next;
+  setRoom(doc, next, units);
+  return { ok: true, created: drawn.createdIds };
+}
+
+/** Replaces the authored room, taking out the walls it had. */
 function replaceAuthoredRoom(session: Session, room: RoomModel, units: UnitSystem): ModelEdit {
   const doc = session.loaded.document;
-  // Prefer the companion's last render; if missing (opened plan, no sidecar),
-  // fall back to the derived current room so Redraw replaces walls instead of stacking.
-  const previous = state.rendered ?? currentRoom(doc) ?? undefined;
+  const previous = currentRoom(doc);
   // Keep ceiling / name across redraws unless the new room already sets them.
-  const next: RoomModel = takePendingCeiling({
+  let next: RoomModel = takePendingCeiling({
     ...room,
     name: room.name || previous?.name || 'Room',
     ceilingHeight: room.ceilingHeight ?? previous?.ceilingHeight,
   });
-  const drawn = applyRoom(doc, next, previous);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = next;
-  setRoom(doc, next, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  // A rectangle made bigger or smaller is still the same four walls.
+  const resized = previous ? keepRectangleIds(previous, next) : next;
+  const outlineOnly = resized === next;
+  next = resized;
+  const lost = previous && !state.derived ? findDrawnRoom(doc, previous).missing.length : 0;
+  const drawn = drawRoom(session, previous, next, units, outlineOnly);
+  if (drawn.ok && lost > 0) {
+    drawn.note = `${lost} wall${lost === 1 ? '' : 's'} from the previous room could not be found and ${
+      lost === 1 ? 'was' : 'were'
+    } left alone.`;
+  }
+  return drawn;
 }
 
 /** Draws a rectangular room, replacing whatever this drew before. */
@@ -1148,7 +1235,8 @@ export function createRectangularRoom(
     return { ok: false, reason: 'that is larger than any room this format can hold' };
   }
 
-  const bounds = state.rendered ? roomBounds(state.rendered) : null;
+  const here = currentRoom(session.loaded.document);
+  const bounds = here ? roomBounds(here) : null;
   const origin = bounds ? { x: bounds.minX, y: bounds.minY } : { x: 0, y: 0 };
   const room = rectangularRoom(width, height, state.rendered?.name ?? planName(session.loaded.document) ?? 'Room', origin);
 
@@ -1162,7 +1250,8 @@ export function createCircularRoom(session: Session, diameter: number, units: Un
     return { ok: false, reason: 'that is larger than any room this format can hold' };
   }
 
-  const bounds = state.rendered ? roomBounds(state.rendered) : null;
+  const here = currentRoom(session.loaded.document);
+  const bounds = here ? roomBounds(here) : null;
   const origin = bounds ? { x: bounds.minX, y: bounds.minY } : { x: 0, y: 0 };
   const room = circularRoom(diameter, state.rendered?.name ?? planName(session.loaded.document) ?? 'Room', origin);
   return replaceAuthoredRoom(session, room, units);
@@ -1266,28 +1355,33 @@ export function createPolygonalRoom(session: Session, input: Point[], units: Uni
   return replaceAuthoredRoom(session, room, units);
 }
 
+/**
+ * Applies a change to the walls the plan already has.
+ *
+ * `current` is the outline the change was worked out from, so its walls carry
+ * the ids the new outline kept. Refused when the drawing holds walls that are
+ * not in that outline and lacks ones that are: moving a wall that cannot be
+ * found would draw a second one beside it and save both.
+ */
 function commitRoomEdit(
   session: Session,
   current: RoomModel,
   edited: RoomEditResult,
   units: UnitSystem,
 ): ModelEdit {
-  if (!edited.ok || !edited.room) return { ok: false, reason: edited.reason };
-  const doc = session.loaded.document;
-  const drawn = applyRoom(doc, edited.room, state.rendered ?? current);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-  state.rendered = edited.room;
-  setRoom(doc, edited.room, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  if (!edited.ok || !edited.room) return { ok: false, reason: edited.reason && inUnits(edited.reason, units) };
+  const drawn = findDrawnRoom(session.loaded.document, current);
+  const lost = drawn.missing.filter((wall) => current.walls.includes(wall)).length;
+  if (lost && (drawn.strays.length || (state.derived && state.derivedSource === 'extent'))) {
+    return {
+      ok: false,
+      reason:
+        state.derived && state.derivedSource === 'extent'
+          ? 'This plan has no closed wall outline to edit. Use Redraw the outline first, then change its walls'
+          : 'The walls on this plan do not match its saved outline, so nothing was changed. Use Redraw the outline to set them again',
+    };
+  }
+  return drawRoom(session, current, edited.room, units, false);
 }
 
 /** Moves one outline corner and stretches its adjoining plot lines. */
@@ -1348,13 +1442,16 @@ export function reshapeRoom(
 
   const combined = combineRooms(room, rectRoom(x, y, width, height), op);
   if (!combined.ok || !combined.room) return { ok: false, reason: combined.reason };
-
-  const drawn = applyRoom(doc, combined.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = combined.room;
-  setRoom(doc, combined.room, units);
-  return { ok: true, created: drawn.createdIds };
+  if (Math.abs(roomArea(combined.room) - roomArea(room)) < 1) {
+    return {
+      ok: false,
+      reason:
+        op === 'union'
+          ? 'That area is already part of the room'
+          : 'That rectangle is outside the room, so there is nothing to cut',
+    };
+  }
+  return commitRoomEdit(session, room, { ok: true, room: keepWallIds(room, combined.room) }, units);
 }
 
 /** How a wall curve is measured when authoring from the Room panel. */
@@ -1392,23 +1489,7 @@ export function curveRoomWall(
       }
     }
   }
-  if (!curved.ok || !curved.room) return { ok: false, reason: curved.reason };
-
-  const drawn = applyRoom(doc, curved.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = curved.room;
-  setRoom(doc, curved.room, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  return commitRoomEdit(session, room, curved, units);
 }
 
 /**
@@ -1445,23 +1526,7 @@ export function curveRoomWallThrough(
       : through;
 
   const curved = fitWallThroughPoint(room, wallIndex, clamped);
-  if (!curved.ok || !curved.room) return { ok: false, reason: curved.reason };
-
-  const drawn = applyRoom(doc, curved.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = curved.room;
-  setRoom(doc, curved.room, units);
-  return {
-    ok: true,
-    created: drawn.createdIds,
-    note:
-      drawn.unmatched > 0
-        ? `${drawn.unmatched} wall${drawn.unmatched === 1 ? '' : 's'} from the previous room could not be found and ${
-            drawn.unmatched === 1 ? 'was' : 'were'
-          } left alone.`
-        : undefined,
-  };
+  return commitRoomEdit(session, room, curved, units);
 }
 
 /** Sets one wall's length, keeping its start corner fixed. */
@@ -1471,14 +1536,7 @@ export function lengthenRoomWall(session: Session, wallIndex: number, length: nu
   if (!room) return { ok: false, reason: 'there is no room to change yet' };
 
   const next = setWallLength(room, wallIndex, length);
-  if (!next.ok || !next.room) return { ok: false, reason: next.reason };
-
-  const drawn = applyRoom(doc, next.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = next.room;
-  setRoom(doc, next.room, units);
-  return { ok: true, created: drawn.createdIds };
+  return commitRoomEdit(session, room, next, units);
 }
 
 /**
@@ -1496,14 +1554,7 @@ export function offsetRoomWall(
   if (!room) return { ok: false, reason: 'there is no room to change yet' };
 
   const next = offsetWall(room, wallIndex, distance);
-  if (!next.ok || !next.room) return { ok: false, reason: next.reason };
-
-  const drawn = applyRoom(doc, next.room, state.rendered ?? room);
-  if (!drawn.ok) return { ok: false, reason: drawn.reason };
-
-  state.rendered = next.room;
-  setRoom(doc, next.room, units);
-  return { ok: true, created: drawn.createdIds };
+  return commitRoomEdit(session, room, next, units);
 }
 
 /** Dimensions every wall of the room. */
@@ -1516,7 +1567,9 @@ export function dimensionTheRoom(
   const room = currentRoom(doc);
   if (!room) return { ok: false, reason: 'there is no room outline to dimension' };
 
-  const drawings = [...dimensionRoomDrawings(room, units)];
+  const drawings = room.walls
+    .map((wall) => wallDimension(doc, wall, units))
+    .filter((drawing): drawing is DimensionDrawing => !!drawing);
 
   /*
    * Corner angles, for a room that is not square.
@@ -1529,6 +1582,10 @@ export function dimensionTheRoom(
   if (options.corners) drawings.push(...dimensionCorners(room));
 
   if (!drawings.length) return { ok: false, reason: 'this room has no walls to dimension' };
+
+  // The set replaces the one already there. Pressed twice it used to print the
+  // new numbers over the old.
+  clearRoomDimensions(doc, room, units);
 
   const drawn = renderDimensions(doc, drawings, defaultColor('measurements'));
   if (!drawn.ok) return { ok: false, reason: drawn.reason, created: drawn.created };
@@ -1582,9 +1639,10 @@ export function dimensionOneWall(
         : kind === 'diameter'
           ? diameterDimension(wall, units)
           : arcDimension(wall, units);
+    if (drawing) clearRoomDimensions(doc, room, units, wall, kind);
   } else {
-    const straight = dimensionRoomDrawings({ ...room, walls: [wall] }, units);
-    drawing = straight[0] ?? null;
+    drawing = wallDimension(doc, wall, units);
+    if (drawing) clearRoomDimensions(doc, room, units, wall);
   }
 
   if (!drawing) return { ok: false, reason: 'that wall could not be dimensioned' };
@@ -1685,17 +1743,205 @@ function furnitureFootprint(session: Session, name: string | undefined, kind: 'c
   return { width: fallback, depth: fallback };
 }
 
+/** Placed items on the floor being edited (stairs and elevators count on every floor they reach). */
+function itemsHere(session: Session, items = placedItems(session.loaded.document)): PlacedItem[] {
+  const membership = floorMembership(session);
+  if (!membership?.active) return items;
+  const active = membership.active;
+  return items.filter((item) => membership.floors.get(item.nodeId)?.has(active) ?? true);
+}
+
+const seatKinds = new Map<string, 'chair' | 'table' | null>();
+/** Chair or table, by name. A plan repeats a few names thousands of times. */
+function seatKind(name: string): 'chair' | 'table' | null {
+  let kind = seatKinds.get(name);
+  if (kind === undefined) {
+    const category = classify(name).category;
+    kind = category === 'table-round' || category === 'table-rect' ? 'table' : category === 'chair' || isChairName(name) ? 'chair' : null;
+    seatKinds.set(name, kind);
+  }
+  return kind;
+}
+const isChair = (name: string) => seatKind(name) === 'chair';
+const isTable = (name: string) => seatKind(name) === 'table';
+
+function seatingCounts(items: PlacedItem[], ids: number[], chairName = currentSeating()?.chairName): { chairs: number; tables: number } {
+  const wanted = new Set(ids);
+  let chairs = 0;
+  let tables = 0;
+  for (const item of items) {
+    if (!wanted.has(item.nodeId)) continue;
+    if (isTable(item.name) && item.name !== chairName) tables++;
+    else chairs++;
+  }
+  return { chairs, tables };
+}
+
+/**
+ * What "Replace layout" takes away on the floor being edited.
+ *
+ * A layout this panel placed is replaced by exactly its own pieces, so a head
+ * table set by hand beside it stays. With no such layout, whatever seats the
+ * room now (a starting layout, a template, banks, a plan from Room Viewer) is
+ * the layout: every chair, and every table with chairs at it. Tables nobody
+ * sits at are gear, and so is a chair pulled up to a console.
+ */
+function seatingToReplace(session: Session, all = placedItems(session.loaded.document)): number[] {
+  const items = itemsHere(session, all);
+  const spine = currentSeating();
+  if (spine) {
+    const managed = new Set(spine.nodeIds);
+    const live = items.filter((item) => managed.has(item.nodeId)).map((item) => item.nodeId);
+    if (live.length) return live;
+  }
+  return seatsOnFloor(items);
+}
+
+/** Every chair among these, but those at a console, and every table with chairs at it. */
+function seatsOnFloor(items: PlacedItem[]): number[] {
+  const near = (a: PlacedItem, b: PlacedItem, gap: number) =>
+    Math.abs(a.x - b.x) < (a.width + b.width) / 2 + gap && Math.abs(a.y - b.y) < (a.depth + b.depth) / 2 + gap;
+  const desks = items.filter((item) => ['lighting-console', 'mixer'].includes(classify(item.name).category));
+  const every = items.filter((item) => isChair(item.name));
+  /** Pulled up to a console: at most a few chairs together. A row of the audience that passes close to one is seating. */
+  const crew = (chair: PlacedItem) => {
+    if (!desks.some((desk) => near(chair, desk, 3 * UNITS_PER_FOOT))) return false;
+    const group = new Set([chair]);
+    for (const one of group) {
+      for (const other of every) if (Math.hypot(other.x - one.x, other.y - one.y) < 3 * UNITS_PER_FOOT) group.add(other);
+      if (group.size > 4) return false;
+    }
+    return true;
+  };
+  const chairs = every.filter((chair) => !crew(chair));
+  const grid = new Map<string, PlacedItem[]>();
+  const cell = 10 * UNITS_PER_FOOT;
+  for (const chair of chairs) {
+    const key = `${Math.floor(chair.x / cell)}:${Math.floor(chair.y / cell)}`;
+    const bucket = grid.get(key);
+    if (bucket) bucket.push(chair);
+    else grid.set(key, [chair]);
+  }
+  const tables = items.filter((item) => {
+    if (!isTable(item.name)) return false;
+    const c = Math.floor(item.x / cell);
+    const r = Math.floor(item.y / cell);
+    for (let i = c - 1; i <= c + 1; i++) {
+      for (let j = r - 1; j <= r + 1; j++) if (grid.get(`${i}:${j}`)?.some((chair) => near(item, chair, 1.5 * UNITS_PER_FOOT))) return true;
+    }
+    return false;
+  });
+  return [...tables, ...chairs].map((item) => item.nodeId);
+}
+
+// ---------------------------------------------------------------------------
+// Templates
+// ---------------------------------------------------------------------------
+
+/** All the seating on the floor being edited, wherever it came from. */
+export function floorSeating(session: Session): number[] {
+  const items = itemsHere(session);
+  const managed = new Set(currentSeating()?.nodeIds ?? []);
+  return [...new Set([...items.filter((item) => managed.has(item.nodeId)).map((item) => item.nodeId), ...seatsOnFloor(items)])];
+}
+
+/** Forgets the seating of the floor being edited: a template or Clear seating took it. */
+export function clearFloorSeating(): void {
+  clearManagedSeating(seatingFloor());
+}
+
+/** Deletes placed objects, indexing the plan once. */
+export function removePieces(session: Session, ids: number[]): number {
+  const doc = session.loaded.document;
+  let removed = 0;
+  const keyed = noteKeys(session);
+  for (const id of new Set(ids)) {
+    // Deleting takes children with it, so the index is stale only for them.
+    const live = session.index;
+    const node = live.byId.get(id);
+    if (!node || !deleteNode(doc, live, node).ok) continue;
+    removed++;
+  }
+  if (removed) session.refresh();
+  // The chair upstairs on the same spot takes over the key of the one that
+  // went: its floor and height follow it now, not at the end of the edit,
+  // or the rest of the edit takes it for a chair downstairs.
+  if (removed && keyed) rekeyOverrides(session, keyed);
+  if (state.stage && !placedItems(doc).some((item) => BUILT_STAGE.test(item.name))) clearStage();
+  return removed;
+}
+
+/** The stage pieces on the floor being edited. */
+export function stagesHere(session: Session): PlacedItem[] {
+  return itemsHere(session).filter((item) => BUILT_STAGE.test(item.name) || classify(item.name).category === 'riser');
+}
+
+export type KitPiece = CompanionKit['pieces'][number];
+
+const pieceName = (node: RVNode) => (node.cls === 'RVShape' || node.cls === 'RVLabel' ? labelText(node) : node.cls);
+
+/** Every free-standing object with its name and middle, as a template records it. */
+function piecesOf(session: Session, ids?: Set<number>): Array<{ id: number; name: string; x: number; y: number }> {
+  const out: Array<{ id: number; name: string; x: number; y: number }> = [];
+  for (const node of walk(session.loaded.document)) {
+    if (ids && !ids.has(node.id)) continue;
+    const at = nodeCentre(node);
+    if (at) out.push({ id: node.id, name: pieceName(node), x: at.x, y: at.y });
+  }
+  return out;
+}
+
+/** Remembers what a template placed. */
+export function recordKit(session: Session, name: string, placed: Record<KitPiece['kind'], number[]>, cables: string[]): void {
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, 'imperial');
+  const pieces = (['stage', 'gear', 'note'] as const).flatMap((kind) =>
+    placed[kind].length ? piecesOf(session, new Set(placed[kind])).map(({ name: n, x, y }) => ({ kind, name: n, x: Math.round(x), y: Math.round(y) })) : [],
+  );
+  if (pieces.length || cables.length) state.companion.kit = { name, pieces, cables };
+  else delete state.companion.kit;
+}
+
+/** Adds the cables a template put on the patch list to its record. */
+export function recordKitCables(cables: string[], name = 'Template'): void {
+  if (!state.companion) return;
+  if (state.companion.kit) state.companion.kit.cables = cables;
+  else if (cables.length) state.companion.kit = { name, pieces: [], cables };
+}
+
+/** Object ids on the floor being edited; undefined on a plan with one floor. */
+export function floorItemIds(session: Session): Set<number> | undefined {
+  return floorMembership(session) ? new Set(itemsHere(session).map((item) => item.nodeId)) : undefined;
+}
+
+/** The last template's pieces that are still where it put them. */
+export function kitOnPlan(session: Session): { name: string; cables: string[]; ids: Record<KitPiece['kind'], number[]> } | null {
+  const kit = state.companion?.kit;
+  if (!kit) return null;
+  const byName = new Map<string, Array<{ id: number; x: number; y: number }>>();
+  for (const piece of piecesOf(session)) byName.set(piece.name, [...(byName.get(piece.name) ?? []), piece]);
+  const ids: Record<KitPiece['kind'], number[]> = { stage: [], gear: [], note: [] };
+  const taken = new Set<number>();
+  for (const piece of kit.pieces) {
+    const hit = byName.get(piece.name)?.find((p) => !taken.has(p.id) && Math.abs(p.x - piece.x) < UNITS_PER_INCH && Math.abs(p.y - piece.y) < UNITS_PER_INCH);
+    if (!hit) continue;
+    taken.add(hit.id);
+    ids[piece.kind].push(hit.id);
+  }
+  return { name: kit.name, cables: kit.cables, ids };
+}
+
 /** Ground-level objects already on the drawing are unavailable floor. */
 function placedObjectReservations(session: Session, append: boolean): SeatingPlan['reserved'] {
-  const replacing = append ? new Set<number>() : new Set(state.seatingIds);
-  return placedItems(session.loaded.document)
+  const replacing = append ? new Set<number>() : new Set(seatingToReplace(session));
+  return itemsHere(session)
     .filter((item) => !replacing.has(item.nodeId))
     .filter((item) => item.width > 0 && item.depth > 0)
     // Overhead truss and flown fixtures do not consume seating floor.
     .filter((item) => item.spec.obstacle || item.elevation < 7 * UNITS_PER_FOOT)
     .map((item) => {
-      // Nobody sits against a projector on the floor.
-      const margin = item.spec.clearance ?? (classify(item.name).category === 'projector' ? 2 * UNITS_PER_FOOT : 0);
+      const kind = classify(item.name).category;
+      // Nobody sits against a projector on the floor, or at the foot of a stair.
+      const margin = item.spec.clearance ?? (kind === 'projector' ? 2 * UNITS_PER_FOOT : kind === 'stairs' ? 3 * UNITS_PER_FOOT : 0);
       return {
         x: item.x - item.width / 2 - margin,
         y: item.y - item.depth / 2 - margin,
@@ -1706,22 +1952,46 @@ function placedObjectReservations(session: Session, append: boolean): SeatingPla
     });
 }
 
-/** What on the plan marks the stage end and front of house, so chairs stay between them. */
+/** The name this app gives a stage it built. */
+const BUILT_STAGE = /^(?:tiered\s+)?stage\s+\d/i;
+
+/** What on this floor marks the stage end and front of house, so chairs stay between them. */
+/** Where the audience looks in this room, and the middle of the room it looks from. */
+export function houseFocusOf(session: Session): { focus: { x: number; y: number }; from: { x: number; y: number } } | null {
+  const area = seatingRoom(session);
+  const bounds = area && roomBounds(area);
+  if (!bounds) return null;
+  return {
+    focus: houseFocus(houseMarks(session), bounds),
+    from: { x: (bounds.minX + bounds.maxX) / 2, y: (bounds.minY + bounds.maxY) / 2 },
+  };
+}
+
 function houseMarks(session: Session): HouseMark[] {
   const marks: HouseMark[] = [];
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of itemsHere(session)) {
     const kind = classify(item.name).category;
     const at = { x: item.x, y: item.y, width: item.width, depth: item.depth };
-    if (kind === 'riser' || kind === 'screen' || /\bLED wall\b/i.test(item.name) || (kind === 'flat-panel' && /\b(dsm|downstage|confidence)\b/i.test(item.name))) {
+    if (
+      kind === 'riser' ||
+      kind === 'screen' ||
+      BUILT_STAGE.test(item.name) ||
+      /\bLED wall\b/i.test(item.name) ||
+      (kind === 'flat-panel' && /\b(dsm|downstage|confidence)\b/i.test(item.name))
+    ) {
       marks.push({ kind: 'show', ...at });
     } else if (kind === 'lighting-console' || kind === 'mixer') {
       marks.push({ kind: 'foh', ...at });
     }
   }
-  for (const level of state.stage?.levels ?? []) {
-    marks.push({ kind: 'show', x: level.x + level.width / 2, y: level.y + level.depth / 2, width: level.width, depth: level.depth });
-  }
   return marks;
+}
+
+/** The room as seating uses it: the part a mezzanine or raised area covers, when this floor is one. */
+function seatingRoom(session: Session): RoomModel | null {
+  const room = currentRoom(session.loaded.document);
+  const area = planFloors().find((floor) => floor.id === activeFloorId())?.area;
+  return room && area ? rectangularRoom(area.width, area.height, room.name, { x: area.x, y: area.y }) : room;
 }
 
 function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
@@ -1737,11 +2007,15 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
     request.tableWidth && request.tableWidth > 0 ? request.tableWidth : tableFootprint.width;
   plan.tableDepth =
     request.tableDepth && request.tableDepth > 0 ? request.tableDepth : tableFootprint.depth;
-  plan.blockTables = Boolean(request.tableName?.trim());
+  // A table as deep as it is wide is a round unless it says it is square.
+  const lopsided = Math.abs(plan.tableWidth - plan.tableDepth) > Math.max(plan.tableWidth, plan.tableDepth) * 0.1;
+  plan.tableShape = lopsided || /\bsquare\b/i.test(request.tableName ?? '') ? 'long' : 'round';
   if (request.seatSpacing && request.seatSpacing > 0) plan.seatSpacing = request.seatSpacing;
   if (request.rowSpacing && request.rowSpacing > 0) plan.rowSpacing = request.rowSpacing;
   if (request.front != null) plan.clearances.front = Math.max(0, request.front);
-  if (request.perimeter != null) plan.clearances.perimeter = Math.max(0, request.perimeter);
+  // The other clearances are what the person sees and sets. A hidden minimum
+  // under them would leave more floor than the panel says.
+  plan.clearances.perimeter = request.perimeter != null ? Math.max(0, request.perimeter) : 0;
   if (request.aisle != null) plan.clearances.aisle = Math.max(0, request.aisle);
   if (request.rowsPerBlock != null) plan.clearances.rowsPerBlock = Math.max(0, Math.floor(request.rowsPerBlock));
   if (request.centreAisle != null) plan.clearances.centreAisle = Math.max(0, request.centreAisle);
@@ -1751,7 +2025,7 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (request.frontWall != null) plan.clearances.frontWall = Math.max(0, request.frontWall);
   if (request.stagger != null) plan.stagger = request.stagger;
   if (request.tableDiameter && request.tableDiameter > 0) plan.tableDiameter = request.tableDiameter;
-  else if (request.tableName && /\bround\b/i.test(request.tableName)) {
+  else if (request.tableName?.trim()) {
     plan.tableDiameter = Math.max(plan.tableWidth ?? 0, plan.tableDepth ?? 0);
   }
   if (request.seatsPerTable && request.seatsPerTable > 0) plan.seatsPerTable = request.seatsPerTable;
@@ -1761,35 +2035,45 @@ function planFrom(session: Session, request: SeatingRequestView): SeatingPlan {
   if (!plan.banquet) plan.banquet = { stagger: 'none', endChairs: 0, rotate90: false };
   if (request.banquetEndChairs != null) plan.banquet.endChairs = request.banquetEndChairs ? 2 : 0;
   if (request.banquetRotate90 != null) plan.banquet.rotate90 = request.banquetRotate90;
-  if (request.stagger) plan.banquet.stagger = 'half';
   if (!plan.block) plan.block = { chairsBothSides: false, tablesAcross: 0 };
   if (request.chairsBothSides != null) plan.block.chairsBothSides = request.chairsBothSides;
   if (request.tablesAcross != null && request.tablesAcross > 0) {
     plan.block.tablesAcross = Math.floor(request.tablesAcross);
   }
-  if (request.sectionCentre != null || request.sectionWing != null) {
+  if ((request.sectionCentre ?? 0) > 0 || (request.sectionWing ?? 0) > 0) {
     plan.sectioning = {
       enabled: true,
-      centre: request.sectionCentre != null && request.sectionCentre > 0 ? Math.floor(request.sectionCentre) : 8,
-      wing: request.sectionWing != null && request.sectionWing > 0 ? Math.floor(request.sectionWing) : 4,
+      // Left at zero, a bank takes whatever floor the others leave.
+      centre: Math.max(0, Math.floor(request.sectionCentre ?? 0)),
+      wing: Math.max(0, Math.floor(request.sectionWing ?? 0)),
     };
   }
 
   if (request.splay && Math.abs(request.splay) > 0.5) {
     plan.sections = [
-      { splay: -Math.abs(request.splay), gap: 2 * UNITS_PER_FOOT },
+      { splay: -Math.abs(request.splay), gap: plan.clearances.wing },
       { splay: 0, gap: 0 },
-      { splay: Math.abs(request.splay), gap: 2 * UNITS_PER_FOOT },
+      { splay: Math.abs(request.splay), gap: plan.clearances.wing },
     ];
   }
 
   // A stage and every other ground-level object already on the drawing take
   // their real footprints out of the available seating floor.
   plan.reserved = placedObjectReservations(session, request.append === true);
-  if (state.stage) plan.reserved.push(...stageReservedAreas(state.stage));
-  const room = currentRoom(session.loaded.document);
+  const room = seatingRoom(session);
   const bounds = room && roomBounds(room);
-  if (bounds) plan.reserved.push(...audienceLimits(houseMarks(session), bounds, plan.focus));
+  if (bounds) {
+    const gap = plan.clearances.front;
+    const limits = audienceLimits(houseMarks(session), bounds, plan.focus, gap);
+    plan.reserved.push(...limits);
+    // Rows start the asked distance from the stage itself, not from the first
+    // row that happens to clear it.
+    const show = limits.find((area) => area.label === 'Stage area');
+    if (show) {
+      const acrossX = show.height === bounds.maxY - bounds.minY && show.width !== bounds.maxX - bounds.minX;
+      plan.showLine = (acrossX ? show.width : show.height) - gap;
+    }
+  }
   return plan;
 }
 
@@ -1818,8 +2102,8 @@ export interface SeatingPreview {
 }
 
 /** Solves without drawing, so the panel can show the count as sliders move. */
-export function previewSeating(session: Session, request: SeatingRequestView): SeatingPreview {
-  const room = currentRoom(session.loaded.document);
+export function previewSeating(session: Session, request: SeatingRequestView, units: UnitSystem = 'imperial'): SeatingPreview {
+  const room = seatingRoom(session);
   const emptyClearances = {
     front: 0,
     side: 0,
@@ -1865,7 +2149,7 @@ export function previewSeating(session: Session, request: SeatingRequestView): S
     tables: solution.tables.length,
     rows: solution.rowCount,
     dropped: solution.dropped,
-    notes: solution.notes,
+    notes: solution.notes.map((note) => inUnits(note, units)),
     capacity: {
       maxTables: capacity.maxTables,
       maxSeats: capacity.maxSeats,
@@ -1875,15 +2159,17 @@ export function previewSeating(session: Session, request: SeatingRequestView): S
   };
 }
 
-/** Draws a seating layout, replacing managed seating or adding another bank. */
+/** Draws a seating layout, replacing the layout on this floor or adding another bank. */
 export function applySeating(
   session: Session,
   request: SeatingRequestView,
   chair: string,
   table?: string,
+  /** Library drawings to copy, parked off the plan, when it has none of its own. */
+  templates?: SeatingTemplates,
 ): ModelEdit {
   const doc = session.loaded.document;
-  const room = currentRoom(doc);
+  const room = seatingRoom(session);
   if (!room) return { ok: false, reason: 'draw or trace a room outline first' };
   if (!chair.trim()) return { ok: false, reason: 'choose a chair to place' };
 
@@ -1897,6 +2183,11 @@ export function applySeating(
   }
 
   const append = request.append === true;
+  const replacing = append ? [] : seatingToReplace(session);
+  const before = placedItems(doc);
+  const old = seatingCounts(before, replacing);
+  const numbers = replacing.length ? tableLabels(doc, before, new Set(replacing)) : [];
+  const names = replacing.length ? seatingNames(session) : [];
   const drawn = renderSeating(
     doc,
     indexDocument(doc),
@@ -1907,41 +2198,84 @@ export function applySeating(
       chairWidth: plan.chairWidth,
       chairDepth: plan.chairDepth,
     },
-    append ? [] : state.seatingIds,
+    replacing,
+    templates,
   );
   if (!drawn.ok) return { ok: false, reason: drawn.reason, created: drawn.created };
 
-  state.seatingIds = append ? [...state.seatingIds, ...drawn.created] : drawn.created;
-  const bankLabel = STYLE_LABELS[request.style] ?? request.style ?? 'Seating';
+  for (const id of [...numbers, ...names]) {
+    const live = indexDocument(doc);
+    const node = live.byId.get(id);
+    if (node) deleteNode(doc, live, node);
+  }
+  // A layout's own "300 Chairs" note follows the count it was written for.
+  if (old.chairs > 0 && old.chairs !== drawn.chairs) {
+    for (const node of [...walk(doc)]) {
+      if (node.cls !== 'RVLabel') continue;
+      const text = labelText(node);
+      const said = /^\s*([\d,]+)(\s+(?:chairs|seats)\s*)$/i.exec(text);
+      if (said && Number(said[1]!.replace(/,/g, '')) === old.chairs) relabelNode(doc, node, `${drawn.chairs.toLocaleString('en-US')}${said[2]}`);
+    }
+  }
+
+  const spine = append ? currentSeating() : null;
+  const banks = spine?.banks ?? [];
+  const label = STYLE_LABELS[request.style] ?? request.style ?? 'Seating';
   const bank = {
     id: `bank-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
-    label: append
-      ? `${bankLabel} ${state.seatingBanks.length + 1}`
-      : bankLabel,
-    ids: [...(drawn.created ?? [])],
+    label: append ? `${label} ${banks.length + 1}` : label,
+    ids: [...drawn.created],
   };
-  state.seatingBanks = append ? [...state.seatingBanks, bank] : [bank];
-  const previousPlaced = append ? state.placedSeatCounts : null;
-  state.placedSeatCounts = {
-    chairs: (previousPlaced?.chairs ?? 0) + solution.seats.length,
-    tables: (previousPlaced?.tables ?? 0) + solution.tables.length,
-  };
-  state.lastClearances = {
-    front: plan.clearances.front,
-    side: plan.clearances.side,
-    wing: plan.clearances.wing,
-    rear: plan.clearances.rear,
-    centreAisle: plan.clearances.centreAisle,
-    perimeter: plan.clearances.perimeter,
-    aisle: plan.clearances.aisle,
-    frontWall: plan.clearances.frontWall,
-  };
-  state.lastSeatCounts = { ...state.placedSeatCounts };
-  persistSeatingSpine(doc, request, chair, table);
-  const notes = [...solution.notes];
-  if (drawn.removed) notes.unshift(`Replaced the previous layout (${drawn.removed} items).`);
-  else if (append) notes.unshift(`Added a seating section (${drawn.chairs} chairs${drawn.tables ? `, ${drawn.tables} tables` : ''}).`);
-  return { ok: true, created: drawn.created, note: notes.join(' ') || undefined };
+  persistSeatingSpine(doc, request, chair, table, {
+    nodeIds: [...(spine?.nodeIds ?? []), ...drawn.created],
+    banks: [...banks, bank],
+    chairs: (spine?.chairs ?? 0) + drawn.chairs,
+    tables: (spine?.tables ?? 0) + drawn.tables,
+    clearances: {
+      front: plan.clearances.front,
+      side: plan.clearances.side,
+      wing: plan.clearances.wing,
+      rear: plan.clearances.rear,
+      centreAisle: plan.clearances.centreAisle,
+      perimeter: plan.clearances.perimeter,
+      aisle: plan.clearances.aisle,
+      frontWall: plan.clearances.frontWall,
+    },
+  });
+  const said = (n: { chairs: number; tables: number }) =>
+    [n.tables && `${n.tables.toLocaleString('en-US')} table${n.tables === 1 ? '' : 's'}`, n.chairs && `${n.chairs.toLocaleString('en-US')} chair${n.chairs === 1 ? '' : 's'}`]
+      .filter(Boolean)
+      .join(' and ');
+  const notes = [append ? `Added a section: ${said(drawn)}.` : drawn.removed ? `${said(drawn)} placed. Replaced ${said(old)}.` : `${said(drawn)} placed.`];
+  if (numbers.length) notes.push(`${numbers.length} table number${numbers.length === 1 ? '' : 's'} went with the old tables.`);
+  notes.push(...solution.notes.filter((note) => /asked for|guests need/.test(note)));
+  return { ok: true, created: drawn.created, note: notes.join(' ') };
+}
+
+function labelText(node: RVNode): string {
+  return node.labels.find((l) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(l)) ?? '';
+}
+
+/** What a template wrote about its own seats ("BANQUET"): wrong once those seats go. */
+function seatingNames(session: Session): number[] {
+  const index = indexDocument(session.loaded.document);
+  return (kitOnPlan(session)?.ids.note ?? []).filter((id) => {
+    const node = index.byId.get(id);
+    return !!node && /^(banquet|theater|classroom|boardroom|reception)$/i.test(labelText(node).trim());
+  });
+}
+
+/** Labels standing on tables that are about to go: their numbers. */
+export function tableLabels(doc: RVDocument, items: PlacedItem[], going: Set<number>): number[] {
+  const tables = items.filter((item) => going.has(item.nodeId) && isTable(item.name));
+  if (!tables.length) return [];
+  const out: number[] = [];
+  for (const node of walk(doc)) {
+    if (node.cls !== 'RVLabel' || !/\d/.test(labelText(node))) continue;
+    const at = nodeCentre(node);
+    if (at && tables.some((t) => Math.abs(t.x - at.x) < t.width / 4 && Math.abs(t.y - at.y) < t.depth / 4)) out.push(node.id);
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------
@@ -2126,9 +2460,44 @@ export function clearStage(): void {
   if (state.companion) delete state.companion.stage;
 }
 
-/** Ids of the last built stage + stairs (empty if none / unknown). */
-export function stageNodeIds(): number[] {
-  return [...state.stageIds];
+/**
+ * Ids of the last built stage and its stairs, the deck first (empty if none).
+ *
+ * Only the build is saved with a plan, not its ids: after reopening, the deck is
+ * the one of the build's size nearest to where it was built, with the stairs
+ * named after it that stand at it. Another stage on the plan is left alone.
+ */
+export function stageNodeIds(session: Session): number[] {
+  const items = placedItems(session.loaded.document);
+  const live = new Map(items.map((item) => [item.nodeId, item]));
+  const known = state.stageIds.filter((id) => live.has(id));
+  if (known.length && BUILT_STAGE.test(live.get(known[0]!)!.name)) return known;
+  if (!state.stage?.levels.length) return [];
+  const levels = state.stage.levels;
+  const minX = Math.min(...levels.map((l) => l.x));
+  const maxX = Math.max(...levels.map((l) => l.x + l.width));
+  const minY = Math.min(...levels.map((l) => l.y));
+  const maxY = Math.max(...levels.map((l) => l.y + l.depth));
+  const feet = (units: number) => (units / UNITS_PER_FOOT).toFixed(0);
+  const size = `${feet(maxX - minX)}' x ${feet(maxY - minY)}'`;
+  const far = (item: PlacedItem) => Math.hypot(item.x - (minX + maxX) / 2, item.y - (minY + maxY) / 2);
+  const deck = items
+    .filter((item) => BUILT_STAGE.test(item.name) && item.name.replace(/^(?:tiered\s+)?stage\s+/i, '').startsWith(size))
+    .sort((a, b) => far(a) - far(b))[0];
+  if (!deck) return [];
+  const reach = 8 * UNITS_PER_FOOT;
+  const stairs = items.filter(
+    (item) =>
+      item.name === `Stairs · ${deck.name}` &&
+      Math.abs(item.x - deck.x) < deck.width / 2 + reach &&
+      Math.abs(item.y - deck.y) < deck.depth / 2 + reach,
+  );
+  return [deck.nodeId, ...stairs.map((item) => item.nodeId)];
+}
+
+/** The floor an item stands on by itself, on a plan with floors. */
+export function floorOfItem(session: Session, id: number): string | null {
+  return floorsInfo(session).items.find((item) => item.id === id)?.floor ?? null;
 }
 
 /** Current stage build for Edit stage, if any. */
@@ -2203,6 +2572,11 @@ export function elevationOverrides(session: Session): Array<{ id: number; elevat
   return out;
 }
 
+/** Why a height typed by hand (or sent by an assistant) is too high for this room, or null. */
+export function heightTooHigh(session: Session, elevation: number | null, units: UnitSystem): string | null {
+  return elevation == null ? null : heightRefusal(elevation, planCeiling(session), floorMembership(session) != null, units);
+}
+
 /**
  * Sets one height (above floor) on several placed items at once, so a lift in
  * the 3D view is one undo step however many items are selected. `null`
@@ -2219,6 +2593,8 @@ export function setElevations(
     .filter((item) => wanted.has(item.nodeId))
     .map((item) => item.key);
   if (!keys.length) return { ok: false, reason: 'nothing selected can take a height' };
+  const refused = heightTooHigh(session, elevation, units);
+  if (refused) return { ok: false, reason: refused };
   let last: ModelEdit = { ok: true };
   for (const key of keys) {
     last = setInstanceElevation(session, key, elevation, units);
@@ -2233,6 +2609,18 @@ export function setElevations(
  * before an edit and call rekeyOverrides after it, so they follow the item.
  */
 export function overrideKeysById(session: Session): Map<number, string> | null {
+  noted.clear();
+  editKeys = noteKeys(session);
+  return editKeys;
+}
+
+/** The keys noted when the edit began. */
+let editKeys: Map<number, string> | null = null;
+/** Every set of keys noted and not yet settled: a step inside an edit that moves a key moves it in these too. */
+const noted = new Set<Map<number, string>>();
+
+/** The same for one step inside an edit, so the rest of the edit reads each item's own floor and height. */
+export function noteKeys(session: Session): Map<number, string> | null {
   const keys = new Set((state.companion?.overrides ?? []).map((o) => o.key));
   // Patch cables pinned to an item, or to a drawn run, follow it too.
   for (const c of state.companion?.patches?.cables ?? []) {
@@ -2240,30 +2628,58 @@ export function overrideKeysById(session: Session): Map<number, string> | null {
     if (c.to.key) keys.add(c.to.key);
     if (c.runKey) keys.add(c.runKey);
   }
+  for (const d of state.companion?.patches?.devices ?? []) if (d.planKey) keys.add(d.planKey);
   if (!keys.size) return null;
   const out = new Map<number, string>();
-  for (const item of placedItems(session.loaded.document)) if (keys.has(item.key)) out.set(item.nodeId, item.key);
-  return out.size ? out : null;
+  // Every item's, not only those with something saved: one with nothing of its
+  // own must not pick up what a deleted copy on its spot had.
+  let any = false;
+  for (const item of floorShapes(session.loaded.document)) {
+    out.set(item.nodeId, item.key);
+    any ||= keys.has(item.key);
+  }
+  if (!any) return null;
+  noted.add(out);
+  return out;
 }
 
 export function rekeyOverrides(session: Session, before: Map<number, string>): number {
+  noted.delete(before);
   const companion = state.companion;
   if (!companion) return 0;
-  const now = new Map(placedItems(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
-  let moved = 0;
+  const now = new Map(floorShapes(session.loaded.document).map((item) => [item.nodeId, item.key] as const));
+  // All at once: copies on one spot swap keys among themselves (#2 becomes #3,
+  // the first becomes #2), and one at a time each would land on the next.
+  const moves = new Map<string, string>();
   for (const [id, oldKey] of before) {
     const newKey = now.get(id);
     if (!newKey || newKey === oldKey) continue;
+    moves.set(oldKey, newKey);
+    for (const other of noted) if (other.has(id)) other.set(id, newKey);
+  }
+  let moved = 0;
+  if (moves.size) {
     for (const c of companion.patches?.cables ?? []) {
-      if (c.from.key === oldKey) c.from.key = newKey;
-      if (c.to.key === oldKey) c.to.key = newKey;
-      if (c.runKey === oldKey) c.runKey = newKey;
+      if (c.from.key) c.from.key = moves.get(c.from.key) ?? c.from.key;
+      if (c.to.key) c.to.key = moves.get(c.to.key) ?? c.to.key;
+      if (c.runKey) c.runKey = moves.get(c.runKey) ?? c.runKey;
     }
-    const override = companion.overrides.find((o) => o.key === oldKey);
-    if (!override) continue;
-    companion.overrides = companion.overrides.filter((o) => o.key !== newKey);
-    override.key = newKey;
-    moved++;
+    for (const d of companion.patches?.devices ?? []) if (d.planKey) d.planKey = moves.get(d.planKey) ?? d.planKey;
+    const taken = new Set(moves.values());
+    companion.overrides = companion.overrides.filter((o) => moves.has(o.key) || !taken.has(o.key));
+    for (const o of companion.overrides) {
+      const newKey = moves.get(o.key);
+      if (!newKey) continue;
+      o.key = newKey;
+      moved++;
+    }
+  }
+  // What was saved for an item the edit took away goes with it. Left behind,
+  // the floor of a deleted chair caught the next chair set on that spot.
+  if (before === editKeys) {
+    const used = new Set(now.values());
+    const gone = new Set([...before].filter(([id, key]) => !now.has(id) && !used.has(key)).map(([, key]) => key));
+    if (gone.size) companion.overrides = companion.overrides.filter((o) => !gone.has(o.key));
   }
   return moved;
 }
@@ -2307,6 +2723,20 @@ export function carryOverrides(session: Session, copies: ReadonlyMap<number, Ins
     carried++;
   }
   return carried;
+}
+
+/** What the plan itself knows of these items by name: weight, power and size of an LED wall, say. */
+export function specsOf(session: Session, ids: Set<number>): ItemSpec[] {
+  const names = new Set(placedItems(session.loaded.document).filter((item) => ids.has(item.nodeId)).map((item) => item.name.toLowerCase()));
+  return structuredClone((state.companion?.library ?? []).filter((spec) => names.has(spec.name.toLowerCase())));
+}
+
+/** Tells this plan what another one knew of the items that came from it. Its own word on a name stands. */
+export function addSpecs(session: Session, specs: ItemSpec[], units: UnitSystem): void {
+  if (!specs.length) return;
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  const known = new Set(state.companion.library.map((spec) => spec.name.toLowerCase()));
+  state.companion.library.push(...structuredClone(specs.filter((spec) => !known.has(spec.name.toLowerCase()))));
 }
 
 /** Where lights are pointed, by item id (plan units; z is height above the floor). */
@@ -2516,7 +2946,8 @@ export function placeProjection(
   session: Session,
   request: ProjectionRequest,
   placeProjector?: (doc: RVDocument, index: DocumentIndex, x: number, y: number) => ModelEdit,
-): ModelEdit & { primary?: number[] } {
+  units: UnitSystem = 'imperial',
+): ModelEdit & { primary?: number[]; outside?: string } {
   const doc = session.loaded.document;
   const throwDistance = Number(request.throwDistance);
   if (!Number.isFinite(throwDistance) || throwDistance <= 0) return { ok: false, reason: 'the throw distance is not set' };
@@ -2593,43 +3024,22 @@ export function placeProjection(
   if (dim.ok && dim.created?.length) created.push(...dim.created);
 
   const feet = (throwDistance / UNITS_PER_FOOT).toFixed(1);
+  // The far end of the body, past the wall behind it.
+  const back = { x: lens.x + facing.x * request.body.depth, y: lens.y + facing.y * request.body.depth };
+  const past = bounds
+    ? Math.max(bounds.minX - back.x, back.x - bounds.maxX, bounds.minY - back.y, back.y - bounds.maxY)
+    : 0;
+  const outside =
+    past > UNITS_PER_INCH
+      ? `The projector sticks out ${formatLength(past, units)} past the wall. Pick a wider lens or a smaller image, or move the screen.`
+      : undefined;
   return {
     ok: true,
     created,
     primary: projector.created,
-    note: `Placed ${request.projectorName} ${feet} ft from ${screen.name} (lens to screen)`,
+    note: `Placed ${request.projectorName} ${units === 'metric' ? formatLength(throwDistance, units) : `${feet} ft`} from ${screen.name} (lens to screen)${outside ? `. ${outside}` : ''}`,
+    outside,
   };
-}
-
-export interface SightlineMarker {
-  x: number;
-  y: number;
-  verdict: SightlineVerdict;
-}
-
-/** Seat markers for canvas tint from the current sightline check. */
-export function sightlineMarkers(session: Session): SightlineMarker[] {
-  const items = placedItems(session.loaded.document);
-  const screens = screensFromItems(items);
-  if (!screens.length) return [];
-  const screen = screens[0]!;
-  const seats = items
-    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
-    .map((item, index) => ({
-      x: item.x,
-      y: item.y,
-      rotation: item.rotation,
-      row: 0,
-      seat: index,
-      section: 0,
-    }));
-  if (!seats.length) return [];
-  const views = checkSightlines(seats, screen, items);
-  return views.map((view) => ({
-    x: view.seat.x,
-    y: view.seat.y,
-    verdict: view.verdict,
-  }));
 }
 
 // ---------------------------------------------------------------------------
@@ -2743,6 +3153,8 @@ export interface ReportOptions {
     bottomHeight: number;
   };
   seating?: SeatingRequestView;
+  /** Rate seats' verdict on every chair, from the window that draws the room. */
+  seatViews?: SeatViews;
 }
 
 /** Builds the plan report as Markdown. */
@@ -2776,7 +3188,7 @@ export function planReport(session: Session, options: ReportOptions): string {
   const stageSolution = state.stage ? solveStage(state.stage) : null;
 
   return buildReport({
-    title: titleBlockFor(session.scene.title ?? session.loaded.name, options.scale, {
+    title: titleBlockFor(session.scene.title ?? sheetPlanName(session.loaded.name), options.scale, {
       venue: options.venue,
       client: options.client,
       event: options.event,
@@ -2791,6 +3203,7 @@ export function planReport(session: Session, options: ReportOptions): string {
     stage: state.stage && stageSolution ? { build: state.stage, solution: stageSolution } : undefined,
     allocation,
     sightlines,
+    seatViews: options.seatViews,
     legend: buildLegend(items, defaultLayers(), {}),
     load: summariseLoad(items, defaultLayers(), {}),
     cable: planCableSchedule(session),
@@ -2808,8 +3221,16 @@ export function planReport(session: Session, options: ReportOptions): string {
  * source and the main process is the one holding it. The report has had this
  * for a while; the printed sheet went without.
  */
-export function planLegend(session: Session): Array<{ layer: string; name: string; count: number }> {
-  const items = placedItems(session.loaded.document);
+export function planLegend(
+  session: Session,
+  /** Only what this sheet shows: the layers printed on it, less what is hidden one by one. */
+  shown: { layers?: string[]; hiddenIds?: number[] } = {},
+): Array<{ layer: string; name: string; count: number }> {
+  const layers = shown.layers ? new Set(shown.layers) : null;
+  const hidden = new Set(shown.hiddenIds ?? []);
+  const items = placedItems(session.loaded.document).filter(
+    (item) => !hidden.has(item.nodeId) && (!layers || layers.has(suggestLayer(item.name))),
+  );
   return buildLegend(items, defaultLayers(), {}).map(({ layer, name, count }) => ({
     layer,
     name,
@@ -2826,23 +3247,50 @@ export function planLegend(session: Session): Array<{ layer: string; name: strin
  * against.
  */
 export function planCableRuns(session: Session): CableRun[] {
-  const items = placedItems(session.loaded.document);
-  const runs: CableRun[] = [];
+  return drawnRuns(session).map((run) => ({
+    name: run.name,
+    kind: classifyCable(run.name),
+    length: run.lengthFt * UNITS_PER_FOOT,
+  }));
+}
 
+/** Only placements the cable tool made carry a run note; anything else with a cable-ish name is equipment. */
+const RUN_NOTE = /~([\d.]+) ft as drawn/;
+const isDrawnRun = (item: PlacedItem): boolean => RUN_NOTE.test(item.spec.notes ?? '');
+
+/**
+ * The runs drawn by hand, each with its own length. The note is shared by every
+ * run of one name (it holds the first one's length), so a run's own length is
+ * read from the label it was placed with.
+ */
+function drawnRuns(session: Session, items = placedItems(session.loaded.document)): PlanRun[] {
+  const labels = new Map((state.companion?.overrides ?? []).map((o) => [o.key, o.label] as const));
+  const runs: PlanRun[] = [];
   for (const item of items) {
-    const spec = item.spec;
-    // Only placements the cable tool made carry a run note; anything else with
-    // a cable-ish name is a piece of equipment, not a run.
-    const match = /~([\d.]+) ft as drawn/.exec(spec.notes ?? '');
-    if (!match) continue;
-    runs.push({
-      name: item.name,
-      kind: classifyCable(item.name),
-      length: Number(match[1]) * UNITS_PER_FOOT,
-    });
+    const note = RUN_NOTE.exec(item.spec.notes ?? '');
+    if (!note) continue;
+    const own = /^([\d.]+) ft$/.exec(labels.get(item.key) ?? '');
+    runs.push({ key: item.key, nodeId: item.nodeId, name: item.name, lengthFt: Number((own ?? note)[1]) });
   }
-
   return runs;
+}
+
+/** The patch list type a drawn run is pulled as. */
+const RUN_TYPE: Record<CableKind, string> = {
+  power: 'Power',
+  signal: 'Signal',
+  audio: 'XLR',
+  video: 'SDI',
+  network: 'Ethernet',
+  fiber: 'Fiber',
+  dmx: 'DMX',
+};
+
+/** How many cables the plan has: the patch list, and runs drawn by hand that no patch cable stands for. */
+export function planCableCount(session: Session): number {
+  const cables = planPatchList().cables;
+  const linked = new Set(cables.map((c) => c.runKey).filter(Boolean));
+  return cables.length + drawnRuns(session).filter((run) => !linked.has(run.key)).length;
 }
 
 /** The cable schedule: how much of what goes on the truck. */
@@ -2857,6 +3305,110 @@ export function planCableSchedule(session: Session): ReturnType<typeof cableSche
  * is on the truck and what the crew counts on site. The outline is the wall;
  * the divisions are the panels.
  */
+/**
+ * Reads a wall this app built back into what it was built from; null for
+ * anything else. A part of a wall with wings gives the whole of it: the center
+ * wall, with its wings.
+ */
+export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | null {
+  const walls = builtLedWalls(session);
+  const own = walls.find((wall) => wall.nodeId === nodeId);
+  if (!own) return null;
+  const set = ledWallSet(walls, nodeId);
+  const { nodeId: _id, ...wall } = set?.center ?? own;
+  return set ? { ...wall, wings: set.wings } : wall;
+}
+
+/** Every LED wall and wing on the plan that was built from panels. */
+export function builtLedWalls(session: Session): Array<BuiltLedWall & { nodeId: number }> {
+  const screens = new Map((state.companion?.overrides ?? []).flatMap((o) => (o.screen?.panel && o.screen.columns && o.screen.rows ? [[o.key, o.screen] as const] : [])));
+  if (!screens.size) return [];
+  return placedItems(session.loaded.document).flatMap((item) => {
+    const screen = screens.get(item.key);
+    const wall = screen && readLedWall(session, item, screen.panel!, screen.columns!, screen.rows!);
+    return wall ? [{ ...wall, nodeId: item.nodeId }] : [];
+  });
+}
+
+/** One wall's panels, bend, spot and turn, from the band it is drawn as. */
+function readLedWall(session: Session, item: { nodeId: number; name: string }, panel: string, columns: number, rows: number): BuiltLedWall | null {
+  // Its outline, as addLedWall draws it: the front from left to right, then the back from right to left.
+  const n = columns;
+  const band = session.scene.primitives.find((p) => p.selectId === item.nodeId && p.pts.length / 2 === 2 * (n + 1) + 1)?.pts;
+  if (!band) return null;
+  const at = (i: number) => ({ x: band[i * 2]!, y: band[i * 2 + 1]! });
+  const face = (i: number) => {
+    const front = at(i);
+    const back = at(2 * n + 1 - i);
+    return { x: (front.x + back.x) / 2, y: (front.y + back.y) / 2, angle: Math.atan2(front.y - back.y, front.x - back.x) };
+  };
+  const first = face(0);
+  const last = face(n);
+  let bend = last.angle - first.angle;
+  while (bend > Math.PI) bend -= 2 * Math.PI;
+  while (bend <= -Math.PI) bend += 2 * Math.PI;
+  const turn = first.angle + bend / 2 - Math.PI / 2;
+  // Mirrored, its left end is on its right: the bend reads the other way round.
+  const mirrored = (last.x - first.x) * Math.cos(turn) + (last.y - first.y) * Math.sin(turn) < 0;
+  const degrees = (rad: number) => Math.round((rad * 1800) / Math.PI) / 10;
+  return {
+    name: ledBaseName(item.name),
+    panel,
+    columns: n,
+    rows,
+    curveDeg: degrees(mirrored ? -bend : bend),
+    x: (first.x + last.x) / 2,
+    y: (first.y + last.y) / 2,
+    rotationDeg: degrees(-turn),
+  };
+}
+
+/** Builds a wall in place of one that stands, wings and all: same spot, same height off the floor. One edit. */
+export function replaceLedWall(session: Session, request: LedWallRequest): ReturnType<typeof addLedWall> {
+  const id = Number(request.replace);
+  const old = builtLedWall(session, id);
+  if (!old) return { ok: false, reason: 'that wall was not built here, so it cannot be rebuilt' };
+  const set = ledWallSet(builtLedWalls(session), id);
+  const parts = set ? [set.center.nodeId, set.left.nodeId, set.right.nodeId] : [id];
+  const heights = new Map(elevationOverrides(session).map((row) => [row.id, row.elevation]));
+  const stood = parts.map((part) => heights.get(part) ?? null);
+  if (!removePieces(session, parts)) return { ok: false, reason: 'the old wall could not be taken away' };
+  const built = addLedWall(session, old.x, old.y, { ...request, rotationDeg: old.rotationDeg });
+  if (built.ok && built.created?.length) {
+    session.refresh();
+    built.created.forEach((made, i) => {
+      // Wings it did not have stand as high as the wall they are added to.
+      const height = stood[i] ?? (i >= stood.length ? stood[0] : null);
+      if (height != null) setElevations(session, [made], height, 'imperial');
+    });
+  }
+  return built;
+}
+
+/** An LED wall of a saved layout: built from its panels again, under its own name, its middle at `x`, `y`. */
+export function placeSavedLedWall(
+  session: Session,
+  x: number,
+  y: number,
+  name: string,
+  wall: { panel: string; columns: number; rows: number; curveDeg?: number; rotationDeg?: number },
+): ModelEdit {
+  const built = addLedWall(session, x, y, { ...wall, name });
+  const id = built.created?.[0];
+  if (!built.ok || id == null) return built;
+  session.refresh();
+  const item = placedItems(session.loaded.document).find((one) => one.nodeId === id);
+  const node = session.index.byId.get(id);
+  if (!item || !node) return built;
+  const keyed = noteKeys(session);
+  // A curved wall is placed by the line between its ends, a layout keeps the middle of the box.
+  moveNode(session.loaded.document, node, x - item.x, y - item.y);
+  if (item.name !== name) renameNode(session.loaded.document, node, name);
+  session.refresh();
+  if (keyed) rekeyOverrides(session, keyed);
+  return built;
+}
+
 export function addLedWall(
   session: Session,
   x: number,
@@ -2943,13 +3495,14 @@ export function addLedWall(
       const along = rotate(side * wingHalf, 0, angle);
       pieces.push({
         solved: wing,
-        label: labelFor(wing, side < 0 ? 'SL LED Wing' : 'SR LED Wing', wingCurve),
+        label: labelFor(wing, ledBaseName(wingReq.names?.[side < 0 ? 0 : 1] ?? '') || (side < 0 ? 'SL LED Wing' : 'SR LED Wing'), wingCurve),
         curveDeg: wingCurve,
         at: { x: inner.x + along.x, y: inner.y + along.y },
         angle,
       });
     }
-    warnings.push(...wing.warnings.filter((w) => !warnings.includes(w)));
+    // Named as the wings' own: said of "the wall", a wing's shape reads as the center's.
+    warnings.push(...wing.warnings.filter((w) => !warnings.includes(w)).map((w) => w.replace(/^The wall /, 'Each wing ')));
   }
 
   const host = planBody(doc);
@@ -3103,7 +3656,7 @@ export async function persistSavedViews(session: Session): Promise<void> {
 }
 
 /** Sidecar details that do not depend on where anything stands on the plan. */
-const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPins', 'world3d', 'patches', 'showId'] as const;
+const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPins', 'world3d', 'showId'] as const;
 
 /**
  * Writes the sidecar between plan saves.
@@ -3112,6 +3665,7 @@ const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPin
  * unsaved moves in the plan those positions are not the ones in the file on
  * disk, so writing them now would strand every hand-set height of a moved item
  * if the user then closed without saving. While the plan has unsaved changes
+ * (or heights waiting for Save)
  * only the details that stand on their own go to disk; the rest go with the
  * next save. The fingerprint is always the last saved plan's.
  */
@@ -3120,7 +3674,8 @@ async function persistSidecar(session: Session): Promise<void> {
   if (!companion) return;
   companion.roomIsDerived = state.derived;
   let next = companion;
-  if (session.dirty) {
+  const partly = session.dirty || heightsHeld();
+  if (partly) {
     const saved = await readCompanionFile(session.path);
     next = saved ?? { ...companion, overrides: [], stage: undefined, seating: undefined };
     for (const key of SIDECAR_ONLY) {
@@ -3130,6 +3685,7 @@ async function persistSidecar(session: Session): Promise<void> {
   }
   await saveCompanion(session.path, session.savedArchiveBody(), next);
   state.freshness = 'fresh';
+  if (!partly) heightsSaved();
 }
 
 /* ── Screens for the Room App export ─────────────────────────────────────── */
@@ -3299,10 +3855,18 @@ export function planAllocation(
   stock: StockItem[] = [],
 ): { lines: Allocation[]; summary: ReturnType<typeof summariseAllocation> } {
   const cables = patchPullItems(session, stock);
-  const items = [...itemsToBring(placedItems(session.loaded.document)), ...cables];
+  // Runs drawn by hand are on the list as the cable to pull, not as gear.
+  // Doors belong to the house and people walk in by themselves: neither is pulled.
+  const placed = wholeLedWalls(placedItems(session.loaded.document).filter((item) => !isDrawnRun(item) && !notPulled(item.name)));
+  const items = [...itemsToBring(placed), ...cables];
   // A cable is never "an area", whatever its name says.
   const lines = allocate(items, new Map(owned.map((o) => [o.name, o.quantity])), { literal: cables.map((i) => i.name) });
   return { lines, summary: summariseAllocation(lines) };
+}
+
+function notPulled(name: string): boolean {
+  const { category } = classify(name);
+  return category === 'person' || (category === 'door' && suggestLayer(name) === 'architecture');
 }
 
 /* ── Cable mode: the patch list ──────────────────────────────────────────── */
@@ -3331,8 +3895,10 @@ export interface PatchReport {
   pull: CablePullLine[];
   /** Names of things placed on the plan, for linking a device by hand. */
   planNames: string[];
+  /** Each placed piece, for linking a device to one of several alike. */
+  planItems: Array<{ id: number; key: string; name: string }>;
   /** Drawn cable runs a cable can take its length from. */
-  runs: Array<{ key: string; id: number; name: string; lengthFt: number }>;
+  runs: Array<{ key: string; id: number; name: string; lengthFt: number } & DrawnRunPull>;
   /** Lengths along the drawn runs ('route', the default) or straight-line estimates. */
   measure: 'route' | 'direct';
 }
@@ -3427,16 +3993,13 @@ const routeFeet = (path: RoutePath): number => {
 /** Placed gear and drawn runs, in feet, for the patch resolver. */
 function patchPlanInputs(session: Session): { gear: PlanGear[]; runs: PlanRun[] } {
   const gear: PlanGear[] = [];
-  const runs: PlanRun[] = [];
+  const items = placedItems(session.loaded.document);
+  const runs = drawnRuns(session, items);
   // Heights set by hand (flown arrays, lifted gear) win over the shape's own.
   const lifted = new Map<string, number>();
   for (const o of state.companion?.overrides ?? []) if (o.elevation != null && o.elevation >= 0) lifted.set(o.key, o.elevation);
-  for (const item of placedItems(session.loaded.document)) {
-    const match = /~([\d.]+) ft as drawn/.exec(item.spec.notes ?? '');
-    if (match) {
-      runs.push({ key: item.key, nodeId: item.nodeId, name: item.name, lengthFt: Number(match[1]) });
-      continue;
-    }
+  for (const item of items) {
+    if (isDrawnRun(item)) continue;
     const elevation = lifted.get(item.key) ?? item.elevation;
     const elevFt = elevation > 0 ? elevation / UNITS_PER_FOOT : 0;
     gear.push({ key: item.key, nodeId: item.nodeId, name: item.name, xFt: item.x / UNITS_PER_FOOT, yFt: item.y / UNITS_PER_FOOT, elevFt });
@@ -3469,6 +4032,11 @@ export function planPatchReport(session: Session, inventory: StockItem[] = []): 
           return path && path.length > 1 ? routeFeet(path) : null;
         })
       : first;
+  const drawn = drawnRunPulls(
+    runs.map((r) => ({ ...r, type: RUN_TYPE[classifyCable(r.name)] })),
+    list.cables,
+    inventory,
+  );
   return {
     cables: list.cables,
     devices: list.devices ?? [],
@@ -3491,9 +4059,19 @@ export function planPatchReport(session: Session, inventory: StockItem[] = []): 
         route: path ? path.flatMap((p) => [p.x, p.y]) : null,
       };
     }),
-    pull: cablePullLines(resolved),
+    pull: cablePullLines(resolved, drawn),
+    planItems: gear.map((g) => ({ id: g.nodeId, key: g.key, name: g.name })),
     planNames: [...new Set(gear.map((g) => g.name))].sort((a, b) => a.localeCompare(b)),
-    runs: runs.map((r) => ({ key: r.key, id: r.nodeId, name: r.name, lengthFt: r.lengthFt })),
+    runs: drawn.map((r) => ({
+      key: r.key,
+      id: r.nodeId,
+      name: r.name,
+      lengthFt: r.lengthFt,
+      type: r.type,
+      stockFt: r.stockFt,
+      pullName: r.pullName,
+      linked: r.linked,
+    })),
     measure,
   };
 }
@@ -3515,7 +4093,7 @@ export function setPatchList(session: Session, value: unknown, units: UnitSystem
 
 /** Cable lines for the pull sheet, as pseudo-placements allocate() can count. */
 export function patchPullItems(session: Session, inventory: StockItem[]): Array<{ name: string; estimated: boolean }> {
-  if (!state.companion?.patches?.cables.length) return [];
+  if (!planCableCount(session)) return [];
   const out: Array<{ name: string; estimated: boolean }> = [];
   for (const line of planPatchReport(session, inventory).pull) {
     for (let i = 0; i < line.count; i++) out.push({ name: line.name, estimated: i < line.estimated || line.stockFt == null });
@@ -3552,7 +4130,7 @@ export function floorsInfo(session: Session): FloorsInfo {
   const byKey = new Map<string, InstanceOverride>();
   for (const o of state.companion?.overrides ?? []) if (o.floor || o.toFloor || o.link) byKey.set(o.key, o);
   const items: FloorItem[] = [];
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of floorShapes(session.loaded.document)) {
     const o = byKey.get(item.key);
     const floor = o?.floor && known.has(o.floor) ? o.floor : main;
     const row: FloorItem = { id: item.nodeId, floor };
@@ -3561,7 +4139,7 @@ export function floorsInfo(session: Session): FloorsInfo {
       row.link = o.link ?? 'stair';
       // Stairs climb along their own +x: the drawn arrow (elevators: the door is
       // on their −y). Room Viewer stores the turn with the opposite sign (see rotateNode).
-      row.climb = (-item.rotation * Math.PI) / 180;
+      row.climb = (-(item.rotation ?? 0) * Math.PI) / 180;
     }
     items.push(row);
   }
@@ -3581,6 +4159,13 @@ export function floorMembership(session: Session): { floors: Map<number, Set<str
   return { floors, base: floorBases(info), active: info.active };
 }
 
+/** How high each item stands above the ground floor, its floor and its own height together. */
+export function itemLevels(session: Session): Map<number, number> {
+  const levels = new Map(floorMembership(session)?.base ?? []);
+  for (const row of elevationOverrides(session)) levels.set(row.id, (levels.get(row.id) ?? 0) + row.elevation);
+  return levels;
+}
+
 function mergeOverride(key: string, patch: Partial<InstanceOverride>): void {
   const companion = state.companion!;
   const prior = companion.overrides.find((o) => o.key === key);
@@ -3589,6 +4174,45 @@ function mergeOverride(key: string, patch: Partial<InstanceOverride>): void {
   for (const k of Object.keys(merged) as Array<keyof InstanceOverride>) if (merged[k] == null) delete merged[k];
   if (Object.keys(merged).some((k) => k !== 'key')) rest.push(merged);
   companion.overrides = rest;
+}
+
+/** Renames an item, keeping the look and the height it had unless the new name says another (keep-look.ts). */
+export function renameItem(session: Session, node: RVNode, text: string, units: UnitSystem): EditResult {
+  const was = placedItems(session.loaded.document).find((item) => item.nodeId === node.id);
+  const doc = session.loaded.document;
+  if (!was) return renameNode(doc, node, text);
+  const before = state.companion?.overrides.find((o) => o.key === was.key)?.looksLike;
+  const looksLike = lookKept(before ?? was.name, text, namedHeights) ?? undefined;
+  if (looksLike === before) return renameNode(doc, node, text);
+  if (!state.companion) state.companion = createCompanion(doc, units);
+  mergeOverride(was.key, { looksLike });
+  // Noted after the look is on it, so it moves to the new name's key with everything else saved for the item.
+  const keys = noteKeys(session);
+  const result = renameNode(doc, node, text);
+  if (keys) rekeyOverrides(session, keys);
+  return result;
+}
+
+/** New items of a renamed library item look as it did. */
+export function giveLooks(session: Session, before: ReadonlySet<number>, looksOf: (name: string) => string | undefined, units: UnitSystem): boolean {
+  let given = false;
+  for (const item of placedItems(session.loaded.document)) {
+    if (before.has(item.nodeId)) continue;
+    const looksLike = looksOf(item.name);
+    if (!looksLike) continue;
+    if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+    if (state.companion.overrides.some((o) => o.key === item.key && o.looksLike)) continue;
+    mergeOverride(item.key, { looksLike });
+    given = true;
+  }
+  return given;
+}
+
+/** Renamed items and the name each is still drawn as, by item id. */
+export function itemLooks(session: Session): Record<number, string> | undefined {
+  const byKey = new Map((state.companion?.overrides ?? []).flatMap((o) => (o.looksLike ? [[o.key, o.looksLike] as const] : [])));
+  if (!byKey.size) return undefined;
+  return Object.fromEntries(placedItems(session.loaded.document).flatMap((item) => (byKey.has(item.key) ? [[item.nodeId, byKey.get(item.key)!]] : [])));
 }
 
 /** Switches the floor being edited. Not an undo step: it is a view choice. */
@@ -3610,6 +4234,8 @@ export interface FloorEdit {
   height?: number;
   /** Part of the room it covers; null makes it the whole room. */
   area?: unknown;
+  /** remove: delete what stands on the floor too, instead of moving it to the main floor. */
+  withItems?: boolean;
 }
 
 /**
@@ -3630,17 +4256,31 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
     if (edit.height && edit.height > 0) floor.height = edit.height;
     const area = parseFloorArea(edit.area);
     if (area) floor.area = area;
+    const level = sameLevel(floor, floors);
+    if (level) return { ok: false, reason: level };
     floors.push(floor);
     companion.floors = floors;
     state.activeFloor = floor.id;
-    return { ok: true, floor, note: `Added ${floor.name} at ${feetText(floor.elevation)}` };
+    return { ok: true, floor, note: `Added ${floor.name} at ${units === 'metric' ? formatLength(floor.elevation, units) : feetText(floor.elevation)}` };
   }
   const floor = findFloor(floors, edit.floor);
   if (!floor) return { ok: false, reason: 'No such floor.' };
   const at = floors.findIndex((f) => f.id === floor.id);
   if (edit.op === 'remove') {
     if (floors.length <= 1) return { ok: false, reason: 'A plan keeps at least one floor.' };
-    // Items on it are not deleted: they go to the floor that takes over.
+    // Stairs and elevators to it lead nowhere now.
+    const info = floorsInfo(session);
+    const links = info.items.filter((it) => it.link && (it.floor === floor.id || it.toFloor === floor.id));
+    const linked = new Set(links.map((it) => it.id));
+    const own = edit.withItems ? info.items.filter((it) => it.floor === floor.id && !linked.has(it.id)) : [];
+    const gone = [...linked, ...own.map((it) => it.id)];
+    if (gone.length) {
+      const names = new Set(floorShapes(doc).filter((item) => gone.includes(item.nodeId)).map((item) => item.key));
+      removePieces(session, gone);
+      const left = new Set(floorShapes(doc).map((item) => item.key));
+      companion.overrides = companion.overrides.filter((o) => !names.has(o.key) || left.has(o.key));
+    }
+    // Items on it are not deleted unless asked: they go to the floor that takes over.
     floors.splice(at, 1);
     // Unassigned items stand on the first floor, so items on the removed
     // floor (and on the new first floor) simply lose their floor.
@@ -3661,7 +4301,21 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
       for (const o of companion.overrides) delete o.floor;
     } else companion.floors = floors;
     if (state.activeFloor === floor.id) state.activeFloor = null;
-    return { ok: true, note: `Removed ${floor.name}${moved ? `; ${moved} item${moved === 1 ? '' : 's'} moved to ${mainFloor(floors)?.name ?? 'the floor below'}` : ''}` };
+    // The seating of the floor that is gone is loose furniture now. The floor
+    // that takes its place as the first keeps its own.
+    if (at === 0) {
+      delete companion.seating;
+      const heir = companion.floorSeating?.[fallback];
+      if (heir) companion.seating = heir;
+      setSeating(fallback, null);
+    } else setSeating(floor.id, null);
+    const s1 = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+    return {
+      ok: true,
+      note: `Removed ${[floor.name, own.length ? `its ${s1(own.length, 'item')}` : '', links.length ? (links.length === 1 ? 'the way up to it' : `${links.length} ways up to it`) : ''].filter(Boolean).join(', ')}${
+        moved ? `; ${s1(moved, 'item')} moved to ${mainFloor(floors)?.name ?? 'the floor below'}` : ''
+      }`,
+    };
   }
   const next: Floor = { ...floor };
   if (typeof edit.name === 'string' && edit.name.trim()) next.name = edit.name.trim().slice(0, 60);
@@ -3676,9 +4330,59 @@ export function editFloors(session: Session, edit: FloorEdit, units: UnitSystem)
     if (!area) return { ok: false, reason: 'That area is too small. Use at least 1 ft by 1 ft.' };
     next.area = area;
   }
+  const level = next.elevation !== floor.elevation || (floor.area && !next.area) ? sameLevel(next, floors) : null;
+  if (level) return { ok: false, reason: level };
   floors[at] = next;
   companion.floors = floors;
-  return { ok: true, floor: next, note: `${next.name} updated` };
+  const stairs = next.elevation !== floor.elevation ? refitStairs(session, floors, next.id, floor.elevation, units) : 0;
+  return { ok: true, floor: next, note: `${next.name} updated${stairs ? `; ${stairs === 1 ? 'its stairs' : `${stairs} stairs`} drawn for the new height` : ''}` };
+}
+
+/** Two whole-room floors at one height are one floor: what stands on them would share the same space. */
+function sameLevel(floor: Floor, floors: readonly Floor[]): string | null {
+  if (floor.area) return null;
+  const twin = floors.find((f) => f.id !== floor.id && !f.area && Math.abs(f.elevation - floor.elevation) < 6 * UNITS_PER_INCH);
+  return twin ? `${twin.name} is already at that height. Give ${floor.name} another height, or make it cover part of the room.` : null;
+}
+
+/** The size in the name this app gives its staircases: "Staircase 4' x 27'6\" (31 steps)". */
+const STAIRCASE = /^Staircase (\d+)'(?:(\d+)")? x (\d+)'(?:(\d+)")? \(/;
+
+/** Draws the staircases at a floor again for its new height, where they stand. */
+function refitStairs(session: Session, floors: Floor[], id: string, was: number, units: UnitSystem): number {
+  const main = mainFloor(floors)!.id;
+  const level = (floor: string) => floors.find((f) => f.id === floor)?.elevation ?? 0;
+  const before = (floor: string) => (floor === id ? was : level(floor));
+  let redrawn = 0;
+  for (const item of placedItems(session.loaded.document)) {
+    const o = state.companion?.overrides.find((row) => row.key === item.key);
+    const size = STAIRCASE.exec(item.name);
+    const from = o?.floor ?? main;
+    if (!size || o?.link !== 'stair' || !o.toFloor || (from !== id && o.toFloor !== id)) continue;
+    const inches = (feet: string, rest?: string) => (Number(feet) * 12 + Number(rest ?? 0)) * UNITS_PER_INCH;
+    const run = inches(size[3]!, size[4]);
+    // A flight somebody gave a length of its own keeps it.
+    const standard = Math.abs(run - stairPlan(before(o.toFloor) - before(from)).run) < UNITS_PER_INCH;
+    const drawn = addFloorLink(
+      session,
+      { kind: 'stair', from, to: o.toFloor, x: item.x, y: item.y, width: inches(size[1]!, size[2]), ...(standard ? {} : { length: run }), rotationDeg: item.rotation },
+      units,
+    );
+    if (!drawn.ok) continue;
+    removePieces(session, [item.nodeId]);
+    if (!placedItems(session.loaded.document).some((other) => other.key === item.key)) {
+      state.companion!.overrides = state.companion!.overrides.filter((row) => row.key !== item.key);
+    }
+    redrawn++;
+  }
+  return redrawn;
+}
+
+/** Whether a floor edit also changes the drawing (stairs to refit, or that lead nowhere now), not only the floor list. */
+export function floorEditDraws(edit: FloorEdit): boolean {
+  if (edit.op === 'add') return false;
+  if (edit.op === 'update' && edit.elevation == null) return false;
+  return edit.withItems === true || (state.companion?.overrides ?? []).some((o) => o.link);
 }
 
 /** Puts items on a floor (one undo step). */
@@ -3710,7 +4414,7 @@ export function assignFloor(session: Session, ids: number[], key: unknown, units
   const floor = findFloor(floors, key);
   if (!floor) return { ok: false, reason: 'No such floor.' };
   const wanted = new Set(ids);
-  const items = placedItems(session.loaded.document).filter((item) => wanted.has(item.nodeId));
+  const items = floorShapes(session.loaded.document).filter((item) => wanted.has(item.nodeId));
   if (!items.length) return { ok: false, reason: 'Nothing selected can go on a floor. Walls belong to every floor.' };
   if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
   const main = mainFloor(floors)!.id;
@@ -3738,14 +4442,14 @@ export function assignFloor(session: Session, ids: number[], key: unknown, units
 export function placedIdsForFloors(session: Session): Set<number> | null {
   const active = activeFloorId();
   if (!active || active === mainFloor(planFloors())?.id) return null;
-  return new Set(placedItems(session.loaded.document).map((item) => item.nodeId));
+  return new Set(floorShapes(session.loaded.document).map((item) => item.nodeId));
 }
 
 export function tagNewItemsWithFloor(session: Session, before: Set<number>): number {
   const active = activeFloorId();
   if (!active || !state.companion) return 0;
   let tagged = 0;
-  for (const item of placedItems(session.loaded.document)) {
+  for (const item of floorShapes(session.loaded.document)) {
     if (before.has(item.nodeId)) continue;
     const prior = state.companion.overrides.find((o) => o.key === item.key);
     if (prior?.floor || prior?.toFloor) continue;
@@ -3769,6 +4473,47 @@ export interface FloorLinkSpec {
   length?: number;
   /** Plan direction of travel going up (stair) or of the door (elevator), degrees clockwise on screen from +x. */
   rotationDeg?: number;
+  /** x and y are only a wish: take the nearest spot that is free on both floors. */
+  findRoom?: boolean;
+}
+
+/**
+ * The free spot for a box nearest to a point, turned as asked or, when only
+ * that fits, a quarter round. A full room gives the spot that covers least.
+ */
+function freeSpot(
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  inside: (p: { x: number; y: number }) => boolean,
+  taken: Array<{ x: number; y: number; width: number; depth: number }>,
+  size: { width: number; depth: number },
+  wish: { x: number; y: number },
+): { x: number; y: number; quarter: boolean } {
+  const step = 1 * UNITS_PER_FOOT;
+  let best: { x: number; y: number; quarter: boolean; cover: number; far: number } | null = null;
+  for (const quarter of [false, true]) {
+    // Asked-for turn first: a quarter turn is only for a room that has no spot without it.
+    if (best?.cover === 0) break;
+    const [w, d] = quarter ? [size.depth, size.width] : [size.width, size.depth];
+    for (let x = bounds.minX + w / 2; x <= bounds.maxX - w / 2 + 1; x += step) {
+      for (let y = bounds.minY + d / 2; y <= bounds.maxY - d / 2 + 1; y += step) {
+        const far = Math.hypot(x - wish.x, y - wish.y);
+        if (best?.cover === 0 && far >= best.far) continue;
+        let cover = 0;
+        for (const t of taken) {
+          const over = Math.min((t.width + w) / 2 - Math.abs(t.x - x), t.width, w);
+          const deep = Math.min((t.depth + d) / 2 - Math.abs(t.y - y), t.depth, d);
+          if (over <= 0 || deep <= 0) continue;
+          cover += over * deep;
+          if (best && cover > best.cover) break;
+        }
+        if (best && (cover > best.cover || (cover === best.cover && far >= best.far))) continue;
+        const edge = 1;
+        if (![-1, 0, 1].every((u) => [-1, 0, 1].every((v) => inside({ x: x + u * (w / 2 - edge), y: y + v * (d / 2 - edge) })))) continue;
+        best = { x, y, quarter, cover, far };
+      }
+    }
+  }
+  return best ?? { ...wish, quarter: false };
 }
 
 /** Draws a stair or an elevator between two floors and links it to them. */
@@ -3788,11 +4533,11 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   if (!(spec.x === spec.x && spec.y === spec.y)) return { ok: false, reason: 'Say where it goes.' };
   // The same turn as set_object's rotationDeg, so get_object reads it back unchanged.
   // rotationDeg is clockwise on screen; turnOutline turns in plan terms.
-  const turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
+  let turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
   let outline: Array<Array<{ x: number; y: number }>>;
   let name: string;
   if (spec.kind === 'stair') {
-    if (rise < 6 * UNITS_PER_INCH) return { ok: false, reason: 'Those floors are less than 6" apart. Use a ramp or a step instead.' };
+    if (rise < 6 * UNITS_PER_INCH) return { ok: false, reason: `Those floors are less than ${units === 'metric' ? '15 cm' : '6"'} apart. Use a ramp or a step instead.` };
     const plan = stairPlan(rise);
     const width = spec.width && spec.width > 0 ? spec.width : STAIR_WIDTH;
     const run = spec.length && spec.length > 0 ? spec.length : plan.run;
@@ -3804,7 +4549,32 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
     outline = turnOutline(elevatorOutline(width, depth), turn);
     name = `Elevator ${feetText(width)} x ${feetText(depth)}`;
   }
-  const shape = createShape(doc, { name, x: spec.x, y: spec.y, outline, angle: -turn });
+  let at = { x: spec.x, y: spec.y };
+  const room = spec.findRoom ? resolvePlanRoom(doc).room : null;
+  const bounds = room && roomBounds(room);
+  if (room && bounds) {
+    const xs = outline.flat().map((p) => p.x);
+    const ys = outline.flat().map((p) => p.y);
+    const size = { width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys) };
+    const membership = floorMembership(session);
+    const taken = placedItems(doc).filter((item) => {
+      const on = membership?.floors.get(item.nodeId);
+      return !on || on.has(lo.id) || on.has(hi.id);
+    });
+    // It has to come out on the upper floor, which can be a balcony over part of the room.
+    const reach = [lo.area, hi.area].reduce(
+      (box, a) => (a ? { minX: Math.max(box.minX, a.x), minY: Math.max(box.minY, a.y), maxX: Math.min(box.maxX, a.x + a.width), maxY: Math.min(box.maxY, a.y + a.height) } : box),
+      bounds,
+    );
+    const fits = (b: typeof bounds) => Math.min(b.maxX - b.minX, b.maxY - b.minY) >= Math.min(size.width, size.depth) && Math.max(b.maxX - b.minX, b.maxY - b.minY) >= Math.max(size.width, size.depth);
+    const spot = freeSpot(fits(reach) ? reach : bounds, (p) => containsPoint(room, p), taken, size, at);
+    at = spot;
+    if (spot.quarter) {
+      outline = turnOutline(outline, Math.PI / 2);
+      turn += Math.PI / 2;
+    }
+  }
+  const shape = createShape(doc, { name, x: at.x, y: at.y, outline, angle: -turn });
   if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };
   const host = planBody(doc);
   const added = host ? appendChild(doc, host, shape.node) : addRoot(doc, shape.node);
@@ -3821,7 +4591,7 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   return {
     ok: true,
     created: [shape.node.id],
-    note: `${spec.kind === 'stair' ? 'Stairs' : 'Elevator'} from ${lo.name} to ${hi.name} (${feetText(rise)})`,
+    note: `${spec.kind === 'stair' ? 'Stairs' : 'Elevator'} from ${lo.name} to ${hi.name} (${units === 'metric' ? formatLength(rise, units) : feetText(rise)})`,
   };
 }
 

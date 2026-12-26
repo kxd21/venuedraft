@@ -59,6 +59,7 @@ export interface ShowKitInfo {
   setup?: string;
   description?: string;
   cables?: number;
+  floors?: number;
 }
 
 interface Props {
@@ -69,7 +70,6 @@ interface Props {
 
   /* The brief ------------------------------------------------------------ */
   brief?: ShowBrief | null;
-  briefBusy?: boolean;
   onSaveBrief?: (patch: Partial<ShowBrief>) => void | Promise<void>;
 
   roomSizeText?: string | null;
@@ -122,6 +122,8 @@ interface Props {
   drawnBy?: string;
   onRevision?: (next: string) => void;
   onDrawnBy?: (next: string) => void;
+  /** Typing in either field is finished; keep it with the plan. */
+  onSheetTextDone?: () => void;
 
   onExportSchedule?: () => void;
   onExportReport?: () => void;
@@ -142,7 +144,6 @@ export default function ShowSetupPanel({
   hasRoom,
   drawingRoomOutline,
   brief = null,
-  briefBusy,
   onSaveBrief,
   roomSizeText = null,
   onOpenRoom,
@@ -181,6 +182,7 @@ export default function ShowSetupPanel({
   drawnBy = '',
   onRevision,
   onDrawnBy,
+  onSheetTextDone,
   onExportSchedule,
   onExportReport,
   onExportPullSheet,
@@ -290,7 +292,6 @@ export default function ShowSetupPanel({
       {/* 1 — Brief. Reachable before there is anything to draw. */}
       <ShowBriefCard
         brief={brief}
-        busy={briefBusy}
         editable={editable}
         onSave={(patch) => onSaveBrief?.(patch)}
         openGroup={briefGroup}
@@ -392,7 +393,7 @@ export default function ShowSetupPanel({
             {selected && (
               <div className="show-setup-kit-facts">
                 <span><b>{selected.chairs.toLocaleString()}</b> chairs</span>
-                <span><b>{selected.banks}</b> banks</span>
+                <span><b>{selected.banks}</b> {selected.banks === 1 ? 'bank' : 'banks'}</span>
                 <span><b>{selected.gear}</b> gear</span>
               </div>
             )}
@@ -432,6 +433,7 @@ export default function ShowSetupPanel({
         drawnBy={drawnBy}
         onRevision={(next) => onRevision?.(next)}
         onDrawnBy={(next) => onDrawnBy?.(next)}
+        onSheetTextDone={() => onSheetTextDone?.()}
         onPrint={onPrint}
         printDisabled={!hasRoom}
       />

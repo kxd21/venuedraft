@@ -70,7 +70,9 @@ export interface Dimensions {
  * `20.5" x 8'`, `6' x 30"`, `16' x 14.5'`, and a single measurement like
  * `65" Samsung Standard TV` or `12' Ladder`, which becomes a square.
  */
-export function parseDimensions(description: string): Dimensions {
+export function parseDimensions(text: string): Dimensions {
+  // The app's own names write feet and inches with real prime marks: 6′ × 18″.
+  const description = text.replace(/[′’‘]/g, "'").replace(/[″”“]/g, '"');
   const value = (n: string, unit: string) =>
     unit === '"' ? Number(n) * UNITS_PER_INCH : Number(n) * UNITS_PER_FOOT;
 
@@ -88,6 +90,16 @@ export function parseDimensions(description: string): Dimensions {
   if (loose) {
     const width = value(loose[1], loose[3]);
     const height = value(loose[2], loose[3]);
+    if (width >= MIN_SIZE && height >= MIN_SIZE && width <= MAX_SIZE && height <= MAX_SIZE) {
+      return { width, height, source: 'parsed' };
+    }
+  }
+
+  // `Chair 20.5W X 23.23D`: Room Viewer's own chair names, in inches.
+  const lettered = description.match(/(\d+(?:\.\d+)?)\s*W\s*[xX×]\s*(\d+(?:\.\d+)?)\s*D\b/);
+  if (lettered && Number(lettered[1]) >= 10 && Number(lettered[2]) >= 10) {
+    const width = Number(lettered[1]) * UNITS_PER_INCH;
+    const height = Number(lettered[2]) * UNITS_PER_INCH;
     if (width >= MIN_SIZE && height >= MIN_SIZE && width <= MAX_SIZE && height <= MAX_SIZE) {
       return { width, height, source: 'parsed' };
     }
@@ -282,13 +294,15 @@ export function placeGear(
   y: number,
   /** Footprint from the equipment inventory, which beats guessing. */
   known?: { width: number; height: number },
+  /** Copy this shape, whatever else on the plan has the name. */
+  from?: RVNode,
 ): PlaceResult {
   // An identical object already on the plan is the best template there is: it
   // carries the real outline, including any correction somebody made by hand.
   // Ask FIRST, even for round footprints — the special-outline branch below
   // exists because a rectangle template cannot be resized into a circle, not
   // because a circle is a bad thing to copy.
-  const matched = findMatchingShape(doc, description);
+  const matched = from ?? findMatchingShape(doc, description);
 
   // Circular / curved footprints cannot be made by resizing a rectangle
   // template — synthesize them so the outline is actually round.

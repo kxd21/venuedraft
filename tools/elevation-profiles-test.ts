@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 
 import { elevationCategory, elevationProfile, lineArrayHang, nameHeight, type Profile } from '../src/renderer/src/elevation-profiles.js';
 import { lineArrayBoxes, lineArrayFamily, withLineArrayBoxes } from '../src/inventory/mounting.js';
+import { drapeRunHeight } from '../src/renderer/src/gear3d/placement.js';
+import { placeItems, type ElevationItem } from '../src/renderer/src/ElevationCanvas.js';
+import { turnBounds, turnItems } from '../src/renderer/src/show-side.js';
 import { typicalWeightLb } from '../src/format/load-check.js';
 import { catalogSpec } from '../src/format/catalog-specs.js';
 
@@ -111,5 +114,53 @@ assert.equal(weigh('L-Acoustics Kiva II'), 31);
 assert.equal(catalogSpec('L-Acoustics Kiva II Flown Array x4')?.weightLb, 139);
 assert.equal(catalogSpec('L-Acoustics Kiva II Flown Array x8')?.weightLb, 278);
 assert.equal(catalogSpec('L-Acoustics Kiva II x8')?.weightLb, 247.2);
+
+// Front is the audience's view whichever end the stage is at: chairs nearest,
+// then the stage, then the projector behind it (farthest is painted first).
+{
+  const show = (up: 1 | -1): ElevationItem[] => [
+    { id: 1, name: 'Standard 18"x18"', x: 100, y: -20 * FT * up, width: 18 * IN, height: 18 * IN, facing: (Math.PI / 2) * up },
+    { id: 2, name: 'Stage 24\' x 12\' x 24"', x: 0, y: 20 * FT * up, width: 24 * FT, height: 12 * FT },
+    { id: 3, name: 'Barco LC w/1.2 Lens', x: 0, y: 30 * FT * up, width: 18 * IN, height: 24 * IN },
+  ];
+  const order = (items: ElevationItem[], view: 'front' | 'side') => placeItems(items, view, new Set(), 16 * FT).map((p) => p.id);
+  assert.deepEqual(order(show(1), 'front'), [3, 2, 1]);
+  assert.deepEqual(order(turnItems(show(-1), 'top'), 'front'), [3, 2, 1]);
+  const turned = turnBounds({ minX: -10, maxX: 200, minY: -50, maxY: 90 }, 'top');
+  assert.deepEqual([turned.minX, turned.maxX, turned.minY, turned.maxY], [-200, 10, -90, 50]);
+  // Side: seen from the right of the sheet, so the item farther right is nearer.
+  const across = [{ ...show(1)[0]!, id: 7, x: 500 }, { ...show(1)[0]!, id: 8, x: -500 }];
+  assert.deepEqual(order(across, 'side'), [8, 7]);
+}
+
+// Drape: a run stands as tall in Front as in 3D, on the floor even where it
+// touches the deck, with the picture 3D lets into it drawn in front of the cloth.
+{
+  assert.equal(drapeRunHeight({ sectionNames: ['Drape 10\' x 8\'', 'Drape 10\' x 10\''], tech: false }, [], 0), 10 * FT);
+  assert.equal(drapeRunHeight({ sectionNames: ['Drape 10\' x 8\''], tech: false }, [12 * FT], 0), 13 * FT);
+  assert.equal(drapeRunHeight({ sectionNames: ['Drape 10\' x 8\''], tech: false }, [22 * FT], 20 * FT), 19 * FT);
+  const drape = (id: number, x: number): ElevationItem => ({ id, name: 'Drape 10\' x 8\'', x, y: 0, width: 10 * FT, height: 120, tall: 13 * FT });
+  const placed = placeItems(
+    [
+      { id: 9, name: 'Stage 24\' x 12\' x 24"', x: 5 * FT, y: 0, width: 24 * FT, height: 12 * FT },
+      { id: 1, name: 'Projection screen', x: 5 * FT, y: 0, width: 12 * FT, height: 120, picture: { bottom: 4 * FT, top: 12 * FT } },
+      drape(1, 0),
+      drape(2, 10 * FT),
+    ],
+    'front',
+    new Set(),
+    16 * FT,
+  );
+  const cloth = placed.filter((p) => p.profile.category === 'drape');
+  assert.ok(cloth.length === 2 && cloth.every((p) => p.bottom === 0 && Math.abs(p.profile.height - 13 * FT) < 2 * IN), 'every section as tall as its run, from the floor');
+  const picture = placed.findIndex((p) => p.name === 'Projection screen');
+  assert.ok(placed.every((p, i) => p.profile.category !== 'drape' || i < picture), 'the picture is drawn over the cloth');
+  assert.equal(placed[picture]!.bottom, 0);
+}
+// Steps seen end-on have a rail post each side and nothing across between them.
+{
+  const steps = elevationProfile({ name: 'Stairs 4\' x 3\' x 24"', span: 4 * FT, across: 3 * FT, facing: 'front' });
+  assert.ok(!steps.ops.some((op) => op.k === 'line' && op.pts[0] !== op.pts[2] && op.pts[1]! > 24 * IN + 1), 'no bar across the top');
+}
 
 console.log('elevation profiles: ok');

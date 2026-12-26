@@ -56,6 +56,34 @@ export function frameToScreen(f: Point, pivot: Point, deg: number): Point {
   return { x: pivot.x + d.x, y: pivot.y + d.y };
 }
 
+/** One screen edge read as a plan axis: where its zero falls, and which way it counts. */
+export interface RulerAxis {
+  axis: 'x' | 'y';
+  /** Screen position of the axis's zero, along that edge. */
+  zero: number;
+  /** 1 when the numbers grow right (or down) the screen, -1 when they shrink. */
+  sign: 1 | -1;
+}
+
+/**
+ * What the rulers along the top and left edges measure. At a quarter turn the
+ * edges still run along the plan's axes, so they can be read; at any other
+ * angle they cannot, and this is null.
+ */
+export function rulerAxes(
+  view: { offsetX: number; offsetY: number },
+  pivot: Point,
+  deg: number,
+): { across: RulerAxis; down: RulerAxis } | null {
+  const turn = ((deg % 360) + 360) % 360;
+  if (turn % 90) return null;
+  // The plan's zero on screen; both axes pass through it.
+  const zero = frameToScreen({ x: view.offsetX, y: view.offsetY }, pivot, turn);
+  const across: RulerAxis = { axis: turn % 180 ? 'y' : 'x', zero: zero.x, sign: turn === 0 || turn === 90 ? 1 : -1 };
+  const down: RulerAxis = { axis: turn % 180 ? 'x' : 'y', zero: zero.y, sign: turn === 90 || turn === 180 ? 1 : -1 };
+  return { across, down };
+}
+
 /**
  * The part of the upright frame the screen can see, as an axis-aligned box.
  *

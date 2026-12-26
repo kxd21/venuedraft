@@ -39,10 +39,10 @@ export const SHOW_STATUSES: ReadonlyArray<{ id: ShowStatus; label: string }> = [
 ];
 
 export const LAYOUT_TYPES: ReadonlyArray<{ id: LayoutType; label: string; hint: string }> = [
-  { id: 'theatre', label: 'Theatre', hint: 'Rows of chairs, no tables' },
+  { id: 'theatre', label: 'Theater', hint: 'Rows of chairs, no tables' },
   { id: 'banquet', label: 'Banquet', hint: 'Rounds with chairs' },
   { id: 'classroom', label: 'Classroom', hint: 'Rows of tables with chairs' },
-  { id: 'general-session', label: 'General session', hint: 'Theatre with stage and screens' },
+  { id: 'general-session', label: 'General session', hint: 'Theater with stage and screens' },
   { id: 'trade-show', label: 'Trade show', hint: 'Booths and aisles' },
   { id: 'custom', label: 'Custom', hint: 'Something else' },
 ];
@@ -100,6 +100,12 @@ export interface ShowBrief {
   powerNotes?: string;
   egressNotes?: string;
   productionNotes?: string;
+
+  /* The printed sheet ---------------------------------------------------- */
+  /** A line for this issue of the drawing ("For approval"), on its title block. */
+  sheetNote?: string;
+  drawnBy?: string;
+  revision?: string;
 
   /** ISO timestamp of the last edit, for the summary line. */
   updatedAt?: string;
@@ -219,6 +225,10 @@ export function parseShowBrief(input: unknown): ShowBrief | null {
   assign('powerNotes', str(value.powerNotes));
   assign('egressNotes', str(value.egressNotes));
   assign('productionNotes', str(value.productionNotes));
+
+  assign('sheetNote', str(value.sheetNote));
+  assign('drawnBy', str(value.drawnBy));
+  assign('revision', str(value.revision));
 
   assign('updatedAt', str(value.updatedAt));
 

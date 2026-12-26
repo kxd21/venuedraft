@@ -1375,6 +1375,14 @@
   font-size: 12px;
 }
 
+/* The drawing runs under the status line, so each text sits on its own patch
+   of sheet. */
+.app[data-theme] .statusbar > span:not(:empty) {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--sh-canvas) 88%, transparent);
+}
+
 .app[data-theme] .statusbar .num,
 .app[data-theme] .statusbar span {
   color: var(--sh-ink-4);
@@ -4149,6 +4157,11 @@
 .app[data-theme] .layer-manager .layer-eye .layer-check {
   border: 0;
   background: transparent;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  margin: 0;
+  line-height: 0;
 }
 .app[data-theme] .layer-manager li:not(:hover):not(:focus-within).is-visible .layer-eye {
   opacity: 0;
@@ -4300,7 +4313,38 @@
 .app[data-theme] .layer-manager ul.layers > li:has(> .layer-row-main:hover) > .layer-row-actions,
 .app[data-theme] .layer-manager ul.layers > li:has(> .layer-row-actions:hover) > .layer-row-actions,
 .app[data-theme] .layer-manager ul.layers > li:has(> :is(.layer-row-main, .layer-row-actions):focus-within) > .layer-row-actions {
+  /* On the row itself, where the count stands: rows below must not move. */
   display: flex !important;
+  position: absolute;
+  grid-area: auto;
+  top: 0;
+  left: auto;
+  right: 68px;
+  width: max-content;
+  height: 30px;
+  min-height: 0;
+  align-items: center;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  animation: none;
+}
+.app[data-theme] .layer-manager ul.layers > li {
+  position: relative;
+}
+.app[data-theme] .layer-manager ul.layers > li:has(> :is(.layer-row-main, .layer-row-actions):hover) .layer-row-main .layer-object-count,
+.app[data-theme] .layer-manager ul.layers > li:has(> :is(.layer-row-main, .layer-row-actions):focus-within) .layer-row-main .layer-object-count {
+  visibility: hidden;
+}
+/* Clicking the row selects the layer already. */
+.app[data-theme] .layer-manager ul.layers > li > .layer-row-actions .layer-select {
+  display: none;
+}
+.app[data-theme] .layer-manager ul.layers > li > .layer-row-actions .layer-only {
+  min-height: 24px;
+  margin: 0;
+  padding: 0 5px;
+  font-size: 12px;
 }
 .app[data-theme] .layer-manager ul.layers > li:hover {
   background: transparent;

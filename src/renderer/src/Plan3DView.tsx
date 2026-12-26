@@ -34,9 +34,9 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { displayStand, USUAL_UNDERSIDE, type DisplayStand } from '../../format/display-stand.js';
 import type { Scene } from '../../format/scene.js';
 import { formatLength, parseLength, UNITS_PER_INCH, type UnitSystem } from '../../format/units.js';
-import { COLUMN_SPEAKER, LINE_ARRAY, DRAPE_MAX, drapeHeight, restsOnTable } from './elevation-profiles.js';
+import { COLUMN_SPEAKER, LINE_ARRAY, estimatedCeiling, restsOnTable } from './elevation-profiles.js';
 import { castsShadow, FT, IN, Kit, materialFor, type BuiltModel } from './gear3d/kit.js';
-import { behindDrape, ledTowerColumns, readRoom, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
+import { behindDrape, drapeRunHeight, ledTowerColumns, readRoom, segmentsOf, type DrapeRun, type Item3D, type Room3D } from './gear3d/placement.js';
 import { buildEdgeRail, buildElevator, buildSlab, buildStair, floors3d, footprintCorners, wallHeightOf, type Floors3D } from './gear3d/floors3d.js';
 import type { FloorsInfo } from '../../format/floors.js';
 import { buildGear, drapeFabric, drapeScreen, drapeSection, gearKind, heightFromName, liftTop, pipeUnderside, subwooferHeight, treeBarLength, treeBarUnder, trussSize, type RecipeInput } from './gear3d/recipes.js';
@@ -47,6 +47,7 @@ import { IconFit, IconMinus, IconPlus, IconRotateViewLeft } from './icons.js';
 import { WALK_START, WalkView, type WalkState } from './walk-view.js';
 import { MAX_SAVED_VIEWS, newViewId, nextViewName, type SavedView } from '../../format/saved-views.js';
 import { seatControl } from './seat-control.js';
+import { isTypingTarget, openModal } from './shortcut-target.js';
 import { attachPlanEdit, toggleKey, type Hanger, type PlanEdit } from './plan3d-edit.js';
 import { clearArea, NO_INSETS, type ViewInsets } from './shell/insets.js';
 import { snapPlanPoint } from './snap.js';
@@ -59,8 +60,11 @@ import type { SeatRating } from './seat-ratings.js';
 import './plan3d-edit.css';
 
 import { rotateVector } from './view-rotation.js';
-import { spotFor3d, type ViewSpot } from './view-spot.js';
-import { M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
+import { spotFor3d, type SpotPose, type ViewSpot } from './view-spot.js';
+import { dirToWorld, M, planX, planY, worldX, worldZ, yawAlong, yawFacing } from './gear3d/frame.js';
+import { audienceSide, sideDirection } from './show-side.js';
+import { planTitle } from './plan-title.js';
+import { heightRefusal } from '../../format/height-limit.js';
 
 type WallMode = 'auto' | 'up' | 'low';
 
@@ -71,10 +75,18 @@ const OWN_BAR = 50;
 const NARROW = 640;
 
 interface Props {
+  /** The plan's file name, for what is saved from here. */
+  planName?: string;
   /** The bar at the top already has Turn, Arrange, Duplicate and Delete. */
   selectionBar?: boolean;
   /** Gear is being placed: its own message leads, so the Edit bar steps aside. */
-  placing?: boolean;
+  placing?: { name: string | null; turn: number } | null;
+  /** A click on the floor while something is in hand, in plan units. */
+  onPlaceAt?: (x: number, y: number) => void;
+  /** Says why something was refused. */
+  onNotice?: (message: string) => void;
+  /** Whether the view's own Measure or Text has the clicks (the tool row shows Text on). */
+  onTexting?: (on: boolean) => void;
   /** Where you were working on the plan: 3D opens there, and leaves its own spot for the plan. */
   spot?: { current: ViewSpot | null };
   /** The plan's current fit, and how far its view is turned (degrees clockwise). */
@@ -156,8 +168,6 @@ interface Props {
   }) => void;
 }
 
-/** Metres of the plan shown round the seat or the spot you walked to. */
-const SPOT_AROUND_EYE = 15;
 const EDIT_KEY = 'venuedraft.3d.edit';
 /** Orbiting stops just short of level, so the camera never dips under the floor. */
 const MAX_POLAR = Math.PI * 0.495;
@@ -204,6 +214,8 @@ export interface Built {
   bounds: THREE.Box3;
   /** Direction (x, z) the camera looks from: the audience side, towards the stage. */
   viewFrom: THREE.Vector2;
+  /** Square on from the audience, as the Front view (show-side.ts): the Look from presets. */
+  audienceFrom: THREE.Vector2;
   footprints: Map<number, THREE.Box3>;
   hangers: Hanger[];
   fixtures: Set<number>;
@@ -346,8 +358,13 @@ export function buildScene(
   const pick: THREE.Object3D[] = [];
   const footprints = new Map<number, THREE.Box3>();
 
-  const tallest = room.items.reduce((h, it) => Math.max(h, heightFromName(it.name) ?? 0), 0);
-  const ceiling = ceilingUnits > 0 ? ceilingUnits * M : Math.max(18 * FT, tallest + 6 * FT);
+  const ceiling =
+    (ceilingUnits > 0
+      ? ceilingUnits
+      : estimatedCeiling([
+          ...room.items.map((it) => ({ name: it.name, set: setHeights?.has(it.id) ? setHeights.get(it.id)! - (floors?.base.get(it.id) ?? 0) : undefined })),
+          ...room.drapes.flatMap((run) => run.sectionNames.map((name) => ({ name }))),
+        ])) * M;
   const trim = Math.min(16 * FT, ceiling - 2 * FT);
   // Multi-floor plans: each item stands on its floor (metres above the lowest datum).
   const baseOf = (id: number): number => (floors?.base.get(id) ?? 0) * M;
@@ -513,9 +530,15 @@ export function buildScene(
 
   // Loose drawing (leader lines, chandelier circles, soffit outlines) stays
   // on the floor as thin lines, like the 2D plan.
-  if (room.floorLines.length > 0) {
+  const drawn = room.floorLines.filter(({ id }) => id == null || (!hidden?.has(id) && (!floors || (floors.base.get(id) ?? 0) <= floors.upTo + 1)));
+  if (drawn.length > 0) {
     const pts: number[] = [];
-    for (const [a, b] of room.floorLines) pts.push(a[0] * M, 0.004, worldZ(a[1]), b[0] * M, 0.004, worldZ(b[1]));
+    for (const line of drawn) {
+      const [a, b] = line;
+      // On its own floor.
+      const y = (line.id == null ? 0 : (floors?.base.get(line.id) ?? 0) * M) + 0.004;
+      pts.push(a[0] * M, y, worldZ(a[1]), b[0] * M, y, worldZ(b[1]));
+    }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
     const mat = new THREE.LineBasicMaterial({ color: paper ? '#3a3a3a' : '#e6e6e6', transparent: true, opacity: 0.55 });
@@ -670,7 +693,7 @@ export function buildScene(
     })),
   ];
   const fixtures = new Set(visible.filter((it) => FIXTURE.has(it.kind)).map((it) => it.id));
-  const names = new Map(visible.map((it) => [it.id, it.name] as const));
+  const names = new Map(visible.map((it) => [it.id, it.called ?? it.name] as const));
   const noClash = new Set(visible.filter((it) => it.kind === 'door' || it.kind === 'drape' || it.kind === 'drape-upright').map((it) => it.id));
   // Keep 3 ft clear all round a door and its swing, so exit paths stay open.
   const clear = 2 * 36 * UNITS_PER_INCH;
@@ -816,18 +839,12 @@ export function buildScene(
     if (runLen < 0.1) continue;
     const ux = (b[0] - a[0]) / (runLen / M);
     const uy = (b[1] - a[1]) / (runLen / M);
-    // The height the drape's name gives (tech drape 4′, other drape 8′ unless named).
-    const named = run.sectionNames.length ? Math.max(...run.sectionNames.map((n) => drapeHeight(n))) * M : 8 * FT;
     const openings = run.openings.map((o) => {
       // A screen moved up or down takes its opening with it.
       const at = o.screenId != null && stands.has(o.screenId) ? underside.get(o.screenId)! - runBase : o.bottom * M;
       return { at: o.at * M, width: o.width * M, bottom: at, top: at + (o.top - o.bottom) * M };
     });
-    const tallestScreen = openings.reduce((t, o) => Math.max(t, o.top), 0);
-    // With screens cut in, the drape line stands 12″ over the tallest one so
-    // a 12″ valance dresses its top; otherwise the name's height, or 8′.
-    // Drape stands DRAPE_MAX (30′) at most, and 1′ under the ceiling.
-    const h = Math.min(tallestScreen > 0 && !run.tech ? tallestScreen + 12 * IN : named, DRAPE_MAX, ceiling - 1 * FT);
+    const h = drapeRunHeight(run, openings.map((o) => o.top / M), ceiling / M) * M;
     // Turn the run's local +x onto its direction; +z (drape face) to the audience.
     const turn = yawAlong(Math.atan2(uy, ux));
     const rot = new THREE.Quaternion().setFromAxisAngle(up, turn);
@@ -970,7 +987,8 @@ export function buildScene(
         const kit = new Kit();
         // Local x runs along the symbol's own x (the climb angle), local z across it.
         buildElevator(kit, run, width, stops.map((f) => f.elevation * M - y0), top, carAt);
-        place(kit, cx, y0, cz, facing, [it.id]);
+        // The shaft is built with its doors on local −z, away from the facing.
+        place(kit, cx, y0, cz, facing + Math.PI, [it.id]);
         for (const f of stops) if (f.id !== from.id) (holesFor.get(f.id) ?? holesFor.set(f.id, []).get(f.id)!).push(footprintCorners(cx, cz, run + 0.1, width + 0.1, facing));
         walk.elevators.push({ id: it.id, x: cx, z: cz, w: run, d: width, facing, stops: stops.map((f) => ({ id: f.id, name: f.name, y: f.elevation * M })) });
         topY = Math.max(topY, y0 + top);
@@ -1012,10 +1030,12 @@ export function buildScene(
     if (v.length() > 1) viewFrom.copy(v.normalize()).rotateAround(new THREE.Vector2(), 0.3);
   }
   viewFrom.normalize();
+  const audienceFrom = new THREE.Vector2(...dirToWorld(...sideDirection(audienceSide(room))));
 
   return {
     scene,
     viewFrom,
+    audienceFrom,
     items: itemsGroup,
     walls,
     pick,
@@ -1055,7 +1075,7 @@ function sightlineCheck(
 ): { seats: number[]; blocker?: string } | null {
   let base = baselines.get(built);
   if (!base) {
-    base = rateSeats({ room, footprints: built.footprints, pick: built.pick });
+    base = rateSeats({ room, footprints: built.footprints, pick: built.pick, floors: built.walk.floors });
     baselines.set(built, base);
   }
   if (!base.size) return null;
@@ -1097,12 +1117,13 @@ function sightlineCheck(
   }
   if (!only.length) return { seats: [] };
   const moved = new Map<number, Moved>(ids.map((id) => [id, move]));
-  const now = rateSeats({ room, footprints: built.footprints, pick: built.pick, moved, only });
+  const now = rateSeats({ room, footprints: built.footprints, pick: built.pick, moved, only, floors: built.walk.floors });
   // Only what the moved gear itself does counts: a seat that rates worse for
   // some other reason (a head in front) is not this move's fault.
   const names = room.items
     .filter((it) => moving.has(it.id) && it.kind !== 'chair')
-    .map((it) => (it.name.trim().length > 28 ? `${it.name.trim().slice(0, 27)}…` : it.name.trim()))
+    .map((it) => (it.called ?? it.name).trim())
+    .map((name) => (name.length > 28 ? `${name.slice(0, 27)}…` : name))
     .filter(Boolean);
   const seats: number[] = [];
   let blocker: string | undefined;
@@ -1347,7 +1368,7 @@ export function Plan3DView(props: Props) {
   const editRef = useRef<PlanEdit | null>(null);
   /** See-through model that follows the pointer while gear is dragged in. */
   const ghostRef = useRef<{ name: string; group: THREE.Group; dispose: () => void } | null>(null);
-  const dropGhost = (name: string | null, at: THREE.Vector3 | null) => {
+  const dropGhost = (name: string | null, at: THREE.Vector3 | null, turn = 0) => {
     const st = stateRef.current;
     const built = st?.built;
     let ghost = ghostRef.current;
@@ -1388,12 +1409,24 @@ export function Plan3DView(props: Props) {
         },
       };
     }
-    ghost.group.position.set(at.x, 0, at.z);
+    ghost.group.position.copy(at);
+    // Clockwise on the plan.
+    ghost.group.rotation.y = (-turn * Math.PI) / 180;
     ghost.group.updateMatrixWorld(true);
     st.request();
   };
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  // The 3D view has keys of its own (measure, distances, help). Left on the
+  // button that opened it, the keyboard still drove the plan underneath.
+  useEffect(() => {
+    if (openModal() || isTypingTarget(document.activeElement as HTMLElement | null)) return;
+    canvasRef.current?.focus({ preventScroll: true });
+  }, [props.lookOnly]);
+  // Labels behind an LED wall are not drawn over it while presenting.
+  useEffect(() => {
+    stateRef.current?.seat.recheckLabels();
+  }, [props.lookOnly]);
   const [wallMode, setWallMode] = useState<WallMode>('auto');
   const stateRef = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -1635,6 +1668,9 @@ export function Plan3DView(props: Props) {
     const fit = () => {
       const st = stateRef.current;
       if (!st?.built) return;
+      // The overview has its own camera: get up and stop walking first.
+      if (st.walk.active) st.walk.exitRequest?.();
+      if (st.seat.active) st.seat.exit(true);
       const b = st.built.bounds;
       const c = b.getCenter(new THREE.Vector3());
       const size = b.getSize(new THREE.Vector3());
@@ -1646,6 +1682,8 @@ export function Plan3DView(props: Props) {
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
       const dir = new THREE.Vector3(from.x, 0.72, from.y).normalize();
+      // Any farther and the plan is a speck, then nothing at all.
+      controls.maxDistance = dist * 5;
       controls.target.set(c.x, 0.6, c.z);
       camera.position.copy(controls.target).addScaledVector(dir, dist);
       camera.near = Math.max(0.05, dist / 400);
@@ -1656,8 +1694,9 @@ export function Plan3DView(props: Props) {
       request();
     };
 
-    // Opens on the part of the plan you were working on, looked at the way the
-    // plan was turned: the plan tilted back, not the room from the audience.
+    // Opens on the part of the plan you were working on, seen from the audience
+    // like every other start of this view; a plan someone turned is looked at
+    // the way they turned it, tilted back.
     // Returns false when the whole room was showing.
     const openAtSpot = (): boolean => {
       const st = stateRef.current;
@@ -1665,6 +1704,18 @@ export function Plan3DView(props: Props) {
       const was = spot?.current ?? null;
       arrived = was;
       if (!st?.built || !was || was.fit !== fitToken) return false;
+      const { pose } = was;
+      if (pose && (!ids.length || pose.selected === ids.join(','))) {
+        controls.target.set(...pose.target);
+        camera.position.set(...pose.position);
+        camera.near = Math.max(0.05, camera.position.distanceTo(controls.target) / 400);
+        camera.updateProjectionMatrix();
+        controls.update();
+        // Left alone, it hands back the same spot and the same pose.
+        home = { spot: was, position: camera.position.clone(), target: controls.target.clone() };
+        request();
+        return true;
+      }
       const box = new THREE.Box3();
       for (const id of ids) {
         const b = st.built.footprints.get(id);
@@ -1674,8 +1725,9 @@ export function Plan3DView(props: Props) {
       const to = spotFor3d(was, picked);
       if (!to) return false;
       // Where the bottom of the page was: page down is world +z before a turn.
-      const down = rotateVector({ x: 0, y: 1 }, -viewRotation);
-      const dir = new THREE.Vector3(down.x, 1, down.y).normalize();
+      const page = rotateVector({ x: 0, y: 1 }, -viewRotation);
+      const from = viewRotation ? page : st.built.viewFrom;
+      const dir = new THREE.Vector3(from.x, 1, from.y).normalize();
       controls.target.set(worldX(to.x), 0.6, worldZ(to.y));
       camera.position.copy(controls.target).addScaledVector(dir, spanDistance(to.span * M));
       camera.near = Math.max(0.05, camera.position.distanceTo(controls.target) / 400);
@@ -1705,16 +1757,18 @@ export function Plan3DView(props: Props) {
         spot.current = arrived;
         return;
       }
-      const inside = st.seat.seated || st.walk.active;
-      // Not moved since it opened: the plan comes back exactly as it was.
-      if (!inside && camera.position.distanceTo(home.position) < 0.05 && controls.target.distanceTo(home.target) < 0.05) {
-        spot.current = home.spot && { ...home.spot, fit: fitToken };
+      // A seat or a walk is a visit: the plan comes back as it was.
+      if (st.seat.seated || st.walk.active) {
+        spot.current = arrived && arrived.fit === fitToken ? arrived : null;
         return;
       }
-      // In a seat or walking, you are where the eye is.
-      const at = inside ? camera.position : controls.target;
-      const span = inside ? SPOT_AROUND_EYE : (2 * Math.tan((camera.fov * Math.PI) / 360) * camera.position.distanceTo(controls.target)) / coverDown;
-      spot.current = { x: planX(at.x), y: planY(at.z), span: span / M, whole: false, fit: fitToken };
+      const pose: SpotPose = { position: camera.position.toArray(), target: controls.target.toArray(), selected: live.current.props.selectedIds.join(',') };
+      const away = camera.position.distanceTo(controls.target);
+      const span = (2 * Math.tan((camera.fov * Math.PI) / 360) * away) / coverDown / M;
+      // Only turned about the same point: the plan has not moved.
+      const stayed = controls.target.distanceTo(home.target) < 0.05 && Math.abs(away / home.position.distanceTo(home.target) - 1) < 0.02;
+      const here = { x: planX(controls.target.x), y: planY(controls.target.z), span, whole: false, fit: fitToken, pose };
+      spot.current = !stayed ? here : home.spot ? { ...home.spot, fit: fitToken, pose } : { ...here, whole: true };
     };
 
     // Take the user to items: keep the angle, glide in until they fill
@@ -1771,16 +1825,38 @@ export function Plan3DView(props: Props) {
       return true;
     };
 
-    // Preset views keep the current target and distance.
+    /** How far back the camera has to stand along `dir` for the whole room to fit the clear part. */
+    const wholeRoomDistance = (dir: THREE.Vector3, target: THREE.Vector3): number => {
+      const b = stateRef.current!.built!.bounds;
+      const side = new THREE.Vector3().crossVectors(camera.up, dir).normalize();
+      const up = new THREE.Vector3().crossVectors(dir, side);
+      const tan = Math.tan((camera.fov * Math.PI) / 360);
+      const area = clearArea(Math.max(1, wrap.clientWidth), Math.max(1, wrap.clientHeight), insetsRef.current);
+      const tanV = (tan * area.height) / Math.max(1, wrap.clientHeight);
+      const tanH = (tan * area.width) / Math.max(1, wrap.clientHeight);
+      let far = 3;
+      for (let i = 0; i < 8; i++) {
+        const c = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(target);
+        far = Math.max(far, c.dot(dir) + Math.max(Math.abs(c.dot(side)) / tanH, Math.abs(c.dot(up)) / tanV));
+      }
+      return far * 1.06;
+    };
+
+    // Preset views show the whole room when it was showing; zoomed in, they
+    // keep the current target and distance.
     const view = (preset: ViewPreset) => {
       const st = stateRef.current;
       if (!st?.built) return;
-      const dist = camera.position.distanceTo(controls.target);
+      const overview = !!home && (!home.spot || (home.spot.whole && !!home.spot.pose)) && home.target.distanceTo(controls.target) < 0.05;
+      const near = home ? camera.position.distanceTo(controls.target) / home.position.distanceTo(home.target) : 1;
       controls.maxPolarAngle = MAX_POLAR;
-      const dir = presetDirection(preset, st.built.viewFrom);
+      const dir = presetDirection(preset, st.built.audienceFrom);
+      const whole = overview && near > 0.98;
+      const dist = whole ? wholeRoomDistance(dir, controls.target) : camera.position.distanceTo(controls.target);
       camera.position.copy(controls.target).addScaledVector(dir, dist);
       camera.lookAt(controls.target);
       controls.update();
+      if (whole) home = { spot: null, position: camera.position.clone(), target: controls.target.clone() };
       request();
     };
     const nudge = (yaw: number, zoom: number) => {
@@ -1799,7 +1875,7 @@ export function Plan3DView(props: Props) {
       // Pan along the level of what was grabbed, but not above eye height.
       return hit ? new THREE.Vector3(hit.point.x, Math.min(hit.point.y, camera.position.y - 0.3), hit.point.z) : null;
     };
-    const detachNav = attachNav(canvas, { camera, controls, request, moving, pick: pickAt }, () => stateRef.current?.fit());
+    const detachNav = attachNav(canvas, { camera, controls, request, moving, pick: pickAt, click: (e) => clickAtRef.current(e) }, () => stateRef.current?.fit());
     const edit = attachPlanEdit(
       {
         canvas,
@@ -1812,7 +1888,7 @@ export function Plan3DView(props: Props) {
         // text. Seated, drags on selected items still move them (Move).
         busy: () => {
           const st = stateRef.current;
-          return !!st?.seat && (st.seat.mode === 'pick' || st.seat.measuring || st.seat.texting || !!st.walk?.active);
+          return !!st?.seat && (st.seat.mode === 'pick' || st.seat.measuring || st.seat.texting || !!st.walk?.active || !!live.current.props.placing);
         },
         seated: () => !!stateRef.current?.seat.seated,
         floorLevel: () => {
@@ -1904,6 +1980,7 @@ export function Plan3DView(props: Props) {
         pick: () => stateRef.current?.built?.pick ?? [],
         surfaces: () => stateRef.current?.built?.walls.map((w) => w.mesh) ?? [],
         footprints: () => stateRef.current?.built?.footprints ?? new Map(),
+        floors: () => stateRef.current?.built?.walk.floors,
         room: () => stateRef.current?.room ?? null,
         units: () => liveRef.current.units,
         onPins: (pins) => {
@@ -1924,6 +2001,7 @@ export function Plan3DView(props: Props) {
         addText: (text, x, y) => live.current.props.onAddText?.(text, x, y),
         canAddText: () => !!(live.current.props.editable && live.current.props.onAddText),
         editing: () => live.current.editing,
+        presenting: () => !!live.current.props.lookOnly,
         select: (id, extend) => {
           const { onSelect: select, selectedIds: ids } = liveRef.current;
           if (id == null) select([]);
@@ -2112,6 +2190,14 @@ export function Plan3DView(props: Props) {
     stateRef.current?.fit();
   }, [props.fitToken]);
 
+  // Hand-set heights arrive after the plan; stand the items at them,
+  // before the selection box and the height field read where they are.
+  useEffect(() => {
+    lifts.current = liftsFrom(props.elevations);
+    editRef.current?.setLifts(lifts.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [props.elevations, stacked]);
+
   const frameKey = props.frame ? JSON.stringify(props.frame) : '';
   // Selection: a thin accent box around each selected item.
   // Warnings: a red box round each item that is overloaded or runs into another.
@@ -2140,10 +2226,33 @@ export function Plan3DView(props: Props) {
   const seatedNow = seatState.mode === 'seated';
   const onSeated = props.onSeated;
   const inRoomView = seatedNow || walkState.active;
+  const onTexting = props.onTexting;
+  useEffect(() => {
+    onTexting?.(seatState.texting);
+    return () => onTexting?.(false);
+  }, [onTexting, seatState.texting]);
   useEffect(() => {
     onSeated?.(inRoomView);
     return () => onSeated?.(false);
   }, [onSeated, inRoomView]);
+  // Esc leaves the seat (or the walk) wherever the last click left the keyboard.
+  const escapes = seatState.mode !== 'off' || seatState.measuring || seatState.texting || walkState.active;
+  useEffect(() => {
+    if (!escapes) return;
+    const onKey = (e: KeyboardEvent) => {
+      const at = e.target as HTMLElement | null;
+      if (e.key !== 'Escape' || e.defaultPrevented || at?.closest?.('input, textarea, select, [contenteditable="true"], .plan-3d')) return;
+      // Something open over the view closes first, and so does Present.
+      if (live.current.props.lookOnly || document.querySelector('[aria-modal="true"], [role="menu"], [role="listbox"]')) return;
+      const st = stateRef.current;
+      if (st?.walk.active) st.walk.exitRequest?.();
+      else if (!st?.seat.escape()) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [escapes]);
   useEffect(() => {
     for (const h of warningBoxes.current) h.visible = !seatedNow;
     stateRef.current?.request();
@@ -2173,7 +2282,22 @@ export function Plan3DView(props: Props) {
         continue;
       }
       const box = editRef.current?.boxOf(id) ?? st.built.footprints.get(id);
-      if (!box) continue;
+      if (!box) {
+        // A drawn line or shape has no body: its line lights up instead.
+        for (const prim of planScene.primitives) {
+          if ((prim.selectId || prim.nodeId) !== id || prim.type === 'text' || hiddenIds?.has(id)) continue;
+          const y = floorBaseOf(id) * M + 0.02;
+          for (const [a, b] of segmentsOf(prim)) {
+            const glow = cableStroke([new THREE.Vector3(worldX(a[0]), y, worldZ(a[1])), new THREE.Vector3(worldX(b[0]), y, worldZ(b[1]))], accent, 3, { overlay: true });
+            if (!glow) continue;
+            glow.renderOrder = 10;
+            st.built.scene.add(glow);
+            glow.updateMatrixWorld(true);
+            st.selection.push(glow);
+          }
+        }
+        continue;
+      }
       const helper = new THREE.Box3Helper(box.clone().expandByScalar(0.03), new THREE.Color(accent));
       (helper.material as THREE.LineBasicMaterial).depthTest = false;
       helper.renderOrder = 10;
@@ -2184,13 +2308,6 @@ export function Plan3DView(props: Props) {
     editRef.current?.refresh();
     st.request();
   }, [selectedIds, planScene, ceiling, paper, hiddenIds, editing, previewTick, props.elevations, frameKey]);
-
-  // Hand-set heights arrive after the plan; stand the items at them.
-  useEffect(() => {
-    lifts.current = liftsFrom(props.elevations);
-    editRef.current?.setLifts(lifts.current);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [props.elevations, stacked]);
 
   // The rail's Power run / Signal run tools draw here when 3D is showing.
   const cableTool = props.cableTool ?? null;
@@ -2222,27 +2339,39 @@ export function Plan3DView(props: Props) {
     stateRef.current?.seat.editChanged();
   }, [editing]);
 
-  // The height field shows the first selected item's height.
+  // The height field shows the height the selected items share. It is left
+  // empty when they stand at different heights, and then an empty box is no edit.
   const selectionKey = selectedIds.join(',');
-  const currentHeight = useMemo(() => {
-    const id = selectedIds[0];
-    if (id == null || !editing) return null;
-    const lifted = props.elevations?.get(id);
-    if (lifted != null) return lifted;
-    return Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectionKey, editing, props.elevations, planScene]);
+  const [currentHeight, setCurrentHeight] = useState<number | null>(null);
+  // An effect, not a memo: the items have to stand at their new heights first.
   useEffect(() => {
-    setHeightDraft(currentHeight == null ? '' : currentHeight > 0.5 ? formatLength(currentHeight, units) : '0');
-  }, [currentHeight, units]);
+    const heightOf = (id: number) => props.elevations?.get(id) ?? Math.max(0, (editRef.current?.undersideOf(id) ?? 0) / M - floorBaseOf(id));
+    const first = selectedIds[0];
+    const shared = first == null || !editing ? null : heightOf(first);
+    const height = shared != null && selectedIds.some((id) => Math.abs(heightOf(id) - shared) >= 0.5) ? null : shared;
+    setCurrentHeight(height);
+    // Also when the number is the same: a draft that was not taken goes back.
+    setHeightDraft(height == null ? '' : height > 0.5 ? formatLength(height, units) : '0');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectionKey, editing, props.elevations, planScene, units]);
+  /** Escape puts the field back; the blur that follows must not set it. */
+  const heightEscaped = useRef(false);
 
   const commitHeight = () => {
+    const back = () => setHeightDraft(currentHeight == null ? '' : currentHeight > 0.5 ? formatLength(currentHeight, units) : '0');
+    if (heightEscaped.current) {
+      heightEscaped.current = false;
+      return back();
+    }
     if (!selectedIds.length || !props.onLift) return;
     const text = heightDraft.trim();
+    if (text === '' && currentHeight == null) return;
     const parsed = text === '' || text === '0' ? 0 : parseLength(text, units);
-    if (parsed == null || parsed < 0) {
-      setHeightDraft(currentHeight == null ? '' : formatLength(currentHeight, units));
-      return;
+    if (parsed == null || parsed < 0) return back();
+    const refused = heightRefusal(parsed, ceiling, !!stacked, units);
+    if (refused) {
+      props.onNotice?.(refused);
+      return back();
     }
     if (currentHeight != null && Math.abs(parsed - currentHeight) < 0.5) return;
     for (const id of selectedIds) lifts.current.set(id, parsed);
@@ -2305,7 +2434,7 @@ export function Plan3DView(props: Props) {
     const view: SavedView = { id: newViewId(), name: name?.trim() || nextViewName(list), ...seat.capturePose() };
     return (await writeViews([...list, view])) ? view : null;
   };
-  const planName = () => (planScene.title || 'Plan').replace(/\.[^.]+$/, '').replace(/^VD\./, '');
+  const planName = () => planTitle(props.planName || planScene.title || 'Plan');
   const shareFailed = (error: unknown) => {
     const seat = stateRef.current?.seat;
     seat?.say(error instanceof Error ? error.message : String(error));
@@ -2363,6 +2492,54 @@ export function Plan3DView(props: Props) {
   }, [units]);
 
   const down = useRef<{ x: number; y: number } | null>(null);
+  type Pointed = { clientX: number; clientY: number; shiftKey: boolean; altKey: boolean };
+  const rayAt = (e: Pointed): THREE.Raycaster | null => {
+    const st = stateRef.current;
+    const canvas = canvasRef.current;
+    if (!st || !canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), st.camera);
+    return ray;
+  };
+  /** Where the pointer meets the floor being edited, on the snap grid. */
+  const floorSpot = (e: Pointed): THREE.Vector3 | null => {
+    const dropY = (stackedRef.current?.floors.find((f) => f.id === stackedRef.current?.active)?.elevation ?? 0) * M;
+    const at = rayAt(e)?.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -dropY), new THREE.Vector3());
+    if (!at) return null;
+    const p = snapPlanPoint({ x: planX(at.x), y: planY(at.z) }, props.snapStep ?? UNITS_PER_INCH, units, { shift: e.shiftKey, alt: e.altKey });
+    return at.set(p.x * M, dropY, worldZ(p.y));
+  };
+  /** A click that was not a drag: places what is in hand, sits, or selects. */
+  const clickAt = (e: Pointed & { metaKey: boolean; ctrlKey: boolean }) => {
+    const st = stateRef.current;
+    if (!st?.built) return;
+    if (props.placing && props.onPlaceAt) {
+      const at = floorSpot(e);
+      if (at) props.onPlaceAt(planX(at.x), planY(at.z));
+      return;
+    }
+    const hit = rayAt(e)?.intersectObjects(st.built.pick, false)[0];
+    const ids = hit?.object.userData.ids as number[] | undefined;
+    const id = hit && ids ? ids[hit.instanceId ?? 0] : undefined;
+    // Picking a seat: a chair click sits in it.
+    if (st.seat.click(id, e.shiftKey || e.metaKey)) return;
+    if (id == null) {
+      if (!e.shiftKey && !toggleKey(e)) onSelect([]);
+      return;
+    }
+    if (e.shiftKey || toggleKey(e)) {
+      onSelect(selectedIds.includes(id) ? selectedIds.filter((s) => s !== id) : [...selectedIds, id]);
+    } else onSelect([id]);
+  };
+  const clickAtRef = useRef(clickAt);
+  clickAtRef.current = clickAt;
+  // Put down or placed: the ghost goes with it.
+  const placingName = props.placing?.name ?? null;
+  useEffect(() => {
+    if (placingName) return () => dropGhost(null, null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placingName, planScene]);
 
   const zoomSlot = props.zoomSlot;
   const moveCluster = (
@@ -2401,18 +2578,29 @@ export function Plan3DView(props: Props) {
     const measure = () => {
       app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
       app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
-      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW);
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 150 : 0));
+      // The bars at the bottom take more rows too: what stands over them moves up.
+      const extra = (el: HTMLElement | null) => Math.max(0, (el?.offsetHeight ?? 0) - 44);
+      const room = extra(roomBar);
+      app?.style.setProperty('--more-b', `${room}px`);
+      app?.style.setProperty('--more-e', `${room + extra(wrap.querySelector<HTMLElement>('.plan-3d-edit.is-on'))}px`);
     };
+    const roomBar = wrap.querySelector<HTMLElement>('.plan-3d-hud[role="radiogroup"]');
+    const editBar = wrap.querySelector<HTMLElement>('.plan-3d-edit');
     measure();
     const watch = new ResizeObserver(measure);
     watch.observe(wrap);
     if (bar) watch.observe(bar);
+    if (roomBar) watch.observe(roomBar);
+    if (editBar) watch.observe(editBar);
     return () => {
       watch.disconnect();
       app?.style.removeProperty('--own-t');
       app?.style.removeProperty('--own-b');
+      app?.style.removeProperty('--more-b');
+      app?.style.removeProperty('--more-e');
     };
-  }, [failed, seatState.mode, walkState.active, inLeft, inRight]);
+  }, [failed, seatState.mode, walkState.active, inLeft, inRight, editing, stacked]);
 
   // A bar or panel came, went or moved: the labels step out of its way, now and
   // again once it has stopped moving.
@@ -2454,30 +2642,24 @@ export function Plan3DView(props: Props) {
             setEditOn((on) => !on);
           }
         }}
+        onPointerMove={(e) => {
+          if (!props.placing?.name || e.buttons || !props.editable) return;
+          dropGhost(props.placing.name, floorSpot(e), props.placing.turn);
+        }}
+        onPointerLeave={() => {
+          if (props.placing) dropGhost(null, null);
+        }}
         onPointerUp={(e) => {
           const start = down.current;
           down.current = null;
-          const st = stateRef.current;
-          if (!start || !st?.built || e.button !== 0) return;
+          if (!start || e.button !== 0) return;
           if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > 4) return;
-          const rect = (e.target as HTMLCanvasElement).getBoundingClientRect();
-          const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-          const ray = new THREE.Raycaster();
-          ray.setFromCamera(ndc, st.camera);
-          const hit = ray.intersectObjects(st.built.pick, false)[0];
-          const ids = hit?.object.userData.ids as number[] | undefined;
-          const id = hit && ids ? ids[hit.instanceId ?? 0] : undefined;
-          // Picking a seat: a chair click sits in it.
-          if (st.seat.click(id, e.shiftKey || e.metaKey)) return;
-          if (id == null) {
-            onSelect([]);
-            return;
-          }
-          if (e.shiftKey || toggleKey(e)) {
-            onSelect(selectedIds.includes(id) ? selectedIds.filter((s) => s !== id) : [...selectedIds, id]);
-          } else onSelect([id]);
+          clickAt(e);
         }}
-        onDoubleClick={() => stateRef.current?.fit()}
+        onDoubleClick={() => {
+          // Two quick clicks place two items.
+          if (!props.placing) stateRef.current?.fit();
+        }}
         onDragOver={(e) => {
           const types = e.dataTransfer.types;
           const ok =
@@ -2488,16 +2670,7 @@ export function Plan3DView(props: Props) {
           e.dataTransfer.dropEffect = 'copy';
           const st = stateRef.current;
           if (!st || !dragging) return;
-          const rect = (e.target as HTMLCanvasElement).getBoundingClientRect();
-          const ray = new THREE.Raycaster();
-          ray.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1), st.camera);
-          const dropY = (stackedRef.current?.floors.find((f) => f.id === stackedRef.current?.active)?.elevation ?? 0) * M;
-          const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -dropY), new THREE.Vector3());
-          if (at) {
-            const p = snapPlanPoint({ x: planX(at.x), y: planY(at.z) }, props.snapStep ?? UNITS_PER_INCH, units, { shift: e.shiftKey, alt: e.altKey });
-            at.set(p.x * M, dropY, worldZ(p.y));
-          }
-          dropGhost(dragging, at);
+          dropGhost(dragging, floorSpot(e));
         }}
         onDragLeave={() => dropGhost(null, null)}
         onDrop={(e) => {
@@ -2507,15 +2680,9 @@ export function Plan3DView(props: Props) {
           const description = e.dataTransfer.getData('application/x-groundplan-gear');
           if (!st || !props.editable || ((!id || !props.onDropItem) && (!description || !props.onDropGear))) return;
           e.preventDefault();
-          // Where the pointer meets the floor.
-          const rect = (e.target as HTMLCanvasElement).getBoundingClientRect();
-          const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
-          const ray = new THREE.Raycaster();
-          ray.setFromCamera(ndc, st.camera);
-          const dropY = (stackedRef.current?.floors.find((f) => f.id === stackedRef.current?.active)?.elevation ?? 0) * M;
-          const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -dropY), new THREE.Vector3());
+          const at = floorSpot(e);
           if (!at) return;
-          const p = snapPlanPoint({ x: planX(at.x), y: planY(at.z) }, props.snapStep ?? UNITS_PER_INCH, units, { shift: e.shiftKey, alt: e.altKey });
+          const p = { x: planX(at.x), y: planY(at.z) };
           if (description && props.onDropGear) props.onDropGear(description, p.x, p.y);
           else if (id && props.onDropItem) props.onDropItem(id, p.x, p.y);
         }}
@@ -2615,16 +2782,17 @@ export function Plan3DView(props: Props) {
                 <span>Height</span>
                 <input
                   value={heightDraft}
+                  placeholder={selectedIds.length > 1 && currentHeight == null ? 'Mixed' : undefined}
                   aria-label="Height above floor"
                   onChange={(e) => setHeightDraft(e.target.value)}
                   onBlur={commitHeight}
                   onKeyDown={(e) => {
                     e.stopPropagation();
+                    // Leaving the field sets the height, once.
                     if (e.key === 'Enter') {
-                      commitHeight();
                       (e.target as HTMLInputElement).blur();
                     } else if (e.key === 'Escape') {
-                      setHeightDraft(currentHeight == null ? '' : formatLength(currentHeight, units));
+                      heightEscaped.current = true;
                       (e.target as HTMLInputElement).blur();
                     }
                   }}

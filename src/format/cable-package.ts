@@ -44,7 +44,7 @@ export function mergeCablePackage(
   for (const d of pack.devices ?? []) {
     const at = devices.findIndex((x) => deviceKey(x.name) === deviceKey(d.name));
     if (at < 0) {
-      devices.push({ ...d, planName: undefined });
+      devices.push({ ...d, planName: undefined, planKey: undefined });
       devicesChanged = true;
     } else if (!devices[at]!.zone && d.zone) {
       devices[at] = { ...devices[at]!, zone: d.zone };

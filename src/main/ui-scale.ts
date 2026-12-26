@@ -55,8 +55,8 @@ const SMALLEST_ZOOM = 0.75;
 /**
  * Zoom for a mode. Auto also respects the window: a small window on a big
  * screen keeps enough room for the toolbar instead of pushing Export off the
- * edge. A fixed size is taken as asked, except in a window too narrow for the
- * layout, which shrinks to fit whatever the mode.
+ * edge. A fixed size is taken as asked, unless the window is too narrow to
+ * hold the layout at that size. Then it is the largest that still fits.
  */
 export function uiZoomFor(
   mode: UiScaleMode,
@@ -66,7 +66,7 @@ export function uiZoomFor(
   windowHeight = Infinity,
 ): number {
   const narrow = Math.max(SMALLEST_ZOOM, Math.floor((windowWidth / NARROWEST_LAYOUT) * 20 + 1e-6) / 20);
-  if (mode !== 'auto') return windowWidth < NARROWEST_LAYOUT ? Math.min(mode / 100, narrow) : mode / 100;
+  if (mode !== 'auto') return Math.min(mode / 100, narrow);
   if (windowWidth < NARROWEST_LAYOUT) return Math.min(1, narrow);
   const display = autoUiScale(workWidth, workHeight);
   const room = Math.min(windowWidth / MIN_LAYOUT_WIDTH, windowHeight / MIN_LAYOUT_HEIGHT);

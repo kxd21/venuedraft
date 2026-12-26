@@ -16,6 +16,7 @@ import {
   IconStar,
   IconSun,
 } from './icons.js';
+import { GRID_STEPS, gridStepIn } from '../../format/units.js';
 import { SnappySlider, shownAmount } from './SnappySlider.js';
 import { AiAssistantSettings } from './AiAssistantSettings.js';
 import { ControlSurfaceSettings } from './ControlSurfaceSettings.js';
@@ -536,12 +537,13 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
 
   const drawing = settings.drawing;
   const colors: DefaultColors = { ...COLOR_DEFAULTS, ...(settings.colors ?? {}) };
-  const snapLabel = SNAP_STEPS.find(([value]) => value === drawing.snapStep)?.[1] ?? 'Custom';
   // Steps are kept in tenths of an inch; people read inches or centimeters.
   const lengthUnit = drawing.units === 'metric' ? { perUnit: 10 / 2.54, suffix: ' cm' } : { perUnit: 10, suffix: ' in' };
   const spokenLength = (value: number) =>
     (drawing.units === 'metric' ? undefined : SNAP_STEPS.find(([step]) => step === value)?.[1]) ??
     (value === 0 ? 'Off' : `${shownAmount(value, 1, lengthUnit.perUnit)}${lengthUnit.suffix}`);
+  const gridSteps = [0, ...GRID_STEPS[drawing.units].map(([step]) => step)];
+  const snapLabel = spokenLength(drawing.snapStep);
   const page = settingsPage(section);
   const searching = query.trim().length > 0;
 
@@ -608,7 +610,10 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   <Select
                     id="s-units"
                     value={drawing.units}
-                    onChange={(event) => void patch({ drawing: { ...drawing, units: event.target.value === 'metric' ? 'metric' : 'imperial' } })}
+                    onChange={(event) => {
+                      const units = event.target.value === 'metric' ? 'metric' : 'imperial';
+                      void patch({ drawing: { ...drawing, units, snapStep: gridStepIn(drawing.snapStep, units) } });
+                    }}
                   >
                     <option value="imperial" data-description="Lengths read 12′ 6″, the US venue standard">Feet and inches</option>
                     <option value="metric" data-description="Lengths read 3.81 m">Meters and centimeters</option>
@@ -725,11 +730,11 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
               <div data-setting-id="grid-snap" className="settings-slider-row">
                 <SnappySlider
                   label="Grid snap"
-                  values={SNAP_STEPS.map(([value]) => value)}
-                  defaultValue={FOOT}
+                  values={gridSteps}
+                  defaultValue={gridStepIn(FOOT, drawing.units)}
                   min={0}
-                  max={FOOT * 5}
-                  step={10}
+                  max={gridSteps[gridSteps.length - 1]}
+                  step={gridSteps[1]}
                   compact
                   perUnit={lengthUnit.perUnit}
                   suffix={lengthUnit.suffix}
@@ -866,7 +871,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
           <>
             <div className="settings-health-strip" aria-label="Current application settings summary">
               <span><small>Theme</small><strong>{appPreferences.appearance === 'system' ? 'System' : appPreferences.appearance === 'dark' ? 'Dark' : 'Light'}</strong></span>
-              <span><small>Size</small><strong>{appPreferences.uiScale === 'auto' || appPreferences.uiScale == null ? `Auto (${Math.round((uiZoom?.auto ?? 1) * 100)}%)` : `${appPreferences.uiScale}%`}</strong></span>
+              <span><small>Size</small><strong>{appPreferences.uiScale === 'auto' || appPreferences.uiScale == null ? `Auto (${Math.round((uiZoom?.auto ?? 1) * 100)}%)` : Math.round((uiZoom?.zoom ?? 1) * 100) < Number(appPreferences.uiScale) ? `${appPreferences.uiScale}%, ${Math.round((uiZoom?.zoom ?? 1) * 100)}% fits this window` : `${appPreferences.uiScale}%`}</strong></span>
               <span><small>Density</small><strong>{appPreferences.density === 'compact' ? 'Compact' : 'Comfortable'}</strong></span>
             </div>
             <section className="settings-card" aria-labelledby="settings-section-appearance">
@@ -894,7 +899,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                       })
                     }
                   >
-                    <option value="auto" data-description={`Fits this display: ${Math.round((uiZoom?.auto ?? 1) * 100)}%. Bigger screens get bigger text and buttons.`}>Auto</option>
+                    <option value="auto" data-description={`Fits this display (${Math.round((uiZoom?.auto ?? 1) * 100)}%)`}>Auto</option>
                     <option value="90" data-description="More of the plan on a small screen">90%</option>
                     <option value="100" data-description="The size VenueDraft was drawn at">100%</option>
                     <option value="110" data-description="A little larger">110%</option>
@@ -1033,6 +1038,13 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   <option value="manual" data-description="Only when I check myself">Manual only</option>
                 </Select>
               </div>
+              <div className="settings-actions-row">
+                <button type="button" onClick={() => void api.checkAppUpdate()}>Check now</button>
+              </div>
+            </div>
+            <div className="settings-actions-row">
+              <span>Look for new gear in the catalog</span>
+              <button type="button" onClick={() => void api.checkCatalogUpdate()}>Check now</button>
             </div>
             <div className="settings-slider-stack">
               <div data-setting-id="catalog-limit" className="settings-slider-row">

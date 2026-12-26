@@ -65,6 +65,8 @@ export interface ProfileInput {
    * end towards the viewer, for a section seen edge-on.
    */
   joined?: { left?: boolean; right?: boolean; near?: boolean };
+  /** Drape: how tall its whole run stands. */
+  tall?: number;
 }
 
 /** A display or screen on its own stand or legs, whose set height is its picture's underside. */
@@ -221,6 +223,30 @@ export function chairElevation(front: number, view: 'front' | 'side'): { view: '
   const deep = view === 'front' ? Math.sin(front) : Math.cos(front);
   if (Math.abs(along) <= Math.abs(deep)) return { view: 'front', mirror: false };
   return { view: 'side', mirror: along > 0 };
+}
+
+/** The side profiles of a lectern and an LED wall have their front on the right, not the left. */
+export function frontOnRight(name: string): boolean {
+  return LED_WALL.test(name) || elevationCategory(name) === 'podium';
+}
+
+/** Gear whose picture or front counts: turned across the view, it shows its edge. */
+export function hasElevationFront(name: string): boolean {
+  return frontOnRight(name) || ['screen', 'flat-panel'].includes(elevationCategory(name));
+}
+
+/**
+ * How high the walls stand when the plan does not say: 18 feet, or 3 feet over
+ * the tallest piece, flown gear at its set height included. 3D, Front and Side
+ * all ask here, so a room is the same height in each. Plan units.
+ */
+export function estimatedCeiling(items: Iterable<{ name: string; set?: number }>): number {
+  let tallest = 15 * FT;
+  for (const { name, set } of items) {
+    const stands = elevationCategory(name) === 'drape' ? drapeHeight(name) : (nameHeight(name) ?? 0);
+    tallest = Math.max(tallest, stands, set ? set + Math.max(stands, 1 * FT) : 0);
+  }
+  return Math.ceil((tallest + 3 * FT) / FT) * FT;
 }
 
 /** The profile flipped left to right within its span. */
@@ -714,8 +740,9 @@ export function elevationProfile(input: ProfileInput): Profile {
       } else {
         ops.push(rect(0, 0, span, h, 'sheet'));
         for (let i = 1; i < steps; i++) ops.push(line(0, i * rise, span, i * rise));
-        ops.push(line(0, 36 * IN + h, 0, h), line(span, 36 * IN + h, span, h)); // handrail posts
-        ops.push(line(0, 36 * IN + h, span, 36 * IN + h));
+        // The handrails run up each side of the flight, away from the viewer:
+        // seen end-on they are two posts, with nothing across between them.
+        ops.push(line(0, 36 * IN + h, 0, h), line(span, 36 * IN + h, span, h));
       }
       break;
     }
@@ -769,6 +796,8 @@ export function elevationProfile(input: ProfileInput): Profile {
         ops.push({ k: 'shape', fill: clear ? undefined : 'sheet', pts: [0, 0, span, 0, span, h, 0, h - 5 * IN] });
         ops.push(thin(2 * IN, 3 * IN, span - 2 * IN, 3 * IN));
         ops.push(line(-0.5 * IN, h - 5.5 * IN, 2 * IN, h - 5.2 * IN)); // pencil ledge
+        // The same gooseneck mic, leaning back to the presenter.
+        ops.push(thin(mid, h - 1 * IN, mid - 2 * IN, h + 10 * IN, mid - 5 * IN, h + 14 * IN), circle(mid - 5.5 * IN, h + 14.5 * IN, 1 * IN));
       }
       break;
     }
@@ -1065,7 +1094,7 @@ export function elevationProfile(input: ProfileInput): Profile {
       break;
     }
     case 'drape': {
-      const h = drapeHeight(name);
+      const h = input.tall ?? drapeHeight(name);
       const foot = 18 * IN;
       const { left = false, right = false, near = false } = input.joined ?? {};
       if (drapeShowsCloth(span, across, facing)) {
@@ -1272,3 +1301,41 @@ function trussRun(x: number, y: number, w: number, h: number, vertical: boolean)
   for (let xx = x + 10 * FT; xx < x + w - 1 * IN; xx += 10 * FT) ops.push(line(xx, y, xx, y + h));
   return ops;
 }
+
+interface StandsHere {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  floorBase?: number;
+}
+
+/** The decks among these items, by their boxes, with how high each stands. */
+export function stageDecks(items: readonly StandsHere[]) {
+  return items
+    .filter((item) => elevationCategory(item.name) === 'riser')
+    .map((item) => ({
+      id: item.id,
+      x0: item.x - item.width / 2,
+      x1: item.x + item.width / 2,
+      y0: item.y - item.height / 2,
+      y1: item.y + item.height / 2,
+      top: nameHeight(item.name) ?? 24 * IN,
+      base: item.floorBase ?? 0,
+    }));
+}
+
+/** How high the deck under this item stands, 0 on the floor. */
+export function deckUnder(item: StandsHere, decks: ReturnType<typeof stageDecks>): number {
+  let top = 0;
+  for (const d of decks) {
+    if (d.id === item.id || d.base !== (item.floorBase ?? 0)) continue;
+    if (item.x > d.x0 && item.x < d.x1 && item.y > d.y0 && item.y < d.y1) top = Math.max(top, d.top);
+  }
+  return top;
+}
+
+/** Whether an item stands on a deck drawn under it (a deck, its stairs and truss stand on the floor). */
+export const standsOnDecks = (name: string): boolean => !['riser', 'stairs', 'truss', 'drape'].includes(elevationCategory(name));

@@ -203,6 +203,15 @@ console.log('\ngrid snapping is the fallback, not the winner');
     `centre at ${centre}`,
   );
   check('and no guide is drawn', snapped.guides.x === undefined);
+
+  // 3 ft wide, drawn edge to edge on a 1 ft grid: its centre is off the grid.
+  moving.set(3, box(F, F, 3 * F, 3 * F));
+  const moved = applySnap(moving, [3], { dx: 2 * F + 9, dy: -11 }, 12 * 10, SCALE, true, 'imperial', { shift: false, alt: false });
+  check(
+    'a shape drawn edge to edge on the grid stays on it when moved',
+    Math.abs(moved.dx - 2 * F) < 1e-6 && Math.abs(moved.dy) < 1e-6,
+    `moved ${moved.dx}, ${moved.dy}`,
+  );
 }
 
 /*

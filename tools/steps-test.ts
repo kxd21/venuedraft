@@ -26,9 +26,9 @@ function pressAll(over: Partial<StepFacts> = {}): Set<string> {
   const did = new Set<string>();
   const note = (name: string) => (arg?: string) => void did.add(arg ? `${name}:${arg}` : name);
   const act: StepActions = {
-    command: note('command'), hint: () => undefined, room: note('room'), roomPanel: note('roomPanel'), background: note('background'),
+    command: note('command'), closeCalculator: note('closeCalculator'), hint: () => undefined, room: note('room'), roomPanel: note('roomPanel'), background: note('background'),
     gearPanel: note('gearPanel'), setup: note('setup'), files: note('files'), cable: note('cable'), askToFix: note('askToFix'),
-    switchPlan: note('switchPlan'), view: note('view'), sitInSeat: note('sitInSeat'),
+    switchPlan: note('switchPlan'), view: note('view'), sitInSeat: note('sitInSeat'), howManyFit: note('howManyFit'),
   };
   for (const { id } of STEPS) {
     const step = stepContent(id, { ...facts, ...over }, state, act);
@@ -48,17 +48,25 @@ function pressAll(over: Partial<StepFacts> = {}): Set<string> {
 
 const did = pressAll();
 for (const need of [
-  'room', 'roomPanel', 'background', 'setup', 'files', 'askToFix', 'sitInSeat', 'switchPlan:b',
+  'room', 'roomPanel', 'background', 'setup', 'files', 'askToFix', 'sitInSeat', 'howManyFit', 'switchPlan:b',
   'gearPanel:gear', 'gearPanel:lists', 'gearPanel:pull', 'view:gear', 'view:inventory', 'cable:power', 'cable:signal',
   ...[
-    'room.edit', 'room.outline', 'plan.dimension-room', 'plan.dimension-room-corners', 'floors.add', 'seating.planner',
+    'room.edit', 'room.outline', 'plan.dimension-room', 'plan.dimension-room-corners', 'floors.manage', 'seating.planner',
     'seating.variant-save', 'stage.build', 'led.build', 'plan.templates', 'view.sight', 'view.cable-mode', 'calc.open', 'calc.quick', 'calc.lens',
     'inventory.new-item', 'shape.wizard', 'plan.reload-gear', 'plan.fix-show', 'tool.measure', 'plan.print', 'plan.crew-packet',
     'plan.pull-sheet-pdf', 'plan.export-dxf', 'plan.export-svg', 'plan.save', 'plan.save-as', 'plan.rename', 'plan.close', 'plan.open', 'plan.open-folder',
     'plan.import-pdf', 'plan.new', 'window.open-beside',
   ].map((id) => `command:${id}`),
 ]) assert.ok(did.has(need), `nothing in the steps does ${need}`);
-assert.ok(pressAll({ floors: 2, floorName: 'Lower' }).has('command:floors.manage'), 'floors open the floor list once there are two');
+assert.ok(!did.has('command:floors.add'), 'Floors opens the floor list; it never adds a floor by itself');
+assert.ok(pressAll({ floors: 2, floorName: 'Lower' }).has('command:floors.manage'), 'and with two floors');
+
+{
+  const did: string[] = [];
+  const act = new Proxy({}, { get: (_t, name) => (arg?: string) => void did.push(arg ?? String(name)) }) as StepActions;
+  stepContent('check', facts, { ...state, calculator: true }, act).options.find((o) => o.id === 'calculator')!.run();
+  assert.deepEqual(did.filter((x) => /calc/i.test(x)), ['closeCalculator'], 'Calculators puts away the calculator it opened');
+}
 
 // A locked plan can be read and sent out, never changed.
 const locked = pressAll({ editable: false });
@@ -80,6 +88,9 @@ const open = shellInsets({ clear: false, leftOpen: true, rightWidth: 340, dock: 
 const area = clearArea(1440, 900, open);
 assert.ok(area.x >= 300 && area.x + area.width <= 1440 - 340 && area.y + area.height <= 900 - 200);
 assert.equal(clearArea(300, 200, open).width, 300, 'too small to split: use the whole view');
+const small = clearArea(1028, 540, open);
+assert.ok(small.y === open.top && small.y + small.height <= 540 - open.bottom, 'the patch list on a small window leaves the plan under the bars');
+assert.equal(clearArea(1028, 480, open).y, open.top, 'too tight for the patch list: the top bars still keep their place');
 
 // The rulers frame that clear part: under the bars, beside the panels, never behind them.
 const rulers = rulerFrame(1440, 900, open);

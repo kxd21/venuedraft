@@ -41,6 +41,8 @@ import {
   aimOverrides,
   cableRises,
   addCablePath,
+  planCableCount,
+  planPatchReport,
   overrideKeysById,
   rekeyOverrides,
   overridesById,
@@ -49,7 +51,8 @@ import {
 import { companionPathFor } from '../src/main/companion-store.js';
 import { planIdentity } from '../src/format/plan-skeleton.js';
 import { verifyWritable } from '../src/format/write.js';
-import { duplicateNode, measureNode, moveNode } from '../src/format/edit.js';
+import { addRoot, duplicateNode, measureNode, moveNode } from '../src/format/edit.js';
+import { createShape } from '../src/format/synthesize.js';
 import { walk } from '../src/format/rv.js';
 import { UNITS_PER_FOOT, UNITS_PER_INCH } from '../src/format/rv.js';
 import { fixturePlanBuffer } from './test-fixture.js';
@@ -84,7 +87,7 @@ async function open(): Promise<Session> {
 }
 
 /** Mimics `applyEdit` in the main process: mutate, then refresh derived views. */
-function commit(session: Session, run: () => { ok: boolean; reason?: string }): { ok: boolean; reason?: string } {
+function commit<T extends { ok: boolean; reason?: string }>(session: Session, run: () => T): T {
   session.checkpoint();
   const result = run();
   if (result.ok) session.refresh();
@@ -162,6 +165,18 @@ async function main(): Promise<void> {
         second ? `${Math.hypot(second.x - screen.x, second.y - screen.y) / F} ft` : 'missing',
       );
     }
+    check('a projector inside the room gives no warning', !placed.outside, placed.outside);
+    const long = commit(session, () =>
+      placeProjection(session, {
+        projectorName: 'Too far back',
+        body: { width: 200, depth: 300 },
+        throwDistance: 76 * F,
+        screenWidth: 20 * F,
+        screenHeight: 11.25 * F,
+      }),
+    );
+    // Screen 3' off the front wall, lens 76' out, body 2' 6": 1' 6" past an 80' room.
+    check('one that ends past the wall says by how much', /sticks out 1' 6" past the wall/.test(long.outside ?? ''), long.outside);
     const reject = commit(session, () =>
       placeProjection(session, {
         projectorName: 'X',
@@ -842,6 +857,8 @@ async function main(): Promise<void> {
     check('the 3D view reads it back by id', after.length === ids.length && after.every((o) => ids.includes(o.id) && o.elevation === 4 * F), JSON.stringify(after));
     check('placed items report it', placedItems(session.loaded.document).every((i) => i.elevation === 4 * F));
     const cleared = commit(session, () => setElevations(session, ids, null, 'imperial'));
+    const wild = setElevations(session, ids, 500 * F, 'imperial');
+    check('a height far above the room is refused and changes nothing', !wild.ok && placedItems(session.loaded.document).every((i) => i.elevation !== 500 * F), wild.reason);
     check('clearing it goes back to the default', cleared.ok && elevationOverrides(session).length === 0);
     const none = setElevations(session, [987654], 2 * F, 'imperial');
     check('an id that is not placed gear is refused', !none.ok);
@@ -923,6 +940,35 @@ async function main(): Promise<void> {
     });
     check('a run placed through the edit path keeps its heights', viaEdit.ok && cableRises(session).length === 3, JSON.stringify(cableRises(session).map((r) => r.id)));
     check('a run named for its gear keeps its heights', named.ok && cableRises(session).length === 3, JSON.stringify(placedItems(session.loaded.document).map((i) => i.key).filter((k) => /power/i.test(k))));
+  }
+
+  console.log('\nruns drawn by hand are counted as cable\n');
+
+  {
+    const session = await open();
+    const before = planPatchReport(session).pull.length;
+    commit(session, () => addCablePath(session, 'Power run', [{ x: 0, y: 0 }, { x: 40 * F, y: 0 }]));
+    commit(session, () => addCablePath(session, 'Power run', [{ x: 0, y: 3 * F }, { x: 8 * F, y: 3 * F }]));
+    commit(session, () => addCablePath(session, 'Signal run', [{ x: 0, y: 6 * F }, { x: 30 * F, y: 6 * F }]));
+    const report = planPatchReport(session);
+    check(
+      'each run keeps its own length',
+      report.runs.map((r) => r.lengthFt).sort((a, b) => a - b).join() === '8,30,40',
+      report.runs.map((r) => `${r.name} ${r.lengthFt}`).join(),
+    );
+    check('a signal run is not called power', report.runs.some((r) => r.name === 'Signal run (SIG)' && r.type === 'Signal'), report.runs.map((r) => r.name).join());
+    check('all three are on the cable pull list', before === 0 && report.pull.reduce((n, l) => n + l.count, 0) === 3 && planCableCount(session) === 3);
+    for (const [name, x] of [['Door 36"', 0], ['Technician', 5 * F], ['Lectern', 9 * F]] as const) {
+      commit(session, () => {
+        const doc = session.loaded.document;
+        const side = F;
+        const made = createShape(doc, { name, x, y: 20 * F, outline: [[{ x: -side, y: -side }, { x: side, y: -side }, { x: side, y: side }, { x: -side, y: side }]] });
+        return made.node ? addRoot(doc, made.node) : made;
+      });
+    }
+    const lines = planAllocation(session, []).lines.map((l) => l.name);
+    check('doors and people are not pulled, gear is', lines.includes('Lectern') && !lines.includes('Door 36"') && !lines.includes('Technician'), lines.join());
+    check('the pull sheet lists the cable, not the line on the plan', lines.includes("Power cable 50'") && !lines.some((n) => /run \(/.test(n)), lines.join());
   }
 
  } finally {

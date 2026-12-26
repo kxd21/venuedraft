@@ -39,12 +39,12 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import { formatLength, type UnitSystem } from '../../format/units.js';
 import { IN } from './gear3d/kit.js';
 import { M, planX, planY, worldZ } from './gear3d/frame.js';
-import { TextTags, type TagBox } from './seat-text.js';
+import { clearSpot, gearOfLabel, TextTags, type TagBox } from './seat-text.js';
 import type { Item3D, Room3D } from './gear3d/placement.js';
 import { seatControl } from './seat-control.js';
 import type { SavedPin, SavedView } from '../../format/saved-views.js';
-import { GRADE_NAMES, ratingLine, type SeatRating } from './seat-ratings.js';
-import { rateSeats, screenTargets } from './seat-sightlines.js';
+import { GRADE_COLORS, GRADE_NAMES, ratingLine, type SeatRating } from './seat-ratings.js';
+import { rateSeats, screenTargets, type RateSeatsInput } from './seat-sightlines.js';
 import { seatReportHtml, type ReportSeat } from './seat-report.js';
 
 /** Plan units (tenths of an inch) to metres. */
@@ -117,6 +117,8 @@ export interface SeatHost {
   /** Walls and other surfaces a measurement can start or end on. */
   surfaces: () => THREE.Object3D[];
   footprints: () => Map<number, THREE.Box3>;
+  /** The building's floors, for ratings: nobody sees through one. */
+  floors: () => RateSeatsInput['floors'];
   room: () => Room3D | null;
   units: () => UnitSystem;
   /** The kept measurements changed (to remember them with the plan). */
@@ -136,6 +138,8 @@ export interface SeatHost {
    * instead of sitting in it; double-click sits.
    */
   editing?: () => boolean;
+  /** The view is being shown to a room (Present). */
+  presenting?: () => boolean;
 }
 
 interface Pose {
@@ -348,8 +352,6 @@ export const SEAT_START: SeatState = {
   notice: '',
 };
 
-/** Seat rating colours: good, fair, poor. */
-export const GRADE_COLORS = ['#30a46c', '#ffcc00', RED] as const;
 
 
 function ease(t: number): number {
@@ -377,7 +379,7 @@ export class SeatView {
   private selection: number[] = [];
   private overlay = new THREE.Group();
   private hover: THREE.Box3Helper | null = null;
-  private labels: Array<{ el: HTMLDivElement; at: THREE.Vector3 }> = [];
+  private labels: Array<{ el: HTMLDivElement; at: THREE.Vector3; line?: [THREE.Vector3, THREE.Vector3] }> = [];
   /** Where the distance labels sit on screen, so the plan's tags keep clear. */
   private labelBoxes: TagBox[] = [];
   private layer: HTMLDivElement;
@@ -434,7 +436,11 @@ export class SeatView {
       texts: () => host.labels?.() ?? [],
       addText: host.addText ? (text, x, y) => host.addText?.(text, x, y) : undefined,
       request: host.request,
-      taken: () => [...this.barBoxes(), ...this.labelBoxes],
+      // A picture or a video has no bars on it.
+      taken: () => [...(this.onFrame ? [] : this.barBoxes()), ...this.labelBoxes],
+      // From a seat, a wall of screens hides what is written behind it. Shown
+      // to a room it does too, though there the near walls are left open.
+      hidden: (at) => (this.seated ? this.blocked(at) : !!this.host.presenting?.() && this.blocked(at, false)),
     });
     this.detach = this.listen();
     seatControl.current = this;
@@ -484,15 +490,35 @@ export class SeatView {
     this.host.canvas.focus({ preventScroll: true });
   }
 
-  /** Back to the overview, where the camera was before seat view. */
-  exit(): void {
+  /** Escape, one thing at a time: the keys card, a half-made measurement, measuring, text, then the seat. */
+  escape(): boolean {
+    const st = this.state;
+    if (st.help) this.toggleHelp(false);
+    else if (this.first) this.undoMeasurement();
+    else if (st.measuring) this.setMeasuring(false);
+    else if (st.texting) this.setTexting(false);
+    else if (this.active) this.exit();
+    else if (st.hint) this.set({ hint: '' });
+    else return false;
+    return true;
+  }
+
+  /** Back to the overview, where the camera was before seat view (`now`: without the glide). */
+  exit(now = false): void {
     this.clearHover();
     if (this.state.mode === 'off') return;
     const wasSeated = this.seated;
     this.current = null;
     this.set({ mode: 'off', seat: 0, seatName: '', hint: '' });
     const { camera, controls } = this.host;
-    if (wasSeated && this.home) {
+    if (wasSeated && this.home && now) {
+      camera.position.copy(this.home.pos);
+      controls.target.copy(this.home.target);
+      camera.fov = this.home.fov;
+      camera.updateProjectionMatrix();
+      this.glide = null;
+      this.restoreControls();
+    } else if (wasSeated && this.home) {
       const home = this.home;
       const to = this.poseLookingAt(home.pos, home.target, home.fov);
       this.startGlide(to, () => {
@@ -964,6 +990,7 @@ export class SeatView {
     if (!g || !rect.width) return;
     g.drawImage(src, 0, 0, out.width, out.height);
     const k = out.width / rect.width;
+    this.tags.paint(g, rect, k);
     for (const l of this.labels) {
       if (l.el.style.display === 'none') continue;
       const r = l.el.getBoundingClientRect();
@@ -988,7 +1015,7 @@ export class SeatView {
     if (!this.seats.length) this.collectSeats();
     const room = this.host.room();
     let rated = this.rated;
-    if (!rated.size && room) rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick() });
+    if (!rated.size && room) rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick(), floors: this.host.floors() });
     return this.seats.map((seat, i) => ({
       id: seat.id,
       n: i + 1,
@@ -1068,7 +1095,7 @@ export class SeatView {
     if (!this.seats.length) this.collectSeats();
     const room = this.host.room();
     if (!room || !this.host.scene()) return;
-    this.rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick() });
+    this.rated = rateSeats({ room, footprints: this.host.footprints(), pick: this.host.pick(), floors: this.host.floors() });
     if (!this.rated.size) {
       // Nothing is colored, so the button must not look on.
       this.set({
@@ -1267,6 +1294,20 @@ export class SeatView {
     this.onFrame?.();
   }
 
+  /** Without walls, the gear a label is written on, and what stands with it, does not hide it either. */
+  private blocked(at: THREE.Vector3, walls = true): boolean {
+    const eye = this.host.camera.position;
+    const away = eye.distanceTo(at);
+    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - 0.4));
+    const hits = ray.intersectObjects([...this.host.pick(), ...(walls ? this.host.surfaces() : [])], false);
+    if (walls || !hits.length) return hits.length > 0;
+    const own = gearOfLabel(at, this.host.footprints());
+    return hits.some((hit) => {
+      const id = (hit.object.userData.ids as number[] | undefined)?.[hit.instanceId ?? 0];
+      return id == null || !own.has(id);
+    });
+  }
+
   /** Every bar and panel over the view: a tag behind one could not be read. */
   private barBoxes(): TagBox[] {
     const view = this.host.wrap.getBoundingClientRect();
@@ -1281,28 +1322,28 @@ export class SeatView {
     this.labelBoxes = [];
     if (!this.labels.length) return;
     const { camera, canvas } = this.host;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const view = { w: canvas.clientWidth, h: canvas.clientHeight };
     const v = new THREE.Vector3();
-    for (const l of this.labels) {
-      v.copy(l.at).project(camera);
-      const behind = v.z > 1 || v.z < -1;
-      l.el.style.display = behind ? 'none' : '';
-      if (behind) continue;
-      const x = ((v.x + 1) / 2) * w;
-      const y = ((1 - v.y) / 2) * h;
-      l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-      this.labelBoxes.push({ x, y, w: 0, h: 0 });
-    }
-    // Sizes last, in one go: reading them between writes would lay out each time.
-    let i = 0;
-    for (const l of this.labels) {
-      if (l.el.style.display === 'none') continue;
-      const box = this.labelBoxes[i++]!;
-      box.w = l.el.offsetWidth;
-      box.h = l.el.offsetHeight;
-      box.y += box.h / 2;
-    }
+    const project = (p: THREE.Vector3): { x: number; y: number } | null => {
+      v.copy(p).project(camera);
+      return v.z > 1 || v.z < -1 ? null : { x: ((v.x + 1) / 2) * view.w, y: ((1 - v.y) / 2) * view.h };
+    };
+    // Sizes first, in one go: reading them between writes would lay out each time.
+    for (const l of this.labels) l.el.style.display = '';
+    const sizes = this.labels.map((l) => ({ w: l.el.offsetWidth, h: l.el.offsetHeight }));
+    // A picture or a video has no bars on it.
+    const taken = this.onFrame ? [] : this.barBoxes();
+    this.labels.forEach((l, i) => {
+      const { w, h } = sizes[i]!;
+      // Its usual place on the line, then along the line from there.
+      const along = l.line ? [0.75, 0.6, 0.5, 0.9, 0.35, 0.2].map((t) => l.line![0].clone().lerp(l.line![1], t)) : [];
+      const spots = [l.at, ...along].flatMap((p) => project(p) ?? []);
+      const at = clearSpot(spots, { w, h }, view, [...taken, ...this.labelBoxes]);
+      l.el.style.display = at ? '' : 'none';
+      if (!at) return;
+      l.el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
+      this.labelBoxes.push({ x: at.x, y: at.y + h / 2, w, h });
+    });
   }
 
   dispose(): void {
@@ -1576,15 +1617,7 @@ export class SeatView {
           else used = false;
           break;
         case 'Escape':
-          // One thing at a time: the keys card, the half-made measurement,
-          // measuring, then seat view.
-          if (st.help) this.toggleHelp(false);
-          else if (this.first) this.undoMeasurement();
-          else if (st.measuring) this.setMeasuring(false);
-          else if (st.texting) this.setTexting(false);
-          else if (this.active) this.exit();
-          else if (st.hint) this.set({ hint: '' });
-          else used = false;
+          used = this.escape();
           break;
         default:
           used = false;
@@ -1882,7 +1915,7 @@ export class SeatView {
           el.appendChild(x);
         }
         this.layer.appendChild(el);
-        this.labels.push({ el, at: s.a.clone().lerp(s.b, s.label ?? 0.5) });
+        this.labels.push({ el, at: s.a.clone().lerp(s.b, s.label ?? 0.5), line: [s.a, s.b] });
       }
       scene.add(this.overlay);
       this.overlay.updateMatrixWorld(true);
@@ -1913,7 +1946,14 @@ export class SeatView {
   }
   private noticeTimer = 0;
 
+  /** Work out again which plan labels stand behind something. */
+  recheckLabels(): void {
+    this.tags?.recheck();
+    this.host.request();
+  }
+
   private set(patch: Partial<SeatState>): void {
+    if (patch.mode) this.tags?.recheck();
     this.state = { ...this.state, ...patch };
     // Outside seat view a hint answers one click, so it leaves on its own.
     if (patch.hint !== undefined) {

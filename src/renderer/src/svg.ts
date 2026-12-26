@@ -1,57 +1,29 @@
 import type { Scene, ScenePrimitive } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
-import {
-  fitInchesPerFoot,
-  pointsToUnits,
-  resolveStyle,
-  SCALE_INCHES_PER_FOOT,
-  sheetFrame,
-  TEXT_POINTS,
-} from '../../format/style.js';
+import { layoutSheets, type SheetLegendEntry } from '../../format/print-sheet.js';
+import { DRAWING_BORDER, pointsToUnits, resolveStyle, SCALE_INCHES_PER_FOOT, TEXT_POINTS } from '../../format/style.js';
 
-/**
- * Renders a scene to standalone SVG so plans can leave the app — the legacy
- * viewer could only print from Windows.
- *
- * Appearance comes from `format/style.ts`, the same module the canvas reads, so
- * what is exported is what was on screen. Weights are stated in printed points
- * and converted here for the chosen scale; they are not sizes in the room.
- */
-export function toSvg(
+type Extent = { minX: number; minY: number; maxX: number; maxY: number };
+
+const PAD = DRAWING_BORDER;
+
+/** The paper a drawing is made for, and the legend that shares it. */
+export interface DrawingSheet {
+  paper: string;
+  landscape: boolean;
+  legend?: SheetLegendEntry[];
+}
+
+/** What a sheet has to frame, for a scene already turned to SVG's y-down. */
+function flippedExtent(
   scene: Scene,
   visible: Set<string>,
-  scaleId = '1/8',
-  background: PlanBackground | null = null,
-  sheet: { paper: string; landscape: boolean } = { paper: 'Letter', landscape: true },
-): string {
-  // The background is stored in plan space (y up, x/y its bottom-left corner),
-  // like the primitives below; move it into the flipped SVG space once, here.
-  // Its rotation is already a turn on screen, as PlanCanvas draws it. Without
-  // this an underlay drew mirrored about y = 0, so a PDF under a plan built
-  // from it sat feet away from the walls and gear it was built from.
-  const exportBackground =
-    background?.visible && background.includeInExport ? { ...background, y: -(background.y + background.height) } : null;
-
-  // Plan y grows upward, SVG y grows down — see `screenY` in PlanCanvas for why
-  // the drawing was coming out mirrored. Flipping the coordinates once, here,
-  // means the extent, the viewBox and every element below are all computed in
-  // the flipped space and need no further thought. Doing it with an SVG
-  // transform instead would mirror the type as well, and every label on the
-  // sheet would read backwards.
-  scene = {
-    ...scene,
-    primitives: scene.primitives.map((p) => ({
-      ...p,
-      pts: p.pts.map((v, i) => (i % 2 === 1 ? -v : v)),
-      textStyle: p.textStyle
-        ? { ...p.textStyle, angleDegrees: -p.textStyle.angleDegrees }
-        : p.textStyle,
-    })),
-  };
-
+  exportBackground: PlanBackground | null,
+  inchesPerFoot: number,
+): Extent | null {
   // Frame on drawn geometry only. A single mispositioned annotation would
   // otherwise stretch the page and shrink the plan to a corner of it.
-  let extent: { minX: number; minY: number; maxX: number; maxY: number } | null = null;
+  let extent: Extent | null = null;
   for (const p of scene.primitives) {
     if (!visible.has(p.discipline) || p.layer === 'annotation') continue;
     for (let i = 0; i < p.pts.length; i += 2) {
@@ -106,45 +78,137 @@ export function toSvg(
     const grown = { ...extent };
     for (const p of scene.primitives) {
       if (!visible.has(p.discipline) || p.layer !== 'annotation') continue;
-      // Text is placed at its centre; allow for its run so a label is framed
-      // whole rather than at its midpoint.
-      const half = p.type === 'text' && p.text
-        ? (Math.max(...p.text.replace(/\r/g, '').split('\n').map((l) => l.length)) * pointsToUnits(TEXT_POINTS, SCALE_INCHES_PER_FOOT['1/8']!) *
-            ((p.textStyle?.size ?? 9) / 9)) / 3.6
-        : 0;
+      // Text is placed at its center; frame the whole run of it, turned as it
+      // is drawn, or a long name down the side is cut at the edge of the sheet.
+      let halfX = 0;
+      let halfY = 0;
+      if (p.type === 'text' && p.text) {
+        const lines = p.text.replace(/\r/g, '').split('\n');
+        const size = Math.max(pointsToUnits(TEXT_POINTS, inchesPerFoot), (p.textStyle?.size ?? 9) * 10);
+        const along = Math.max(...lines.map((l) => l.length)) * size * 0.35;
+        const across = lines.length * size * 0.6;
+        const turn = ((p.textStyle?.angleDegrees ?? 0) * Math.PI) / 180;
+        halfX = Math.abs(Math.cos(turn)) * along + Math.abs(Math.sin(turn)) * across;
+        halfY = Math.abs(Math.sin(turn)) * along + Math.abs(Math.cos(turn)) * across;
+      }
       for (let i = 0; i < p.pts.length; i += 2) {
         const x = p.pts[i];
         const y = p.pts[i + 1];
         if (x < near.minX || x > near.maxX || y < near.minY || y > near.maxY) continue;
-        grown.minX = Math.min(grown.minX, x - half);
-        grown.maxX = Math.max(grown.maxX, x + half);
-        grown.minY = Math.min(grown.minY, y - half);
-        grown.maxY = Math.max(grown.maxY, y + half);
+        grown.minX = Math.min(grown.minX, x - halfX);
+        grown.maxX = Math.max(grown.maxX, x + halfX);
+        grown.minY = Math.min(grown.minY, y - halfY);
+        grown.maxY = Math.max(grown.maxY, y + halfY);
       }
     }
     extent = grown;
   }
-  extent ??= scene.extent;
-  if (!extent) return '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>';
+  return extent ?? (scene.extent ? { ...scene.extent, minY: -scene.extent.maxY, maxY: -scene.extent.minY } : null);
+}
 
-  const pad = 240; // two feet of margin, in tenths of an inch
+/** The drawing turned for paper, with the box it needs and the scale it will be read at. */
+function frameDrawing(
+  scene: Scene,
+  visible: Set<string>,
+  scaleId: string,
+  background: PlanBackground | null,
+  sheet: DrawingSheet,
+) {
+  // The background is stored in plan space (y up, x/y its bottom-left corner),
+  // like the primitives below; move it into the flipped SVG space once, here.
+  // Its rotation is already a turn on screen, as PlanCanvas draws it. Without
+  // this an underlay drew mirrored about y = 0, so a PDF under a plan built
+  // from it sat feet away from the walls and gear it was built from.
+  const exportBackground =
+    background?.visible && background.includeInExport ? { ...background, y: -(background.y + background.height) } : null;
+
+  // Plan y grows upward, SVG y grows down — see `screenY` in PlanCanvas for why
+  // the drawing was coming out mirrored. Flipping the coordinates once, here,
+  // means the extent, the viewBox and every element below are all computed in
+  // the flipped space and need no further thought. Doing it with an SVG
+  // transform instead would mirror the type as well, and every label on the
+  // sheet would read backwards.
+  scene = {
+    ...scene,
+    primitives: scene.primitives.map((p) => ({
+      ...p,
+      pts: p.pts.map((v, i) => (i % 2 === 1 ? -v : v)),
+      // A label's angle is already a turn on screen, as PlanCanvas draws it.
+      // Negating it here printed a name running up the wall upside down.
+    })),
+  };
+
+  // What this drawing is read at decides how tall its notes are, and the notes
+  // are part of what has to fit, so Fit to page settles in a few passes.
+  let inchesPerFoot = SCALE_INCHES_PER_FOOT[scaleId] ?? SCALE_INCHES_PER_FOOT['1/8']!;
+  let extent = flippedExtent(scene, visible, exportBackground, inchesPerFoot);
+  if (scaleId === 'fit') {
+    for (let pass = 0; pass < 4 && extent; pass++) {
+      const next = layoutSheets({
+        drawing: { width: extent.maxX - extent.minX + PAD * 2, height: extent.maxY - extent.minY + PAD * 2 },
+        paper: sheet.paper,
+        landscape: sheet.landscape,
+        scale: 'fit',
+        legend: sheet.legend,
+      }).inchesPerFoot;
+      if (Math.abs(next - inchesPerFoot) < next * 1e-4) break;
+      inchesPerFoot = next;
+      extent = flippedExtent(scene, visible, exportBackground, inchesPerFoot);
+    }
+  }
+  if (!extent) return null;
+
+  const pad = PAD;
   const minX = extent.minX - pad;
   const minY = extent.minY - pad;
   const width = extent.maxX - extent.minX + pad * 2;
   const height = extent.maxY - extent.minY + pad * 2;
 
-  /*
-   * Stroke weights are stated in printed points, so they can only be converted
-   * once the scale the drawing will be READ at is known. For a named
-   * architectural scale that is the scale itself. For "Fit to page" it is not
-   * knowable until the extent is: the drawing is shrunk to the frame, and the
-   * scale is whatever that shrinking produced. Resolving it here, after the
-   * extent, is the whole fix for large plans exporting as hairlines.
-   */
-  const inchesPerFoot =
-    scaleId === 'fit'
-      ? fitInchesPerFoot({ width, height }, sheetFrame(sheet.paper, sheet.landscape))
-      : (SCALE_INCHES_PER_FOOT[scaleId] ?? SCALE_INCHES_PER_FOOT['1/8']!);
+  // Weights are stated in printed points, so they can only be converted once
+  // the scale the drawing will be READ at is known. For a named architectural
+  // scale that is the scale itself; for Fit to page it is whatever fitting
+  // produced, which is why large plans once exported as hairlines.
+  if (scaleId === 'fit') {
+    inchesPerFoot = layoutSheets({ drawing: { width, height }, ...sheet, scale: 'fit' }).inchesPerFoot;
+  }
+  return { scene, exportBackground, minX, minY, width, height, inchesPerFoot };
+}
+
+/**
+ * How much room a drawing needs on paper, its notes and white border included.
+ * The same numbers the export frames, so a scale that "fits" here fits there.
+ */
+export function drawingSize(
+  scene: Scene,
+  visible: Set<string>,
+  scaleId: string,
+  background: PlanBackground | null,
+  sheet: DrawingSheet,
+): { width: number; height: number } | null {
+  const framed = frameDrawing(scene, visible, scaleId, background, sheet);
+  return framed && { width: framed.width, height: framed.height };
+}
+
+/**
+ * Renders a scene to standalone SVG so plans can leave the app — the legacy
+ * viewer could only print from Windows.
+ *
+ * Appearance comes from `format/style.ts`, the same module the canvas reads, so
+ * what is exported is what was on screen. Weights are stated in printed points
+ * and converted here for the chosen scale; they are not sizes in the room.
+ */
+export function toSvg(
+  scene: Scene,
+  visible: Set<string>,
+  scaleId = '1/8',
+  background: PlanBackground | null = null,
+  sheet: DrawingSheet = { paper: 'Letter', landscape: true },
+): string {
+  const framed = frameDrawing(scene, visible, scaleId, background, sheet);
+  if (!framed) return '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"></svg>';
+  const { minX, minY, width, height, inchesPerFoot, exportBackground } = framed;
+  scene = framed.scene;
+
   const units = (points: number) => pointsToUnits(points, inchesPerFoot);
 
   // The sheet size this drawing is built for, in real inches. Declaring it on
@@ -201,8 +265,10 @@ export function toSvg(
         `${n(bx + dirY * half)},${n(by - dirX * half)}" fill="${stroke}" stroke="none"/>`
       );
     };
-    out.push(arrow(x0, y0, -ux, -uy));
-    out.push(arrow(x1, y1, ux, uy));
+    if (!p.witness) {
+      out.push(arrow(x0, y0, -ux, -uy));
+      out.push(arrow(x1, y1, ux, uy));
+    }
 
     if (p.text) {
       const ox = -uy * units(2.5);

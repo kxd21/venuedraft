@@ -30,6 +30,8 @@ import {
 import type { Scene } from '../src/format/scene.js';
 import {
   emptyInventory,
+  jobsSeen,
+  parseCsv,
   mergeItems,
   removeInventoryItem,
   restoreInventoryItem,
@@ -196,6 +198,19 @@ async function main(): Promise<void> {
       inventory.items[0].timesSeen === 2 && inventory.items[0].peakQuantity === 3,
     );
     check('inventory retains a distinct import ledger', inventory.imports.length === 2);
+    check('a show\'s list never sets what the shop owns', inventory.items[0].quantityOwned === undefined);
+    mergeItems(inventory, [{ name: 'Projector', quantity: 5 }], new Date('2026-01-04T00:00:00Z'), { type: 'csv', sourcePath: '/stock.csv' });
+    check('a stock sheet does', inventory.items[0].quantityOwned === 5);
+    check('and a stock sheet is not a show', jobsSeen(inventory, inventory.items[0]) === 2, `${jobsSeen(inventory, inventory.items[0])}`);
+    inventory.items[0].quantityOwned = undefined;
+    const deep = parseCsv('Name,Quantity,Width,Depth\nRoad Case,4,3,5\n')[0];
+    check('Depth is a size, never the department', deep?.department === undefined && deep?.quantity === 4, JSON.stringify(deep));
+    const sized = parseCsv('Name,Width (in),Depth,Owned\nRoad Case,30,2\' 6",4\nCable Trunk,,,1\n');
+    check(
+      'a stock sheet brings its sizes',
+      sized[0].width === 300 && sized[0].height === 300 && sized[0].quantity === 4 && sized[1].width === undefined,
+      JSON.stringify(sized),
+    );
     const badSize = updateInventoryItem(inventory, inventory.items[0].id, { width: 120 });
     check('inventory dimensions reject partial edits', !badSize.ok);
     const inventoryEdit = updateInventoryItem(inventory, inventory.items[0].id, {

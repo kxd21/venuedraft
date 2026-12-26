@@ -1,10 +1,10 @@
 /**
  * "Fix this show": repairs found in old Room Viewer plans that are worth
- * writing back into a copy of the file (Prince, Dec 10). Everything the 3D
+ * writing into the plan (Prince, Dec 10); main/fix-plan.ts makes them. Everything the 3D
  * view can read correctly as drawn (loose drape, lights over truss, lifts,
  * stage decks, speaker names) is handled when the plan is shown, not here.
  *
- * That leaves two repairs: the same item drawn twice on the same spot, which
+ * That leaves, besides steps facing away from the stage (show-health), two repairs: the same item drawn twice on the same spot, which
  * double-counts gear and seats (the later copy is removed), and consoles,
  * chairs and lecterns placed from drawings that were upside down in the
  * library up to 1.4.10 (the drawing is turned round; the item's turn stays).
@@ -20,8 +20,13 @@ export interface ShowFix {
   name: string;
 }
 
-/** Items drawn twice: the same name, the same outline to within half an inch. */
-export function findDuplicateItems(scene: Scene): ShowFix[] {
+/**
+ * Items drawn twice: the same name, the same outline to within half an inch.
+ * `levels` is how high each item stands (its floor and its own height): a chair
+ * right above another floor's chair, or a speaker stacked on its twin, is not a
+ * second drawing of it.
+ */
+export function findDuplicateItems(scene: Scene, levels?: ReadonlyMap<number, number>): ShowFix[] {
   const boxes = new Map<number, { name: string; x0: number; y0: number; x1: number; y1: number }>();
   for (const prim of scene.primitives) {
     if (!prim.owner || prim.layer === 'annotation' || prim.layer === 'region') continue;
@@ -43,7 +48,7 @@ export function findDuplicateItems(scene: Scene): ShowFix[] {
   const fixes: ShowFix[] = [];
   for (const [id, b] of [...boxes.entries()].sort((p, q) => p[0] - q[0])) {
     if (!Number.isFinite(b.x0) || b.x1 - b.x0 + (b.y1 - b.y0) < 1) continue;
-    const key = `${b.name.trim().toLowerCase()}|${Math.round(b.x0 / 60)}|${Math.round(b.y0 / 60)}`;
+    const key = `${b.name.trim().toLowerCase()}|${Math.round(b.x0 / 60)}|${Math.round(b.y0 / 60)}|${Math.round(levels?.get(id) ?? 0)}`;
     const list = seen.get(key) ?? [];
     const twin = list.find((o) => Math.abs(o.x0 - b.x0) <= TOL && Math.abs(o.y0 - b.y0) <= TOL && Math.abs(o.x1 - b.x1) <= TOL && Math.abs(o.y1 - b.y1) <= TOL);
     if (twin) fixes.push({ id, keeps: twin.id, name: b.name.trim() });
@@ -76,10 +81,4 @@ export function findBackwardDrawings(scene: Scene): Array<{ id: number; name: st
     else items.set(id, { name: prim.owner.trim(), paths: [path] });
   }
   return [...items].filter(([, it]) => isDrawnBackwards(it.name, it.paths)).map(([id, it]) => ({ id, name: it.name }));
-}
-
-/** "Plan.rv4" → "Plan (fixed).rv4"; keeps the folder and extension. */
-export function fixedCopyName(path: string): string {
-  const m = /^(.*?)(\.(?:rv4|rs4|se4|vd))?$/i.exec(path)!;
-  return `${m[1]} (fixed)${m[2] ?? ''}`;
 }

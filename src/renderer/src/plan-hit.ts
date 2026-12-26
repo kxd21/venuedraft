@@ -7,6 +7,7 @@
  */
 
 import type { ScenePrimitive } from '../../format/scene.js';
+import { shapeWord } from '../../format/shape-word.js';
 
 const UNITS_PER_INCH = 10;
 
@@ -54,6 +55,14 @@ export function distanceToSegment(
   let t = ((px - x0) * dx + (py - y0) * dy) / lengthSq;
   t = Math.max(0, Math.min(1, t));
   return Math.hypot(px - (x0 + t * dx), py - (y0 + t * dy));
+}
+
+/** The four corners of a strip along a line, `reach` to each side. */
+export function bandBetween(a: { x: number; y: number }, b: { x: number; y: number }, reach: number): number[] {
+  const length = Math.hypot(b.x - a.x, b.y - a.y) || 1;
+  const nx = (-(b.y - a.y) / length) * reach;
+  const ny = ((b.x - a.x) / length) * reach;
+  return [a.x + nx, a.y + ny, b.x + nx, b.y + ny, b.x - nx, b.y - ny, a.x - nx, a.y - ny];
 }
 
 /** Even-odd polygon containment so filled equipment can be selected inside its outline. */
@@ -162,9 +171,10 @@ export function hitTestCandidates(
 
     // Body interiors always count. Outline picks use the capped halo so a
     // zoomed-out banquet row does not select the chair next door.
-    if (distance > 0 && distance > edgeTolerance) continue;
+    // A dimension is only a hairline and never packed tight, so it gets all of it.
+    if (distance > 0 && distance > (p.cls === 'RVDimensionLine' ? tolerance : edgeTolerance)) continue;
 
-    const name = p.owner || p.text || `Object ${p.selectId}`;
+    const name = p.owner || p.text || shapeWord(p.cls, p);
     const prev = best.get(p.selectId);
     if (!prev) {
       best.set(p.selectId, {

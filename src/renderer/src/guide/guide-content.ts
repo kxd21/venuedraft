@@ -20,6 +20,45 @@ export interface GuideContext {
   /** Bumps on every edit, so "the user drew something" is `revision > start`. */
   revision: number;
   lastCommandId: CommandId | null;
+  /** The open plan: each keeps its own ticks. */
+  planPath?: string;
+  /** What is on the plan, so a step is ticked by its own thing and not by any edit. */
+  drawn?: GuideDrawn;
+}
+
+export interface GuideDrawn {
+  lines: number;
+  doors: number;
+  labels: number;
+  ellipses: number;
+  dimensions: number;
+}
+
+/** Counts the things the walkthrough asks for. */
+export function guideDrawn(primitives: ReadonlyArray<{ nodeId?: number; selectId?: number; cls: string; owner?: string; text?: string }>): GuideDrawn {
+  const kinds: Record<keyof GuideDrawn, Set<number>> = {
+    lines: new Set(),
+    doors: new Set(),
+    labels: new Set(),
+    ellipses: new Set(),
+    dimensions: new Set(),
+  };
+  for (const p of primitives) {
+    const id = p.selectId || p.nodeId || 0;
+    if (/\bdoors?\b/i.test(p.owner ?? '')) kinds.doors.add(id);
+    // A dimension writes its length as a label of its own.
+    else if (p.cls === 'RVLabel' && !/^\s*\d[\d.\s]*(ft|in|cm|m|'|")/i.test(p.text ?? '')) kinds.labels.add(id);
+    else if (p.cls === 'RVDimensionLine') kinds.dimensions.add(id);
+    else if (p.cls === 'RVSegmentLine') kinds.lines.add(id);
+    else if (p.cls === 'RVSegmentPoly') kinds.ellipses.add(id);
+  }
+  return {
+    lines: kinds.lines.size,
+    doors: kinds.doors.size,
+    labels: kinds.labels.size,
+    ellipses: kinds.ellipses.size,
+    dimensions: kinds.dimensions.size,
+  };
 }
 
 /** How "Show me" acts: run a command, or press the on-screen control. */
@@ -54,8 +93,14 @@ export const railToolSpot = (id: string): string => `${railTool(id)}, ${MORE_TOO
 /** One of the step tiles along the top. */
 export const stepTile = (id: StepId): string => `.rs-steps [data-step="${id}"]`;
 
-const drewSomething = (ctx: GuideContext, start: GuideContext): boolean =>
-  ctx.hasDoc && ctx.revision > start.revision;
+/** One more of these than when the step was opened. */
+const added =
+  (kind: keyof GuideDrawn) =>
+  (ctx: GuideContext, start: GuideContext): boolean =>
+    ctx.hasDoc && (ctx.drawn?.[kind] ?? 0) > (start.drawn?.[kind] ?? 0);
+
+/** Steps the plan itself answers: ticked on any plan with a room. */
+export const PLAN_STEPS: ReadonlySet<string> = new Set(['new-plan', 'room-outline']);
 
 /**
  * Quick draw: redraw a sectioned ballroom (the Charlotte Marriott City Center
@@ -103,7 +148,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     target: railToolSpot('line'),
     action: { kind: 'click', selector: railTool('line') },
     actionLabel: 'Pick Line',
-    done: drewSomething,
+    done: added('lines'),
   },
   {
     id: 'doors',
@@ -113,7 +158,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     target: stepTile('gear'),
     action: { kind: 'command', id: 'insert.open' },
     actionLabel: 'Find a door',
-    done: drewSomething,
+    done: added('doors'),
   },
   {
     id: 'labels',
@@ -124,7 +169,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     target: railToolSpot('add-text'),
     action: { kind: 'command', id: 'tool.text' },
     actionLabel: 'Pick Text',
-    done: drewSomething,
+    done: added('labels'),
   },
   {
     id: 'fixtures',
@@ -134,7 +179,7 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     target: railToolSpot('ellipse'),
     action: { kind: 'click', selector: railTool('ellipse') },
     actionLabel: 'Pick Ellipse',
-    done: drewSomething,
+    done: added('ellipses'),
   },
   {
     id: 'dimensions',
@@ -149,12 +194,12 @@ export const QUICK_DRAW_STEPS: GuideStep[] = [
     target: railToolSpot('dimension'),
     action: { kind: 'command', id: 'tool.dimension' },
     actionLabel: 'Pick Dimension',
-    done: drewSomething,
+    done: added('dimensions'),
   },
   {
     id: 'finish',
     title: 'Save and print',
-    body: 'Save keeps the plan as an RV4 file Room Viewer can still open. Print makes a PDF you can send to the client.',
+    body: 'Save keeps the plan. Save as can also write an .rv4 file for Room Viewer. Print makes a PDF you can send to the client.',
     tips: ['⌘S saves, ⌘P prints, ⌘E exports SVG.'],
     shortcut: '⌘P',
     action: { kind: 'command', id: 'plan.print' },

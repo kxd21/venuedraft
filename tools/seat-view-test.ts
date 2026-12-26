@@ -2,13 +2,13 @@
 import assert from 'node:assert/strict';
 import { closestOnPolygon, gapBetween, insidePolygon, seatOrder, tablePlaces } from '../src/renderer/src/seat-view.js';
 import { seatReportHtml } from '../src/renderer/src/seat-report.js';
-import { rateSeat, rateSight, ratingLine, type Sight } from '../src/renderer/src/seat-ratings.js';
+import { countSeatViews, rateSeat, rateSight, ratingLine, type Sight } from '../src/renderer/src/seat-ratings.js';
 import * as THREE from 'three';
 import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
 import { findSavedView, nextViewName, parseSavedViews } from '../src/format/saved-views.js';
-import { roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
-import { M, worldZ } from '../src/renderer/src/gear3d/frame.js';
+import { clearSpot, gearOfLabel, insideRoom, roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
+import { M, planX, planY, worldZ } from '../src/renderer/src/gear3d/frame.js';
 
 type P = [number, number];
 const sq = (x: number, z: number, s = 1): P[] => [
@@ -140,6 +140,20 @@ assert.equal(nextViewName(views), 'View 3');
   assert.equal(behind.reasons[0], 'The guest in front blocks part of the screen');
   assert.equal(rateSeats({ ...crowded, heads: false }).get(2)!.grade, 0);
   assert.equal(rateSeats(crowded).get(4)!.grade, 0, 'the front guest sees fine');
+  // The seat upstairs, the screen a floor below: nobody sees through the floor.
+  const upstairs = { ...input, footprints: new Map([...fp, [2, box(0, 30, 1.5, 1.5, 20, 23)]]) };
+  const slab = { y: 20 * FTM, rect: { minX: -50 * FTM, maxX: 50 * FTM, minZ: -100 * FTM, maxZ: 10 * FTM } };
+  assert.equal(rateSeats({ ...upstairs, floors: [slab] }).get(2)!.reasons[0], 'The floor blocks the screen');
+  // With a stage on its own floor, the seat is rated on that instead.
+  const ownStage = {
+    ...upstairs,
+    room: { ...room, items: [...room.items, item(5, 'riser', 0, 5, 16, 8)] },
+    footprints: new Map([...upstairs.footprints, [5, box(0, 5, 16, 8, 20, 22)]]),
+  };
+  assert.equal(rateSeats({ ...ownStage, floors: [slab] }).get(2)!.grade, 0, 'sees the stage upstairs');
+  // A balcony ends short of the stage, so its seats look over the edge.
+  const balcony = { ...slab, rect: { ...slab.rect, maxZ: -29 * FTM } };
+  assert.equal(rateSeats({ ...upstairs, floors: [balcony] }).get(2)!.grade < 2, true);
 }
 
 // Table and seat: a numbered round table, chairs counted clockwise from the stage side.
@@ -213,6 +227,10 @@ assert.equal(nextViewName(views), 'View 3');
     ['Table 1', 'A very long note about where the coat c…'],
   );
   assert.deepEqual(roomTexts([{ x: 1, y: 1, text: 'x' }], null, fp), []);
+  // Text typed on a wall, or past it, lands inside the room, where 3D shows it.
+  const past = insideRoom(new THREE.Vector3(6500 * m, 0, wz2(3000)), room);
+  assert.equal(roomTexts([{ x: planX(past.x), y: planY(past.z), text: 'Bar' }], room, fp).length, 1);
+  assert.ok(Math.abs(planY(past.z) - 3000) < 1e-6, 'only the side it was past moves');
 }
 
 // Tags in one spot: the nearest keeps its place, the next move up, the rest
@@ -233,3 +251,44 @@ assert.equal(nextViewName(views), 'View 3');
 }
 
 console.log('seat-view-test: ok');
+{
+  // A distance label goes to a part of its line that no bar covers, on purpose.
+  const view = { w: 1000, h: 700 };
+  const bar = { x: 500, y: 700, w: 900, h: 90 };
+  const size = { w: 120, h: 24 };
+  const clear = (p: { x: number; y: number } | null, taken: Array<{ x: number; y: number; w: number; h: number }>) =>
+    !!p && p.x >= 60 && p.x <= 940 && p.y >= 12 && p.y <= 688 && taken.every((t) => Math.abs(t.x - p.x) >= (t.w + 120) / 2 || p.y + 12 <= t.y - t.h || p.y - 12 >= t.y);
+  assert.deepEqual(clearSpot([{ x: 300, y: 300 }], size, view, [bar]), { x: 300, y: 300 });
+  assert.deepEqual(clearSpot([{ x: 300, y: 650 }, { x: 320, y: 500 }], size, view, [bar]), { x: 320, y: 500 }, 'further along the line');
+  assert.ok(clear(clearSpot([{ x: 300, y: 650 }], size, view, [bar]), [bar]), 'beside the bar when the whole line is under it');
+  const crowd = [bar, { x: 300, y: 610, w: 300, h: 60 }];
+  assert.ok(clear(clearSpot([{ x: 300, y: 650 }], size, view, crowd), crowd));
+  assert.ok(clear(clearSpot([{ x: 995, y: 300 }], size, view, [bar]), [bar]), 'not cut at the edge');
+  assert.equal(clearSpot([{ x: -400, y: 300 }], size, view, [bar]), null, 'not dragged in from off the picture');
+}
+{
+  // What a label names does not hide it; a wall of screens in front of it does.
+  const box = (x: number, z: number, w: number, d: number, h: number) => new THREE.Box3(new THREE.Vector3(x - w / 2, 0, z - d / 2), new THREE.Vector3(x + w / 2, h, z + d / 2));
+  const things = new Map([
+    [1, box(0, 0.8, 1.8, 0.7, 0.75)], // the desk by the label
+    [2, box(0, 0.8, 0.8, 0.5, 1.1)], // its console
+    [3, box(0, 1.6, 0.6, 0.6, 1.8)], // the operator behind
+    [4, box(1.2, 2.2, 0.7, 0.7, 1.4)], // a rack by the operator
+    [5, box(0, 1, 6, 0.2, 4)], // an LED wall
+    [6, box(0, 9, 1.8, 0.7, 0.75)], // a table across the room
+  ]);
+  assert.deepEqual([...gearOfLabel({ x: 0, z: 0 }, things)].sort(), [1, 2, 3, 4]);
+  assert.ok(gearOfLabel({ x: 0, z: 1 }, things).has(5), 'a label on the wall itself');
+}
+console.log('labels in the clear: ok');
+
+assert.deepEqual(
+  countSeatViews([
+    { grade: 0, reasons: [] },
+    { grade: 1, reasons: ['6.4 picture heights from the screen'] },
+    { grade: 1, reasons: ['7.1 picture heights from the screen', '50° off to the side of the screen'] },
+    { grade: 2, reasons: ['65° off to the side of the screen'] },
+  ]),
+  { good: 1, fair: 2, poor: 1, reasons: [{ text: 'over 6 picture heights from the screen', seats: 2 }, { text: 'over 60° off to the side of the screen', seats: 1 }] },
+);
+console.log('seat views counted for the report: ok');

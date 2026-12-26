@@ -97,7 +97,6 @@ interface Props {
   onExportHangPlot?: () => void;
   allocationSummary?: { short: number; ok: number; untracked: number } | null;
   brief?: ShowBrief | null;
-  briefBusy?: boolean;
   onSaveBrief?: (patch: Partial<ShowBrief>) => void | Promise<void>;
   hasScreens?: boolean;
   stageSize?: { widthFt: number; depthFt: number; heightIn?: number } | null;
@@ -106,6 +105,7 @@ interface Props {
   drawnBy?: string;
   onRevision?: (next: string) => void;
   onDrawnBy?: (next: string) => void;
+  onSheetTextDone?: () => void;
 }
 
 export default function CreateDialog({
@@ -154,7 +154,6 @@ export default function CreateDialog({
   onExportHangPlot,
   allocationSummary,
   brief = null,
-  briefBusy,
   onSaveBrief,
   hasScreens,
   stageSize,
@@ -163,6 +162,7 @@ export default function CreateDialog({
   drawnBy,
   onRevision,
   onDrawnBy,
+  onSheetTextDone,
 }: Props) {
   if (!open) return null;
 
@@ -219,7 +219,6 @@ export default function CreateDialog({
           roomSizeText={roomSizeText}
           completed={completed}
           brief={brief}
-          briefBusy={briefBusy}
           onSaveBrief={onSaveBrief}
           hasScreens={hasScreens}
           stageSize={stageSize}
@@ -228,6 +227,7 @@ export default function CreateDialog({
           drawnBy={drawnBy}
           onRevision={onRevision}
           onDrawnBy={onDrawnBy}
+          onSheetTextDone={onSheetTextDone}
           onOpenRoom={onOpenRoom}
           onDrawRoomOutline={onDrawRoomOutline}
           onOpenBackground={onOpenBackground}

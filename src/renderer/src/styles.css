@@ -116,6 +116,13 @@ select {
   caret-color: currentColor;
 }
 
+/* A value picked from a field's own suggestions is painted by the browser for
+   the page's color scheme, which is dark by default: white text on a white
+   field. In the light theme it is told the page is light. */
+:is(.app, :root)[data-theme='light'] input:autofill {
+  color-scheme: light;
+}
+
 input::placeholder,
 textarea::placeholder {
   -webkit-text-fill-color: currentColor;
@@ -1280,6 +1287,38 @@ button:disabled {
 }
 
 /* Floating controls sit over the sheet, aligned to the same 12px inset. */
+/* Sightlines on: how many seats have a good, fair and poor view. */
+.sight-legend {
+  position: absolute;
+  z-index: 3;
+  width: max-content;
+  margin-inline: auto;
+  display: flex;
+  gap: 14px;
+  padding: 7px 14px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  backdrop-filter: blur(12px);
+  font-size: 12.5px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+/* The card for the piece in hand sits in the same place, and it matters more. */
+body:has(.arming) .sight-legend {
+  display: none;
+}
+.sight-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sight-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
 .zoom-cluster {
   position: absolute;
   right: 12px;
@@ -3836,6 +3875,20 @@ button.text-action.is-danger:hover:not(:disabled) {
   align-items: center;
 }
 
+/* W over W and D over D: the lock sits in the corner and takes no column. */
+.transform-labels:has(> .transform-lock) {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+
+.transform-labels > .transform-lock {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  transform: translateY(-50%);
+}
+
 .transform-lock {
   flex: 0 0 auto;
   min-width: 0;
@@ -4331,10 +4384,11 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .print-preview-stage {
+  position: relative;
   display: grid;
   min-height: 310px;
   flex: 1;
-  padding: 16px;
+  padding: 12px;
   place-items: center;
   overflow: hidden;
   background:
@@ -4345,107 +4399,52 @@ button.text-action.is-danger:hover:not(:disabled) {
 }
 
 .print-sheet {
-  display: flex;
-  /* The sheet carries its page ratio as an inline `aspect-ratio`. A fixed
-     350px height fought that: at Tabloid landscape the ratio wanted ~541px of
-     width, the container offered ~465px, and the sheet overflowed to the right
-     with the title block's scale field cut off. Letting one axis stay auto and
-     capping both lets the ratio letterbox the sheet inside the stage instead. */
-  width: 100%;
-  height: auto;
-  max-width: 100%;
-  max-height: 100%;
-  flex-direction: column;
-  padding: 8px;
+  flex: none;
+  overflow: hidden;
   background: #fff;
   border: 1px solid #d2d2d2;
   box-shadow: 0 10px 28px rgba(36, 36, 36, 0.18), 0 1px 3px rgba(36, 36, 36, 0.1);
 }
 
-.print-sheet-frame {
-  position: relative;
-  display: grid;
-  min-height: 0;
-  flex: 1;
-  place-items: center;
-  overflow: hidden;
-  background:
-    linear-gradient(rgba(83, 83, 83, 0.055) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(83, 83, 83, 0.055) 1px, transparent 1px),
-    #fff;
-  background-size: 12px 12px;
-  border: 1px solid #a5a5a5;
+/* The page itself, at its real size and then shrunk to the stage. */
+.print-sheet iframe {
+  display: block;
+  border: 0;
+  background: #fff;
+  transform-origin: 0 0;
+  pointer-events: none;
 }
 
-.print-plan-footprint {
+.print-pager {
   position: absolute;
-  display: grid;
-  min-width: 18px;
-  min-height: 14px;
-  place-items: center;
-  color: rgba(74, 74, 74, 0.42);
-  font-size: 7px;
-  font-weight: 800;
-  letter-spacing: 0.16em;
-  background:
-    repeating-linear-gradient(0deg, transparent 0 6px, rgba(84, 84, 84, 0.13) 6px 7px),
-    repeating-linear-gradient(90deg, transparent 0 10px, rgba(84, 84, 84, 0.11) 10px 11px),
-    rgba(154, 154, 154, 0.09);
-  border: 1px solid rgba(91, 91, 91, 0.58);
-}
-
-.print-plan-footprint.is-cropped {
-  color: rgba(165, 72, 29, 0.6);
-  background:
-    repeating-linear-gradient(135deg, rgba(221, 129, 71, 0.12) 0 5px, transparent 5px 10px),
-    rgba(221, 129, 71, 0.08);
-  border-color: #db7c45;
-}
-
-.print-title-block {
+  bottom: 8px;
+  left: 50%;
   display: flex;
-  height: 36px;
-  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px;
   color: #323232;
-  border: 1px solid #a5a5a5;
-  border-top: 0;
-}
-
-.print-title-block > span {
-  display: grid;
-  min-width: 0;
-  padding: 4px 6px;
-  align-content: center;
-  border-left: 1px solid #cbcbcb;
-}
-
-.print-title-block > span:first-child {
-  border-left: 0;
-}
-
-.print-title-plan {
-  flex: 1;
-}
-
-.print-title-block small,
-.print-title-block strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: 11px;
+  font-weight: 600;
   white-space: nowrap;
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid #cfcfcf;
+  border-radius: 999px;
+  transform: translateX(-50%);
 }
 
-.print-title-block small {
-  color: #838383;
-  font-size: 5.5px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+.print-pager button {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-radius: 999px;
 }
 
-.print-title-block strong {
-  max-width: 145px;
-  font-size: 6.5px;
-  font-weight: 650;
-}
+.print-pager button:hover:not(:disabled) { background: rgba(0, 0, 0, 0.08); }
+.print-pager button:disabled { opacity: 0.35; }
 
 .print-preview-meta {
   display: grid;
@@ -4749,10 +4748,6 @@ button.text-action.is-danger:hover:not(:disabled) {
 
   .print-preview-stage {
     min-height: 230px;
-  }
-
-  .print-sheet {
-    height: min(260px, 100%);
   }
 }
 
@@ -7051,6 +7046,26 @@ a,
   color: var(--ink);
 }
 
+/* Like the tool card: a prompt over the drawing, so a click between its
+   buttons still lands on the plan. */
+.room-outline-banner[role='status'] {
+  pointer-events: none;
+}
+
+.room-outline-banner[role='status'] :is(button, input, form) {
+  pointer-events: auto;
+}
+
+.arming,
+.room-outline-banner[role='status'] {
+  transition: opacity 0.12s ease;
+}
+
+.arming[data-aside],
+.room-outline-banner[role='status'][data-aside] {
+  opacity: 0.18;
+}
+
 .room-outline-banner > svg {
   flex: none;
   color: var(--accent);
@@ -7531,7 +7546,16 @@ a,
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
-.preset-grid.is-compact .preset { padding: 6px 7px; font-size: 12px; }
+.preset-grid.is-compact .preset {
+  display: grid;
+  gap: 1px;
+  height: auto;
+  min-height: 0;
+  padding: 6px 7px;
+  font-size: 12px;
+  white-space: normal;
+}
+.preset-grid.is-compact .preset small { color: var(--ink-3); }
 
 .new-plan-treatment,
 .new-plan-curve-direction { width: 100%; }
@@ -8781,7 +8805,7 @@ a,
 .app-hover-tip.is-below::before {
   position: absolute;
   top: -5px;
-  left: 50%;
+  left: calc(50% + var(--tip-arrow, 0px));
   width: 8px;
   height: 8px;
   content: '';
@@ -8795,7 +8819,7 @@ a,
   position: absolute;
   top: auto;
   bottom: -5px;
-  left: 50%;
+  left: calc(50% + var(--tip-arrow, 0px));
   width: 8px;
   height: 8px;
   content: '';
@@ -11917,7 +11941,7 @@ a,
 
 .seating-place-footer {
   position: absolute;
-  z-index: 5;
+  z-index: 30;
   right: 0;
   bottom: 0;
   left: 0;
@@ -13692,19 +13716,15 @@ a,
   background: var(--rm-raised);
   border-color: #c5c5c5;
 }
-.open-plan-chooser-actions button.open-plan-chooser-primary {
-  color: #fff;
-  background: #1687f8;
-  border-color: #0f78e0;
+.open-plan-chooser-actions button.open-plan-chooser-primary,
+.open-plan-chooser-actions button.open-plan-chooser-primary:hover:not(:disabled) {
+  color: var(--rm-on-ink);
+  background: var(--rm-on);
+  border-color: var(--rm-on);
 }
 .open-plan-chooser-actions button.open-plan-chooser-primary > svg,
 .open-plan-chooser-actions button.open-plan-chooser-primary small {
-  color: rgba(255, 255, 255, 0.82);
-}
-.open-plan-chooser-actions button.open-plan-chooser-primary:hover:not(:disabled) {
-  color: #fff;
-  background: #0f78e0;
-  border-color: #0c6acc;
+  color: inherit;
 }
 .open-plan-chooser-recents {
   display: flex;
@@ -13854,9 +13874,9 @@ a,
   border-color: var(--rm-line);
 }
 .app[data-theme='dark'] .open-plan-chooser-actions button.open-plan-chooser-primary {
-  color: #fff;
-  background: #1687f8;
-  border-color: #0f78e0;
+  color: var(--rm-on-ink);
+  background: var(--rm-on);
+  border-color: var(--rm-on);
 }
 .app[data-theme='dark'] .open-plan-chooser-recents-head .num {
   color: #b0b0b0;
@@ -14059,7 +14079,7 @@ a,
   border-radius: var(--radius-sm);
   box-shadow: 0 1px 2px rgba(31, 31, 31, .04);
 }
-.welcome-global-search:focus-within { color: #1687f8; border-color: #78b9f6; box-shadow: 0 0 0 3px rgba(22, 135, 248, .1); }
+.welcome-global-search:focus-within { color: var(--home-ink); border-color: rgba(40, 40, 40, .45); box-shadow: 0 0 0 3px rgba(40, 40, 40, .1); }
 .welcome-global-search input { min-width: 0; width: 100%; height: 36px; color: var(--home-ink); background: transparent; border: 0; outline: 0; font: inherit; font-size: 13px; }
 
 .welcome-feature {
@@ -14599,7 +14619,7 @@ a,
 
 .space-calculator-header {
   min-height: 60px;
-  grid-template-columns: 34px minmax(0, 1fr) 30px;
+  grid-template-columns: 34px minmax(0, 1fr) auto;
   gap: 9px;
   padding: 9px 11px;
   background: var(--rm-glass-solid);
@@ -15842,7 +15862,6 @@ a,
   align-items: center;
   gap: 6px;
   min-width: 0;
-  max-width: 220px;
   padding: 0 8px;
   color: #404040;
   font-size: 12px;
@@ -15859,14 +15878,23 @@ a,
   font-variant-numeric: tabular-nums;
 }
 
-.room-layout-wall-chip em {
-  font-style: normal;
-  padding: 1px 6px;
-  border-radius: 999px;
-  color: #0a62b5;
+.room-layout-wall-chip > b,
+.room-layout-wall-chip > span {
+  width: 72px;
+}
+
+.room-layout-toolbar input {
+  height: 26px;
+  padding: 0 6px;
   font-size: 12px;
-  font-weight: 700;
-  background: var(--rm-raised);
+}
+
+.room-layout-wall-chip input {
+  width: 84px;
+}
+
+.room-layout-wall-actions input {
+  width: 58px;
 }
 
 .room-layout-wall-chip.is-empty {
@@ -15926,11 +15954,6 @@ a,
   color: #b2b2b2;
 }
 
-.app[data-theme='dark'] .room-layout-wall-chip em {
-  color: #8ec5ff;
-  background: rgba(120, 190, 255, 0.16);
-}
-
 .app[data-theme='dark'] .room-layout-wall-chip.is-empty {
   color: #8a8a8a;
 }
@@ -15945,17 +15968,6 @@ a,
   border-color: #3d8fdc;
   color: #fff;
   background: #2f79c2;
-}
-
-@media (max-width: 1100px) {
-  .room-layout-wall-actions button:nth-child(n + 4) {
-    display: none;
-  }
-
-  .room-layout-wall-chip span,
-  .room-layout-wall-chip em {
-    display: none;
-  }
 }
 
 @media (max-width: 900px) {
@@ -16166,9 +16178,14 @@ a,
   font-size: 12px;
 }
 
-.app[data-theme='dark'] .canvas-inline-text-editor {
+/* The words are drawn in the sheet's colors, so the box follows the sheet, not the theme. */
+.app .canvas-wrap.is-dark-sheet .canvas-inline-text-editor {
   background: rgba(26, 26, 26, .96);
   box-shadow: 0 7px 22px rgba(0, 0, 0, .48);
+}
+
+.app .canvas-wrap.is-paper .canvas-inline-text-editor {
+  background: rgba(255, 255, 255, .96);
 }
 
 @media (max-width: 1180px) {
@@ -16327,8 +16344,29 @@ a,
   line-height: 1.4;
 }
 
+/* Beside the button, so what a build would do is read before it is pressed. */
+.stage-cautions {
+  flex: 1;
+  min-width: 0;
+}
+.stage-caution,
+.stage-cautions p {
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+/* Stays in sight however far the form above it runs. */
 .stage-actions {
-  margin-top: 0;
+  position: sticky;
+  z-index: 1;
+  bottom: 0;
+  margin: 0 -16px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
 }
 
 /* —— Insert sheet —— */
@@ -17496,6 +17534,11 @@ a,
   margin: 0;
 }
 
+/* Beside a taller field the slider keeps its own height: its label is laid over it. */
+.calc-fields .snappy-slider {
+  align-self: end;
+}
+
 .trace-controls {
   align-items: stretch;
 }
@@ -17506,6 +17549,9 @@ a,
   gap: 6px;
   margin-top: 8px;
 }
+
+/* Level with the boxes beside it, not stretched to their labels. */
+.calc-fields .snappy-slider { align-self: end; }
 
 .app[data-theme='dark'] .snappy-slider-input {
   color: var(--ink, #f2f2f2);
@@ -17866,21 +17912,6 @@ a,
   --line: rgba(255, 255, 255, 0.14);
   --danger: #ff6b6b;
   color-scheme: dark;
-}
-
-/* The sheet preview draws the plan itself (see `printPreviewSvg`). The exported
-   SVG carries its own width/height for the chosen scale; here it is stretched to
-   the footprint box, which already encodes how the drawing lands on the page. */
-.print-plan-render {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.print-plan-render svg {
-  display: block;
-  width: 100%;
-  height: 100%;
 }
 
 /* Setup panel, finished state.
@@ -19433,6 +19464,7 @@ a,
 
 .show-setup-specialists > button {
   display: grid;
+  white-space: normal;
   justify-items: start;
   gap: 6px;
   min-width: 0;
@@ -19446,7 +19478,7 @@ a,
 }
 
 .show-setup-specialists > button > svg {
-  color: var(--accent-fill);
+  color: var(--ink-2);
 }
 
 .show-setup-specialists > button.is-done {
@@ -19740,7 +19772,7 @@ a,
 .plan-context-menu button:hover:not(:disabled) kbd,
 .plan-context-menu button:focus kbd,
 .plan-context-menu button.is-open kbd {
-  color: rgba(255, 255, 255, 0.85);
+  color: inherit;
 }
 
 .plan-context-chevron {
@@ -20006,6 +20038,16 @@ a,
 /* Side by side while the dock is wide enough, stacking on their own when it is
    not — no breakpoint to keep in step with the dock's resizable width. */
 .brief-pair { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); }
+.brief-pair input[type='date'] {
+  padding-inline: 8px 4px;
+  font-family: inherit;
+  font-size: 12px;
+}
+/* The space kept before the calendar button cut the year off. */
+.brief-pair input[type='date']::-webkit-calendar-picker-indicator {
+  margin-inline-start: 0;
+  padding: 0;
+}
 .brief-triple { grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); }
 
 .brief-toggle {
@@ -21954,4 +21996,10 @@ svg.add-item-preview {
   display: flex;
   justify-content: flex-end;
   gap: 6px;
+}
+
+.new-plan-guest-row .new-plan-short {
+  flex: 1 1 100%;
+  color: var(--ink-2);
+  font-size: 12px;
 }

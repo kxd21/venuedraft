@@ -49,6 +49,8 @@ export interface RateSeatsInput {
   only?: number[];
   /** Count the heads of guests in other chairs as in the way (default true). */
   heads?: boolean;
+  /** The building's floors, metres: nobody sees through one. */
+  floors?: ReadonlyArray<{ y: number; rect: { minX: number; minZ: number; maxX: number; maxZ: number } }>;
 }
 
 /** A seated head, around the eye: centre a little over it, radius about 4.5 in. */
@@ -110,8 +112,8 @@ export function screenTargets(room: Room3D, fp: Map<number, THREE.Box3>): Screen
 }
 
 /** With no screens: a standing presenter's head over the middle of the stage. */
-function stageTarget(room: Room3D, fp: Map<number, THREE.Box3>): ScreenInfo | null {
-  const risers = room.items.filter((it) => it.kind === 'riser' && fp.has(it.id));
+function stageTarget(room: Room3D, fp: Map<number, THREE.Box3>, sees: (top: THREE.Vector3) => boolean): ScreenInfo | null {
+  const risers = room.items.filter((it) => it.kind === 'riser' && fp.has(it.id) && sees(new THREE.Vector3(it.x * M, fp.get(it.id)!.max.y + 0.1, worldZ(it.y))));
   if (!risers.length) return null;
   let ax = 0;
   let az = 0;
@@ -138,17 +140,11 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
   const byId = new Map(room.items.map((it) => [it.id, it]));
   const shift = (id: number | undefined) => (id == null ? undefined : moved?.get(id));
 
-  let targets = screenTargets(room, fp).map((t) => {
+  const screens = screenTargets(room, fp).map((t) => {
     const m = shift(t.id);
     return m ? { ...t, c: t.c.clone().add(new THREE.Vector3(m.dx, m.dy ?? 0, m.dz)) } : t;
   });
-  let target = 'Screen';
-  if (!targets.length) {
-    const stage = stageTarget(room, fp);
-    if (stage) targets = [stage];
-    target = 'Stage';
-  }
-  if (!targets.length) return out;
+  if (!screens.length && !room.items.some((it) => it.kind === 'riser' && fp.has(it.id))) return out;
 
   // What can be in the way: gear, by its box first (cheap), then its mesh.
   const boxes: Array<{ id: number; box: THREE.Box3; off?: THREE.Vector3 }> = [];
@@ -226,6 +222,15 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
       heads.push({ id: it.id, c });
     }
   }
+  /** True when a floor of the building lies between the eye and the point. */
+  const throughFloor = (eye: THREE.Vector3, point: THREE.Vector3): boolean =>
+    (input.floors ?? []).some(({ y, rect }) => {
+      if (eye.y > y === point.y > y) return false;
+      const t = (y - eye.y) / (point.y - eye.y);
+      const x = eye.x + (point.x - eye.x) * t;
+      const z = eye.z + (point.z - eye.z) * t;
+      return x > rect.minX && x < rect.maxX && z > rect.minZ && z < rect.maxZ;
+    });
   const toHead = new THREE.Vector3();
   /** True when a guest's head (not this seat's own) is on the line from eye to point. */
   const headIn = (seatId: number, eye: THREE.Vector3, point: THREE.Vector3): boolean => {
@@ -256,20 +261,25 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
     const eye = seatEye(it, box.min.y + (m?.dy ?? 0));
     if (m) eye.add(new THREE.Vector3(m.dx, 0, m.dz));
     const sights: Sight[] = [];
+    // Screens on another floor are no use to this seat when its own has a stage.
+    const inSight = screens.some((t) => !throughFloor(eye, t.c));
+    const stage = inSight ? null : stageTarget(room, fp, (top) => !throughFloor(eye, top)) ?? (screens.length ? null : stageTarget(room, fp, () => true));
+    const targets = stage ? [stage] : screens;
+    const target = stage ? 'Stage' : 'Screen';
     const nearest = targets
-      .map((t) => ({ t, d: t.c.distanceTo(eye) }))
-      .sort((a, b) => a.d - b.d)
+      .map((t) => ({ t, d: t.c.distanceTo(eye), hidden: throughFloor(eye, t.c) }))
+      .sort((a, b) => Number(a.hidden) - Number(b.hidden) || a.d - b.d)
       .slice(0, 3);
-    for (const { t, d } of nearest) {
+    for (const { t, d, hidden } of nearest) {
       const hx = eye.x - t.c.x;
       const hz = eye.z - t.c.z;
       const flat = Math.hypot(hx, hz) || 1e-6;
       const offAxis = t.w > 0 ? (Math.acos(Math.min(1, Math.abs((hx * t.nx + hz * t.nz) / flat))) * 180) / Math.PI : 0;
       const up = (Math.atan2(t.c.y - eye.y, flat) * 180) / Math.PI;
       let blocked: Sight['blocked'] = 'clear';
-      let blocker: number | null = blockerOf(eye, t.c, t.id);
+      let blocker: number | null = hidden ? null : blockerOf(eye, t.c, t.id);
       let byHead = false;
-      if (blocker != null) blocked = 'blocked';
+      if (hidden || blocker != null) blocked = 'blocked';
       else if (t.w > 0) {
         // The corners, a little in, for a view that is only partly cut off.
         for (const [sx, sy] of [
@@ -293,7 +303,7 @@ export function rateSeats(input: RateSeatsInput): Map<number, SeatRating> {
         byHead = headIn(it.id, eye, t.c);
         if (byHead) blocked = 'partly';
       }
-      const who = blocker != null ? nameOf(blocker) : byHead ? 'The guest in front' : undefined;
+      const who = hidden ? 'The floor' : blocker != null ? nameOf(blocker) : byHead ? 'The guest in front' : undefined;
       sights.push({ target, distance: d, picture: t.h, offAxis, up, blocked, ...(who ? { blocker: who } : {}) });
     }
     const r = rateSeat(sights);

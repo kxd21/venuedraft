@@ -42,7 +42,7 @@ check('a repeat click on the same point is ignored', t.effect == null && t.state
 t = reduce(s, { type: 'click', at: { x: 400, y: 0 } });
 s = t.state;
 check('second click is the end, nothing drawn yet', t.effect == null);
-check('the banner offers typing a size', /type its radius/.test(banner(s)!.message));
+check('the banner offers typing a size', /type a size/.test(banner(s)!.message));
 check('Enter does not finish an arc', reduce(s, { type: 'finish' }).effect == null);
 
 const typed = reduce(s, { type: 'arc-bulge', bulge: 0.25 });

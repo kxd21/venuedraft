@@ -239,7 +239,7 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
     const bottom = Math.min(...pieces.map((it) => (lifts.has(it.id) ? lifts.get(it.id)! * M : (stood.get(it.id) ?? 0))));
     screens.push({
       nodeIds: pieces.map((it) => it.id),
-      label: lead.name,
+      label: lead.called ?? lead.name,
       kind: 'led',
       ...(facesHouse(path) ? { role: 'audience' as const } : {}),
       path,
@@ -257,7 +257,7 @@ export function buildRoomExport(input: RoomExportInput): RoomExportModel {
     const projection = it.kind === 'screen';
     screens.push({
       nodeIds: [it.id],
-      label: it.name,
+      label: it.called ?? it.name,
       kind: projection ? 'projection' : 'monitor',
       ...(presenter ? { role: 'presenter' as const } : projection && facesHouse(path) ? { role: 'audience' as const } : {}),
       path,

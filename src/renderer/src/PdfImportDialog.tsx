@@ -26,6 +26,8 @@ interface Props {
   units: UnitSystem;
   /** A plan is open and editable, so "draw into this plan" is offered. */
   canReplaceRoom: boolean;
+  /** Items already on the open plan, which a build into it is drawn on top of. */
+  openPlanItems?: number;
   /** A file chosen before the dialog opened (drag and drop, Background Studio). */
   initialFile?: File | null;
   onClose: () => void;
@@ -55,7 +57,7 @@ function unreadablePdf(name: string, error: unknown): string {
  * length. Build lays the walls and furniture down at true size with the page
  * locked underneath, so gear can be placed and walls measured against it.
  */
-export default function PdfImportDialog({ units, canReplaceRoom, initialFile, onClose, onError, onBuilt }: Props) {
+export default function PdfImportDialog({ units, canReplaceRoom, openPlanItems = 0, initialFile, onClose, onError, onBuilt }: Props) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [file, setFile] = useState<{ name: string; bytes: Uint8Array } | null>(null);
@@ -334,7 +336,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
     });
   };
 
-  const canBuild = !!foundation?.ok && !!foundation.room && foundation.scale.unitsPerPoint > 0 && !busy;
+  const canBuild = !!foundation?.ok && !!foundation.room && foundation.scale.unitsPerPoint > 0 && !badWidth && !busy;
 
   const build = async () => {
     if (!foundation || !rendered || !file || !canBuild) return;
@@ -345,6 +347,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
       const result = await buildFoundation(api as never, foundation, {
         newPlan: !(intoOpenPlan && canReplaceRoom),
         name: name.trim() || baseName(file.name),
+        units,
         room: true,
         underlay: include.underlay,
         dividers: include.dividers,
@@ -492,7 +495,7 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
               <section className="pdf-import-step">
                 <h3>1. Room</h3>
                 {foundation?.room ? (
-                  <p className="pdf-import-found" role="status">{describeFoundation(foundation)}</p>
+                  <p className="pdf-import-found" role="status">{describeFoundation(foundation, units)}</p>
                 ) : null}
                 <p className="pdf-import-hint">
                   {clicks.length
@@ -654,7 +657,10 @@ export default function PdfImportDialog({ units, canReplaceRoom, initialFile, on
           </div>
         )}
         <div className="sheet-actions pdf-import-footer">
-          <span role="status">{nextStep ?? 'You can undo each step.'}</span>
+          <span role="status">{nextStep ??
+              (canReplaceRoom && intoOpenPlan && openPlanItems > 0
+                ? `The ${openPlanItems === 1 ? 'item' : `${openPlanItems} items`} already on this plan will stay under the new ones. One Undo takes the whole build back.`
+                : 'One Undo takes the whole build back.')}</span>
           <button type="button" onClick={onClose} disabled={!!busy}>
             Cancel
           </button>
