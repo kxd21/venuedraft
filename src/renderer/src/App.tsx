@@ -4637,7 +4637,8 @@ export function App() {
       seats,
       standoff: standoff ?? undefined,
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string };
-    applied(reply);
+    // The tables stay selected, not their new chairs, so + can be pressed again.
+    applied({ ...reply, created: selectedTableIds });
     if (reply.ok) showStatus(reply.text ?? `Set ${seats} chairs`, 3500);
     else if (reply.reason) notify(reply.reason);
   }, [
