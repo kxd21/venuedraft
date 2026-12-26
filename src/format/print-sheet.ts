@@ -12,7 +12,7 @@
  */
 
 import { formatLength, type UnitSystem } from './units.js';
-import { fitInchesPerFoot, PAPER_SIZES, SHEET_MARGIN, SHEET_TITLE_BLOCK, sheetFrame } from './style.js';
+import { DRAWING_BORDER, fitInchesPerFoot, PAPER_SIZES, SHEET_MARGIN, SHEET_TITLE_BLOCK, sheetFrame } from './style.js';
 
 export interface SheetLegendEntry {
   layer: string;
@@ -205,6 +205,22 @@ export interface SheetLayout {
   drawingFits: boolean;
 }
 
+/** How far a drawing may run into the space kept inside the frame, in inches a side. */
+const BLEED = 0.09;
+
+/**
+ * How many sheets one direction takes, and which stretch of the drawing they
+ * show. The drawing comes with an empty border around it; when only that border
+ * and a hair more hang over the last sheet, the border is left off instead of
+ * printing a nearly blank row of sheets. Nothing drawn is ever cut.
+ */
+function sheetsAlong(length: number, room: number, border: number): { count: number; start: number; end: number } {
+  const count = Math.max(1, Math.ceil(length / room - EPS));
+  const over = length - (count - 1) * room;
+  if (count === 1 || over / 2 > border + BLEED) return { count, start: 0, end: length };
+  return { count: count - 1, start: over / 2, end: length - over / 2 };
+}
+
 export function layoutSheets(options: {
   /** Drawing size in logical units, margins and notes included (the SVG's viewBox). */
   drawing: { width: number; height: number };
@@ -265,6 +281,13 @@ export function layoutSheets(options: {
 
   const width = (drawing.width / 120) * fixed;
   const height = (drawing.height / 120) * fixed;
+  // A shade under the real border: line ends and arrowheads reach into it.
+  const border = ((DRAWING_BORDER * 0.95) / 120) * fixed;
+  const across = sheetsAlong(width, frame.width, border);
+  const down = sheetsAlong(height, frame.height, border);
+  // The outer edges take back what they can of the border, up to the frame.
+  const slackX = Math.min(BLEED, across.start);
+  const slackY = Math.min(BLEED, down.start);
   const legendSheet = (): SheetPage => ({ legend: legendInBox(rows, whole, 'side') ?? undefined });
 
   /** The legend in the room a drawing pushed to the top left leaves, beside or below it. */
@@ -284,38 +307,54 @@ export function layoutSheets(options: {
     return better && better.legend.hidden <= items / 2 ? better : null;
   };
 
-  if (width <= frame.width + EPS && height <= frame.height + EPS) {
-    const placed = rows.length ? beside(width, height, true) : null;
+  if (across.count === 1 && down.count === 1) {
+    const shownWidth = across.end - across.start;
+    const shownHeight = down.end - down.start;
+    const placed = rows.length ? beside(shownWidth, shownHeight, true) : null;
     const box: Box = !placed
       ? whole
       : placed.place === 'side'
         ? { ...whole, width: frame.width - placed.legend.width - LEGEND_GAP }
         : { ...whole, height: frame.height - placed.legend.height - LEGEND_GAP };
-    const pages: SheetPage[] = [{ drawing: centered(box, width, height), part: all, legend: placed?.legend }];
+    const at = centered(box, shownWidth, shownHeight);
+    const pages: SheetPage[] = [
+      {
+        drawing: { x: at.x - slackX, y: at.y - slackY, width: shownWidth + slackX * 2, height: shownHeight + slackY * 2 },
+        part: {
+          x: (across.start - slackX) / width,
+          y: (down.start - slackY) / height,
+          width: (shownWidth + slackX * 2) / width,
+          height: (shownHeight + slackY * 2) / height,
+        },
+        legend: placed?.legend,
+      },
+    ];
     if (rows.length && !placed) pages.push(legendSheet());
     return { pages, inchesPerFoot: fixed, onePage: pages.length === 1, drawingFits: true };
   }
 
   // Too big for one sheet: tiles, each filled from its top left corner so the
   // sheets butt together, with the joined edges marked.
-  const across = Math.max(1, Math.ceil(width / frame.width - EPS));
-  const down = Math.max(1, Math.ceil(height / frame.height - EPS));
   const pages: SheetPage[] = [];
-  for (let row = 0; row < down; row++) {
-    for (let column = 0; column < across; column++) {
-      const x = column * frame.width;
-      const y = row * frame.height;
-      const tileWidth = Math.min(frame.width, width - x);
-      const tileHeight = Math.min(frame.height, height - y);
-      const number = row * across + column + 1;
+  for (let row = 0; row < down.count; row++) {
+    for (let column = 0; column < across.count; column++) {
+      const left = column === 0 ? slackX : 0;
+      const top = row === 0 ? slackY : 0;
+      const x = across.start + column * frame.width - left;
+      const y = down.start + row * frame.height - top;
+      const right = column === across.count - 1 ? across.end + slackX : across.start + (column + 1) * frame.width;
+      const bottom = row === down.count - 1 ? down.end + slackY : down.start + (row + 1) * frame.height;
+      const tileWidth = right - x;
+      const tileHeight = bottom - y;
+      const number = row * across.count + column + 1;
       pages.push({
-        drawing: { x: 0, y: 0, width: tileWidth, height: tileHeight },
+        drawing: { x: 0 - left, y: 0 - top, width: tileWidth, height: tileHeight },
         part: { x: x / width, y: y / height, width: tileWidth / width, height: tileHeight / height },
         joins: {
           left: column > 0 ? number - 1 : undefined,
-          right: column < across - 1 ? number + 1 : undefined,
-          top: row > 0 ? number - across : undefined,
-          bottom: row < down - 1 ? number + across : undefined,
+          right: column < across.count - 1 ? number + 1 : undefined,
+          top: row > 0 ? number - across.count : undefined,
+          bottom: row < down.count - 1 ? number + across.count : undefined,
         },
       });
     }
@@ -415,8 +454,8 @@ function joinsHtml(page: SheetPage): string {
     if (!sheet) return '';
     const upright = side === 'left' || side === 'right';
     const at = upright
-      ? `left:${inches(PAD + (side === 'right' ? drawing.width : 0))};top:${inches(PAD)};height:${inches(drawing.height)}`
-      : `top:${inches(PAD + (side === 'bottom' ? drawing.height : 0))};left:${inches(PAD)};width:${inches(drawing.width)}`;
+      ? `left:${inches(PAD + drawing.x + (side === 'right' ? drawing.width : 0))};top:${inches(PAD + drawing.y)};height:${inches(drawing.height)}`
+      : `top:${inches(PAD + drawing.y + (side === 'bottom' ? drawing.height : 0))};left:${inches(PAD + drawing.x)};width:${inches(drawing.width)}`;
     return `<div class="join ${side}" style="${at}"><span>Joins sheet ${sheet}</span></div>`;
   };
   return edge('left', joins.left) + edge('right', joins.right) + edge('top', joins.top) + edge('bottom', joins.bottom);

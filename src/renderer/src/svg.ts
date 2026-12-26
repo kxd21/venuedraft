@@ -1,12 +1,11 @@
 import type { Scene, ScenePrimitive } from '../../format/scene.js';
 import type { PlanBackground } from '../../format/companion.js';
 import { layoutSheets, type SheetLegendEntry } from '../../format/print-sheet.js';
-import { pointsToUnits, resolveStyle, SCALE_INCHES_PER_FOOT, TEXT_POINTS } from '../../format/style.js';
+import { DRAWING_BORDER, pointsToUnits, resolveStyle, SCALE_INCHES_PER_FOOT, TEXT_POINTS } from '../../format/style.js';
 
 type Extent = { minX: number; minY: number; maxX: number; maxY: number };
 
-/** Two feet of white around the drawing, in tenths of an inch. */
-const PAD = 240;
+const PAD = DRAWING_BORDER;
 
 /** The paper a drawing is made for, and the legend that shares it. */
 export interface DrawingSheet {

@@ -220,6 +220,9 @@ export const PAPER_SIZES: Record<string, { width: number; height: number }> = {
 /** Sheet margin, in inches. Matches `MARGIN` in the print service. */
 export const SHEET_MARGIN = 0.4;
 
+/** Two feet of white kept around an exported drawing, in tenths of an inch. */
+export const DRAWING_BORDER = 240;
+
 /** Height reserved for the title block, in inches. Matches the print service. */
 export const SHEET_TITLE_BLOCK = 0.85;
 

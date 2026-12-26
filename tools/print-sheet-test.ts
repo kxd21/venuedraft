@@ -37,15 +37,18 @@ check('drawing and legend are inside the frame and apart, on every paper, scale 
     const layout = layoutSheets({ drawing: { width: w * 120, height: h * 120 }, paper, landscape, scale: id, legend: legendOf(n) });
     const at = `${paper} ${landscape ? 'landscape' : 'portrait'} ${id} ${w}x${h} ${n}`;
     for (const page of layout.pages) {
-      for (const box of [page.drawing, page.legend]) {
+      // The frame has a tenth of an inch inside it that a drawing may run into.
+      for (const [box, slack] of [[page.drawing, 0.091], [page.legend, 1e-3]] as const) {
         if (!box) continue;
-        assert.ok(box.x >= -1e-3 && box.y >= -1e-3 && box.x + box.width <= frame.width + 1e-3 && box.y + box.height <= frame.height + 1e-3, `outside: ${at}`);
+        assert.ok(box.x >= -slack && box.y >= -slack && box.x + box.width <= frame.width + slack && box.y + box.height <= frame.height + slack, `outside: ${at}`);
       }
       const { drawing: d, legend: l } = page;
       if (d && l) assert.ok(l.x >= d.x + d.width || l.y >= d.y + d.height, `legend on the drawing: ${at}`);
     }
     const covered = layout.pages.reduce((sum, page) => sum + (page.part ? page.part.width * page.part.height : 0), 0);
-    assert.ok(Math.abs(covered - 1) < 1e-6, `drawing not whole: ${at}`);
+    // All but the two feet of white around it.
+    const least = ((w - 4) * (h - 4)) / (w * h);
+    assert.ok(covered <= 1 + 1e-6 && covered >= least, `drawing not whole: ${at}`);
     if (n) assert.equal(layout.pages.filter((page) => page.legend).length, 1, `legend missing: ${at}`);
   }
 });
@@ -66,6 +69,29 @@ check('tiles start at the sheet edge and name the sheets they join', () => {
   for (const page of layout.pages) assert.deepEqual([page.drawing!.x, page.drawing!.y], [0, 0]);
   assert.deepEqual(layout.pages[0]!.joins, { left: undefined, right: 2, top: undefined, bottom: 3 });
   assert.deepEqual(layout.pages[3]!.joins, { left: 3, right: undefined, top: 2, bottom: undefined });
+});
+
+check('a sheet that would hold only the white border is not printed', () => {
+  // 40 ft wide at 1/4" is 10 in, the frame of a portrait Tabloid sheet; the border adds an inch.
+  const size = (w: number, h: number) => ({ width: w * 120 + 480, height: h * 120 + 480 });
+  const sheets = (w: number, h: number) =>
+    layoutSheets({ drawing: size(w, h), paper: 'Tabloid', landscape: false, scale: '1/4' });
+  assert.equal(sheets(40, 50).pages.length, 1);
+  assert.equal(sheets(40.5, 50).pages.length, 1, 'a hair over goes into the space inside the frame');
+  assert.equal(sheets(42, 50).pages.length, 2, 'half an inch of drawing gets its sheet');
+  assert.equal(sheets(80, 50).pages.length, 2);
+  for (const [w, h] of [[40, 50], [40.5, 50], [80.4, 110], [42, 50]] as const) {
+    const { pages } = sheets(w, h);
+    const total = size(w, h);
+    const box = (n: number, of: number) => n * of;
+    const first = Math.min(...pages.map((p) => box(p.part!.x, total.width)));
+    const last = Math.max(...pages.map((p) => box(p.part!.x + p.part!.width, total.width)));
+    assert.ok(first <= 240 && last >= total.width - 240, `${w} ft: the drawing is shown from ${first} to ${last} of ${total.width}`);
+    for (const p of pages) {
+      assert.ok(p.drawing!.x >= -0.1 && p.drawing!.x + p.drawing!.width <= 10.1, 'inside the frame');
+      assert.ok(Math.abs(p.drawing!.width - ((p.part!.width * total.width) / 120) * 0.25) < 1e-6, 'and at scale');
+    }
+  }
 });
 
 const wall = { id: 1, nodeId: 1, selectId: 1, type: 'polygon', pts: [0, 0, 7200, 0, 7200, 4800, 0, 4800], color: 0, cls: 'RVWall', layer: 'walls', discipline: 'architecture' };
