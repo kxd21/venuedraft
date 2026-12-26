@@ -1085,6 +1085,10 @@ export function App() {
     if (control.hasAttribute('aria-haspopup') && control.getAttribute('aria-expanded') === 'true') return false;
     if (control.hasAttribute('data-no-tooltip') || control.closest('[data-no-tooltip]')) return false;
 
+    // A caption cut short with "..." needs the whole of it on hover.
+    const cut = (el: Element) => el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).textOverflow === 'ellipsis';
+    if (control.dataset.tooltip && (cut(control) || Array.from(control.querySelectorAll('span, strong')).some(cut))) return true;
+
     const isWordy = (value: string) => {
       const t = value.replace(/\s+/g, ' ').trim();
       if (!t) return false;
@@ -11380,7 +11384,8 @@ export function App() {
                 aria-label={planTabs.length > 1 && view === 'plan' ? `${titleText}, ${planTabs.length} plans open, plan menu` : `${titleText}, plan menu`}
                 aria-haspopup="menu"
                 aria-expanded={toolbarMenu?.kind === 'plan'}
-                data-tooltip="Save, open and switch plans"
+                // Shown when the name is cut short.
+                data-tooltip={tabsShown ? 'Save, open and switch plans' : titleText}
                 onClick={(event) => toggleToolbarMenu('plan', event.currentTarget)}
               >
                 {/* The tab above already says which plan this is. */}
