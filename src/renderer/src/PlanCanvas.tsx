@@ -1913,7 +1913,7 @@ export function PlanCanvas({
             // Solid, like the export and like a drawing. The dashes here were a
             // hardcoded consequence of the primitive's type, with no way to ask
             // for anything else.
-            ctx.globalAlpha = 0.85;
+            ctx.globalAlpha *= 0.85;
             ctx.beginPath();
             ctx.moveTo(tx(p.pts[0] + ox), ty(p.pts[1] + oy));
             for (let i = 2; i < p.pts.length; i += 2) ctx.lineTo(tx(p.pts[i] + ox), ty(p.pts[i + 1] + oy));
