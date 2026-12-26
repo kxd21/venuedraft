@@ -189,6 +189,24 @@ async function main(): Promise<void> {
     t.refresh();
     check('a floor goes with its things and the stairs to it', gone.ok && activeFloorId() === null && list(t).length === was.length - 11 && !list(t).some((x) => /Staircase/.test(x)), [gone, list(t)]);
   }
+  {
+    // New stairs stand clear: where only a quarter turn fits, they are turned.
+    const s = await plan();
+    editFloors(s, { op: 'add', name: 'Up', elevation: 20 * F }, 'imperial');
+    setActiveFloor(planFloors()[0]!.id);
+    const block = (x: number, y: number, w: number, h: number) => {
+      edit(s, () => placeGear(s.loaded.document, indexDocument(s.loaded.document), `Case ${x},${y}`, x * F, y * F, { width: w * F, height: h * F }));
+    };
+    // Leaves a 7 ft lane down the right side and nothing else.
+    block(-3.5, 0, 53, 40);
+    const stair = addFloorLink(s, { kind: 'stair', x: 0, y: 0, findRoom: true }, 'imperial');
+    s.refresh();
+    const made = placedItems(s.loaded.document).find((i) => i.nodeId === stair.created?.[0])!;
+    check('stairs take the clear lane, turned to fit', !!made && made.x - made.width / 2 >= 23 * F - 1 && made.x + made.width / 2 <= 30 * F + 1 && made.depth > 25 * F, made);
+    block(26.5, 0, 7, 40);
+    const lift = addFloorLink(s, { kind: 'elevator', x: 0, y: 0, findRoom: true }, 'imperial');
+    check('a full room still gets one', lift.ok);
+  }
 }
 
 main()

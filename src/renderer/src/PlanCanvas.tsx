@@ -1218,6 +1218,8 @@ export function PlanCanvas({
 
   const stackPeekTimerRef = useRef<number | null>(null);
   const lastStackPeekKeyRef = useRef('');
+  /** The stack whose list Esc put away. */
+  const closedPeekRef = useRef('');
   const publishStackCandidates = useCallback(
     (peek: Array<{ id: number; name: string }>) => {
       if (!onStackCandidates) return;
@@ -3014,6 +3016,20 @@ export function PlanCanvas({
     onStackCandidates?.([]);
   }, [onStackCandidates]);
 
+  // Esc puts the list away until the pointer has been somewhere else. It only
+  // comes from hovering, so the key still does its own job as well.
+  const peekShown = showStackPeek && peekStack.length >= 2 && peekCardPos != null;
+  useEffect(() => {
+    if (!peekShown) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || document.querySelector('[aria-modal="true"]')) return;
+      closedPeekRef.current = peekStack.map((item) => item.id).join(',');
+      clearStackPeek();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [peekShown, peekStack, clearStackPeek]);
+
   // Something in the stack was moved, deleted, hidden or replaced since the
   // pointer last moved: the list would name an item that is no longer there.
   const peekPlacesRef = useRef({ ids: '', places: '' });
@@ -3315,8 +3331,12 @@ export function PlanCanvas({
           } else {
             dropLockedHover();
           }
-          const peek =
+          let peek =
             candidates.length >= 2 ? candidates.map((c) => ({ id: c.id, name: c.name })) : [];
+          if (closedPeekRef.current) {
+            if (peek.map((item) => item.id).join(',') === closedPeekRef.current) peek = [];
+            else closedPeekRef.current = '';
+          }
           setPeekStack(peek);
           publishStackCandidates(peek);
           if (peek.length >= 2 && wrapRef.current) {

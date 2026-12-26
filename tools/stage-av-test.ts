@@ -19,6 +19,7 @@ import {
   type StageBuild,
 } from '../src/format/stage.js';
 import {
+  checkBestSightlines,
   checkSightlines,
   imageHeight,
   imageTop,
@@ -30,6 +31,7 @@ import {
   type Projector,
   type Screen,
 } from '../src/format/av.js';
+import { rateSeat } from '../src/renderer/src/seat-ratings.js';
 import { createSeatingPlan, solveSeating } from '../src/format/seating-plan.js';
 import { rectangularRoom, roomArea } from '../src/format/room.js';
 import { toSquareFeet } from '../src/format/units.js';
@@ -232,7 +234,7 @@ console.log('\nsightlines\n');
   check('every seat is graded', summary.total === solution.seats.length);
   check('some seats are clear', summary.clear > 0, JSON.stringify(summary));
   check('a long room puts seats beyond six image heights', summary.tooFar > 0, JSON.stringify(summary));
-  check('and the summary says so in words', summary.notes.some((n) => n.includes('six image heights')), summary.notes.join(' | '));
+  check('and the summary says so in words', summary.notes.some((n) => n.includes('6 picture heights')), summary.notes.join(' | '));
 
   const backRow = views.reduce((worst, v) => (v.imageHeights > worst.imageHeights ? v : worst));
   check('the furthest seat is the worst', backRow.verdict !== 'clear');
@@ -290,6 +292,18 @@ console.log('\nsightlines\n');
   // Close enough to pass the distance test, but 62 degrees round the side.
   const sideSeat = [{ x: 60 * F, y: 20 * F, rotation: 0, row: 0, seat: 0, section: 0 }];
   check('a seat far off to the side is off-axis', checkSightlines(sideSeat, screen)[0].verdict === 'off-axis', checkSightlines(sideSeat, screen)[0].verdict);
+
+  // One rule with Rate seats and the screen calculator, seat by seat, on the best of two screens.
+  const second = { ...screen, id: 's2', x: screen.x + 60 * F };
+  for (const [x, y] of [[30, 11], [30, 60], [90, 40], [140, 5], [60, 45]] as const) {
+    const seat = { x: x * F, y: y * F, rotation: 0, row: 0, seat: 0, section: 0 };
+    const [view] = checkBestSightlines([seat], [screen, second]);
+    const rated = rateSeat([screen, second].map((one) => {
+      const [v] = checkSightlines([seat], one);
+      return { target: 'Screen', distance: v!.imageHeights, picture: 1, offAxis: v!.offAxis, up: 0, blocked: 'clear' as const };
+    }));
+    check(`report and Rate seats agree at ${x}, ${y}`, (view!.verdict === 'clear') === (rated!.grade === 0), JSON.stringify([view, rated]));
+  }
 
   check('an empty house summarises without complaint', summariseSightlines([]).total === 0);
   check('a good house says so', summariseSightlines(checkSightlines([{ x: 30 * F, y: 40 * F, rotation: 0, row: 0, seat: 0, section: 0 }], screen)).notes[0].includes('clear'));

@@ -27,6 +27,7 @@ import { createDimension } from '../format/annotate.js';
 import { defaultColor } from './default-colors.js';
 import { placeGear } from '../format/place.js';
 import {
+  checkBestSightlines,
   checkSightlines,
   recommendImageWidth,
   screensFromItems,
@@ -71,6 +72,7 @@ import { buildReport } from '../format/report.js';
 import {
   allCapacities,
   arcOf,
+  containsPoint,
   circularRoom,
   deriveRoom,
   describeRoom,
@@ -728,21 +730,18 @@ export interface AvSummaryView {
   recommendWidthText: string;
 }
 
+/** The chairs on the plan as seats to rate. */
+const seatsOf = (items: PlacedItem[]) =>
+  items
+    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
+    .map((item, index) => ({ x: item.x, y: item.y, rotation: item.rotation, row: 0, seat: index, section: 0 }));
+
 /** Sightline / screen summary for the Event Room Data A/V tab. */
 export function avSummary(session: Session, units: UnitSystem): AvSummaryView {
   const doc = session.loaded.document;
   const items = placedItems(doc);
   const screens = screensFromItems(items);
-  const seats = items
-    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
-    .map((item, index) => ({
-      x: item.x,
-      y: item.y,
-      rotation: item.rotation,
-      row: 0,
-      seat: index,
-      section: 0,
-    }));
+  const seats = seatsOf(items);
   if (!screens.length) {
     return {
       screens: 0,
@@ -756,9 +755,12 @@ export function avSummary(session: Session, units: UnitSystem): AvSummaryView {
       recommendWidthText: '',
     };
   }
-  const primary = screens[0]!;
-  const summary = summariseSightlines(checkSightlines(seats, primary, items));
-  const recommend = recommendImageWidth(seats, primary);
+  const summary = summariseSightlines(checkBestSightlines(seats, screens, items));
+  // Wide enough for the seat farthest from the screen nearest to it.
+  const recommend = Math.max(
+    0,
+    ...seats.map((seat) => Math.min(...screens.map((screen) => recommendImageWidth([seat], screen)))),
+  );
   return {
     screens: screens.length,
     seatsGraded: summary.total,
@@ -3184,6 +3186,11 @@ export function planReport(session: Session, options: ReportOptions): string {
       bottomHeight: options.screen.bottomHeight,
     };
     sightlines = summariseSightlines(checkSightlines(seating.seats, screen, items));
+  } else {
+    // The screens and seats on the plan, as Room details counts them.
+    const screens = screensFromItems(items);
+    const seats = seatsOf(items);
+    if (screens.length && seats.length) sightlines = summariseSightlines(checkBestSightlines(seats, screens, items));
   }
 
   const stageSolution = state.stage ? solveStage(state.stage) : null;
@@ -4438,24 +4445,43 @@ export interface FloorLinkSpec {
   findRoom?: boolean;
 }
 
-/** The free spot for a box of this size nearest to a point, or the point when the room is full. */
+/**
+ * The free spot for a box nearest to a point, turned as asked or, when only
+ * that fits, a quarter round. A full room gives the spot that covers least.
+ */
 function freeSpot(
-  room: { minX: number; minY: number; maxX: number; maxY: number },
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  inside: (p: { x: number; y: number }) => boolean,
   taken: Array<{ x: number; y: number; width: number; depth: number }>,
   size: { width: number; depth: number },
   wish: { x: number; y: number },
-): { x: number; y: number } {
+): { x: number; y: number; quarter: boolean } {
   const step = 1 * UNITS_PER_FOOT;
-  let best: { x: number; y: number; far: number } | null = null;
-  for (let x = room.minX + size.width / 2; x <= room.maxX - size.width / 2 + 1; x += step) {
-    for (let y = room.minY + size.depth / 2; y <= room.maxY - size.depth / 2 + 1; y += step) {
-      const far = Math.hypot(x - wish.x, y - wish.y);
-      if (best && far >= best.far) continue;
-      if (taken.some((t) => Math.abs(t.x - x) < (t.width + size.width) / 2 && Math.abs(t.y - y) < (t.depth + size.depth) / 2)) continue;
-      best = { x, y, far };
+  let best: { x: number; y: number; quarter: boolean; cover: number; far: number } | null = null;
+  for (const quarter of [false, true]) {
+    // Asked-for turn first: a quarter turn is only for a room that has no spot without it.
+    if (best?.cover === 0) break;
+    const [w, d] = quarter ? [size.depth, size.width] : [size.width, size.depth];
+    for (let x = bounds.minX + w / 2; x <= bounds.maxX - w / 2 + 1; x += step) {
+      for (let y = bounds.minY + d / 2; y <= bounds.maxY - d / 2 + 1; y += step) {
+        const far = Math.hypot(x - wish.x, y - wish.y);
+        if (best?.cover === 0 && far >= best.far) continue;
+        let cover = 0;
+        for (const t of taken) {
+          const over = Math.min((t.width + w) / 2 - Math.abs(t.x - x), t.width, w);
+          const deep = Math.min((t.depth + d) / 2 - Math.abs(t.y - y), t.depth, d);
+          if (over <= 0 || deep <= 0) continue;
+          cover += over * deep;
+          if (best && cover > best.cover) break;
+        }
+        if (best && (cover > best.cover || (cover === best.cover && far >= best.far))) continue;
+        const edge = 1;
+        if (![-1, 0, 1].every((u) => [-1, 0, 1].every((v) => inside({ x: x + u * (w / 2 - edge), y: y + v * (d / 2 - edge) })))) continue;
+        best = { x, y, quarter, cover, far };
+      }
     }
   }
-  return best ?? wish;
+  return best ?? { ...wish, quarter: false };
 }
 
 /** Draws a stair or an elevator between two floors and links it to them. */
@@ -4475,7 +4501,7 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   if (!(spec.x === spec.x && spec.y === spec.y)) return { ok: false, reason: 'Say where it goes.' };
   // The same turn as set_object's rotationDeg, so get_object reads it back unchanged.
   // rotationDeg is clockwise on screen; turnOutline turns in plan terms.
-  const turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
+  let turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
   let outline: Array<Array<{ x: number; y: number }>>;
   let name: string;
   if (spec.kind === 'stair') {
@@ -4492,8 +4518,9 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
     name = `Elevator ${feetText(width)} x ${feetText(depth)}`;
   }
   let at = { x: spec.x, y: spec.y };
-  const area = spec.findRoom ? roomBounds(resolvePlanRoom(doc).room) : null;
-  if (area) {
+  const room = spec.findRoom ? resolvePlanRoom(doc).room : null;
+  const bounds = room && roomBounds(room);
+  if (room && bounds) {
     const xs = outline.flat().map((p) => p.x);
     const ys = outline.flat().map((p) => p.y);
     const size = { width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys) };
@@ -4502,7 +4529,18 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
       const on = membership?.floors.get(item.nodeId);
       return !on || on.has(lo.id) || on.has(hi.id);
     });
-    at = freeSpot(area, taken, size, at);
+    // It has to come out on the upper floor, which can be a balcony over part of the room.
+    const reach = [lo.area, hi.area].reduce(
+      (box, a) => (a ? { minX: Math.max(box.minX, a.x), minY: Math.max(box.minY, a.y), maxX: Math.min(box.maxX, a.x + a.width), maxY: Math.min(box.maxY, a.y + a.height) } : box),
+      bounds,
+    );
+    const fits = (b: typeof bounds) => Math.min(b.maxX - b.minX, b.maxY - b.minY) >= Math.min(size.width, size.depth) && Math.max(b.maxX - b.minX, b.maxY - b.minY) >= Math.max(size.width, size.depth);
+    const spot = freeSpot(fits(reach) ? reach : bounds, (p) => containsPoint(room, p), taken, size, at);
+    at = spot;
+    if (spot.quarter) {
+      outline = turnOutline(outline, Math.PI / 2);
+      turn += Math.PI / 2;
+    }
   }
   const shape = createShape(doc, { name, x: at.x, y: at.y, outline, angle: -turn });
   if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };

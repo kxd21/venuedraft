@@ -14,6 +14,8 @@
  * rated instead, on blocking alone.
  */
 
+import { SEAT_RULE } from '../../format/projection.js';
+
 export type SeatGrade = 0 | 1 | 2;
 export const GRADE_NAMES = ['Good', 'Fair', 'Poor'] as const;
 /** Good, fair, poor. */
@@ -58,12 +60,12 @@ export function rateSight(s: Sight): SeatRating {
   let score = 0;
   if (s.picture > 0) {
     const heights = s.distance / s.picture;
-    if (heights > 8) found.push({ grade: 2, text: `${heights.toFixed(1)} picture heights from the screen` });
-    else if (heights > 6) found.push({ grade: 1, text: `${heights.toFixed(1)} picture heights from the screen` });
-    else if (heights < 1.5) found.push({ grade: 1, text: 'Very close to the screen' });
+    if (heights > SEAT_RULE.tooFar) found.push({ grade: 2, text: `${heights.toFixed(1)} picture heights from the screen` });
+    else if (heights > SEAT_RULE.far) found.push({ grade: 1, text: `${heights.toFixed(1)} picture heights from the screen` });
+    else if (heights < SEAT_RULE.near) found.push({ grade: 1, text: 'Very close to the screen' });
     score = Math.max(score, heights / 8);
-    if (s.offAxis > 60) found.push({ grade: 2, text: `${round(s.offAxis)}° off to the side of the screen` });
-    else if (s.offAxis > 45) found.push({ grade: 1, text: `${round(s.offAxis)}° off to the side of the screen` });
+    if (s.offAxis > SEAT_RULE.tooOffAxis) found.push({ grade: 2, text: `${round(s.offAxis)}° off to the side of the screen` });
+    else if (s.offAxis > SEAT_RULE.offAxis) found.push({ grade: 1, text: `${round(s.offAxis)}° off to the side of the screen` });
     score = Math.max(score, s.offAxis / 60);
     if (s.up > 30) found.push({ grade: 1, text: `looks up ${round(s.up)}° to the screen` });
   }
