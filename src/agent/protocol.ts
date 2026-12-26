@@ -689,8 +689,8 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
   {
     name: 'delete_objects',
     description:
-      'Remove objects from the plan (ids from get_plan). A table goes with the chairs set around it; withChairs: false keeps them. The user can undo this.',
-    inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' } }, required: ['ids'] },
+      'Remove objects from the plan (ids from get_plan). A table goes with the chairs set around it; withChairs: false keeps them. A truss leaves its lights on the plan and the answer names them in lightsLeftHanging; withLights: true takes them too. The user can undo this.',
+    inputSchema: { type: 'object', properties: { ids, withChairs: { type: 'boolean' }, withLights: { type: 'boolean' } }, required: ['ids'] },
   },
   {
     name: 'undo',

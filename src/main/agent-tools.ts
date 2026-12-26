@@ -154,6 +154,7 @@ interface EditReply {
   buildList?: unknown;
   path?: string;
   cancelled?: boolean;
+  hanging?: number[];
   doc?: unknown;
 }
 
@@ -4070,7 +4071,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
 
         case 'delete_objects': {
           needPlan();
-          return finish(await call('edit:batch', 'delete', idList(args.ids), 0, 0, { withChairs: args.withChairs !== false }));
+          const reply = await call('edit:batch', 'delete', idList(args.ids), 0, 0, { withChairs: args.withChairs !== false, withLights: args.withLights === true });
+          return finish(reply, reply.hanging?.length ? { lightsLeftHanging: reply.hanging } : undefined);
         }
 
         case 'undo':

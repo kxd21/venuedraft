@@ -1356,6 +1356,8 @@ type EditRunResult = {
   tableIds?: number[];
   labelIds?: number[];
   chairIds?: number[];
+  /** Lights left hanging where a deleted truss was. */
+  hanging?: number[];
 };
 
 function findDocNode(doc: RVDocument, id: number): RVNode | null {
@@ -3783,6 +3785,7 @@ function applyEdit(
       tableIds: result.tableIds,
       labelIds: result.labelIds,
       chairIds: result.chairIds,
+      hanging: result.hanging,
       doc: describe(s),
     };
   } catch (err) {
@@ -10725,6 +10728,8 @@ function seedSeatingTemplate(
               : kind === 'delete'
                 ? options.withLights ? carriedWith(s, ids) : chairsOfTables(s, ids)
                 : [];
+        // The lights a deleted truss leaves on the plan: the reply names them, so nobody misses them.
+        const hanging = kind === 'delete' && !options?.withLights ? hungOnTrusses(trussesAmong(s, ids), standingItems(s)).filter((id) => !ids.includes(id)) : [];
         const inPlace = options?.withChairs && (kind === 'rotate-each' || kind === 'orient') ? carriedByEach(s, ids) : null;
         const goRound = new Set([...(inPlace?.values() ?? [])].flatMap((nodes) => nodes.map((n) => n.id)));
         const expanded =
@@ -10922,6 +10927,8 @@ function seedSeatingTemplate(
         if (touched === 0) {
           return { ok: false, reason: reasons[0] ?? 'nothing could be changed' };
         }
+        const left = hanging.filter((id) => s.index.byId.has(id));
+        if (left.length) return { ok: true, hanging: left };
         // The next section of a staggered drape run: mirror the copy across its
         // long axis and put its near joint back on the joint it joins, all in
         // this one Undo step (see nextSectionOffset).

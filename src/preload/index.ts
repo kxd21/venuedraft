@@ -76,6 +76,8 @@ export interface EditReply {
   overlaps?: OverlapHit[];
   /** Beside nudge target (insertion / centre), when one clears the blockers. */
   suggested?: { x: number; y: number };
+  /** Lights a deleted truss left hanging on the plan. */
+  hanging?: number[];
 }
 
 export interface LabelStylePatch {

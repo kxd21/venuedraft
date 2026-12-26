@@ -8,7 +8,7 @@ import { RenameNotice } from './RenameNotice.js';
 import { UpdateOfferDialog } from './UpdateOfferDialog.js';
 import { ChangelogDialog } from './ChangelogDialog.js';
 import { WhatsNewBanner } from './WhatsNewBanner.js';
-import { PlanCheckList, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
+import { PlanCheckList, planCheckRows, readShowHealth, usePlanCheck, type PlanCheckRow } from './PlanCheckList.js';
 import { AskBox, OptionRow, StepPanel, StepTiles } from './shell/RoomShell.js';
 import { PlanTabs } from './shell/PlanTabs.js';
 import { NO_INSETS, SHELL_EDGE, SHELL_DRAW_COMPACT, SHELL_GAP, SHELL_LEFT, shellInsets } from './shell/insets.js';
@@ -1604,6 +1604,8 @@ export function App() {
   const [libGrouping, setLibGrouping] = useState<'category' | 'department'>('category');
   const [paletteQuery, setPaletteQuery] = useState('');
   const [inventoryUndoNotice, setInventoryUndoNotice] = useState<string | null>(null);
+  /** Lights a deleted truss left hanging, and what was deleted, until the plan changes again. */
+  const [hangingLights, setHangingLights] = useState<{ doc: Doc; deleted: number[]; lights: number[]; keepChairs: boolean } | null>(null);
   /**
    * Bumped after any inventory change.
    *
@@ -2313,7 +2315,8 @@ export function App() {
   // --- gear lists ---------------------------------------------------------
 
   /** Messages share one spot at the bottom of the plan, so only the most pressing is drawn. */
-  const messageAbove = !!(error || saveConflict || lockedNotice || inventoryUndoNotice);
+  const lightsLeft = hangingLights && hangingLights.doc === doc ? hangingLights : null;
+  const messageAbove = !!(error || saveConflict || lockedNotice || inventoryUndoNotice || lightsLeft);
   const errorAt = useRef(0);
   const notify = useCallback((message: string) => {
     if (!message) return;
@@ -2336,6 +2339,11 @@ export function App() {
       setStatus(null);
       statusTimer.current = null;
     }, duration);
+  }, []);
+  /** What the last message said was just undone or redone. */
+  const clearMessage = useCallback(() => {
+    setStatus(null);
+    setError(null);
   }, []);
   // The hint for editing walls leaves with the walls.
   useEffect(() => {
@@ -4335,13 +4343,27 @@ export function App() {
       });
       if (confirmed !== true) return;
     }
-    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true, withLights })) as { ok: boolean; reason?: string; doc?: Doc };
+    const reply = (await api.batch('delete', selectedIds, 0, 0, { withChairs: keepChairs !== true, withLights })) as { ok: boolean; reason?: string; doc?: Doc; hanging?: number[] };
     applied(reply);
     if (reply.ok) {
+      setHangingLights(reply.doc && reply.hanging?.length ? { doc: reply.doc, deleted: selectedIds, lights: reply.hanging, keepChairs: keepChairs === true } : null);
       setSelectedIds([]);
       setSelection(null);
     }
   }, [selectedIds, applied, bulkDeleteWarning]);
+
+  /** The lights go with the truss after all: one step, so one Undo brings all of it back. */
+  const deleteHangingLights = useCallback(async () => {
+    if (!lightsLeft) return;
+    setHangingLights(null);
+    const before = (await api.undo()) as Doc | null;
+    if (!before) return;
+    const { deleted, lights, keepChairs } = lightsLeft;
+    const reply = (await api.batch('delete', [...deleted, ...lights], 0, 0, { withChairs: !keepChairs, withLights: true })) as { ok: boolean; reason?: string; doc?: Doc };
+    if (!reply.ok) setDoc(before);
+    applied(reply);
+    if (reply.ok) showStatus(`Deleted ${lights.length === 1 ? 'the light' : `the ${lights.length} lights`} too`);
+  }, [applied, lightsLeft, showStatus]);
 
   /** A box select keeps table sets whole; Alt takes just what was in the box. */
   const boxSelect = useCallback(
@@ -5746,8 +5768,9 @@ export function App() {
       // Ids the plan no longer has are dropped by the effect below, and the
       // panel stays up while its details reload, so nothing jumps.
       setDoc(next);
+      clearMessage();
     }
-  }, []);
+  }, [clearMessage]);
 
   /**
    * Reload gear and shapes. Room Viewer plans name most tables, chairs and a
@@ -5794,9 +5817,12 @@ export function App() {
       // Ids the plan no longer has are dropped by the effect below, and the
       // panel stays up while its details reload, so nothing jumps.
       setDoc(next);
+      clearMessage();
     }
-  }, []);
+  }, [clearMessage]);
 
+  /** How many rows the Check list has for this drawing. */
+  const checkRowsLeft = useRef<(scene: Doc['scene']) => Promise<number>>(async () => 0);
   const fixShow = useCallback(async (ids?: number[]) => {
     if (!doc?.editable) {
       notify('This file is open read-only, so it cannot be fixed.');
@@ -5809,13 +5835,14 @@ export function App() {
       return;
     }
     const changes = reply.changes ?? [];
-    const left = reply.left ?? 0;
-    const leftText = left ? ` ${left} ${left === 1 ? 'thing needs' : 'things need'} a person: use Show in the Check list.` : '';
+    if (changes.length && reply.doc) setDoc(reply.doc as Doc);
+    // Counted as the Check list counts, clashes and seats too, so the two never differ.
+    const left = await checkRowsLeft.current((reply.doc as Doc | undefined)?.scene ?? doc.scene);
+    const leftText = left ? ` ${left} ${left === 1 ? 'thing needs' : 'things need'} a look: see the Check list.` : '';
     if (!changes.length) {
       notify(left ? `Nothing here can be fixed for you.${leftText}` : 'Nothing needs fixing in this plan.');
       return;
     }
-    if (reply.doc) setDoc(reply.doc as Doc);
     const kinds = [...new Set(changes)];
     showStatus(
       `${changes.length === 1 ? '' : `${changes.length} fixes. `}${kinds.slice(0, 3).join('. ')}${kinds.length > 3 ? '…' : '.'}${leftText} Undo puts it back.`,
@@ -7531,6 +7558,13 @@ export function App() {
     return levels;
   }, [floorBase]);
   const planCheck = usePlanCheck(doc?.scene, spaceWarnings, furnitureCounts.chairs, showBrief?.targetAttendance, readLevels);
+  checkRowsLeft.current = async (scene) =>
+    planCheckRows(
+      await readShowHealth(scene, await readLevels()),
+      (await api.spaceWarnings()) ?? [],
+      countFurniture(scene.inventory ?? []).chairs,
+      showBrief?.targetAttendance,
+    ).length;
   useEffect(() => {
     if (!doc) {
       setSpaceWarnings([]);
@@ -14536,6 +14570,19 @@ export function App() {
                 Undo
               </button>
               <button onClick={() => setInventoryUndoNotice(null)}>Dismiss</button>
+            </div>
+          )}
+          {lightsLeft && !error && !saveConflict && !lockedNotice && !inventoryUndoNotice && (
+            <div className="toast toast-ok toast-action" role="status">
+              <span>
+                {lightsLeft.lights.length === 1
+                  ? '1 light that hung on the truss is still on the plan'
+                  : `${lightsLeft.lights.length} lights that hung on the truss are still on the plan`}
+              </span>
+              <button className="btn-outline" onClick={() => void deleteHangingLights()}>
+                {lightsLeft.lights.length === 1 ? 'Delete it too' : 'Delete them too'}
+              </button>
+              <button onClick={() => setHangingLights(null)}>Keep</button>
             </div>
           )}
           {saveConflict && !error && (
