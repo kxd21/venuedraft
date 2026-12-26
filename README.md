@@ -372,9 +372,10 @@ user-data directory.
 
 The release audit blocks high-severity production dependency or packaged
 Electron findings and critical findings anywhere in the build tree. Run full
-`npm audit` during dependency maintenance as well: electron-builder still
-carries upstream high-severity development-only transitive findings with no
-stable, compatible zero-finding release at the time of this update.
+`npm audit` during dependency maintenance as well. electron-builder still asks
+for older `tar`, `semver` and `minimatch` releases with known findings, so
+`overrides` in `package.json` moves those to fixed ones. Drop an override once
+electron-builder asks for a fixed release itself.
 
 ## Limitations
 
