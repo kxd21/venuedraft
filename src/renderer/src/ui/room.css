@@ -1399,9 +1399,10 @@
   min-width: 104px;
 }
 
-/* A dialog holds the focus until something in it is picked: no ring round the whole of it. */
-:is(.app, :root)[data-theme]:not(#vd) [role='dialog'][tabindex='-1']:focus-visible {
-  outline: none;
+/* A dialog or menu holds the focus until something in it is picked: no ring round the whole of it.
+   Important, because ease.css puts its ring on everything with a tabindex that way. */
+:is(.app, :root)[data-theme]:not(#vd) :is([role='dialog'], [role='menu'])[tabindex='-1']:focus-visible {
+  outline: none !important;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
