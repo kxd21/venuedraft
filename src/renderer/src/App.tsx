@@ -6439,7 +6439,10 @@ export function App() {
           e.preventDefault();
           target.blur();
         }
-        return;
+        // The keys that open search, Ask and the side panels mean nothing to a
+        // field, so they work from one too: Add gear opens with its search in hand.
+        const opensPanel = (e.metaKey || e.ctrlKey) && !e.altKey && /^[kjb]$/i.test(e.key);
+        if (!opensPanel || textEditingId != null) return;
       }
       if (controlUsesKey(target, e.key)) return;
       if (modal) {
