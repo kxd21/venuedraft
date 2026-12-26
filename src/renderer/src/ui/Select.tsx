@@ -352,10 +352,19 @@ function PickerList({
       onClose();
     };
     const onBlur = () => onClose();
+    // The list is pinned to where the field was, so it can't stay up once the
+    // panel behind it scrolls.
+    const from = anchor.getBoundingClientRect().top;
+    const onScroll = (event: Event) => {
+      if (listRef.current?.contains(event.target as Node)) return;
+      if (Math.abs(anchor.getBoundingClientRect().top - from) > 1) onClose();
+    };
+    window.addEventListener('scroll', onScroll, true);
     window.addEventListener('mousedown', onDown, true);
     window.addEventListener('resize', onBlur);
     window.addEventListener('blur', onBlur);
     return () => {
+      window.removeEventListener('scroll', onScroll, true);
       window.removeEventListener('mousedown', onDown, true);
       window.removeEventListener('resize', onBlur);
       window.removeEventListener('blur', onBlur);

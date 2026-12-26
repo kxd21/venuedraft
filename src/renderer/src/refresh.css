@@ -85,6 +85,12 @@
   outline-offset: 2px;
 }
 
+/* A menu or dialog takes focus as a whole when it opens; that isn't a choice
+   the person made, so it gets no ring. */
+.app :is([role='menu'], [role='dialog'])[tabindex='-1']:focus-visible {
+  outline: none;
+}
+
 /* ── Top bar: pill workspace switcher, accent Save ─────────────────────── */
 
 .app .toolbar .seg.tabs.workspace-tabs {

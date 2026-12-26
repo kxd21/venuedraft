@@ -192,7 +192,7 @@ export default function BuildLedWallDialog({
         return;
       }
       const warn = Array.isArray(reply.warnings) ? reply.warnings.filter(Boolean) : [];
-      const note = reply.note ?? 'LED wall added';
+      const note = reply.note ?? (rebuild ? 'LED wall rebuilt' : 'LED wall added');
       onStatus(warn.length ? `${note}: ${warn.join(' · ')}` : note);
       onBuilt(reply.doc, reply.created);
       onClose();
