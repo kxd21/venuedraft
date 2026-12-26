@@ -17289,7 +17289,7 @@ export function App() {
                             className="layer-group-select"
                             onClick={() => selectLayerGroup(group.id)}
                             disabled={!doc || groupObjectCount === 0}
-                            title={`Select all ${groupObjectCount.toLocaleString()} objects in ${group.label}`}
+                            title={groupObjectCount === 1 ? `Select the object in ${group.label}` : `Select all ${groupObjectCount.toLocaleString()} objects in ${group.label}`}
                           >
                             Select
                             <span className="num">{groupObjectCount.toLocaleString()}</span>
@@ -17365,7 +17365,7 @@ export function App() {
                                       className="layer-select-surface"
                                       onClick={() => selectLayer(layer.id)}
                                       disabled={!doc || count === 0}
-                                      title={`Select all ${count.toLocaleString()} objects on ${layer.label}`}
+                                      title={count === 1 ? `Select the object on ${layer.label}` : `Select all ${count.toLocaleString()} objects on ${layer.label}`}
                                     >
                                       <span className="layer-thumbnail" style={{ color: layer.tint }} aria-hidden>
                                         {layer.id === 'measurements' ? (

@@ -9333,7 +9333,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     );
     if (!reply.ok) return { ok: false as const, reason: reply.reason ?? 'could not change the patch list' };
     heightsChanged(session);
-    return { ok: true as const, text, doc: reply.doc, report: planPatchReport(session, cableStock()) };
+    return { ok: true as const, text, doc: describe(session), report: planPatchReport(session, cableStock()) };
   };
 
   handle('plan:set-patches', async (_event, list: unknown) => writePatches(list, 'Patch list updated'));
