@@ -87,7 +87,7 @@
 
 /* A menu or dialog takes focus as a whole when it opens; that isn't a choice
    the person made, so it gets no ring. */
-.app :is([role='menu'], [role='dialog'])[tabindex='-1']:focus-visible {
+:is(html, .app) :is([role='menu'], [role='dialog'])[tabindex='-1']:focus-visible {
   outline: none;
 }
 
