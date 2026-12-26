@@ -155,13 +155,11 @@ import {
   rotateNodeAbout,
   rotateNodeAboutPoint,
   shapeFacing,
-  facingClockwiseDegrees,
   clockwiseToPlanRadians,
-  planRadiansToClockwise,
   nodeCentre,
   measureNode,
   orientedExtent,
-  ownRectangle,
+  shownRectangle,
   setLineLook,
   setPoints,
   flipNode,
@@ -3129,7 +3127,7 @@ const agentToolDispatch = createAgentDispatcher({
   scheduleCsv: async () => {
     if (!session) throw new Error('no plan is open');
     const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-    return scheduleToCsv(schedule, placementElevations(session), ownSizes(session.scene));
+    return scheduleToCsv(schedule, placementElevations(session), ownSizes(session.loaded.document));
   },
   gearState: () => gearState(),
   callSteps: (calls) => agentCallSteps(agentSession(), calls),
@@ -3158,7 +3156,7 @@ const agentToolDispatch = createAgentDispatcher({
       if (!hangPlotItems(items).length) {
         throw new Error('nothing is flown yet; set heights on truss, lights or screens with set_elevation first');
       }
-      return hangPlotToCsv(items);
+      return hangPlotToCsv(items, ownSizes(session.loaded.document));
     }
     if (kind === 'pull-sheet') {
       const { buildPullSheet } = await import('../format/report.js');
@@ -11168,30 +11166,7 @@ function seedSeatingTemplate(
       node.cls === 'RVLabel' && node.labels.length >= 2
         ? node.labels[1]
         : node.labels.find((s) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(s));
-    const measured = measureNode(node);
-    // Prefer the object's own rectangle. `measureNode` returns the axis-aligned
-    // box, and `node.angle` is a running total of turns applied rather than an
-    // absolute facing, so a 20.5x23.2in chair drawn at -120 degrees reported
-    // "0 degrees, 30.4 x 29.4in" — three numbers, none of them the ones on screen.
-    const own = ownRectangle(node);
-    /** Degrees clockwise, normalised to (-180, 180] so nothing shows "512". */
-    const normalise = (degrees: number): number => {
-      const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
-      return wrapped === -180 ? 180 : wrapped;
-    };
-    // Both angles are plan radians (counterclockwise on screen); Properties
-    // shows and takes degrees clockwise on screen.
-    // A rectangle reads the same half a turn round, so the item's own facing
-    // settles which end is its front.
-    const front = own && node.cls === 'RVShape' ? facingClockwiseDegrees(node) : null;
-    const ownAngle = own ? normalise(planRadiansToClockwise(own.angleRadians)) : 0;
-    const facing = own
-      ? front != null && Math.abs(Math.abs(normalise(front - ownAngle)) - 180) < 1
-        ? normalise(ownAngle + 180)
-        : ownAngle
-      : shapeFacing(node) != null
-        ? normalise(planRadiansToClockwise(shapeFacing(node)!))
-        : null;
+    const shown = shownRectangle(node);
     const chairsAround = isTableNode(node)
       ? [...chairOwners(session.index.byId, objectLinks).values()].filter((table) => table === nodeId).length
       : undefined;
@@ -11205,11 +11180,11 @@ function seedSeatingTemplate(
       canDelete: !session.index.shared.has(node),
       canRelabel:
         (node.cls === 'RVLabel' && node.fields.textAt != null) || node.fields.nameAt != null,
-      widthUnits: own?.width ?? measured.width,
-      heightUnits: own?.height ?? measured.height,
+      widthUnits: shown.width,
+      heightUnits: shown.height,
       ...reportedCentre(node),
-      angleDegrees: facing,
-      squareToPlan: !own,
+      angleDegrees: shown.facing,
+      squareToPlan: !shown.own,
       chairsAround,
       ledWall: builtLedWall(session, nodeId) ?? undefined,
       textStyle:
@@ -11746,7 +11721,7 @@ function seedSeatingTemplate(
     const elevations = summary ? undefined : placementElevations(session);
     await atomicWriteFile(
       result.filePath,
-      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations, ownSizes(session.scene)),
+      summary ? scheduleSummaryCsv(schedule) : scheduleToCsv(schedule, elevations, ownSizes(session.loaded.document)),
       {
         backupPath: existsSync(result.filePath) ? `${result.filePath}.bak` : undefined,
       },
@@ -11764,7 +11739,7 @@ function seedSeatingTemplate(
         reason: 'No flown items — set AFF height on truss, fixtures, or screens first',
       };
     }
-    const csv = hangPlotToCsv(items);
+    const csv = hangPlotToCsv(items, ownSizes(session.loaded.document));
     const base = planTitle(session.loaded.name);
     const result = await showSaveDialogHere({
       title: 'Export hang plot',
@@ -11947,7 +11922,7 @@ function seedSeatingTemplate(
     try {
       if (!includeSchedule) throw new Error('skipped by preference');
       const { schedule } = await buildStableSchedule(session.loaded.document, session.path);
-      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations, ownSizes(session.scene)), {
+      await atomicWriteFile(csvPath, scheduleToCsv(schedule, elevations, ownSizes(session.loaded.document)), {
         backupPath: existsSync(csvPath) ? `${csvPath}.bak` : undefined,
       });
       grantPath(csvPath);

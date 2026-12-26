@@ -1051,6 +1051,32 @@ export function ownRectangle(node: RVNode): { width: number; height: number; ang
 }
 
 /**
+ * The width, depth and facing people are shown for an item, in Properties and
+ * in every list: its own rectangle, with the item's own facing settling which
+ * end is its front. Degrees clockwise on screen, in (-180, 180]; null when it
+ * has no facing.
+ */
+export function shownRectangle(node: RVNode): { width: number; height: number; facing: number | null; own: boolean } {
+  /** So nothing shows "512". */
+  const normalise = (degrees: number): number => {
+    const wrapped = Math.round(((((degrees + 180) % 360) + 360) % 360 - 180) * 10) / 10;
+    return wrapped === -180 ? 180 : wrapped;
+  };
+  // The upright box and the running total of turns gave a 20.5x23.2in chair
+  // drawn at -120 degrees as "0 degrees, 30.4 x 29.4in".
+  const own = ownRectangle(node);
+  const measured = measureNode(node);
+  if (!own) {
+    const facing = shapeFacing(node);
+    return { ...measured, facing: facing == null ? null : normalise(planRadiansToClockwise(facing)), own: false };
+  }
+  const front = node.cls === 'RVShape' ? facingClockwiseDegrees(node) : null;
+  const angle = normalise(planRadiansToClockwise(own.angleRadians));
+  const facing = front != null && Math.abs(Math.abs(normalise(front - angle)) - 180) < 1 ? normalise(angle + 180) : angle;
+  return { width: own.width, height: own.height, facing, own: true };
+}
+
+/**
  * Sets a drawn line's length and angle, keeping its first end where it is, and
  * the weight and dash of any drawn line, rectangle or curve. What is left out
  * stays as it was.

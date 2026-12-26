@@ -13,7 +13,7 @@
  */
 
 import { walk, UNITS_PER_FOOT, type RVDocument } from './rv.js';
-import type { Scene } from './scene.js';
+import { shownRectangle } from './edit.js';
 
 export interface ScheduleEntry {
   /** Stable-ish key: what it is, and where, to the nearest inch. */
@@ -102,27 +102,17 @@ export function buildSchedule(doc: RVDocument, data?: Record<string, Record<stri
   };
 }
 
-/** Each turned item's own width and depth, as drawn before its turn. */
-export function ownSizes(scene: Scene): Map<number, { width: number; height: number }> {
-  const boxes = new Map<number, [number, number, number, number]>();
-  for (const prim of scene.primitives) {
-    const id = prim.selectId;
-    const turn = scene.turns?.[id];
-    if (!turn || prim.type === 'text' || prim.type === 'dimension' || !prim.pts) continue;
-    const c = Math.cos(-turn);
-    const s = Math.sin(-turn);
-    const box = boxes.get(id) ?? [Infinity, Infinity, -Infinity, -Infinity];
-    for (let i = 0; i + 1 < prim.pts.length; i += 2) {
-      const x = prim.pts[i]! * c - prim.pts[i + 1]! * s;
-      const y = prim.pts[i]! * s + prim.pts[i + 1]! * c;
-      box[0] = Math.min(box[0], x);
-      box[1] = Math.min(box[1], y);
-      box[2] = Math.max(box[2], x);
-      box[3] = Math.max(box[3], y);
-    }
-    boxes.set(id, box);
+/** Each item's width, depth and turn as Properties shows them. */
+export type OwnSizes = Map<number, { width: number; height: number; rotation: number }>;
+
+export function ownSizes(doc: RVDocument): OwnSizes {
+  const out: OwnSizes = new Map();
+  for (const node of walk(doc)) {
+    if (node.cls !== 'RVShape') continue;
+    const { width, height, facing } = shownRectangle(node);
+    out.set(node.id, { width, height, rotation: ((Math.round(facing ?? 0) % 360) + 360) % 360 });
   }
-  return new Map([...boxes].filter(([, b]) => Number.isFinite(b[0])).map(([id, b]) => [id, { width: b[2] - b[0], height: b[3] - b[1] }]));
+  return out;
 }
 
 /** Fields the schedule offers beyond position — the ones this trade uses. */
@@ -148,7 +138,7 @@ export function scheduleToCsv(
   schedule: Schedule,
   elevations?: Map<string, number> | Record<string, number>,
   /** The items' own sizes (ownSizes): without them a turned item shows its box on the sheet. */
-  sizes?: Map<number, { width: number; height: number }>,
+  sizes?: OwnSizes,
 ): string {
   const escape = (s: string) => (/[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
   const elevOf = (key: string): number | undefined => {
@@ -179,7 +169,7 @@ export function scheduleToCsv(
           (entry.y / UNITS_PER_FOOT).toFixed(2),
           (size.width / UNITS_PER_FOOT).toFixed(2),
           (size.height / UNITS_PER_FOOT).toFixed(2),
-          `${entry.rotation}`,
+          `${size.rotation}`,
           aff != null && Number.isFinite(aff) ? (aff / UNITS_PER_FOOT).toFixed(2) : '',
           ...SCHEDULE_FIELDS.map((f) => escape(entry.data?.[f] ?? '')),
         ].join(','),
