@@ -4574,6 +4574,30 @@ export function App() {
     [doc?.path, notify, planTabs, switchPlanTab],
   );
 
+  /** Puts a tab at a new place in the row. */
+  const movePlanTab = useCallback((path: string, to: number) => {
+    setPlanTabs((current) => {
+      const from = current.findIndex((tab) => tab.path === path);
+      const place = Math.max(0, Math.min(current.length - 1, to));
+      if (from === -1 || from === place) return current;
+      const next = [...current];
+      next.splice(place, 0, ...next.splice(from, 1));
+      return next;
+    });
+  }, []);
+
+  const shiftPlanTab = useCallback(
+    (step: 1 | -1) => {
+      const index = planTabs.findIndex((tab) => tab.path === doc?.path);
+      if (index === -1 || planTabs.length < 2) {
+        notify('Only one plan is open. Open another and it gets its own tab.');
+        return;
+      }
+      movePlanTab(planTabs[index]!.path, index + step);
+    },
+    [doc?.path, movePlanTab, notify, planTabs],
+  );
+
   const focusOtherPlanWindow = useCallback(async () => {
     const windows = await api.planWindows();
     if (windows.length < 2) {
@@ -6675,6 +6699,13 @@ export function App() {
         return;
       }
 
+      // Control+Shift+Page Up / Page Down moves this plan's tab along the row.
+      if ((e.key === 'PageUp' || e.key === 'PageDown') && e.ctrlKey && e.shiftKey && !e.altKey && doc) {
+        e.preventDefault();
+        if (planTabs.length > 1) shiftPlanTab(e.key === 'PageUp' ? -1 : 1);
+        return;
+      }
+
       // Page Up / Page Down step between floors on a multi-floor plan.
       if ((e.key === 'PageUp' || e.key === 'PageDown') && !mod && doc && planView === 'top' && multiFloor) {
         e.preventDefault();
@@ -6832,6 +6863,8 @@ export function App() {
   }, [
     multiFloor,
     stepFloor,
+    shiftPlanTab,
+    planTabs.length,
     selectedIds,
     undo,
     redo,
@@ -8611,6 +8644,12 @@ export function App() {
       { id: 'beside', label: 'Move to its own window', disabled: planTabs.length < 2, onSelect: () => void putTabBeside(tab.path) },
       { id: 'rename', label: 'Rename…', onSelect: () => askRename(tab.path, tab.name) },
       { id: 'reveal', label: REVEAL_LABEL, onSelect: () => revealPath(tab.path) },
+      ...(planTabs.length > 1
+        ? [
+            { id: 'move-left', label: 'Move left', shortcut: tab.path === activePlanPath ? hint('plan.move-tab-left') : undefined, disabled: planTabs[0]!.path === tab.path, onSelect: () => movePlanTab(tab.path, planTabs.indexOf(tab) - 1) },
+            { id: 'move-right', label: 'Move right', shortcut: tab.path === activePlanPath ? hint('plan.move-tab-right') : undefined, disabled: planTabs[planTabs.length - 1]!.path === tab.path, onSelect: () => movePlanTab(tab.path, planTabs.indexOf(tab) + 1) },
+          ]
+        : []),
       { id: 'sep-close', separator: true },
       { id: 'close', label: 'Close', onSelect: () => void closePlanTab(tab.path) },
     ];
@@ -9698,6 +9737,12 @@ export function App() {
         case 'plan.previous-tab':
           stepPlanTab(-1);
           return;
+        case 'plan.move-tab-left':
+          shiftPlanTab(-1);
+          return;
+        case 'plan.move-tab-right':
+          shiftPlanTab(1);
+          return;
         case 'window.join':
           void api.joinWindows().then((reply) => {
             if (!reply.ok) notify('Only one plan window is open.');
@@ -9894,6 +9939,7 @@ export function App() {
       multiFloor,
       planView,
       stepFloor,
+      shiftPlanTab,
       addFloorLink,
       selectedIds,
       jumpToItems,
@@ -11302,6 +11348,7 @@ export function App() {
             menu={toolbarMenu?.kind === 'open' || toolbarMenu?.kind === 'beside' || toolbarMenu?.kind === 'tab' ? toolbarMenu.kind : null}
             onShow={(path) => void switchPlanTab(path)}
             onClose={(path) => void closePlanTab(path)}
+            onMove={movePlanTab}
             onTabMenu={(path, tab) => toggleToolbarMenu('tab', tab, path)}
             onOpenMenu={(button) => toggleToolbarMenu('open', button)}
             onSideBySide={(button) => {

@@ -97,6 +97,22 @@ export const COMMAND_CATALOG: CommandDef[] = [
     when: (c) => c.hasDoc,
   },
   {
+    id: 'plan.move-tab-left',
+    title: 'Move plan tab left',
+    section: 'Plan',
+    shortcut: '⌃⇧PageUp',
+    keywords: ['tab', 'tabs', 'order', 'reorder', 'open plans'],
+    when: (c) => c.hasDoc,
+  },
+  {
+    id: 'plan.move-tab-right',
+    title: 'Move plan tab right',
+    section: 'Plan',
+    shortcut: '⌃⇧PageDown',
+    keywords: ['tab', 'tabs', 'order', 'reorder', 'open plans'],
+    when: (c) => c.hasDoc,
+  },
+  {
     id: 'window.join',
     title: 'Back to one window',
     subtitle: 'Close the plan windows beside the first; their plans become its tabs',

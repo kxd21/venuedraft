@@ -86,6 +86,8 @@ export const COMMAND_BRIDGE: Readonly<Record<string, string>> = {
   'window.join': 'run_command',
   'plan.next-tab': 'run_command',
   'plan.previous-tab': 'run_command',
+  'plan.move-tab-left': 'run_command',
+  'plan.move-tab-right': 'run_command',
   'plan.open-folder': 'list_recent_plans',
   'plan.save': 'save_plan',
   'plan.fix-show': 'fix_show',

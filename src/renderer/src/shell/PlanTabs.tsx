@@ -5,7 +5,7 @@
  * Only layout and keys live here. Opening, closing and putting a plan beside
  * this one are App's own handlers.
  */
-import { useEffect, useRef, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { IconClose, IconPlus, IconSideBySide } from '../icons.js';
 
@@ -23,12 +23,14 @@ interface Props {
   menu: 'open' | 'beside' | 'tab' | null;
   onShow: (path: string) => void;
   onClose: (path: string) => void;
+  /** Dragged, or moved with Control+Shift+Page Up / Page Down. */
+  onMove: (path: string, to: number) => void;
   onTabMenu: (path: string, tab: HTMLElement) => void;
   onOpenMenu: (button: HTMLElement) => void;
   onSideBySide: (button: HTMLElement) => void;
 }
 
-export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenMenu, onSideBySide }: Props) {
+export function PlanTabs({ tabs, busy, menu, onShow, onClose, onMove, onTabMenu, onOpenMenu, onSideBySide }: Props) {
   const list = useRef<HTMLDivElement>(null);
   const active = tabs.find((tab) => tab.active)?.path;
 
@@ -36,6 +38,43 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenM
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [active, tabs.length]);
+
+  // A press that travels moves the tab; one that does not is a click.
+  const press = useRef<{ path: string; x: number; pointer: number; moved: boolean } | null>(null);
+  const justDragged = useRef(false);
+  const [dragging, setDragging] = useState<string | null>(null);
+  const onPointerDown = (event: PointerEvent<HTMLElement>, path: string) => {
+    if (event.button !== 0 || tabs.length < 2) return;
+    press.current = { path, x: event.clientX, pointer: event.pointerId, moved: false };
+  };
+  const onPointerMove = (event: PointerEvent<HTMLElement>) => {
+    const held = press.current;
+    if (!held || held.pointer !== event.pointerId) return;
+    if (!held.moved) {
+      if (Math.abs(event.clientX - held.x) < 6) return;
+      held.moved = true;
+      list.current?.setPointerCapture(event.pointerId);
+      setDragging(held.path);
+    }
+    const from = tabs.findIndex((tab) => tab.path === held.path);
+    const boxes = [...(list.current?.children ?? [])].map((child) => child.getBoundingClientRect());
+    if (from === -1 || boxes.length !== tabs.length) return;
+    // Past the middle of a neighbor, and far enough that it stays put there.
+    const width = boxes[from]!.width;
+    let to = from;
+    while (to < boxes.length - 1 && event.clientX > Math.max(boxes[to + 1]!.left + boxes[to + 1]!.width / 2, boxes[to + 1]!.right - width)) to++;
+    while (to > 0 && event.clientX < Math.min(boxes[to - 1]!.left + boxes[to - 1]!.width / 2, boxes[to - 1]!.left + width)) to--;
+    if (to !== from) onMove(held.path, to);
+  };
+  const onPointerEnd = () => {
+    // The click that ends a drag does not also open the plan.
+    if (press.current?.moved) {
+      justDragged.current = true;
+      setTimeout(() => (justDragged.current = false), 0);
+    }
+    press.current = null;
+    setDragging(null);
+  };
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, tab: PlanTabInfo) => {
     const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
@@ -55,15 +94,17 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenM
   return (
     <div className="rs-tabs-row">
       <div className="rs-tabs rs-bar">
-        <div className="rs-tabs-list" role="tablist" aria-label="Open plans" ref={list}>
+        <div className="rs-tabs-list" role="tablist" aria-label="Open plans" ref={list} onPointerMove={onPointerMove} onPointerUp={onPointerEnd} onPointerCancel={onPointerEnd}>
           {tabs.map((tab) => {
-            // "(fixed)" stays readable when a long name is cut short.
-            const ending = /\s*\([^()]{1,16}\)$/.exec(tab.title)?.[0] ?? '';
+            // A long name is cut in the middle, so "... Day 1" and "... Day 2",
+            // or "(fixed)", still tell two plans apart.
+            const ending = /\s*\([^()]{1,16}\)$/.exec(tab.title)?.[0] ?? (tab.title.length > 20 ? tab.title.slice(-8) : '');
             return (
             <div
               key={tab.path}
               role="presentation"
-              className={`rs-tab${tab.active ? ' is-on' : ''}`}
+              className={`rs-tab${tab.active ? ' is-on' : ''}${dragging === tab.path ? ' is-dragged' : ''}`}
+              onPointerDown={(event) => onPointerDown(event, tab.path)}
               onContextMenu={(event) => {
                 event.preventDefault();
                 onTabMenu(tab.path, event.currentTarget);
@@ -83,7 +124,7 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onTabMenu, onOpenM
                 data-tooltip={tab.title}
                 // Not `disabled` while a plan opens: that would drop keyboard focus.
                 onClick={() => {
-                  if (!busy) onShow(tab.path);
+                  if (!busy && !justDragged.current) onShow(tab.path);
                 }}
                 onKeyDown={(event) => onKeyDown(event, tab)}
               >
