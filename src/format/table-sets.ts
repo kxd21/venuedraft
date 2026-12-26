@@ -2,13 +2,13 @@
  * A table and the chairs set around it act as one thing.
  *
  * Nothing in a plan file says which chair belongs to which table, so this is
- * the one rule for it: chairs grouped with the table, else the chairs around
- * it that sit nearer to it than to any other table. Drag, turn, align, delete,
+ * the one rule for it: chairs grouped with the table, else the chairs that sit
+ * at its edge and face it. Drag, turn, align, delete,
  * duplicate, copy, box select and resize all ask here.
  */
 import { flipNode, measureNode, moveNode, nodeCentre, ownRectangle as ownSides, resizeNode, rotateNode, rotateNodeAbout, shapeFacing, type EditResult } from './edit.js';
 import type { ArrangeBounds, ArrangeItem } from './arrange.js';
-import { CHAIR_FRONT_UNTURNED } from './footprint.js';
+import { CHAIR_FRONT_UNTURNED, chairFrontFromTurn } from './footprint.js';
 import type { RVDocument, RVNode } from './rv.js';
 import { UNITS_PER_FOOT } from './rv.js';
 import { DEFAULT_CHAIR_STANDOFF, isChairNode, isRoundTable, isTableNode } from './table-ops.js';
@@ -19,17 +19,68 @@ type NodesById = ReadonlyMap<number, RVNode>;
 
 /** How far past the table's edge a chair can sit and still be one of its chairs. */
 const CHAIR_REACH = 3 * UNITS_PER_FOOT;
+/** A chair with its back or side to a table counts as this much farther from it. */
+const NOT_FACING = 1.5 * UNITS_PER_FOOT;
 
-/** Chair id to the table it belongs to. Chairs in rows belong to none. */
+interface TableEdge { x: number; y: number; w: number; h: number; cos: number; sin: number; round: boolean }
+
+/** From a point to the nearest spot on a table's edge: how far (negative inside), and which way. */
+function toEdge(t: TableEdge, at: { x: number; y: number }): { gap: number; angle: number } {
+  const dx = at.x - t.x;
+  const dy = at.y - t.y;
+  const px = dx * t.cos + dy * t.sin;
+  const py = -dx * t.sin + dy * t.cos;
+  let ex: number;
+  let ey: number;
+  let inside: boolean;
+  if (t.round) {
+    const [a, b] = [t.w / 2, t.h / 2];
+    // The nearest spot on an ellipse, closed in on by its curve there (a few steps settle it).
+    let ux = Math.SQRT1_2;
+    let uy = Math.SQRT1_2;
+    for (let i = 0; i < 4; i++) {
+      const cx = ((a * a - b * b) * ux ** 3) / a;
+      const cy = ((b * b - a * a) * uy ** 3) / b;
+      const q = Math.hypot(Math.abs(px) - cx, Math.abs(py) - cy) || 1;
+      const r = Math.hypot(a * ux - cx, b * uy - cy);
+      ux = Math.min(1, Math.max(0, (((Math.abs(px) - cx) * r) / q + cx) / a));
+      uy = Math.min(1, Math.max(0, (((Math.abs(py) - cy) * r) / q + cy) / b));
+      const n = Math.hypot(ux, uy) || 1;
+      ux /= n;
+      uy /= n;
+    }
+    ex = a * ux * (px < 0 ? -1 : 1);
+    ey = b * uy * (py < 0 ? -1 : 1);
+    inside = (px / a) ** 2 + (py / b) ** 2 < 1;
+  } else {
+    ex = Math.max(-t.w / 2, Math.min(t.w / 2, px));
+    ey = Math.max(-t.h / 2, Math.min(t.h / 2, py));
+    inside = ex === px && ey === py;
+    if (inside) {
+      if (t.w / 2 - Math.abs(px) < t.h / 2 - Math.abs(py)) ex = (Math.sign(px) || 1) * (t.w / 2);
+      else ey = (Math.sign(py) || 1) * (t.h / 2);
+    }
+  }
+  const far = Math.hypot(px - ex, py - ey);
+  // From inside, the table is toward its middle.
+  const way = inside ? Math.atan2(-py, -px) : Math.atan2(ey - py, ex - px);
+  return { gap: inside ? -far : far, angle: way + Math.atan2(t.sin, t.cos) };
+}
+
+/**
+ * Chair id to the table it belongs to: the one it is grouped with, else the
+ * one whose edge it sits nearest to and faces. A chair has one table at most;
+ * chairs in rows belong to none.
+ */
 export function chairOwners(byId: NodesById, links: ItemLinks): Map<number, number> {
-  const tables: Array<{ id: number; x: number; y: number; half: number; inner: number; linked: boolean }> = [];
+  const tables: Array<TableEdge & { id: number; reach: number; linked: boolean }> = [];
   const chairs: RVNode[] = [];
   const owners = new Map<number, number>();
   for (const node of byId.values()) {
     if (isTableNode(node)) {
       const at = nodeCentre(node);
       if (!at) continue;
-      const size = measureNode(node);
+      const own = ownRectangle(node);
       let linked = false;
       for (const id of links.get(node.id) ?? []) {
         const chair = byId.get(id);
@@ -37,37 +88,34 @@ export function chairOwners(byId: NodesById, links: ItemLinks): Map<number, numb
         owners.set(id, node.id);
         linked = true;
       }
-      tables.push({ id: node.id, ...at, half: Math.max(size.width, size.height) / 2, inner: Math.min(size.width, size.height) / 2, linked });
+      tables.push({
+        id: node.id, ...at, w: Math.max(1, own.width), h: Math.max(1, own.height), cos: Math.cos(own.angle), sin: Math.sin(own.angle),
+        round: isRoundTable(node), reach: Math.max(own.width, own.height) / 2 + CHAIR_REACH, linked,
+      });
     } else if (isChairNode(node)) chairs.push(node);
   }
   if (!tables.length) return owners;
-  type Table = (typeof tables)[number];
-  const standoffs: number[] = [];
-  const unsure: Array<{ chair: RVNode; near: Table[]; at: { x: number; y: number } }> = [];
-  const give = (chair: RVNode, table: Table, gap: number) => {
-    if (!table.linked && gap <= table.half + CHAIR_REACH) owners.set(chair.id, table.id);
-  };
-  for (const chair of chairs) {
-    if (owners.has(chair.id)) continue;
-    const at = nodeCentre(chair);
-    if (!at) continue;
-    const gap = (t: Table) => Math.hypot(t.x - at.x, t.y - at.y);
-    let best = tables[0]!;
-    for (const t of tables) if (gap(t) < gap(best)) best = t;
-    const near = tables.filter((t) => t === best || Math.hypot(t.x - best.x, t.y - best.y) < best.half);
-    if (near.length > 1) unsure.push({ chair, near, at });
-    else {
-      give(chair, best, gap(best));
-      if (owners.has(chair.id)) standoffs.push(gap(best) - best.inner);
-    }
-  }
-  // A copy put down on top of its original: both tables are about as near, so
-  // a chair goes to the one it sits at the plan's usual distance from.
-  const usual = standoffs.sort((a, b) => a - b)[Math.floor(standoffs.length / 2)] ?? DEFAULT_CHAIR_STANDOFF;
-  for (const { chair, near, at } of unsure) {
-    const miss = (t: Table) => Math.abs(Math.hypot(t.x - at.x, t.y - at.y) - t.inner - usual);
-    const table = near.reduce((a, b) => (miss(b) < miss(a) ? b : a));
-    give(chair, table, Math.hypot(table.x - at.x, table.y - at.y));
+  const beside = chairs.flatMap((chair) => {
+    const at = owners.has(chair.id) ? null : nodeCentre(chair);
+    if (!at) return [];
+    const near = tables.flatMap((table) => {
+      if (Math.abs(table.x - at.x) > table.reach + UNITS_PER_FOOT || Math.abs(table.y - at.y) > table.reach + UNITS_PER_FOOT) return [];
+      const edge = toEdge(table, at);
+      return edge.gap <= CHAIR_REACH ? [{ table, ...edge }] : [];
+    });
+    if (!near.length) return [];
+    const front = chairFrontFromTurn(shapeFacing(chair) ?? undefined, ownRectangle(chair).angle);
+    return [{ chair, near: near.map((one) => ({ ...one, turned: front == null || Math.cos(front - one.angle) > 0.5 ? 0 : NOT_FACING })) }];
+  });
+  // How far this plan's chairs stand from their tables: with two tables on
+  // nearly one spot (a copy put down on its original) or one stretched over the
+  // next one's chairs, the nearest edge can be the wrong one.
+  const gaps = beside.filter((one) => one.near.length === 1).map((one) => one.near[0]!.gap).sort((a, b) => a - b);
+  const usual = gaps[Math.floor(gaps.length / 2)] ?? DEFAULT_CHAIR_STANDOFF;
+  for (const { chair, near } of beside) {
+    const cost = (one: (typeof near)[number]) => Math.abs(one.gap - usual) + one.turned;
+    const best = near.reduce((a, b) => (cost(b) < cost(a) ? b : a));
+    if (!best.table.linked) owners.set(chair.id, best.table.id);
   }
   return owners;
 }

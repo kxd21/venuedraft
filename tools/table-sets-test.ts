@@ -36,12 +36,12 @@ const check = (name: string, ok: boolean, detail?: unknown) => {
 const near = (a: number, b: number, by = 2) => Math.abs(a - b) <= by;
 const NONE = new Map<number, number[]>();
 
-function plan(columns = 2, seats = 8) {
+function plan(columns = 2, seats = 8, spacing = 10) {
   const blank = createBlankPlan({ room: { width: 80 * F, depth: 60 * F } });
   if (!blank.ok || !blank.file) throw new Error(blank.reason || 'blank failed');
   const doc = loadBuffer(blank.file, 'sets.rv4').document;
   const stamp = stampTableGrid(doc, indexDocument(doc), {
-    x: 0, y: 0, columns, rows: 1, spacingX: 10 * F, spacingY: 10 * F,
+    x: 0, y: 0, columns, rows: 1, spacingX: spacing * F, spacingY: 10 * F,
     table: '60" Round', chair: 'Chair', seats,
     tableSize: { width: 60 * UNITS_PER_INCH, height: 60 * UNITS_PER_INCH },
     chairSize: { width: 20 * UNITS_PER_INCH, height: 20 * UNITS_PER_INCH },
@@ -122,6 +122,25 @@ const sorted = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
   const owners = chairOwners(by(doc), NONE);
   check('chairs of a copy put down on its original belong to the copy', copies.slice(1).every((id) => owners.get(id) === copies[0]), copies.slice(1).map((id) => owners.get(id)));
   check('and the original keeps all of its own', chairs[0]!.every((id) => owners.get(id) === tables[0]));
+}
+
+{
+  // A table stretched until its ring meets the next one's: every chair keeps its own table.
+  for (const [spacing, width, height] of [[10, 9, 5], [9, 8, 5], [8.5, 7, 5], [10, 5, 9], [10, 8, 8]] as const) {
+    for (const seats of [8, 10]) {
+      const { doc, tables, chairs } = plan(3, seats, spacing);
+      const ids = by(doc);
+      const middle = ids.get(tables[1]!)!;
+      resizeAnchored(doc, middle, { width: width * F, height: height * F }, { chairs: chairs[1]!.map((id) => ids.get(id)!) });
+      const owners = chairOwners(by(doc), NONE);
+      const wrong = chairs.flatMap((set, i) => set.filter((id) => owners.get(id) !== tables[i])).length;
+      check(`stretched to ${width} by ${height} ft among tables ${spacing} ft apart, ${seats} each: every chair has its table`, wrong === 0, wrong);
+    }
+  }
+  // Grouping wins over where a chair stands.
+  const { doc, tables, chairs } = plan();
+  const links = new Map([[tables[0]!, [chairs[1]![0]!]], [chairs[1]![0]!, [tables[0]!]]]);
+  check('a chair grouped with a table is that table’s', chairOwners(by(doc), links).get(chairs[1]![0]!) === tables[0]);
 }
 
 {

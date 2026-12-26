@@ -39,7 +39,7 @@ import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js
 import { formatLength, type UnitSystem } from '../../format/units.js';
 import { IN } from './gear3d/kit.js';
 import { M, planX, planY, worldZ } from './gear3d/frame.js';
-import { TextTags, type TagBox } from './seat-text.js';
+import { clearSpot, gearOfLabel, TextTags, type TagBox } from './seat-text.js';
 import type { Item3D, Room3D } from './gear3d/placement.js';
 import { seatControl } from './seat-control.js';
 import type { SavedPin, SavedView } from '../../format/saved-views.js';
@@ -379,7 +379,7 @@ export class SeatView {
   private selection: number[] = [];
   private overlay = new THREE.Group();
   private hover: THREE.Box3Helper | null = null;
-  private labels: Array<{ el: HTMLDivElement; at: THREE.Vector3 }> = [];
+  private labels: Array<{ el: HTMLDivElement; at: THREE.Vector3; line?: [THREE.Vector3, THREE.Vector3] }> = [];
   /** Where the distance labels sit on screen, so the plan's tags keep clear. */
   private labelBoxes: TagBox[] = [];
   private layer: HTMLDivElement;
@@ -1294,12 +1294,18 @@ export class SeatView {
     this.onFrame?.();
   }
 
-  /** Without walls, the gear a label stands in or beside does not hide it either. */
+  /** Without walls, the gear a label is written on, and what stands with it, does not hide it either. */
   private blocked(at: THREE.Vector3, walls = true): boolean {
     const eye = this.host.camera.position;
     const away = eye.distanceTo(at);
-    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - (walls ? 0.4 : 1.2)));
-    return ray.intersectObjects([...this.host.pick(), ...(walls ? this.host.surfaces() : [])], false).length > 0;
+    const ray = new THREE.Raycaster(eye.clone(), at.clone().sub(eye).normalize(), 0.3, Math.max(0.3, away - 0.4));
+    const hits = ray.intersectObjects([...this.host.pick(), ...(walls ? this.host.surfaces() : [])], false);
+    if (walls || !hits.length) return hits.length > 0;
+    const own = gearOfLabel(at, this.host.footprints());
+    return hits.some((hit) => {
+      const id = (hit.object.userData.ids as number[] | undefined)?.[hit.instanceId ?? 0];
+      return id == null || !own.has(id);
+    });
   }
 
   /** Every bar and panel over the view: a tag behind one could not be read. */
@@ -1316,28 +1322,28 @@ export class SeatView {
     this.labelBoxes = [];
     if (!this.labels.length) return;
     const { camera, canvas } = this.host;
-    const w = canvas.clientWidth;
-    const h = canvas.clientHeight;
+    const view = { w: canvas.clientWidth, h: canvas.clientHeight };
     const v = new THREE.Vector3();
-    for (const l of this.labels) {
-      v.copy(l.at).project(camera);
-      const behind = v.z > 1 || v.z < -1;
-      l.el.style.display = behind ? 'none' : '';
-      if (behind) continue;
-      const x = ((v.x + 1) / 2) * w;
-      const y = ((1 - v.y) / 2) * h;
-      l.el.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-      this.labelBoxes.push({ x, y, w: 0, h: 0 });
-    }
-    // Sizes last, in one go: reading them between writes would lay out each time.
-    let i = 0;
-    for (const l of this.labels) {
-      if (l.el.style.display === 'none') continue;
-      const box = this.labelBoxes[i++]!;
-      box.w = l.el.offsetWidth;
-      box.h = l.el.offsetHeight;
-      box.y += box.h / 2;
-    }
+    const project = (p: THREE.Vector3): { x: number; y: number } | null => {
+      v.copy(p).project(camera);
+      return v.z > 1 || v.z < -1 ? null : { x: ((v.x + 1) / 2) * view.w, y: ((1 - v.y) / 2) * view.h };
+    };
+    // Sizes first, in one go: reading them between writes would lay out each time.
+    for (const l of this.labels) l.el.style.display = '';
+    const sizes = this.labels.map((l) => ({ w: l.el.offsetWidth, h: l.el.offsetHeight }));
+    // A picture or a video has no bars on it.
+    const taken = this.onFrame ? [] : this.barBoxes();
+    this.labels.forEach((l, i) => {
+      const { w, h } = sizes[i]!;
+      // Its usual place on the line, then along the line from there.
+      const along = l.line ? [0.75, 0.6, 0.5, 0.9, 0.35, 0.2].map((t) => l.line![0].clone().lerp(l.line![1], t)) : [];
+      const spots = [l.at, ...along].flatMap((p) => project(p) ?? []);
+      const at = clearSpot(spots, { w, h }, view, [...taken, ...this.labelBoxes]);
+      l.el.style.display = at ? '' : 'none';
+      if (!at) return;
+      l.el.style.transform = `translate(${at.x}px, ${at.y}px) translate(-50%, -50%)`;
+      this.labelBoxes.push({ x: at.x, y: at.y + h / 2, w, h });
+    });
   }
 
   dispose(): void {
@@ -1909,7 +1915,7 @@ export class SeatView {
           el.appendChild(x);
         }
         this.layer.appendChild(el);
-        this.labels.push({ el, at: s.a.clone().lerp(s.b, s.label ?? 0.5) });
+        this.labels.push({ el, at: s.a.clone().lerp(s.b, s.label ?? 0.5), line: [s.a, s.b] });
       }
       scene.add(this.overlay);
       this.overlay.updateMatrixWorld(true);
