@@ -205,7 +205,7 @@ function InventoryPreview({ item, photo }: { item: InventoryItem; photo?: string
   return (
     <svg className={`inv-thumb-standin${item.symbolPath ? '' : ' is-missing'}`} viewBox="-12 -12 24 24" aria-hidden>
       <title>{item.symbolPath ? 'Has a plan symbol' : 'No shape yet'}</title>
-      {item.category === 'table-round' || (w === h && /\bcircle\b/i.test(item.name)) ? (
+      {item.category === 'table-round' || (Math.abs(w - h) < Math.max(w, h) * 0.05 && /\bcircle\b/i.test(item.name)) ? (
         <ellipse rx={bw / 2} ry={bh / 2} />
       ) : (
         <rect x={-bw / 2} y={-bh / 2} width={bw} height={bh} rx={1.5} />
