@@ -11,7 +11,7 @@ import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import type { BuiltLedWall, LedWallRequest } from '../format/led.js';
-import type { InstanceOverride } from '../format/definition.js';
+import { namedHeights, type InstanceOverride } from '../format/definition.js';
 import {
   deleteVersion,
   listVersions,
@@ -7933,7 +7933,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     copy.provenanceIds = [];
     copy.peakQuantity = 0;
     copy.category = item.category;
-    const looksLike = lookKept(item.looksLike ?? item.name, copy.name);
+    const looksLike = lookKept(item.looksLike ?? item.name, copy.name, namedHeights);
     if (looksLike) copy.looksLike = looksLike;
 
     await persistInventory();

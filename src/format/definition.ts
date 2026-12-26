@@ -424,6 +424,12 @@ export function inferSpec(name: string, id = normaliseName(name)): ItemSpec {
 // ---------------------------------------------------------------------------
 
 /** Definitions indexed by normalised name, with inference as the fallback. */
+/** The heights a name alone gives, to tell whether two names stand alike. */
+export function namedHeights(name: string): string {
+  const spec = inferSpec(name);
+  return `${spec.height} ${spec.elevation}`;
+}
+
 export class SpecLibrary {
   private readonly byName = new Map<string, ItemSpec>();
 

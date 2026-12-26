@@ -12,6 +12,7 @@
  * placement of that item is right.
  */
 
+import { namedHeights } from '../format/definition.js';
 import { lookKept } from '../renderer/src/keep-look.js';
 import { splitCsvLine } from '../format/patch.js';
 import { parseLength } from '../format/units.js';
@@ -590,7 +591,7 @@ export function updateInventoryItem(
     if (item.symbolPath && !item.symbolName) {
       item.symbolName = item.name;
     }
-    const looksLike = lookKept(item.looksLike ?? item.name, wantedName);
+    const looksLike = lookKept(item.looksLike ?? item.name, wantedName, namedHeights);
     if (looksLike) item.looksLike = looksLike;
     else delete item.looksLike;
     item.name = wantedName;

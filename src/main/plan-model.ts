@@ -37,7 +37,7 @@ import {
 import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
-import { drawnShapes, instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
+import { drawnShapes, instanceKey, namedHeights, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
 import {
   angleDimension,
   arcDimension,
@@ -4115,7 +4115,7 @@ export function renameItem(session: Session, node: RVNode, text: string, units: 
   const doc = session.loaded.document;
   if (!was) return renameNode(doc, node, text);
   const before = state.companion?.overrides.find((o) => o.key === was.key)?.looksLike;
-  const looksLike = lookKept(before ?? was.name, text) ?? undefined;
+  const looksLike = lookKept(before ?? was.name, text, namedHeights) ?? undefined;
   if (looksLike === before) return renameNode(doc, node, text);
   if (!state.companion) state.companion = createCompanion(doc, units);
   mergeOverride(was.key, { looksLike });
