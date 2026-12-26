@@ -98,7 +98,7 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onMove, onTabMenu,
           {tabs.map((tab) => {
             // A long name is cut in the middle, so "... Day 1" and "... Day 2",
             // or "(fixed)", still tell two plans apart.
-            const ending = /\s*\([^()]{1,16}\)$/.exec(tab.title)?.[0] ?? (tab.title.length > 20 ? tab.title.slice(-8) : '');
+            const ending = /\s*\([^()]{1,16}\)$/.exec(tab.title)?.[0] ?? (tab.title.length > 20 ? tab.title.slice(-8).trimStart() : '');
             return (
             <div
               key={tab.path}
@@ -129,8 +129,10 @@ export function PlanTabs({ tabs, busy, menu, onShow, onClose, onMove, onTabMenu,
                 onKeyDown={(event) => onKeyDown(event, tab)}
               >
                 {tab.dirty && <span className="rs-dot" aria-hidden />}
-                <span className="rs-tab-title">{ending ? tab.title.slice(0, -ending.length) : tab.title}</span>
-                {ending && <span className="rs-tab-ending">{ending}</span>}
+                <span className="rs-tab-words">
+                  <span className="rs-tab-title">{ending ? tab.title.slice(0, -ending.length) : tab.title}</span>
+                  {ending && <span className="rs-tab-ending">{ending}</span>}
+                </span>
               </button>
               <button
                 type="button"
