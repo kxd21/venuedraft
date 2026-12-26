@@ -38,8 +38,9 @@ check('Fit to page is left alone',
   { scaleId: 'fit', landscape: false });
 
 // Export opens at the largest scale that fits, so a small room fills its sheet.
+// The drawing brings two feet of white on every side, so 60 x 40 is 64 x 44 here.
 check('a 60 x 40 ft room opens at 3/16 on landscape tabloid, not the old 1/8',
-  largestPrintSetup({ drawing: () => ({ width: ft(60), height: ft(40) }), paper: tabloid, scales, landscape: true }),
+  largestPrintSetup({ drawing: () => ({ width: ft(64), height: ft(44) }), paper: tabloid, scales, landscape: true }),
   { scaleId: '3/16', landscape: true });
 check('a tall room turns the sheet to get the bigger scale',
   largestPrintSetup({ drawing: () => ({ width: ft(40), height: ft(60) }), paper: tabloid, scales, landscape: true }),
