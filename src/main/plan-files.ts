@@ -26,8 +26,9 @@ export const PLAN_SIDECAR_SUFFIXES = [
 ] as const;
 
 /** Adds the plan type when a typed name has none, so the file opens again. */
-export function withPlanExtension(path: string, source: string, known: readonly string[]): string {
+export function withPlanExtension(path: string, source: string, known: readonly string[], picked?: string): string {
   if (known.includes(extname(path).toLowerCase())) return path;
+  if (picked) return `${path}${picked}`;
   const own = extname(source).toLowerCase();
   return `${path}${known.includes(own) && own !== '.rv4' ? own : VD_EXTENSION}`;
 }

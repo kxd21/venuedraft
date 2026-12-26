@@ -58,6 +58,8 @@ try {
   equal(withPlanExtension('/a/Gala 1.5', '/a/x.rv4', known), '/a/Gala 1.5.vd');
   equal(withPlanExtension('/a/Gala.rv4', '/a/x.vd', known), '/a/Gala.rv4');
   equal(withPlanExtension('/a/Room', '/a/x.rs4', known), '/a/Room.rs4');
+  equal(withPlanExtension('/a/Gala', '/a/x.vd', known, '.rv4'), '/a/Gala.rv4');
+  equal(withPlanExtension('/a/Gala.vd', '/a/x.rv4', known, '.rv4'), '/a/Gala.vd');
 
   equal(planTitle('VD.Gala Dinner.vd'), 'Gala Dinner');
   equal(planTitle('Gala 1.5'), 'Gala 1.5');

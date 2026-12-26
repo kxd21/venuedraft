@@ -3842,12 +3842,29 @@ function saveAsFilters(source: string): Electron.FileFilter[] {
   }
   return [
     { name: 'VenueDraft plan', extensions: ['vd'] },
-    {
-      // Linux's dialog neither adds the ending nor says which type was picked.
-      name: process.platform === 'linux' ? 'Room Viewer plan (end the name in .rv4)' : 'Room Viewer plan (opens in Room Viewer)',
-      extensions: ['rv4'],
-    },
+    { name: 'Room Viewer plan (opens in Room Viewer)', extensions: ['rv4'] },
   ];
+}
+
+/**
+ * Linux's save dialog neither adds the ending nor says which type was picked,
+ * so a bare name saved for Room Viewer came out as a .vd. There the type is
+ * asked first. Undefined where the dialog does it itself; null when canceled.
+ */
+async function askSaveAsType(source: string): Promise<string | undefined | null> {
+  if (process.platform !== 'linux' || !saveAsUsesVd(source)) return undefined;
+  const options: Electron.MessageBoxOptions = {
+    type: 'question',
+    title: 'Save as',
+    message: 'Save as which kind of plan?',
+    detail: 'A VenueDraft plan keeps everything. A Room Viewer plan (.rv4) also opens in Room Viewer.',
+    buttons: ['Cancel', 'Room Viewer plan', 'VenueDraft plan'],
+    defaultId: 2,
+    cancelId: 0,
+    noLink: true,
+  };
+  const { response } = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+  return response === 0 ? null : response === 1 ? '.rv4' : VD_EXTENSION;
 }
 
 interface SavePlanResult {
@@ -3871,13 +3888,15 @@ async function savePlanDocumentCore(saveAs: boolean, explicitTarget?: string): P
     // An assistant's Save As names its own path; there is no dialog to show.
     target = explicitTarget;
   } else if (saveAs) {
+    const picked = await askSaveAsType(source);
+    if (picked === null) return { ok: false, cancelled: true };
     const result = await showSaveDialogHere({
-      title: 'Save plan as',
-      defaultPath: saveAsDefaultPath(source),
-      filters: saveAsFilters(source),
+      title: picked === '.rv4' ? 'Save as Room Viewer plan' : 'Save plan as',
+      defaultPath: picked === '.rv4' ? join(dirname(source), `${planBaseName(source)}.rv4`) : saveAsDefaultPath(source),
+      filters: saveAsFilters(source).filter((filter) => !picked || filter.extensions[0] === picked.slice(1)),
     });
     if (result.canceled || !result.filePath) return { ok: false, cancelled: true };
-    target = withPlanExtension(result.filePath, source, PLAN_EXTENSIONS);
+    target = withPlanExtension(result.filePath, source, PLAN_EXTENSIONS, picked);
     // The dialog asked about the name as typed, not the one with .vd added.
     if (target !== result.filePath && existsSync(target) && !samePath(target, source)) {
       return { ok: false, reason: `“${planBaseName(target)}” already exists there. Choose another name.` };
