@@ -205,7 +205,7 @@ console.log('\nweight and power add up, and say what they could not count');
   const lighting = load.lines.find((l) => l.layer === 'Lighting');
   check('lighting carries the movers', lighting?.powerW === 1200, `${lighting?.powerW} W`);
 
-  const seating = load.lines.find((l) => l.layer === 'Seating');
+  const seating = load.lines.find((l) => l.layer === 'Seating, tables, crew');
   check(
     'seating reports two unrated items and no false total',
     seating?.unknown === 2 && seating?.weightLb === 0 && seating?.counted === 0,

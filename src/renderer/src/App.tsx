@@ -386,8 +386,9 @@ const LAYERS: Array<{
   },
   {
     id: 'seating',
-    label: 'Seating',
-    description: 'Chairs, tables, and banquet rounds',
+    // The three headings the printed legend splits this layer into.
+    label: 'Seating, tables, crew',
+    description: 'Chairs, tables, and the people drawn at them',
     tint: '#438fe8',
     group: 'content',
   },
@@ -17120,7 +17121,9 @@ export function App() {
                     <dt>Room</dt>
                     <dd className="num">
                       {extent
-                        ? `${formatLength(extent.maxX - extent.minX, unitSystem)} × ${formatLength(extent.maxY - extent.minY, unitSystem)}`
+                        ? [extent.maxX - extent.minX, extent.maxY - extent.minY]
+                            .map((size) => formatLength(size, unitSystem, unitSystem === 'metric' ? {} : { precision: 0 }))
+                            .join(' × ')
                         : '—'}
                     </dd>
                   </div>
