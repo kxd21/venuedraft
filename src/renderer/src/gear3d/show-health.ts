@@ -48,6 +48,9 @@ export interface StackedPair {
   name: string;
 }
 
+/** What the Floors panel calls the stairs it draws between two floors. */
+const FLOOR_STAIRS = /^Staircase \d/;
+
 const FT = 120;
 /** A drape end this close to a wall, stage, screen or other drape is not floating. */
 const ANCHOR = 3 * FT;
@@ -401,7 +404,8 @@ export function showHealth(
   let steps = 0;
   let badSteps = 0;
   for (const s of room.items) {
-    if (s.kind !== 'stairs') continue;
+    // The stairs from floor to floor do not climb to a stage.
+    if (s.kind !== 'stairs' || FLOOR_STAIRS.test(s.name)) continue;
     const near = decks.filter((d) => sameFloor(s, d) && Math.hypot(d.x - s.x, d.y - s.y) < STEPS_NEAR + Math.hypot(d.w, d.d) / 2 + Math.hypot(s.w, s.d) / 2);
     const gap = (dir: number, half: number): number => {
       const edge: P = [s.x + Math.cos(dir) * half, s.y + Math.sin(dir) * half];

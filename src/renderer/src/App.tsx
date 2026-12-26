@@ -4689,7 +4689,8 @@ export function App() {
       seats,
       standoff: standoff ?? undefined,
     })) as { ok: boolean; reason?: string; doc?: Doc; text?: string };
-    applied(reply);
+    // The tables stay selected, not their new chairs, so + can be pressed again.
+    applied({ ...reply, created: selectedTableIds });
     if (reply.ok) showStatus(reply.text ?? `Set ${seats} chairs`, 3500);
     else if (reply.reason) notify(reply.reason);
   }, [
@@ -5358,6 +5359,12 @@ export function App() {
     const [{ ratePlanSeats }, heights] = await Promise.all([import('./plan-seat-ratings.js'), api.elevationOverrides()]);
     return ratePlanSeats({ ...roomAppPlan, elevations: new Map(heights.map((row) => [row.id, row.elevation] as const)) });
   }, [roomAppPlan]);
+  /** The same, counted for the plan report. */
+  const seatViews = useCallback(async () => {
+    const seats = await gradeSeats();
+    const { countSeatViews } = await import('./seat-ratings.js');
+    return countSeatViews(seats);
+  }, [gradeSeats]);
   useEffect(() => {
     if (!showSightlineMarkers || planView !== 'top') {
       setSightlineMarkers(null);
@@ -10492,6 +10499,8 @@ export function App() {
           includeInExport: next.includeInExport,
         };
       }
+      case 'seat.views':
+        return seatViews();
       case 'seat.set': {
         // Seat view in the 3D view (seat-view.ts): sit in a chair and look
         // from it, with distances to the screens, the stage and selected items.
@@ -14912,6 +14921,7 @@ export function App() {
                 client: planIdentityFields.contact || undefined,
                 date: planIdentityFields.date || undefined,
                 owned,
+                seatViews: await seatViews().catch(() => undefined),
               });
               if (reply.cancelled) return;
               if (reply.ok) showStatus(`Exported report${reply.path ? ` · ${reply.path.split(/[\\/]/).pop()}` : ''}`, 4000);
@@ -15421,6 +15431,7 @@ export function App() {
                     <p className="hint">
                       {selection.ledWall.columns} × {selection.ledWall.rows} panels
                       {selection.ledWall.curveDeg ? ` · curved ${selection.ledWall.curveDeg}°` : ''}
+                      {selection.ledWall.wings ? ` · 2 wings of ${selection.ledWall.wings.columns} × ${selection.ledWall.wings.rows}` : ''}
                     </p>
                     <div className="text-action-row">
                       <button type="button" className="text-action" disabled={!doc.editable} onClick={editLedWall}>

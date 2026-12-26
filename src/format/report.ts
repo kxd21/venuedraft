@@ -17,14 +17,35 @@ import { allocationCsv, summariseAllocation } from './allocation.js';
 import type { SightlineSummary } from './av.js';
 import type { PlacedItem } from './definition.js';
 import { seatCount } from './definition.js';
+import { isChairName, isTableName } from './table-ops.js';
 import { hangPlotItems, hangPlotTableRows } from './hang-plot.js';
 import type { LegendEntry, LoadSummary, TitleBlock } from './layers.js';
 import type { cableSchedule } from './cable.js';
-import { allCapacities, describeRoom, roomArea, roomPerimeter, type RoomModel } from './room.js';
+import { allCapacities, describeRoom, roomArea, roomPerimeter, type RoomModel, type SeatingLayout } from './room.js';
 import type { SeatingSolution } from './seating-plan.js';
 import type { BuildListLine, StageBuild, StageSolution } from './stage.js';
 import { stageBuildList, stageWarnings } from './stage.js';
 import { formatArea, formatLength, type UnitSystem } from './units.js';
+
+/** How many seats Rate seats calls good, fair and poor, and why, most common first. */
+export interface SeatViews {
+  good: number;
+  fair: number;
+  poor: number;
+  reasons: Array<{ text: string; seats: number }>;
+}
+
+/** The names the room panel uses for each way to seat a room. */
+const LAYOUT_NAMES: Record<SeatingLayout, string> = {
+  theatre: 'Theater',
+  schoolroom: 'Classroom',
+  banquet: 'Banquet rounds',
+  cabaret: 'Cabaret',
+  reception: 'Reception',
+  conference: 'Conference',
+  'hollow-square': 'Hollow square',
+  'u-shape': 'U-shape',
+};
 
 export interface ReportInput {
   title: TitleBlock;
@@ -35,6 +56,8 @@ export interface ReportInput {
   stage?: { build: StageBuild; solution: StageSolution };
   allocation?: Allocation[];
   sightlines?: SightlineSummary;
+  /** Every seat as Rate seats judges it. Goes before `sightlines`. */
+  seatViews?: SeatViews;
   legend?: LegendEntry[];
   /** Weight and power by layer, for rigging and distro planning. */
   load?: LoadSummary;
@@ -106,7 +129,7 @@ export function buildReport(input: ReportInput): string {
       ...table(
         ['Layout', 'People', 'Allowance'],
         allCapacities(room).map((c) => [
-          c.layout,
+          LAYOUT_NAMES[c.layout],
           c.low === c.high ? `${c.low}` : `${c.low}–${c.high}`,
           `${c.squareFeetEach} sq ft each`,
         ]),
@@ -134,7 +157,10 @@ export function buildReport(input: ReportInput): string {
   }
 
   if (input.items?.length) {
-    const seats = seatCount(input.items);
+    // Chairs drawn at a table are its seats: count the chairs, not both.
+    const chairs = input.items.filter((item) => isChairName(item.name));
+    const other = seatCount(chairs.length ? input.items.filter((item) => !isChairName(item.name) && !isTableName(item.name)) : input.items);
+    const seats = { total: other.total + chairs.reduce((sum, chair) => sum + Math.max(1, chair.seats), 0), estimated: other.estimated };
     if (seats.total) {
       lines.push('## Seats provided by the furniture', '');
       lines.push(`${seats.total} seats.`);
@@ -180,7 +206,14 @@ export function buildReport(input: ReportInput): string {
     }
   }
 
-  if (input.sightlines && input.sightlines.total) {
+  const views = input.seatViews;
+  if (views && views.good + views.fair + views.poor) {
+    lines.push('## Sightlines', '');
+    lines.push('As Rate seats judges them: the best screen from each seat, or the stage when there is no screen.', '');
+    lines.push(...table(['View', 'Seats'], [['Good', `${views.good}`], ['Fair', `${views.fair}`], ['Poor', `${views.poor}`]]), '');
+    for (const { text, seats } of views.reasons) lines.push(`- ${seats} seat${seats === 1 ? '' : 's'}: ${text}`);
+    lines.push('');
+  } else if (input.sightlines && input.sightlines.total) {
     const s = input.sightlines;
     lines.push('## Sightlines', '');
     lines.push(

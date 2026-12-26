@@ -152,7 +152,14 @@ export function floorLinkProfile(link: FloorItem, floors: readonly Floor[], span
     ops.push({ k: 'shape', pts: [0, 0, span, 0, span, top, 0, top], fill: 'sheet' });
     const door = Math.min(span * 0.6, 4 * FT);
     const d0 = (span - door) / 2;
+    // The doors are on the symbol's own −y; from the other sides it is glass.
+    const turn = link.climb ?? 0;
+    const doorsShow = (planView === 'front' ? Math.cos(turn) : Math.sin(turn)) > 0.5;
     for (const y of stops) {
+      if (!doorsShow) {
+        if (y) ops.push({ k: 'line', pts: [0, y, span, y], thin: true });
+        continue;
+      }
       ops.push({ k: 'shape', pts: [d0, y, d0 + door, y, d0 + door, y + 7 * FT, d0, y + 7 * FT] });
       ops.push({ k: 'line', pts: [span / 2, y, span / 2, y + 7 * FT], thin: true });
     }

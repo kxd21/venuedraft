@@ -2,12 +2,12 @@
 import assert from 'node:assert/strict';
 import { closestOnPolygon, gapBetween, insidePolygon, seatOrder, tablePlaces } from '../src/renderer/src/seat-view.js';
 import { seatReportHtml } from '../src/renderer/src/seat-report.js';
-import { rateSeat, rateSight, ratingLine, type Sight } from '../src/renderer/src/seat-ratings.js';
+import { countSeatViews, rateSeat, rateSight, ratingLine, type Sight } from '../src/renderer/src/seat-ratings.js';
 import * as THREE from 'three';
 import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
 import { findSavedView, nextViewName, parseSavedViews } from '../src/format/saved-views.js';
-import { insideRoom, roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
+import { clearSpot, gearOfLabel, insideRoom, roomTexts, spreadTags, textAnchor } from '../src/renderer/src/seat-text.js';
 import { M, planX, planY, worldZ } from '../src/renderer/src/gear3d/frame.js';
 
 type P = [number, number];
@@ -251,3 +251,44 @@ assert.equal(nextViewName(views), 'View 3');
 }
 
 console.log('seat-view-test: ok');
+{
+  // A distance label goes to a part of its line that no bar covers, on purpose.
+  const view = { w: 1000, h: 700 };
+  const bar = { x: 500, y: 700, w: 900, h: 90 };
+  const size = { w: 120, h: 24 };
+  const clear = (p: { x: number; y: number } | null, taken: Array<{ x: number; y: number; w: number; h: number }>) =>
+    !!p && p.x >= 60 && p.x <= 940 && p.y >= 12 && p.y <= 688 && taken.every((t) => Math.abs(t.x - p.x) >= (t.w + 120) / 2 || p.y + 12 <= t.y - t.h || p.y - 12 >= t.y);
+  assert.deepEqual(clearSpot([{ x: 300, y: 300 }], size, view, [bar]), { x: 300, y: 300 });
+  assert.deepEqual(clearSpot([{ x: 300, y: 650 }, { x: 320, y: 500 }], size, view, [bar]), { x: 320, y: 500 }, 'further along the line');
+  assert.ok(clear(clearSpot([{ x: 300, y: 650 }], size, view, [bar]), [bar]), 'beside the bar when the whole line is under it');
+  const crowd = [bar, { x: 300, y: 610, w: 300, h: 60 }];
+  assert.ok(clear(clearSpot([{ x: 300, y: 650 }], size, view, crowd), crowd));
+  assert.ok(clear(clearSpot([{ x: 995, y: 300 }], size, view, [bar]), [bar]), 'not cut at the edge');
+  assert.equal(clearSpot([{ x: -400, y: 300 }], size, view, [bar]), null, 'not dragged in from off the picture');
+}
+{
+  // What a label names does not hide it; a wall of screens in front of it does.
+  const box = (x: number, z: number, w: number, d: number, h: number) => new THREE.Box3(new THREE.Vector3(x - w / 2, 0, z - d / 2), new THREE.Vector3(x + w / 2, h, z + d / 2));
+  const things = new Map([
+    [1, box(0, 0.8, 1.8, 0.7, 0.75)], // the desk by the label
+    [2, box(0, 0.8, 0.8, 0.5, 1.1)], // its console
+    [3, box(0, 1.6, 0.6, 0.6, 1.8)], // the operator behind
+    [4, box(1.2, 2.2, 0.7, 0.7, 1.4)], // a rack by the operator
+    [5, box(0, 1, 6, 0.2, 4)], // an LED wall
+    [6, box(0, 9, 1.8, 0.7, 0.75)], // a table across the room
+  ]);
+  assert.deepEqual([...gearOfLabel({ x: 0, z: 0 }, things)].sort(), [1, 2, 3, 4]);
+  assert.ok(gearOfLabel({ x: 0, z: 1 }, things).has(5), 'a label on the wall itself');
+}
+console.log('labels in the clear: ok');
+
+assert.deepEqual(
+  countSeatViews([
+    { grade: 0, reasons: [] },
+    { grade: 1, reasons: ['6.4 picture heights from the screen'] },
+    { grade: 1, reasons: ['7.1 picture heights from the screen', '50° off to the side of the screen'] },
+    { grade: 2, reasons: ['65° off to the side of the screen'] },
+  ]),
+  { good: 1, fair: 2, poor: 1, reasons: [{ text: 'over 6 picture heights from the screen', seats: 2 }, { text: 'over 60° off to the side of the screen', seats: 1 }] },
+);
+console.log('seat views counted for the report: ok');

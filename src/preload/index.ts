@@ -768,12 +768,6 @@ const api = {
   ): Promise<EditReply & { text?: string }> => ipcRenderer.invoke('plan:identity-set', patch),
   avSummary: (): Promise<{
     screens: number;
-    seatsGraded: number;
-    clear: number;
-    blocked: number;
-    tooFar: number;
-    tooClose: number;
-    offAxis: number;
     notes: string[];
     recommendWidthText: string;
   } | null> => ipcRenderer.invoke('plan:av-summary'),

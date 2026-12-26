@@ -120,6 +120,8 @@ console.log('\nthe gear a live event actually carries files itself correctly');
     ['White Steps w/ Acrylic Handrail 24"', 'staging'],
     ['Triple Upright 10\'-25\' on 24" Base', 'drape'],
     ['6\' x 30"', 'seating'],
+    ["Elevator 7' x 7'", 'staging'],
+    ['Staircase 20 x 4', 'staging'],
   ];
 
   for (const [name, want] of expected) {

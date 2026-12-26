@@ -37,7 +37,7 @@ import {
 import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
-import { drawnShapes, instanceKey, namedHeights, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
+import { drawnShapes, instanceKey, namedHeights, resolveInstances, SpecLibrary, type InstanceOverride, type ItemSpec, type PlacedItem } from '../format/definition.js';
 import {
   angleDimension,
   arcDimension,
@@ -48,7 +48,9 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
+import { CONFIDENCE_MONITOR } from '../format/display-stand.js';
+import { smallGear } from '../format/small-gear.js';
+import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, ledWallSet, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -67,10 +69,11 @@ import {
   type CableRun,
 } from '../format/cable.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
-import { buildReport } from '../format/report.js';
+import { buildReport, type SeatViews } from '../format/report.js';
 import {
   allCapacities,
   arcOf,
+  containsPoint,
   circularRoom,
   deriveRoom,
   describeRoom,
@@ -140,7 +143,7 @@ import {
 import { formatArea, formatLength, inUnits, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
 import { UNITS_PER_FOOT, walk, type Point, type RVDocument, type RVNode, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, deleteNode, indexDocument, nodeCentre, relabelNode, renameNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex, type EditResult } from '../format/edit.js';
+import { addRoot, appendChild, deleteNode, indexDocument, moveNode, nodeCentre, relabelNode, renameNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex, type EditResult } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
 import {
@@ -719,58 +722,41 @@ export function updateRoomMeta(
 
 export interface AvSummaryView {
   screens: number;
-  seatsGraded: number;
-  clear: number;
-  blocked: number;
-  tooFar: number;
-  tooClose: number;
-  offAxis: number;
   notes: string[];
   recommendWidthText: string;
 }
 
-/** Sightline / screen summary for the Event Room Data A/V tab. */
+/** The chairs on the plan as seats to rate. */
+const seatsOf = (items: PlacedItem[]) =>
+  items
+    .filter((item) => isChair(item.name))
+    .map((item, index) => ({ x: item.x, y: item.y, rotation: item.rotation, row: 0, seat: index, section: 0 }));
+
+/**
+ * What the audience watches a picture on: screens, displays and LED walls, and
+ * whatever the shape editor marked by hand. Not the stage, a lectern, a stage
+ * box or a monitor that faces the presenter. A wall's wings belong to the wall.
+ */
+function isPicture(item: PlacedItem): boolean {
+  if (LED_WALL.test(item.name)) return !/\bled\s*(?:video\s*)?(?:wings?|columns?)\b/i.test(item.name);
+  // Plans saved by older versions carry the mark on anything with "stage" in its name.
+  if (item.spec.inferred !== true && item.spec.sightTarget && !/\b(stage|stairs|podium|lectern)\b/i.test(item.name)) return true;
+  if (CONFIDENCE_MONITOR.test(item.name) || smallGear(item.name)) return false;
+  const { category } = classify(item.name);
+  return category === 'screen' || category === 'flat-panel';
+}
+
+/** The screens on the plan, and how wide one would have to be. Rate seats judges the seats. */
 export function avSummary(session: Session, units: UnitSystem): AvSummaryView {
-  const doc = session.loaded.document;
-  const items = placedItems(doc);
-  const screens = screensFromItems(items);
-  const seats = items
-    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
-    .map((item, index) => ({
-      x: item.x,
-      y: item.y,
-      rotation: item.rotation,
-      row: 0,
-      seat: index,
-      section: 0,
-    }));
-  if (!screens.length) {
-    return {
-      screens: 0,
-      seatsGraded: 0,
-      clear: 0,
-      blocked: 0,
-      tooFar: 0,
-      tooClose: 0,
-      offAxis: 0,
-      notes: ['No screen targets on the plan yet. Place a screen or mark a stage as a sight target.'],
-      recommendWidthText: '',
-    };
-  }
-  const primary = screens[0]!;
-  const summary = summariseSightlines(checkSightlines(seats, primary, items));
-  const recommend = recommendImageWidth(seats, primary);
-  return {
-    screens: screens.length,
-    seatsGraded: summary.total,
-    clear: summary.clear,
-    blocked: summary.blocked,
-    tooFar: summary.tooFar,
-    tooClose: summary.tooClose,
-    offAxis: summary.offAxis,
-    notes: summary.notes,
-    recommendWidthText: recommend > 0 ? formatLength(recommend, units) : '',
-  };
+  const items = placedItems(session.loaded.document);
+  const screens = screensFromItems(items.filter(isPicture).map((item) => (item.spec.sightTarget ? item : { ...item, spec: { ...item.spec, sightTarget: true } })));
+  if (!screens.length) return { screens: 0, notes: ['No screens on the plan yet.'], recommendWidthText: '' };
+  // Wide enough for the seat farthest from the screen nearest to it.
+  const recommend = Math.max(
+    0,
+    ...seatsOf(items).map((seat) => Math.min(...screens.map((screen) => recommendImageWidth([seat], screen)))),
+  );
+  return { screens: screens.length, notes: [], recommendWidthText: recommend > 0 ? formatLength(recommend, units) : '' };
 }
 
 // ---------------------------------------------------------------------------
@@ -2739,6 +2725,20 @@ export function carryOverrides(session: Session, copies: ReadonlyMap<number, Ins
   return carried;
 }
 
+/** What the plan itself knows of these items by name: weight, power and size of an LED wall, say. */
+export function specsOf(session: Session, ids: Set<number>): ItemSpec[] {
+  const names = new Set(placedItems(session.loaded.document).filter((item) => ids.has(item.nodeId)).map((item) => item.name.toLowerCase()));
+  return structuredClone((state.companion?.library ?? []).filter((spec) => names.has(spec.name.toLowerCase())));
+}
+
+/** Tells this plan what another one knew of the items that came from it. Its own word on a name stands. */
+export function addSpecs(session: Session, specs: ItemSpec[], units: UnitSystem): void {
+  if (!specs.length) return;
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  const known = new Set(state.companion.library.map((spec) => spec.name.toLowerCase()));
+  state.companion.library.push(...structuredClone(specs.filter((spec) => !known.has(spec.name.toLowerCase()))));
+}
+
 /** Where lights are pointed, by item id (plan units; z is height above the floor). */
 export function aimOverrides(session: Session): Array<{ id: number; x: number; y: number; z: number }> {
   const byKey = new Map<string, { x: number; y: number; z: number }>();
@@ -3153,6 +3153,8 @@ export interface ReportOptions {
     bottomHeight: number;
   };
   seating?: SeatingRequestView;
+  /** Rate seats' verdict on every chair, from the window that draws the room. */
+  seatViews?: SeatViews;
 }
 
 /** Builds the plan report as Markdown. */
@@ -3201,6 +3203,7 @@ export function planReport(session: Session, options: ReportOptions): string {
     stage: state.stage && stageSolution ? { build: state.stage, solution: stageSolution } : undefined,
     allocation,
     sightlines,
+    seatViews: options.seatViews,
     legend: buildLegend(items, defaultLayers(), {}),
     load: summariseLoad(items, defaultLayers(), {}),
     cable: planCableSchedule(session),
@@ -3302,14 +3305,36 @@ export function planCableSchedule(session: Session): ReturnType<typeof cableSche
  * is on the truck and what the crew counts on site. The outline is the wall;
  * the divisions are the panels.
  */
-/** Reads a wall this app built back into what it was built from; null for anything else. */
+/**
+ * Reads a wall this app built back into what it was built from; null for
+ * anything else. A part of a wall with wings gives the whole of it: the center
+ * wall, with its wings.
+ */
 export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | null {
-  const item = placedItems(session.loaded.document).find((one) => one.nodeId === nodeId);
-  const screen = item && state.companion?.overrides.find((o) => o.key === item.key)?.screen;
-  if (!item || !screen?.panel || !screen.columns || !screen.rows) return null;
+  const walls = builtLedWalls(session);
+  const own = walls.find((wall) => wall.nodeId === nodeId);
+  if (!own) return null;
+  const set = ledWallSet(walls, nodeId);
+  const { nodeId: _id, ...wall } = set?.center ?? own;
+  return set ? { ...wall, wings: set.wings } : wall;
+}
+
+/** Every LED wall and wing on the plan that was built from panels. */
+export function builtLedWalls(session: Session): Array<BuiltLedWall & { nodeId: number }> {
+  const screens = new Map((state.companion?.overrides ?? []).flatMap((o) => (o.screen?.panel && o.screen.columns && o.screen.rows ? [[o.key, o.screen] as const] : [])));
+  if (!screens.size) return [];
+  return placedItems(session.loaded.document).flatMap((item) => {
+    const screen = screens.get(item.key);
+    const wall = screen && readLedWall(session, item, screen.panel!, screen.columns!, screen.rows!);
+    return wall ? [{ ...wall, nodeId: item.nodeId }] : [];
+  });
+}
+
+/** One wall's panels, bend, spot and turn, from the band it is drawn as. */
+function readLedWall(session: Session, item: { nodeId: number; name: string }, panel: string, columns: number, rows: number): BuiltLedWall | null {
   // Its outline, as addLedWall draws it: the front from left to right, then the back from right to left.
-  const n = screen.columns;
-  const band = session.scene.primitives.find((p) => p.selectId === nodeId && p.pts.length / 2 === 2 * (n + 1) + 1)?.pts;
+  const n = columns;
+  const band = session.scene.primitives.find((p) => p.selectId === item.nodeId && p.pts.length / 2 === 2 * (n + 1) + 1)?.pts;
   if (!band) return null;
   const at = (i: number) => ({ x: band[i * 2]!, y: band[i * 2 + 1]! });
   const face = (i: number) => {
@@ -3328,9 +3353,9 @@ export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | n
   const degrees = (rad: number) => Math.round((rad * 1800) / Math.PI) / 10;
   return {
     name: ledBaseName(item.name),
-    panel: screen.panel,
+    panel,
     columns: n,
-    rows: screen.rows,
+    rows,
     curveDeg: degrees(mirrored ? -bend : bend),
     x: (first.x + last.x) / 2,
     y: (first.y + last.y) / 2,
@@ -3338,17 +3363,49 @@ export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | n
   };
 }
 
-/** Builds a wall in place of one that stands: same spot, same height off the floor. One edit. */
+/** Builds a wall in place of one that stands, wings and all: same spot, same height off the floor. One edit. */
 export function replaceLedWall(session: Session, request: LedWallRequest): ReturnType<typeof addLedWall> {
-  const old = builtLedWall(session, Number(request.replace));
+  const id = Number(request.replace);
+  const old = builtLedWall(session, id);
   if (!old) return { ok: false, reason: 'that wall was not built here, so it cannot be rebuilt' };
-  const height = elevationOverrides(session).find((row) => row.id === request.replace)?.elevation;
-  if (!removePieces(session, [Number(request.replace)])) return { ok: false, reason: 'the old wall could not be taken away' };
+  const set = ledWallSet(builtLedWalls(session), id);
+  const parts = set ? [set.center.nodeId, set.left.nodeId, set.right.nodeId] : [id];
+  const heights = new Map(elevationOverrides(session).map((row) => [row.id, row.elevation]));
+  const stood = parts.map((part) => heights.get(part) ?? null);
+  if (!removePieces(session, parts)) return { ok: false, reason: 'the old wall could not be taken away' };
   const built = addLedWall(session, old.x, old.y, { ...request, rotationDeg: old.rotationDeg });
-  if (built.ok && height != null && built.created?.length) {
+  if (built.ok && built.created?.length) {
     session.refresh();
-    setElevations(session, built.created, height, 'imperial');
+    built.created.forEach((made, i) => {
+      // Wings it did not have stand as high as the wall they are added to.
+      const height = stood[i] ?? (i >= stood.length ? stood[0] : null);
+      if (height != null) setElevations(session, [made], height, 'imperial');
+    });
   }
+  return built;
+}
+
+/** An LED wall of a saved layout: built from its panels again, under its own name, its middle at `x`, `y`. */
+export function placeSavedLedWall(
+  session: Session,
+  x: number,
+  y: number,
+  name: string,
+  wall: { panel: string; columns: number; rows: number; curveDeg?: number; rotationDeg?: number },
+): ModelEdit {
+  const built = addLedWall(session, x, y, { ...wall, name });
+  const id = built.created?.[0];
+  if (!built.ok || id == null) return built;
+  session.refresh();
+  const item = placedItems(session.loaded.document).find((one) => one.nodeId === id);
+  const node = session.index.byId.get(id);
+  if (!item || !node) return built;
+  const keyed = noteKeys(session);
+  // A curved wall is placed by the line between its ends, a layout keeps the middle of the box.
+  moveNode(session.loaded.document, node, x - item.x, y - item.y);
+  if (item.name !== name) renameNode(session.loaded.document, node, name);
+  session.refresh();
+  if (keyed) rekeyOverrides(session, keyed);
   return built;
 }
 
@@ -3438,7 +3495,7 @@ export function addLedWall(
       const along = rotate(side * wingHalf, 0, angle);
       pieces.push({
         solved: wing,
-        label: labelFor(wing, side < 0 ? 'SL LED Wing' : 'SR LED Wing', wingCurve),
+        label: labelFor(wing, ledBaseName(wingReq.names?.[side < 0 ? 0 : 1] ?? '') || (side < 0 ? 'SL LED Wing' : 'SR LED Wing'), wingCurve),
         curveDeg: wingCurve,
         at: { x: inner.x + along.x, y: inner.y + along.y },
         angle,
@@ -4420,24 +4477,43 @@ export interface FloorLinkSpec {
   findRoom?: boolean;
 }
 
-/** The free spot for a box of this size nearest to a point, or the point when the room is full. */
+/**
+ * The free spot for a box nearest to a point, turned as asked or, when only
+ * that fits, a quarter round. A full room gives the spot that covers least.
+ */
 function freeSpot(
-  room: { minX: number; minY: number; maxX: number; maxY: number },
+  bounds: { minX: number; minY: number; maxX: number; maxY: number },
+  inside: (p: { x: number; y: number }) => boolean,
   taken: Array<{ x: number; y: number; width: number; depth: number }>,
   size: { width: number; depth: number },
   wish: { x: number; y: number },
-): { x: number; y: number } {
+): { x: number; y: number; quarter: boolean } {
   const step = 1 * UNITS_PER_FOOT;
-  let best: { x: number; y: number; far: number } | null = null;
-  for (let x = room.minX + size.width / 2; x <= room.maxX - size.width / 2 + 1; x += step) {
-    for (let y = room.minY + size.depth / 2; y <= room.maxY - size.depth / 2 + 1; y += step) {
-      const far = Math.hypot(x - wish.x, y - wish.y);
-      if (best && far >= best.far) continue;
-      if (taken.some((t) => Math.abs(t.x - x) < (t.width + size.width) / 2 && Math.abs(t.y - y) < (t.depth + size.depth) / 2)) continue;
-      best = { x, y, far };
+  let best: { x: number; y: number; quarter: boolean; cover: number; far: number } | null = null;
+  for (const quarter of [false, true]) {
+    // Asked-for turn first: a quarter turn is only for a room that has no spot without it.
+    if (best?.cover === 0) break;
+    const [w, d] = quarter ? [size.depth, size.width] : [size.width, size.depth];
+    for (let x = bounds.minX + w / 2; x <= bounds.maxX - w / 2 + 1; x += step) {
+      for (let y = bounds.minY + d / 2; y <= bounds.maxY - d / 2 + 1; y += step) {
+        const far = Math.hypot(x - wish.x, y - wish.y);
+        if (best?.cover === 0 && far >= best.far) continue;
+        let cover = 0;
+        for (const t of taken) {
+          const over = Math.min((t.width + w) / 2 - Math.abs(t.x - x), t.width, w);
+          const deep = Math.min((t.depth + d) / 2 - Math.abs(t.y - y), t.depth, d);
+          if (over <= 0 || deep <= 0) continue;
+          cover += over * deep;
+          if (best && cover > best.cover) break;
+        }
+        if (best && (cover > best.cover || (cover === best.cover && far >= best.far))) continue;
+        const edge = 1;
+        if (![-1, 0, 1].every((u) => [-1, 0, 1].every((v) => inside({ x: x + u * (w / 2 - edge), y: y + v * (d / 2 - edge) })))) continue;
+        best = { x, y, quarter, cover, far };
+      }
     }
   }
-  return best ?? wish;
+  return best ?? { ...wish, quarter: false };
 }
 
 /** Draws a stair or an elevator between two floors and links it to them. */
@@ -4457,7 +4533,7 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
   if (!(spec.x === spec.x && spec.y === spec.y)) return { ok: false, reason: 'Say where it goes.' };
   // The same turn as set_object's rotationDeg, so get_object reads it back unchanged.
   // rotationDeg is clockwise on screen; turnOutline turns in plan terms.
-  const turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
+  let turn = clockwiseToPlanRadians(Number(spec.rotationDeg) || 0);
   let outline: Array<Array<{ x: number; y: number }>>;
   let name: string;
   if (spec.kind === 'stair') {
@@ -4474,8 +4550,9 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
     name = `Elevator ${feetText(width)} x ${feetText(depth)}`;
   }
   let at = { x: spec.x, y: spec.y };
-  const area = spec.findRoom ? roomBounds(resolvePlanRoom(doc).room) : null;
-  if (area) {
+  const room = spec.findRoom ? resolvePlanRoom(doc).room : null;
+  const bounds = room && roomBounds(room);
+  if (room && bounds) {
     const xs = outline.flat().map((p) => p.x);
     const ys = outline.flat().map((p) => p.y);
     const size = { width: Math.max(...xs) - Math.min(...xs), depth: Math.max(...ys) - Math.min(...ys) };
@@ -4484,7 +4561,18 @@ export function addFloorLink(session: Session, spec: FloorLinkSpec, units: UnitS
       const on = membership?.floors.get(item.nodeId);
       return !on || on.has(lo.id) || on.has(hi.id);
     });
-    at = freeSpot(area, taken, size, at);
+    // It has to come out on the upper floor, which can be a balcony over part of the room.
+    const reach = [lo.area, hi.area].reduce(
+      (box, a) => (a ? { minX: Math.max(box.minX, a.x), minY: Math.max(box.minY, a.y), maxX: Math.min(box.maxX, a.x + a.width), maxY: Math.min(box.maxY, a.y + a.height) } : box),
+      bounds,
+    );
+    const fits = (b: typeof bounds) => Math.min(b.maxX - b.minX, b.maxY - b.minY) >= Math.min(size.width, size.depth) && Math.max(b.maxX - b.minX, b.maxY - b.minY) >= Math.max(size.width, size.depth);
+    const spot = freeSpot(fits(reach) ? reach : bounds, (p) => containsPoint(room, p), taken, size, at);
+    at = spot;
+    if (spot.quarter) {
+      outline = turnOutline(outline, Math.PI / 2);
+      turn += Math.PI / 2;
+    }
   }
   const shape = createShape(doc, { name, x: at.x, y: at.y, outline, angle: -turn });
   if (!shape.ok || !shape.node) return { ok: false, reason: shape.reason };

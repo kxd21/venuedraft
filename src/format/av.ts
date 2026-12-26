@@ -19,6 +19,7 @@
  */
 
 import { aspectValue, screenFromWidth, type AspectRatio, type PlacedItem } from './definition.js';
+import { SEAT_RULE } from './projection.js';
 import type { SeatPosition } from './seating-plan.js';
 import { UNITS_PER_FOOT, type Point } from './rv.js';
 
@@ -253,9 +254,9 @@ export function checkSightlines(
   options: SightlineOptions = {},
 ): SeatView[] {
   const eye = options.eyeHeight ?? DEFAULT_EYE;
-  const maxHeights = options.maxImageHeights ?? 6;
-  const minHeights = options.minImageHeights ?? 2;
-  const maxOffAxis = options.maxOffAxis ?? 45;
+  const maxHeights = options.maxImageHeights ?? SEAT_RULE.far;
+  const minHeights = options.minImageHeights ?? SEAT_RULE.near;
+  const maxOffAxis = options.maxOffAxis ?? SEAT_RULE.offAxis;
   const height = imageHeight(screen);
 
   return seats.map((seat) => {
@@ -302,9 +303,9 @@ export function summariseSightlines(views: SeatView[]): SightlineSummary {
     notes: [],
   };
 
-  if (summary.tooFar) summary.notes.push(`${summary.tooFar} seats are further than six image heights. The text will be hard to read.`);
-  if (summary.tooClose) summary.notes.push(`${summary.tooClose} seats are inside two image heights and will be craning.`);
-  if (summary.offAxis) summary.notes.push(`${summary.offAxis} seats are more than 45 degrees off the screen.`);
+  if (summary.tooFar) summary.notes.push(`${summary.tooFar} seats are over 6 picture heights from the screen. Text will be hard to read.`);
+  if (summary.tooClose) summary.notes.push(`${summary.tooClose} seats are closer than 1.5 picture heights and will be craning.`);
+  if (summary.offAxis) summary.notes.push(`${summary.offAxis} seats are more than 45° off to the side of the screen.`);
   if (summary.blocked) {
     const culprits = [...new Set(views.filter((v) => v.verdict === 'blocked').map((v) => v.blockedBy))];
     summary.notes.push(`${summary.blocked} seats are blocked by ${culprits.filter(Boolean).join(', ')}.`);
@@ -345,7 +346,7 @@ export function screensFromItems(items: PlacedItem[]): Screen[] {
  *
  * The question asked in reverse: rather than checking a screen, size one.
  */
-export function recommendImageWidth(seats: SeatPosition[], screen: Pick<Screen, 'x' | 'y' | 'aspect'>, maxImageHeights = 6): number {
+export function recommendImageWidth(seats: SeatPosition[], screen: Pick<Screen, 'x' | 'y' | 'aspect'>, maxImageHeights = SEAT_RULE.far): number {
   if (!seats.length) return 0;
   const furthest = seats.reduce(
     (max, s) => Math.max(max, Math.hypot(s.x - screen.x, s.y - screen.y)),

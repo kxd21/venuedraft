@@ -23,15 +23,19 @@ import { POWER_DISTRO_400 } from '../../../inventory/power-distro.js';
 import { smallGear, smallGearHeight, type SmallGearKind } from '../../../format/small-gear.js';
 import { buildModel } from './models3d.js';
 import { buildSmallGear } from './props.js';
+import { buildElevator } from './floors3d.js';
 
 const DEG = Math.PI / 180;
 
-export type GearKind = Category | SmallGearKind | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'generic';
+export type GearKind = Category | SmallGearKind | 'floor-cover' | 'led-wall' | 'confidence-monitor' | 'rack' | 'stage-box' | 'mic-stand' | 'column' | 'plant' | 'scissor-lift' | 'elevator' | 'generic';
 
 
 /** Building columns and posts in old Room Viewer plans (not column speakers). */
 const BUILDING_COLUMN = /^\s*(column|post|pillar|pilaster)\b|\b(building|structural|room|square|round)\s+(column|post|pillar)\b/i;
 const PLANT = /\bplants?\b|\btree\b(?!.*light)|\bficus\b|\bpalm\b|\bfloral\b|\bgreenery\b|\bfern\b|\btopiary\b/i;
+
+/** A building's elevator or passenger lift. One that joins floors is drawn through them (floors3d). */
+const ELEVATOR = /^(?!.*\b(?:case|sign|pads?)\b).*\b(?:elevators?|(?:passenger|service|freight|goods)\s+lifts?)\b/i;
 
 const RACK = /\brack\b|\bamp\s*rack|\bshock\s*(mount|rack)|\bgator\b|\bskb\b/i;
 const SWITCHER = /\batem\b|\b(video|vision|presentation)\s+switcher\b/i;
@@ -111,6 +115,7 @@ export function gearKind(name: string): GearKind {
   if (CONFIDENCE_MONITOR.test(name)) return 'confidence-monitor';
   if (LOUNGE.test(name)) return 'chair';
   if (SCISSOR_LIFT.test(name)) return 'scissor-lift';
+  if (ELEVATOR.test(name)) return 'elevator';
   if (BUILDING_COLUMN.test(name) && !COLUMN_SPEAKER.test(name)) return 'column';
   if (PLANT.test(name) && !/\blight|\btruss\b|\bpipe\b|\bboom\b/i.test(name)) return 'plant';
   if (LINE_ARRAY.test(name) || COLUMN_SPEAKER.test(name)) return 'speaker';
@@ -260,6 +265,12 @@ export function buildGear(k: Kit, input: RecipeInput): boolean {
     case 'scissor-lift':
       lift(k, w, d);
       return true;
+    case 'elevator': {
+      // One landing: the shaft with its doors, and the car behind them.
+      const top = Math.min(9 * FT, input.ceiling || 9 * FT);
+      k.group({ rot: [0, 180, 0] }, (k) => buildElevator(k, w, d, [0], top, 0));
+      return true;
+    }
     case 'ladder':
       ladder(k, w, d, heightFromName(name) ?? 8 * FT);
       return true;

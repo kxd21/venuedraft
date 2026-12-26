@@ -277,3 +277,14 @@ console.log('show health tests passed');
   assert.match(showHealth(room).issues.find((i) => i.ids[0] === ids.good)?.note ?? '', /turn them around/);
 }
 console.log('steps meet the stage: ok');
+
+// What the Floors panel draws: stairs to the next floor are not steps to a stage, and an elevator has a model.
+{
+  const plan = scene((rect) => {
+    rect("Stage 32' x 12' x 24\"", 0, 0, 32 * FT, 12 * FT);
+    rect("Staircase 4' x 31'2\" (35 steps)", 0, -12 * FT, 31 * FT, 4 * FT);
+    rect("Elevator 7' x 7'", 30 * FT, -30 * FT, 7 * FT, 7 * FT);
+  });
+  assert.deepEqual(showHealth(readRoom(plan)).issues, []);
+}
+console.log('floor stairs and elevators need no look: ok');

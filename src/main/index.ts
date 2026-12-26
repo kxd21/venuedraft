@@ -11,7 +11,7 @@ import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import type { BuiltLedWall, LedWallRequest } from '../format/led.js';
-import { namedHeights, type InstanceOverride } from '../format/definition.js';
+import { namedHeights, type InstanceOverride, type ItemSpec } from '../format/definition.js';
 import {
   deleteVersion,
   listVersions,
@@ -460,6 +460,8 @@ import {
   overrideKeysById,
   overridesById,
   carryOverrides,
+  addSpecs,
+  specsOf,
   rekeyOverrides,
   planPatchList,
   planPatchReport,
@@ -1293,7 +1295,17 @@ function reportedCentre(node: RVNode): { x: number; y: number } {
  * already in `ids` are left as they are.
  */
 function chairsOfTables(s: Session, ids: number[]): number[] {
-  return tableChairs(s.index.byId, objectLinks, ids);
+  return tableChairs(s.index.byId, objectLinks, ids, sameFloor(s));
+}
+
+/** Whether two items stand on one floor; undefined on a plan with one floor. */
+function sameFloor(s: Session): ((a: number, b: number) => boolean) | undefined {
+  const floors = floorMembership(s)?.floors;
+  if (!floors) return undefined;
+  return (a, b) => {
+    const [on, other] = [floors.get(a), floors.get(b)];
+    return !on || !other || [...on].some((id) => other.has(id));
+  };
 }
 
 /** Each picked table or truss with the chairs and lights that belong to it, picked or not. */
@@ -1304,7 +1316,7 @@ function carriedByEach(s: Session, ids: number[]): Map<number, RVNode[]> {
     const node = s.index.byId.get(id);
     if (node) carried.set(lead, [...(carried.get(lead) ?? []), node]);
   };
-  for (const [chair, table] of chairOwners(s.index.byId, objectLinks)) if (picked.has(table)) give(table, chair);
+  for (const [chair, table] of chairOwners(s.index.byId, objectLinks, sameFloor(s))) if (picked.has(table)) give(table, chair);
   const taken = new Set<number>();
   for (const truss of trussesAmong(s, ids)) {
     for (const light of hungOnTrusses(new Set([truss]), standingItems(s))) {
@@ -1335,7 +1347,9 @@ function carriedWith(s: Session, ids: number[]): number[] {
   const chairs = chairsOfTables(s, ids);
   if (!trusses.size) return chairs;
   const picked = new Set(ids);
-  return [...chairs, ...hungOnTrusses(trusses, standingItems(s)).filter((id) => !picked.has(id))];
+  const here = sameFloor(s);
+  const hung = hungOnTrusses(trusses, standingItems(s)).filter((id) => !picked.has(id) && (!here || [...trusses].some((truss) => here(id, truss))));
+  return [...chairs, ...hung];
 }
 
 type EditRunResult = {
@@ -1755,6 +1769,8 @@ interface PlanObjectClipboard {
   sourceName: string;
   /** Heights, layers and aims of the copied items, by item id in `source`. */
   saved: Map<number, InstanceOverride>;
+  /** What the source plan knows of the copied items by name (weight, power, size). */
+  specs: ItemSpec[];
   /** Centre of the copied items in the source plan, for dropping at a point. */
   centre: { x: number; y: number } | null;
   /** Consecutive pastes into one plan staircase instead of landing on top of each other. */
@@ -1790,6 +1806,7 @@ function copyPlanObjects(ids: number[], withChairs = true) {
     sourcePath: s.path,
     sourceName: planTitle(s.loaded.name),
     saved: overridesById(source),
+    specs: specsOf(s, new Set(ids)),
     centre: selectionCentre(s, ids),
     pasteCount: 0,
   };
@@ -3180,6 +3197,7 @@ const agentToolDispatch = createAgentDispatcher({
       revision: settings?.print.revision || undefined,
       owned,
       stock: cableStock(),
+      seatViews: (await agentUiRequest('seat.views', {}).catch(() => undefined)) as ReportOptions['seatViews'],
     });
   },
   crewPacket: (request) => writeCrewPacket({ ...request, sections: request.sections as PacketSection[] | undefined }),
@@ -7192,6 +7210,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         const { sets: _sets, ...anywhere } = saved;
         copies.push({ from: s.path === clipboard.sourcePath ? saved : anywhere, to: imported.created[0] });
       }
+      if (created.length) addSpecs(s, clipboard.specs, unitSystem());
       return {
         ok: true,
         created,
@@ -10372,7 +10391,7 @@ function seedSeatingTemplate(
   /** What a box select takes: tables with their chairs, whole or not at all. */
   handle('plan:complete-sets', (_event, ids: number[], crossing: boolean) =>
     session && Array.isArray(ids)
-      ? completeTableSets(session.index.byId, objectLinks, ids.map(Number).filter(Number.isFinite), crossing === true)
+      ? completeTableSets(session.index.byId, objectLinks, ids.map(Number).filter(Number.isFinite), crossing === true, sameFloor(session))
       : [],
   );
 
@@ -11133,7 +11152,7 @@ function seedSeatingTemplate(
       const items = arrangeUnits(s.index.byId, objectLinks, ids, (id) => {
         const bounds = boundsById.get(id);
         return bounds && Number.isFinite(bounds.minX) ? bounds : undefined;
-      });
+      }, sameFloor(s));
       const moves = arrangeMoves(items, mode);
       if (!moves.length) {
         return {
@@ -11206,7 +11225,7 @@ function seedSeatingTemplate(
         : node.labels.find((s) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(s));
     const shown = shownRectangle(node);
     const chairsAround = isTableNode(node)
-      ? [...chairOwners(session.index.byId, objectLinks).values()].filter((table) => table === nodeId).length
+      ? [...chairOwners(session.index.byId, objectLinks, sameFloor(session)).values()].filter((table) => table === nodeId).length
       : undefined;
     const info: SelectionInfo = {
       nodeId,

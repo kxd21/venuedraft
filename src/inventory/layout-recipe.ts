@@ -102,6 +102,10 @@ export interface LayoutRecipeGear {
   depthFt?: number;
   /** Which of the recipe's floors it is on. Absent: the first. */
   floor?: number;
+  /** An LED wall's panels, so it is built again as one instead of drawn as a box. */
+  led?: { panel: string; columns: number; rows: number; curveDeg?: number; rotationDeg?: number };
+  /** Set height of its underside above the floor. */
+  elevationFt?: number;
 }
 
 export interface LayoutRecipeStage {
@@ -614,11 +618,12 @@ export function applyLayoutRecipeGear(
   index: DocumentIndex,
   recipe: LayoutRecipe,
   inventory?: Inventory,
-): { ok: true; gearPlaced: number; created: number[]; missing: string[] } | { ok: false; reason: string; gearPlaced: number } {
+): { ok: true; gearPlaced: number; created: number[]; missing: string[]; heights: Array<{ id: number; elevation: number }> } | { ok: false; reason: string; gearPlaced: number } {
   let gearPlaced = 0;
   const created: number[] = [];
   /** Named by the recipe, unknown to this library. */
   const missing: string[] = [];
+  const heights: Array<{ id: number; elevation: number }> = [];
   let live = index;
   for (const g of recipe.gear ?? []) {
     let name = g.name;
@@ -693,11 +698,12 @@ export function applyLayoutRecipeGear(
     live = indexDocument(doc);
     if (id != null) {
       created.push(id);
+      if (g.elevationFt != null) heights.push({ id, elevation: g.elevationFt * UNITS_PER_FOOT });
       const node = live.byId.get(id);
       if (g.angleDeg && node) rotateNode(doc, node, (g.angleDeg * Math.PI) / 180);
     }
   }
-  return { ok: true, gearPlaced, created, missing };
+  return { ok: true, gearPlaced, created, missing, heights };
 }
 
 export function applyLayoutRecipeAnnotations(

@@ -65,6 +65,75 @@ export function spreadTags(boxes: TagBox[], taken: TagBox[] = []): Array<number 
   });
 }
 
+/**
+ * Where a label on a line goes: the first of the wanted spots that is on the
+ * picture and clear of every bar and label, else the nearest clear spot to one
+ * of them. Null when none of the line is on the picture. Pixels; boxes are
+ * given by the middle of their bottom edge, spots by the label's own middle.
+ */
+export function clearSpot(
+  spots: Array<{ x: number; y: number }>,
+  size: { w: number; h: number },
+  view: { w: number; h: number },
+  taken: TagBox[],
+): { x: number; y: number } | null {
+  const pad = 4;
+  const seen = spots.filter((p) => p.x >= 0 && p.y >= 0 && p.x <= view.w && p.y <= view.h);
+  if (!seen.length) return null;
+  const fits = (x: number, y: number) =>
+    x - size.w / 2 >= pad && x + size.w / 2 <= view.w - pad && y - size.h / 2 >= pad && y + size.h / 2 <= view.h - pad;
+  const covered = (x: number, y: number) =>
+    taken.some((t) => Math.abs(t.x - x) < (t.w + size.w) / 2 + pad && y + size.h / 2 > t.y - t.h - pad && y - size.h / 2 < t.y + pad);
+  for (const p of seen) if (fits(p.x, p.y) && !covered(p.x, p.y)) return p;
+  // All of it lies under bars or at the very edge: beside the nearest one.
+  let best: { x: number; y: number; off: number } | null = null;
+  for (const p of seen) {
+    const at = { x: Math.min(Math.max(p.x, size.w / 2 + pad), view.w - size.w / 2 - pad), y: Math.min(Math.max(p.y, size.h / 2 + pad), view.h - size.h / 2 - pad) };
+    const xs = [at.x, ...taken.flatMap((t) => [t.x - (t.w + size.w) / 2 - pad - 1, t.x + (t.w + size.w) / 2 + pad + 1])];
+    const ys = [at.y, ...taken.flatMap((t) => [t.y - t.h - size.h / 2 - pad - 1, t.y + size.h / 2 + pad + 1])];
+    for (const x of xs) {
+      for (const y of ys) {
+        const off = Math.hypot(x - p.x, y - p.y);
+        if ((best && off >= best.off) || !fits(x, y) || covered(x, y)) continue;
+        best = { x, y, off };
+      }
+    }
+  }
+  return best ?? seen[0]!;
+}
+
+/** Taller than this (metres) and it is a wall of something, which may hide what is behind it. */
+const TALL = 2.5;
+
+/**
+ * The gear a label names: what it is written on, and what stands together with
+ * that (a front of house desk, its consoles, racks and crew). None of it hides
+ * the label. A tall wall or drape near by is not part of it, unless the label
+ * is written on the wall itself.
+ */
+export function gearOfLabel(at: { x: number; z: number }, footprints: ReadonlyMap<number, THREE.Box3>): Set<number> {
+  const away = (box: THREE.Box3) => Math.hypot(Math.max(box.min.x - at.x, 0, at.x - box.max.x), Math.max(box.min.z - at.z, 0, at.z - box.max.z));
+  const own = new Set<number>();
+  const low: Array<[number, THREE.Box3]> = [];
+  for (const [id, box] of footprints) {
+    // A stage is the floor under things, not one of them.
+    const deck = box.max.y - box.min.y < TALL && Math.min(box.max.x - box.min.x, box.max.z - box.min.z) > 3;
+    if (away(box) < 0.05) own.add(id);
+    else if (!deck && box.max.y - box.min.y < TALL && away(box) < 6) low.push([id, box]);
+  }
+  const group = low.filter(([, box]) => away(box) < 1.2);
+  for (let i = 0; i < group.length; i++) {
+    const [id, box] = group[i]!;
+    own.add(id);
+    for (const next of low) {
+      if (group.includes(next)) continue;
+      const b = next[1];
+      if (Math.hypot(Math.max(b.min.x - box.max.x, 0, box.min.x - b.max.x), Math.max(b.min.z - box.max.z, 0, box.min.z - b.max.z)) < 0.6) group.push(next);
+    }
+  }
+  return own;
+}
+
 /** Tags farther than this (metres) are left off: they would only clutter. */
 const FAR = 200;
 const MAX_TAGS = 200;

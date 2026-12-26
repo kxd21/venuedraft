@@ -220,6 +220,13 @@ export interface RuleInputs {
   verticalResolution?: number;
 }
 
+/**
+ * What makes a good seat for a screen, in one place: the screen calculator,
+ * Rate seats, Sightlines, Room details and the plan report all go by these.
+ * Distances are in picture heights, angles in degrees.
+ */
+export const SEAT_RULE = { near: 1.5, far: 6, tooFar: 8, offAxis: 45, tooOffAxis: 60 } as const;
+
 /** The farthest-viewer ratio (distance ÷ image height) a rule allows. */
 export function viewingRatio(rule: ViewingRule, inputs: RuleInputs = {}): number {
   switch (rule) {
@@ -315,7 +322,7 @@ export function checkScreen(input: ScreenCheckInput): ScreenCheck {
   if (image.height < minimumHeight - 0.5) {
     warnings.push('Too small for the back row: use the recommended size, or add delay screens.');
   }
-  if (closest > 0 && closest < 1.5 * image.height) {
+  if (closest > 0 && closest < SEAT_RULE.near * image.height) {
     warnings.push('The front row is inside 1.5 image heights and will be craning.');
   }
   if (closestTopAngle > 35) {

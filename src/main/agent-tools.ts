@@ -1394,7 +1394,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             case 'cables':
               return { ok: true, result: { kind: 'cables', runs: (await ctx.invoke('plan:cable-schedule')) ?? [] } };
             case 'av':
-              return { ok: true, result: { kind: 'av', ...(((await ctx.invoke('plan:av-summary')) ?? {}) as object) } };
+              return { ok: true, result: { kind: 'av', ...(((await ctx.invoke('plan:av-summary')) ?? {}) as object), seats: (await ctx.ui?.('seat.views', {}).catch(() => null)) ?? null } };
             case 'brief':
               return { ok: true, result: { kind: 'brief', ...(((await ctx.invoke('plan:show-brief')) ?? {}) as object) } };
             case 'allocation':
@@ -2634,7 +2634,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
               throw new Error('give the two ends (x1Ft, y1Ft, x2Ft, y2Ft) or xFt, yFt, columns and rotationDeg, not both: the ends set all of those');
             }
             requireNumbers(args, ['x1Ft', 'y1Ft', 'x2Ft', 'y2Ft', 'rows']);
-          } else requireNumbers(args, ['xFt', 'yFt']);
+          } else if (args.replaceId === undefined) requireNumbers(args, ['xFt', 'yFt']);
           const picture = typeof args.pixels === 'string' ? parsePixels(args.pixels) : null;
           if (args.pixels != null && !picture) throw new Error('pixels must look like "1920x1080"');
           if (!picture && !ledEnds) requireNumbers(args, ['columns', 'rows']);
@@ -2661,7 +2661,8 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
           }
           const counts = picture ? panelsForPixels(panel, picture.wide, picture.high) : { columns: Number(args.columns), rows: Number(args.rows) };
           if (!counts) throw new Error(`no panel called ${panel}; panels are ${PANEL_TYPES.map((p) => p.id).join(', ')}`);
-          const point = fit ? at(fit.xFt, fit.yFt) : at(args.xFt, args.yFt);
+          // A wall built over an old one stands where that one stood.
+          const point = args.replaceId !== undefined ? { x: 0, y: 0 } : fit ? at(fit.xFt, fit.yFt) : at(args.xFt, args.yFt);
           const reply = (await call('plan:led-wall', point.x, point.y, {
             panel,
             columns: Math.max(1, Math.floor(counts.columns)),
@@ -2670,6 +2671,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             rotationDeg: fit ? fit.rotationDeg : finite(args.rotationDeg) ? args.rotationDeg : undefined,
             curveDeg,
             wings: wingsOf(args.wings),
+            ...(finite(args.replaceId) ? { replace: args.replaceId } : {}),
           })) as EditReply & { wall?: unknown };
           if (!reply.ok) return finish(reply);
           // One piece per wall, curved or not; wings are their own walls.

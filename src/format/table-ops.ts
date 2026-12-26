@@ -91,7 +91,7 @@ function nodeName(node: RVNode): string {
   return node.cls;
 }
 
-function isTableName(name: string): boolean {
+export function isTableName(name: string): boolean {
   const cat = classify(name).category;
   return cat === 'table-round' || cat === 'table-rect' || cat === 'desk' || /\btable\b/i.test(name);
 }

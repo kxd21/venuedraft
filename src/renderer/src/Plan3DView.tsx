@@ -987,7 +987,8 @@ export function buildScene(
         const kit = new Kit();
         // Local x runs along the symbol's own x (the climb angle), local z across it.
         buildElevator(kit, run, width, stops.map((f) => f.elevation * M - y0), top, carAt);
-        place(kit, cx, y0, cz, facing, [it.id]);
+        // The shaft is built with its doors on local −z, away from the facing.
+        place(kit, cx, y0, cz, facing + Math.PI, [it.id]);
         for (const f of stops) if (f.id !== from.id) (holesFor.get(f.id) ?? holesFor.set(f.id, []).get(f.id)!).push(footprintCorners(cx, cz, run + 0.1, width + 0.1, facing));
         walk.elevators.push({ id: it.id, x: cx, z: cz, w: run, d: width, facing, stops: stops.map((f) => ({ id: f.id, name: f.name, y: f.elevation * M })) });
         topY = Math.max(topY, y0 + top);
@@ -1681,6 +1682,8 @@ export function Plan3DView(props: Props) {
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
       const dir = new THREE.Vector3(from.x, 0.72, from.y).normalize();
+      // Any farther and the plan is a speck, then nothing at all.
+      controls.maxDistance = dist * 5;
       controls.target.set(c.x, 0.6, c.z);
       camera.position.copy(controls.target).addScaledVector(dir, dist);
       camera.near = Math.max(0.05, dist / 400);
@@ -2575,7 +2578,7 @@ export function Plan3DView(props: Props) {
     const measure = () => {
       app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
       app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
-      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 80 : 0));
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 150 : 0));
       // The bars at the bottom take more rows too: what stands over them moves up.
       const extra = (el: HTMLElement | null) => Math.max(0, (el?.offsetHeight ?? 0) - 44);
       const room = extra(roomBar);

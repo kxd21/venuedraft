@@ -1611,6 +1611,7 @@ export const AGENT_TOOLS: AgentToolDefinition[] = [
           required: ['columns'],
         },
         elevationFt: num('Height of the bottom edge above the floor (optional)'),
+        replaceId: num('Build in place of this LED wall, where it stands (no xFt/yFt). The id of any part takes the center wall and both wings together, so give wings again to keep them'),
       },
     },
   },
