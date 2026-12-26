@@ -2093,6 +2093,7 @@
 
 /* Boxes that ring themselves don't ring the input inside them as well. */
 :is(.app, :root)[data-theme]:not(#vd) .search:focus-within input:focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) .welcome-global-search input:focus-visible,
 :is(.app, :root)[data-theme]:not(#vd) .inspector :is(input, textarea):focus-visible,
 :is(.app, :root)[data-theme]:not(#vd) .space-calculator :is(input, select):focus-visible,
 :is(.app, :root)[data-theme]:not(#vd) .sheet :is(input:not([type='checkbox'], [type='radio'], [type='range']), select, textarea):focus-visible {

@@ -115,6 +115,17 @@ async function main(): Promise<void> {
 
   {
     const s = await plan();
+    apply(s, kit('banquet-120'));
+    s.refresh();
+    const had = labels(s).some((l) => l.includes('BANQUET'));
+    applySeating(s, { ...theater, maxSeats: 60 }, CHAIR);
+    s.refresh();
+    check('the word BANQUET goes with the banquet', had && !labels(s).some((l) => l.includes('BANQUET')), labels(s).join('|'));
+    check('and nothing else that is written', labels(s).filter((l) => /ft/.test(l)).length === 4, labels(s).join('|'));
+  }
+
+  {
+    const s = await plan();
     applySeating(s, { ...banquet, maxSeats: 5000, seatsPerTable: 8 }, CHAIR, ROUND);
     s.refresh();
     const v = view(s);

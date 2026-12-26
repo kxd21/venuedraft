@@ -2201,6 +2201,7 @@ export function applySeating(
   const before = placedItems(doc);
   const old = seatingCounts(before, replacing);
   const numbers = replacing.length ? tableLabels(doc, before, new Set(replacing)) : [];
+  const names = replacing.length ? seatingNames(session) : [];
   const drawn = renderSeating(
     doc,
     indexDocument(doc),
@@ -2216,7 +2217,7 @@ export function applySeating(
   );
   if (!drawn.ok) return { ok: false, reason: drawn.reason, created: drawn.created };
 
-  for (const id of numbers) {
+  for (const id of [...numbers, ...names]) {
     const live = indexDocument(doc);
     const node = live.byId.get(id);
     if (node) deleteNode(doc, live, node);
@@ -2267,6 +2268,15 @@ export function applySeating(
 
 function labelText(node: RVNode): string {
   return node.labels.find((l) => !/^(Arial|Times|Courier|Helvetica|Tahoma|Verdana|Symbol)/i.test(l)) ?? '';
+}
+
+/** What a template wrote about its own seats ("BANQUET"): wrong once those seats go. */
+function seatingNames(session: Session): number[] {
+  const index = indexDocument(session.loaded.document);
+  return (kitOnPlan(session)?.ids.note ?? []).filter((id) => {
+    const node = index.byId.get(id);
+    return !!node && /^(banquet|theater|classroom|boardroom|reception)$/i.test(labelText(node).trim());
+  });
 }
 
 /** Labels standing on tables that are about to go: their numbers. */
