@@ -10,7 +10,7 @@ import { UNITS_PER_INCH } from '../src/format/constants.js';
 import { duplicateNode, indexDocument, measureNode, moveNode, nodeCentre, rotateNode } from '../src/format/edit.js';
 import { loadBuffer } from '../src/format/index.js';
 import { placeGear } from '../src/format/place.js';
-import { stampTableGrid } from '../src/format/table-ops.js';
+import { isTableNode, stampTableGrid } from '../src/format/table-ops.js';
 import {
   arrangeUnits,
   chairOwners,
@@ -235,6 +235,20 @@ const sorted = (ids: Iterable<number>) => [...ids].sort((a, b) => a - b);
   const p = node.points[0]!;
   check('a joined end stays on its joint', near(p.x + own.x * 1.5, pin.x) && near(p.y + own.y, pin.y), { p, pin });
   check('and the item has its new length', near(ownRectangle(node).width, 1800), ownRectangle(node));
+}
+
+{
+  // A second set right above the first, on another floor.
+  const { doc, tables, chairs } = plan();
+  const upstairs = new Set<number>();
+  for (const id of [tables[0]!, ...chairs[0]!]) upstairs.add(duplicateNode(doc, indexDocument(doc), by(doc).get(id)!, 0, 0).created![0]!);
+  const ids = by(doc);
+  const upper = [...upstairs].find((id) => isTableNode(ids.get(id)!))!;
+  const same = (a: number, b: number) => upstairs.has(a) === upstairs.has(b);
+  const seats = chairsOfTables(ids, NONE, [upper], same);
+  check('a table upstairs brings its own chairs, not the ones below', seats.length === 8 && seats.every((id) => upstairs.has(id)), seats.length);
+  const boxed = completeTableSets(ids, NONE, [upper, ...seats], true, same);
+  check('and a box upstairs takes nothing from below', boxed.length === 9 && boxed.every((id) => upstairs.has(id)), boxed.length);
 }
 
 console.log(`table sets: ${checks - failures}/${checks} passed`);

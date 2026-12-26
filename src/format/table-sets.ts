@@ -16,6 +16,8 @@ import { DEFAULT_CHAIR_STANDOFF, isChairNode, isRoundTable, isTableNode } from '
 /** Item id to the ids it is linked with (object-links in the main process). */
 export type ItemLinks = ReadonlyMap<number, readonly number[]>;
 type NodesById = ReadonlyMap<number, RVNode>;
+/** On a plan with floors, whether two items stand on the same one: a chair upstairs is not at the table below it. */
+type SameFloor = (a: number, b: number) => boolean;
 
 /** How far past the table's edge a chair can sit and still be one of its chairs. */
 const CHAIR_REACH = 3 * UNITS_PER_FOOT;
@@ -72,7 +74,7 @@ function toEdge(t: TableEdge, at: { x: number; y: number }): { gap: number; angl
  * one whose edge it sits nearest to and faces. A chair has one table at most;
  * chairs in rows belong to none.
  */
-export function chairOwners(byId: NodesById, links: ItemLinks): Map<number, number> {
+export function chairOwners(byId: NodesById, links: ItemLinks, sameFloor?: SameFloor): Map<number, number> {
   const tables: Array<TableEdge & { id: number; reach: number; linked: boolean }> = [];
   const chairs: RVNode[] = [];
   const owners = new Map<number, number>();
@@ -84,7 +86,7 @@ export function chairOwners(byId: NodesById, links: ItemLinks): Map<number, numb
       let linked = false;
       for (const id of links.get(node.id) ?? []) {
         const chair = byId.get(id);
-        if (!chair || !isChairNode(chair)) continue;
+        if (!chair || !isChairNode(chair) || (sameFloor && !sameFloor(id, node.id))) continue;
         owners.set(id, node.id);
         linked = true;
       }
@@ -100,6 +102,7 @@ export function chairOwners(byId: NodesById, links: ItemLinks): Map<number, numb
     if (!at) return [];
     const near = tables.flatMap((table) => {
       if (Math.abs(table.x - at.x) > table.reach + UNITS_PER_FOOT || Math.abs(table.y - at.y) > table.reach + UNITS_PER_FOOT) return [];
+      if (sameFloor && !sameFloor(chair.id, table.id)) return [];
       const edge = toEdge(table, at);
       return edge.gap <= CHAIR_REACH ? [{ table, ...edge }] : [];
     });
@@ -121,11 +124,11 @@ export function chairOwners(byId: NodesById, links: ItemLinks): Map<number, numb
 }
 
 /** Chairs of the tables among `ids` that are not in `ids` already. */
-export function chairsOfTables(byId: NodesById, links: ItemLinks, ids: readonly number[]): number[] {
+export function chairsOfTables(byId: NodesById, links: ItemLinks, ids: readonly number[], sameFloor?: SameFloor): number[] {
   const picked = new Set(ids);
   if (![...picked].some((id) => { const n = byId.get(id); return n != null && isTableNode(n); })) return [];
   const out: number[] = [];
-  for (const [chair, table] of chairOwners(byId, links)) if (picked.has(table) && !picked.has(chair)) out.push(chair);
+  for (const [chair, table] of chairOwners(byId, links, sameFloor)) if (picked.has(table) && !picked.has(chair)) out.push(chair);
   return out;
 }
 
@@ -137,9 +140,9 @@ export function chairsOfTables(byId: NodesById, links: ItemLinks, ids: readonly 
  * part of it. A box over nothing but chairs of one table picks just those
  * chairs, so a few seats can still be pulled from a table.
  */
-export function completeTableSets(byId: NodesById, links: ItemLinks, caught: readonly number[], crossing: boolean): number[] {
+export function completeTableSets(byId: NodesById, links: ItemLinks, caught: readonly number[], crossing: boolean, sameFloor?: SameFloor): number[] {
   const out = new Set(caught);
-  const owners = chairOwners(byId, links);
+  const owners = chairOwners(byId, links, sameFloor);
   const touched = new Set<number>();
   let table = false;
   let other = false;
@@ -185,8 +188,9 @@ export function arrangeUnits(
   links: ItemLinks,
   ids: readonly number[],
   boundsOf: (id: number) => ArrangeBounds | undefined,
+  sameFloor?: SameFloor,
 ): ArrangeUnit[] {
-  const owners = chairOwners(byId, links);
+  const owners = chairOwners(byId, links, sameFloor);
   const picked = [...new Set(ids)].filter((id) => byId.has(id));
   const inside = new Set(picked);
   const seatsOf = new Map<number, number[]>();

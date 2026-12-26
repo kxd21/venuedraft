@@ -1293,7 +1293,17 @@ function reportedCentre(node: RVNode): { x: number; y: number } {
  * already in `ids` are left as they are.
  */
 function chairsOfTables(s: Session, ids: number[]): number[] {
-  return tableChairs(s.index.byId, objectLinks, ids);
+  return tableChairs(s.index.byId, objectLinks, ids, sameFloor(s));
+}
+
+/** Whether two items stand on one floor; undefined on a plan with one floor. */
+function sameFloor(s: Session): ((a: number, b: number) => boolean) | undefined {
+  const floors = floorMembership(s)?.floors;
+  if (!floors) return undefined;
+  return (a, b) => {
+    const [on, other] = [floors.get(a), floors.get(b)];
+    return !on || !other || [...on].some((id) => other.has(id));
+  };
 }
 
 /** Each picked table or truss with the chairs and lights that belong to it, picked or not. */
@@ -1304,7 +1314,7 @@ function carriedByEach(s: Session, ids: number[]): Map<number, RVNode[]> {
     const node = s.index.byId.get(id);
     if (node) carried.set(lead, [...(carried.get(lead) ?? []), node]);
   };
-  for (const [chair, table] of chairOwners(s.index.byId, objectLinks)) if (picked.has(table)) give(table, chair);
+  for (const [chair, table] of chairOwners(s.index.byId, objectLinks, sameFloor(s))) if (picked.has(table)) give(table, chair);
   const taken = new Set<number>();
   for (const truss of trussesAmong(s, ids)) {
     for (const light of hungOnTrusses(new Set([truss]), standingItems(s))) {
@@ -1335,7 +1345,9 @@ function carriedWith(s: Session, ids: number[]): number[] {
   const chairs = chairsOfTables(s, ids);
   if (!trusses.size) return chairs;
   const picked = new Set(ids);
-  return [...chairs, ...hungOnTrusses(trusses, standingItems(s)).filter((id) => !picked.has(id))];
+  const here = sameFloor(s);
+  const hung = hungOnTrusses(trusses, standingItems(s)).filter((id) => !picked.has(id) && (!here || [...trusses].some((truss) => here(id, truss))));
+  return [...chairs, ...hung];
 }
 
 type EditRunResult = {
@@ -10342,7 +10354,7 @@ function seedSeatingTemplate(
   /** What a box select takes: tables with their chairs, whole or not at all. */
   handle('plan:complete-sets', (_event, ids: number[], crossing: boolean) =>
     session && Array.isArray(ids)
-      ? completeTableSets(session.index.byId, objectLinks, ids.map(Number).filter(Number.isFinite), crossing === true)
+      ? completeTableSets(session.index.byId, objectLinks, ids.map(Number).filter(Number.isFinite), crossing === true, sameFloor(session))
       : [],
   );
 
@@ -11099,7 +11111,7 @@ function seedSeatingTemplate(
       const items = arrangeUnits(s.index.byId, objectLinks, ids, (id) => {
         const bounds = boundsById.get(id);
         return bounds && Number.isFinite(bounds.minX) ? bounds : undefined;
-      });
+      }, sameFloor(s));
       const moves = arrangeMoves(items, mode);
       if (!moves.length) {
         return {
@@ -11195,7 +11207,7 @@ function seedSeatingTemplate(
         ? normalise(planRadiansToClockwise(shapeFacing(node)!))
         : null;
     const chairsAround = isTableNode(node)
-      ? [...chairOwners(session.index.byId, objectLinks).values()].filter((table) => table === nodeId).length
+      ? [...chairOwners(session.index.byId, objectLinks, sameFloor(session)).values()].filter((table) => table === nodeId).length
       : undefined;
     const info: SelectionInfo = {
       nodeId,

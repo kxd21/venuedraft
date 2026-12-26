@@ -3586,7 +3586,7 @@ export function PlanCanvas({
         const caught = new Set<number>(e.shiftKey ? selection : []);
         const crossing = marquee.x1 < marquee.x0;
         for (const [id, bounds] of objectBounds) {
-          if (lockedIds.has(id)) continue;
+          if (lockedIds.has(id) || (focusSet && !focusSet.has(id))) continue;
           const intersects =
             bounds.maxX >= box.minX &&
             bounds.minX <= box.maxX &&
