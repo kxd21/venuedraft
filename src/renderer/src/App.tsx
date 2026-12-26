@@ -9191,6 +9191,12 @@ export function App() {
     cablesByStep.current = false;
     setCableMode(false);
     setActivePatchId(null);
+    // Table numbers are one plan's own: the next plan starts from 1 again.
+    setTableNumberStartDraft('1');
+    setTableNumberPrefixDraft('');
+    setTableNumberSuffixDraft('');
+    setTableNumberPadDraft('2');
+    setTableNumberOrder('left-right');
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [planOpened]);
 

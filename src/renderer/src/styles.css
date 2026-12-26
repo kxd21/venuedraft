@@ -13716,19 +13716,15 @@ a,
   background: var(--rm-raised);
   border-color: #c5c5c5;
 }
-.open-plan-chooser-actions button.open-plan-chooser-primary {
-  color: #fff;
-  background: #1687f8;
-  border-color: #0f78e0;
+.open-plan-chooser-actions button.open-plan-chooser-primary,
+.open-plan-chooser-actions button.open-plan-chooser-primary:hover:not(:disabled) {
+  color: var(--rm-on-ink);
+  background: var(--rm-on);
+  border-color: var(--rm-on);
 }
 .open-plan-chooser-actions button.open-plan-chooser-primary > svg,
 .open-plan-chooser-actions button.open-plan-chooser-primary small {
-  color: rgba(255, 255, 255, 0.82);
-}
-.open-plan-chooser-actions button.open-plan-chooser-primary:hover:not(:disabled) {
-  color: #fff;
-  background: #0f78e0;
-  border-color: #0c6acc;
+  color: inherit;
 }
 .open-plan-chooser-recents {
   display: flex;
@@ -13878,9 +13874,9 @@ a,
   border-color: var(--rm-line);
 }
 .app[data-theme='dark'] .open-plan-chooser-actions button.open-plan-chooser-primary {
-  color: #fff;
-  background: #1687f8;
-  border-color: #0f78e0;
+  color: var(--rm-on-ink);
+  background: var(--rm-on);
+  border-color: var(--rm-on);
 }
 .app[data-theme='dark'] .open-plan-chooser-recents-head .num {
   color: #b0b0b0;

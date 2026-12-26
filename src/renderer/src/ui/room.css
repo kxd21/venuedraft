@@ -2101,6 +2101,17 @@
   outline: none !important;
 }
 
+/* The search in Open another plan is such a box: the ring goes round it, not inside. */
+:is(.app, :root)[data-theme]:not(#vd) .sheet:not(.settings-sheet) .open-plan-chooser-search input:not([type='checkbox']):focus-visible {
+  box-shadow: none;
+  border-color: transparent;
+}
+
+:is(.app, :root)[data-theme]:not(#vd) .open-plan-chooser-search:focus-within {
+  border-color: var(--rm-ink);
+  box-shadow: 0 0 0 1px var(--rm-ink);
+}
+
 /* The hint sits under the message, not wrapped into it. */
 :is(.app, :root)[data-theme]:not(#vd) .tool-state-hint {
   display: block;

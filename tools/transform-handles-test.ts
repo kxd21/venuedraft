@@ -210,6 +210,10 @@ check(
 check('a turn lets go square when it is close', near(rotateFrom(square, 0, 91.5, false, false), 90));
 check('but not when it is not, or with Alt', near(rotateFrom(square, 0, 80, false, false), 80) && near(rotateFrom(square, 0, 91.5, false, true), 91.5));
 
+const bigBox = { ...square, width: 1000, height: 1000 };
+const crushed = resizeFrom(bigBox, 'e', -5000, 0, free).width / 1000;
+check('a handle pulled past the far edge stops at a size the plan takes', crushed > 0.01 && crushed < 0.011);
+
 // ---- cursors --------------------------------------------------------------
 
 check('east handle gets the horizontal cursor', cursorFor('e', 0) === 'ew-resize');

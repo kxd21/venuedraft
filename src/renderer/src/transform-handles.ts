@@ -214,6 +214,19 @@ export function resizedPoint(
 }
 
 /**
+ * The furthest one drag goes, as a share of the size it started at. `resizeNode`
+ * refuses anything outside 1/100 to 100 times, so a handle pulled past the far
+ * edge stops here instead of being turned down on release.
+ */
+const LEAST = 0.0101;
+const MOST = 100;
+
+function withinReach(size: number, from: number): number {
+  const least = Math.max(MIN_SIZE, from * LEAST);
+  return from > 0 ? Math.min(from * MOST, Math.max(least, size)) : Math.max(least, size);
+}
+
+/**
  * The size a drag asks for.
  *
  * `dx`/`dy` are the pointer's total movement in PLAN units. They are projected
@@ -255,7 +268,7 @@ export function resizeFrom(
       const drives = sx === 0 ? h : sy === 0 || w >= h ? w : h;
       factor = (Math.round((drives * factor) / options.snapStep) * options.snapStep) / drives;
     }
-    factor = Math.max(factor, MIN_SIZE / w, MIN_SIZE / h);
+    factor = Math.min(MOST, Math.max(factor, LEAST, MIN_SIZE / w, MIN_SIZE / h));
     return { width: w * factor, height: h * factor };
   }
 
@@ -266,7 +279,7 @@ export function resizeFrom(
     if (sy !== 0) height = Math.round(height / options.snapStep) * options.snapStep;
   }
 
-  return { width: Math.max(MIN_SIZE, width), height: Math.max(MIN_SIZE, height) };
+  return { width: withinReach(width, frame.width), height: withinReach(height, frame.height) };
 }
 
 /** Absolute pointer angle about the frame centre in the plan's Y-up coordinates. */
