@@ -610,7 +610,10 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                   <Select
                     id="s-units"
                     value={drawing.units}
-                    onChange={(event) => void patch({ drawing: { ...drawing, units: event.target.value === 'metric' ? 'metric' : 'imperial' } })}
+                    onChange={(event) => {
+                      const units = event.target.value === 'metric' ? 'metric' : 'imperial';
+                      void patch({ drawing: { ...drawing, units, snapStep: gridStepIn(drawing.snapStep, units) } });
+                    }}
                   >
                     <option value="imperial" data-description="Lengths read 12′ 6″, the US venue standard">Feet and inches</option>
                     <option value="metric" data-description="Lengths read 3.81 m">Meters and centimeters</option>
