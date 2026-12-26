@@ -2575,7 +2575,7 @@ export function Plan3DView(props: Props) {
     const measure = () => {
       app?.style.setProperty('--own-t', `${low ? 0 : (bar?.offsetHeight ?? 0)}px`);
       app?.style.setProperty('--own-b', `${low ? bar!.offsetHeight : 0}px`);
-      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 80 : 0));
+      setNarrow(wrap.clientWidth - inLeft - inRight < NARROW + (stacked ? 150 : 0));
       // The bars at the bottom take more rows too: what stands over them moves up.
       const extra = (el: HTMLElement | null) => Math.max(0, (el?.offsetHeight ?? 0) - 44);
       const room = extra(roomBar);

@@ -2229,6 +2229,10 @@
   flex: none;
 }
 
+:is(.app, :root)[data-theme]:not(#vd) .plan-3d .plan-3d-hud[role='radiogroup'] > span {
+  white-space: nowrap;
+}
+
 /* A narrow 3D view keeps the buttons and drops the words in front of them. */
 :is(.app, :root)[data-theme]:not(#vd) .plan-3d.is-narrow .plan-3d-hud[role='radiogroup'] > span:not(.plan-3d-sep) {
   display: none;
