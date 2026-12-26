@@ -16,6 +16,7 @@ import {
   IconStar,
   IconSun,
 } from './icons.js';
+import { GRID_STEPS, gridStepIn } from '../../format/units.js';
 import { SnappySlider, shownAmount } from './SnappySlider.js';
 import { AiAssistantSettings } from './AiAssistantSettings.js';
 import { ControlSurfaceSettings } from './ControlSurfaceSettings.js';
@@ -541,6 +542,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
   const spokenLength = (value: number) =>
     (drawing.units === 'metric' ? undefined : SNAP_STEPS.find(([step]) => step === value)?.[1]) ??
     (value === 0 ? 'Off' : `${shownAmount(value, 1, lengthUnit.perUnit)}${lengthUnit.suffix}`);
+  const gridSteps = [0, ...GRID_STEPS[drawing.units].map(([step]) => step)];
   const snapLabel = spokenLength(drawing.snapStep);
   const page = settingsPage(section);
   const searching = query.trim().length > 0;
@@ -725,11 +727,11 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
               <div data-setting-id="grid-snap" className="settings-slider-row">
                 <SnappySlider
                   label="Grid snap"
-                  values={SNAP_STEPS.map(([value]) => value)}
-                  defaultValue={FOOT}
+                  values={gridSteps}
+                  defaultValue={gridStepIn(FOOT, drawing.units)}
                   min={0}
-                  max={FOOT * 5}
-                  step={10}
+                  max={gridSteps[gridSteps.length - 1]}
+                  step={gridSteps[1]}
                   compact
                   perUnit={lengthUnit.perUnit}
                   suffix={lengthUnit.suffix}

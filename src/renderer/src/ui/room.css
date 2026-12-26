@@ -1411,7 +1411,8 @@
 }
 
 /* A dialog holds the focus until something in it is picked: no ring round the whole of it. */
-:is(.app, :root)[data-theme]:not(#vd) [role='dialog'][tabindex='-1']:focus-visible {
+:is(.app, :root)[data-theme]:not(#vd) [role='dialog'][tabindex='-1']:focus-visible,
+:is(.app, :root)[data-theme]:not(#vd) [role='menu'][tabindex='-1']:focus-visible {
   outline: none !important;
 }
 

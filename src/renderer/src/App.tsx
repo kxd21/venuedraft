@@ -72,7 +72,7 @@ import {
   type PanelLayout,
 } from './panel-layout.js';
 
-import { formatLength, inUnits, parseLength } from '../../format/units.js';
+import { formatLength, GRID_STEPS, gridStepIn, inUnits, parseLength, sameGridStep } from '../../format/units.js';
 import { UNITS_PER_FOOT } from '../../format/rv.js';
 import { PlanCanvas } from './PlanCanvas.js';
 import { CablePanel } from './CablePanel.js';
@@ -610,16 +610,6 @@ const DOCK_WIDTH = 340;
 
 const FOOT = 120;
 const UNITS_PER_INCH = 10;
-
-/** Same steps as Settings → Drawing → Snap. Values are logical units (0.1"). */
-const SNAP_STEPS = [
-  [0, 'Off'],
-  [10, '1″'],
-  [30, '3″'],
-  [60, '6″'],
-  [FOOT, '1′'],
-  [FOOT * 5, '5′'],
-] as const;
 
 function formatBytes(n: number): string {
   return n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`;
@@ -3602,6 +3592,8 @@ export function App() {
 
   const setDrawingUnits = useCallback((next: 'imperial' | 'metric') => {
     setUnitSystem(next);
+    setSnapStep((step) => gridStepIn(step, next));
+    lastSnapStepRef.current = gridStepIn(lastSnapStepRef.current, next);
     void api.settingsPatch({ drawing: { units: next } }).catch(() => undefined);
   }, []);
 
@@ -8533,13 +8525,13 @@ export function App() {
     { id: 'snap-objects', label: 'Other items', checked: objectSnap, onSelect: () => setObjectSnap((on) => !on) },
     { id: 'sep-step', separator: true },
     { id: 'step-heading', heading: 'Grid spacing' },
-    ...SNAP_STEPS.filter(([value]) => value > 0).map(([value, label]) => ({
+    ...GRID_STEPS[unitSystem].map(([value, label]) => ({
       id: `step-${value}`,
       label,
-      checked: value === snapStep,
+      checked: sameGridStep(value, snapStep),
       onSelect: () => commitSnapStep(value),
     })),
-    ...(snapStep > 0 && !SNAP_STEPS.some(([value]) => value === snapStep)
+    ...(snapStep > 0 && !GRID_STEPS[unitSystem].some(([value]) => sameGridStep(value, snapStep))
       ? [{ id: 'step-custom', label: formatLength(snapStep, unitSystem), checked: true }]
       : []),
   ];

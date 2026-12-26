@@ -728,7 +728,7 @@ function spaceFacts(items: SpatialItem[], id: number): Record<string, unknown> |
   };
 }
 
-const LENGTH_NOTE = 'Lengths in settings (snapStep, nudgeStep, fineNudgeStep) are in tenths of an inch: 120 = 1 ft.';
+const LENGTH_NOTE = 'Lengths in settings (snapStep, nudgeStep, fineNudgeStep) are in tenths of an inch: 120 = 1 ft. Changing units also moves a standard snapStep to the matching one in the new units (1 in to 1 cm).';
 
 export function createAgentDispatcher(ctx: AgentHostContext) {
   const call = async (channel: string, ...args: unknown[]): Promise<EditReply> => {

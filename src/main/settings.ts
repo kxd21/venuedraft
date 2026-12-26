@@ -15,6 +15,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import { gridStepIn } from '../format/units.js';
 import { atomicWriteJson } from './storage.js';
 
 export interface Settings {
@@ -234,6 +235,10 @@ export function applyPatch(current: Settings, patch: Partial<Settings>): Setting
     if (value && typeof value === 'object') {
       next[key] = { ...(current[key] as object), ...(value as object) } as never;
     }
+  }
+  // New units, same grid spacing: take the matching round spacing in the new units.
+  if (next.drawing.units !== current.drawing.units && next.drawing.snapStep === current.drawing.snapStep) {
+    next.drawing = { ...next.drawing, snapStep: gridStepIn(next.drawing.snapStep, next.drawing.units) };
   }
   return next;
 }

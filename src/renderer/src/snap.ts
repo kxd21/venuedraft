@@ -253,6 +253,20 @@ export function snapDragDelta(
 
 
 /**
+ * The shift that puts a box on the grid along one axis: whichever of its near
+ * edge, centre or far edge has the least way to go. The centre alone would pull
+ * a shape drawn edge to edge on the grid off it at its first move.
+ */
+function gridShift(min: number, max: number, step: number): number {
+  let best = Infinity;
+  for (const at of [min, (min + max) / 2, max]) {
+    const shift = snapScalar(at, step) - at;
+    if (Math.abs(shift) < Math.abs(best) - 1e-6) best = shift;
+  }
+  return best;
+}
+
+/**
  * Where a drag lands.
  *
  * The old rule was that only the moving selection's CENTRE could snap, against
@@ -436,16 +450,14 @@ export function applySnap(
     dx += bestX.shift;
     guides.x = bestX.at;
   } else if (gridStep > 0) {
-    const centreX = (movedMinX + movedMaxX) / 2;
-    dx += snapScalar(centreX, gridStep) - centreX;
+    dx += gridShift(movedMinX, movedMaxX, gridStep);
   }
 
   if (bestY) {
     dy += bestY.shift;
     guides.y = bestY.at;
   } else if (gridStep > 0) {
-    const centreY = (movedMinY + movedMaxY) / 2;
-    dy += snapScalar(centreY, gridStep) - centreY;
+    dy += gridShift(movedMinY, movedMaxY, gridStep);
   }
 
   if (smart) {
