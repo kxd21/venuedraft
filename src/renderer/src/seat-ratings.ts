@@ -92,3 +92,27 @@ export function ratingLine(r: SeatRating | null): string {
   if (!r) return '';
   return r.grade === 0 ? 'Good view' : `${GRADE_NAMES[r.grade]} view: ${r.reasons[0] ?? ''}`;
 }
+
+/** Counts the grades, and the main reason behind each fair or poor one, most common first. */
+export function countSeatViews(seats: ReadonlyArray<{ grade: SeatGrade; reasons: string[] }>): {
+  good: number;
+  fair: number;
+  poor: number;
+  reasons: Array<{ text: string; seats: number }>;
+} {
+  const by = new Map<string, number>();
+  const n = [0, 0, 0];
+  for (const { grade, reasons } of seats) {
+    n[grade]!++;
+    if (!grade || !reasons[0]) continue;
+    // Seats share a reason, not its figure.
+    const text = reasons[0]
+      .replace(/^[\d.]+ picture heights from the screen$/, grade === 2 ? `over ${SEAT_RULE.tooFar} picture heights from the screen` : `over ${SEAT_RULE.far} picture heights from the screen`)
+      .replace(/^\d+° off to the side/, `over ${grade === 2 ? SEAT_RULE.tooOffAxis : SEAT_RULE.offAxis}° off to the side`)
+      .replace(/^looks up \d+°/, 'looks up over 30°')
+      .replace(/^Very close/, 'very close');
+    by.set(text, (by.get(text) ?? 0) + 1);
+  }
+  const reasons = [...by].map(([text, count]) => ({ text, seats: count })).sort((a, b) => b.seats - a.seats);
+  return { good: n[0]!, fair: n[1]!, poor: n[2]!, reasons };
+}

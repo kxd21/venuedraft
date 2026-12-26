@@ -3192,6 +3192,7 @@ const agentToolDispatch = createAgentDispatcher({
       revision: settings?.print.revision || undefined,
       owned,
       stock: cableStock(),
+      seatViews: (await agentUiRequest('seat.views', {}).catch(() => undefined)) as ReportOptions['seatViews'],
     });
   },
   crewPacket: (request) => writeCrewPacket({ ...request, sections: request.sections as PacketSection[] | undefined }),

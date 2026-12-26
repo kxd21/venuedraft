@@ -1393,7 +1393,7 @@ export function createAgentDispatcher(ctx: AgentHostContext) {
             case 'cables':
               return { ok: true, result: { kind: 'cables', runs: (await ctx.invoke('plan:cable-schedule')) ?? [] } };
             case 'av':
-              return { ok: true, result: { kind: 'av', ...(((await ctx.invoke('plan:av-summary')) ?? {}) as object) } };
+              return { ok: true, result: { kind: 'av', ...(((await ctx.invoke('plan:av-summary')) ?? {}) as object), seats: (await ctx.ui?.('seat.views', {}).catch(() => null)) ?? null } };
             case 'brief':
               return { ok: true, result: { kind: 'brief', ...(((await ctx.invoke('plan:show-brief')) ?? {}) as object) } };
             case 'allocation':

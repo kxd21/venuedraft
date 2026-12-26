@@ -257,7 +257,7 @@ console.log('\nthe report\n');
   check('and the title block facts', report.includes('Riverside Convention Centre') && report.includes('Acme Corp'));
   check('warnings come first', report.indexOf('Check before issuing') < report.indexOf('## Room'));
   check('the room section reports real area', report.includes('2,400 sq ft'), report.slice(0, 900));
-  check('capacity is offered by layout', report.includes('Capacity by layout') && report.includes('theatre'));
+  check('capacity is offered by layout', report.includes('Capacity by layout') && report.includes('Theater'));
   check('and is labelled as an estimate, not occupancy', report.includes('occupancy'));
   check('the seating count is reported', report.includes('## Seating'));
   check('the stage build list is there', report.includes("Deck 4' x 8'"));
@@ -282,6 +282,21 @@ console.log('\nthe report\n');
   check('no equipment section', !report.includes('## Equipment'));
   check('no sightlines section', !report.includes('## Sightlines'));
   check('and metric units', report.includes('m²'), report);
+}
+
+{
+  // Chairs drawn at tables are the seats: 2 rounds with 16 chairs seat 16, not 32.
+  const report = buildReport({
+    title: titleBlockFor('Rounds', '1/8'),
+    units: 'imperial',
+    room: rectangularRoom(40 * F, 40 * F),
+    items: [...placed('Round 60"', 2), ...placed('Standard 18"x18"', 15)],
+    seatViews: { good: 9, fair: 4, poor: 2, reasons: [{ text: 'over 6 picture heights from the screen', seats: 4 }] },
+  });
+  check('the seats are the chairs drawn', report.includes('\n15 seats.'), report);
+  check('and none of them is a guess', !report.includes('estimated seat counts'));
+  check('layouts have plain names', report.includes('| Theater |') && report.includes('| Hollow square |') && !report.includes('theatre'));
+  check('sightlines are what Rate seats says', report.includes('| Poor | 2 |') && report.includes('- 4 seats: over 6 picture heights'));
 }
 
 console.log(`\n${passed}/${passed + failed} checks passed`);

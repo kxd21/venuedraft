@@ -27,7 +27,6 @@ import { createDimension } from '../format/annotate.js';
 import { defaultColor } from './default-colors.js';
 import { placeGear } from '../format/place.js';
 import {
-  checkBestSightlines,
   checkSightlines,
   recommendImageWidth,
   screensFromItems,
@@ -49,6 +48,8 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
+import { CONFIDENCE_MONITOR } from '../format/display-stand.js';
+import { smallGear } from '../format/small-gear.js';
 import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, ledWallSet, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
@@ -68,7 +69,7 @@ import {
   type CableRun,
 } from '../format/cable.js';
 import { buildNewRoom, type NewRoomSpec } from '../format/new-room.js';
-import { buildReport } from '../format/report.js';
+import { buildReport, type SeatViews } from '../format/report.js';
 import {
   allCapacities,
   arcOf,
@@ -720,12 +721,6 @@ export function updateRoomMeta(
 
 export interface AvSummaryView {
   screens: number;
-  seatsGraded: number;
-  clear: number;
-  blocked: number;
-  tooFar: number;
-  tooClose: number;
-  offAxis: number;
   notes: string[];
   recommendWidthText: string;
 }
@@ -733,45 +728,34 @@ export interface AvSummaryView {
 /** The chairs on the plan as seats to rate. */
 const seatsOf = (items: PlacedItem[]) =>
   items
-    .filter((item) => /chair|seat/i.test(item.name) || /chair/i.test(item.spec?.category ?? ''))
+    .filter((item) => isChair(item.name))
     .map((item, index) => ({ x: item.x, y: item.y, rotation: item.rotation, row: 0, seat: index, section: 0 }));
 
-/** Sightline / screen summary for the Event Room Data A/V tab. */
+/**
+ * What the audience watches a picture on: screens, displays and LED walls, and
+ * whatever the shape editor marked by hand. Not the stage, a lectern, a stage
+ * box or a monitor that faces the presenter. A wall's wings belong to the wall.
+ */
+function isPicture(item: PlacedItem): boolean {
+  if (LED_WALL.test(item.name)) return !/\bled\s*(?:video\s*)?(?:wings?|columns?)\b/i.test(item.name);
+  // Plans saved by older versions carry the mark on anything with "stage" in its name.
+  if (item.spec.inferred !== true && item.spec.sightTarget && !/\b(stage|stairs|podium|lectern)\b/i.test(item.name)) return true;
+  if (CONFIDENCE_MONITOR.test(item.name) || smallGear(item.name)) return false;
+  const { category } = classify(item.name);
+  return category === 'screen' || category === 'flat-panel';
+}
+
+/** The screens on the plan, and how wide one would have to be. Rate seats judges the seats. */
 export function avSummary(session: Session, units: UnitSystem): AvSummaryView {
-  const doc = session.loaded.document;
-  const items = placedItems(doc);
-  const screens = screensFromItems(items);
-  const seats = seatsOf(items);
-  if (!screens.length) {
-    return {
-      screens: 0,
-      seatsGraded: 0,
-      clear: 0,
-      blocked: 0,
-      tooFar: 0,
-      tooClose: 0,
-      offAxis: 0,
-      notes: ['No screen targets on the plan yet. Place a screen or mark a stage as a sight target.'],
-      recommendWidthText: '',
-    };
-  }
-  const summary = summariseSightlines(checkBestSightlines(seats, screens, items));
+  const items = placedItems(session.loaded.document);
+  const screens = screensFromItems(items.filter(isPicture).map((item) => (item.spec.sightTarget ? item : { ...item, spec: { ...item.spec, sightTarget: true } })));
+  if (!screens.length) return { screens: 0, notes: ['No screens on the plan yet.'], recommendWidthText: '' };
   // Wide enough for the seat farthest from the screen nearest to it.
   const recommend = Math.max(
     0,
-    ...seats.map((seat) => Math.min(...screens.map((screen) => recommendImageWidth([seat], screen)))),
+    ...seatsOf(items).map((seat) => Math.min(...screens.map((screen) => recommendImageWidth([seat], screen)))),
   );
-  return {
-    screens: screens.length,
-    seatsGraded: summary.total,
-    clear: summary.clear,
-    blocked: summary.blocked,
-    tooFar: summary.tooFar,
-    tooClose: summary.tooClose,
-    offAxis: summary.offAxis,
-    notes: summary.notes,
-    recommendWidthText: recommend > 0 ? formatLength(recommend, units) : '',
-  };
+  return { screens: screens.length, notes: [], recommendWidthText: recommend > 0 ? formatLength(recommend, units) : '' };
 }
 
 // ---------------------------------------------------------------------------
@@ -3158,6 +3142,8 @@ export interface ReportOptions {
     bottomHeight: number;
   };
   seating?: SeatingRequestView;
+  /** Rate seats' verdict on every chair, from the window that draws the room. */
+  seatViews?: SeatViews;
 }
 
 /** Builds the plan report as Markdown. */
@@ -3186,11 +3172,6 @@ export function planReport(session: Session, options: ReportOptions): string {
       bottomHeight: options.screen.bottomHeight,
     };
     sightlines = summariseSightlines(checkSightlines(seating.seats, screen, items));
-  } else {
-    // The screens and seats on the plan, as Room details counts them.
-    const screens = screensFromItems(items);
-    const seats = seatsOf(items);
-    if (screens.length && seats.length) sightlines = summariseSightlines(checkBestSightlines(seats, screens, items));
   }
 
   const stageSolution = state.stage ? solveStage(state.stage) : null;
@@ -3211,6 +3192,7 @@ export function planReport(session: Session, options: ReportOptions): string {
     stage: state.stage && stageSolution ? { build: state.stage, solution: stageSolution } : undefined,
     allocation,
     sightlines,
+    seatViews: options.seatViews,
     legend: buildLegend(items, defaultLayers(), {}),
     load: summariseLoad(items, defaultLayers(), {}),
     cable: planCableSchedule(session),

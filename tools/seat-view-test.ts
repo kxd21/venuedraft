@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { closestOnPolygon, gapBetween, insidePolygon, seatOrder, tablePlaces } from '../src/renderer/src/seat-view.js';
 import { seatReportHtml } from '../src/renderer/src/seat-report.js';
-import { rateSeat, rateSight, ratingLine, type Sight } from '../src/renderer/src/seat-ratings.js';
+import { countSeatViews, rateSeat, rateSight, ratingLine, type Sight } from '../src/renderer/src/seat-ratings.js';
 import * as THREE from 'three';
 import type { Room3D } from '../src/renderer/src/gear3d/placement.js';
 import { rateSeats } from '../src/renderer/src/seat-sightlines.js';
@@ -281,3 +281,14 @@ console.log('seat-view-test: ok');
   assert.ok(gearOfLabel({ x: 0, z: 1 }, things).has(5), 'a label on the wall itself');
 }
 console.log('labels in the clear: ok');
+
+assert.deepEqual(
+  countSeatViews([
+    { grade: 0, reasons: [] },
+    { grade: 1, reasons: ['6.4 picture heights from the screen'] },
+    { grade: 1, reasons: ['7.1 picture heights from the screen', '50° off to the side of the screen'] },
+    { grade: 2, reasons: ['65° off to the side of the screen'] },
+  ]),
+  { good: 1, fair: 2, poor: 1, reasons: [{ text: 'over 6 picture heights from the screen', seats: 2 }, { text: 'over 60° off to the side of the screen', seats: 1 }] },
+);
+console.log('seat views counted for the report: ok');

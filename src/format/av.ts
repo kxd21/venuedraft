@@ -290,16 +290,6 @@ export interface SightlineSummary {
   notes: string[];
 }
 
-/** Every seat on the screen it sees best, as Rate seats grades a room with several. */
-export function checkBestSightlines(seats: SeatPosition[], screens: Screen[], obstacles: PlacedItem[] = [], options: SightlineOptions = {}): SeatView[] {
-  const worse: Record<SightlineVerdict, number> = { clear: 0, 'too-close': 1, 'off-axis': 2, 'too-far': 3, blocked: 4 };
-  const views = screens.map((screen) => checkSightlines(seats, screen, obstacles, options));
-  return seats.flatMap((_seat, i) => {
-    const mine = views.map((view) => view[i]!);
-    return mine.length ? [mine.reduce((a, b) => (worse[b.verdict] < worse[a.verdict] || (b.verdict === a.verdict && b.imageHeights < a.imageHeights) ? b : a))] : [];
-  });
-}
-
 /** Totals a sightline check, in the form that goes on a report. */
 export function summariseSightlines(views: SeatView[]): SightlineSummary {
   const count = (verdict: SightlineVerdict) => views.filter((v) => v.verdict === verdict).length;
