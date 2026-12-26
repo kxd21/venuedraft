@@ -19,5 +19,8 @@ export function gearMatches(query: string, item: { name: string; category?: stri
   const words = plain(query).split(' ').filter(Boolean);
   if (!words.length) return true;
   const text = `${plain(item.name)} ${plain(item.category ?? '')}`;
-  return words.every((word) => text.includes(word));
+  // A number typed is a number of its own: 8 finds 8x30, not 6x18.
+  return words.every((word) =>
+    /^\d/.test(word) ? new RegExp(`(?<![\\d.])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(text) : text.includes(word),
+  );
 }

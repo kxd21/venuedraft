@@ -2357,6 +2357,11 @@ export function App() {
   useEffect(() => {
     if (!wallsEditArmed) setStatus((shown) => (shown?.startsWith('Edit walls on') ? null : shown));
   }, [wallsEditArmed]);
+  // So does the hint for the Text tool, once another tool is picked.
+  const stampInHand = tool.tool.kind === 'stamp';
+  useEffect(() => {
+    if (!stampInHand) setStatus((shown) => (shown?.startsWith('Click where ') ? null : shown));
+  }, [stampInHand]);
 
   /** File-row actions shared by every list of plans (… menus). */
   const duplicateRecent = useCallback(
@@ -9305,6 +9310,8 @@ export function App() {
         if (view !== 'plan') showWorkspace('plan');
         setEquipmentSource(which === 'gear' ? 'inventory' : which === 'lists' ? 'gear' : 'plan');
         enterMode('place');
+        // Typing right away searches; it used to press tool shortcuts.
+        if (which === 'gear') setAddSearchFocus((n) => n + 1);
       },
       setup: () => runCommand(workspace.mode === 'setup' ? 'mode.none' : 'mode.setup'),
       files: () => runCommand(openLeft === 'files' ? 'mode.none' : 'mode.browse'),
@@ -9538,6 +9545,7 @@ export function App() {
           return;
         case 'mode.place':
           setShellMode('place');
+          setAddSearchFocus((n) => n + 1);
           return;
         case 'mode.inspect':
           setShellMode('inspect');

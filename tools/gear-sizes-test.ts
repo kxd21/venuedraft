@@ -50,6 +50,7 @@ const screen = { name: "Fastfold Screen 9' x 16'", category: 'video' };
 for (const q of ['9x16', 'screen 9x16', "9' x 16'", '9 x 16', '9ft x 16ft', 'fastfold', 'video'])
   ok(`"${q}" finds a 9' x 16' screen`, gearMatches(q, screen));
 ok('"9x12" does not', !gearMatches('9x12', screen));
+ok('"8 table" does not take the 8 in 18', gearMatches("8' table", { name: `8' x 30"`, category: 'Tables' }) && !gearMatches("8' table", { name: `6' x 18"`, category: 'Tables' }));
 
 console.log(`\n${pass}/${pass + fail} checks passed`);
 if (fail) process.exit(1);
