@@ -9090,6 +9090,26 @@ export function App() {
       }),
     [chrome, seatFullBleed, planDock, refineRoomOpen, leftShown, drawSide, drawWidth, toolDockOpen, railOpen, createDialogOpen, inspectorShown, reservedWidth, seatingOpen, calculatorOpen, tabsShown, cableDockShown, cableDockHeight],
   );
+  // The card at the top of the plan lies over the top wall. While the pointer
+  // works beside or under it the card goes faint, so the wall and the piece in
+  // hand can be seen; over one of its own buttons it stays solid.
+  useEffect(() => {
+    const cards = '.arming, .room-outline-banner[role="status"]';
+    const move = (event: PointerEvent) => {
+      const onButton = event.target instanceof Element && !!event.target.closest('button, input, a');
+      for (const card of document.querySelectorAll(cards)) {
+        const box = card.getBoundingClientRect();
+        const near =
+          !onButton &&
+          !card.querySelector('input') &&
+          event.clientX > box.left - 24 && event.clientX < box.right + 24 &&
+          event.clientY > box.top && event.clientY < box.bottom + 24;
+        card.toggleAttribute('data-aside', near);
+      }
+    };
+    window.addEventListener('pointermove', move);
+    return () => window.removeEventListener('pointermove', move);
+  }, []);
   const canvasInsets = view === 'plan' && doc ? insets : NO_INSETS;
   /** The same numbers for CSS, so messages and floating bars sit in the clear part too. */
   const shellVars = {

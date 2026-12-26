@@ -894,7 +894,7 @@ export function SettingsDialog({ appPreferences, uiZoom, onAppPreferences, onClo
                       })
                     }
                   >
-                    <option value="auto" data-description={`Fits this display: ${Math.round((uiZoom?.auto ?? 1) * 100)}%. Bigger screens get bigger text and buttons.`}>Auto</option>
+                    <option value="auto" data-description={`Fits this display (${Math.round((uiZoom?.auto ?? 1) * 100)}%)`}>Auto</option>
                     <option value="90" data-description="More of the plan on a small screen">90%</option>
                     <option value="100" data-description="The size VenueDraft was drawn at">100%</option>
                     <option value="110" data-description="A little larger">110%</option>

@@ -7046,6 +7046,26 @@ a,
   color: var(--ink);
 }
 
+/* Like the tool card: a prompt over the drawing, so a click between its
+   buttons still lands on the plan. */
+.room-outline-banner[role='status'] {
+  pointer-events: none;
+}
+
+.room-outline-banner[role='status'] :is(button, input, form) {
+  pointer-events: auto;
+}
+
+.arming,
+.room-outline-banner[role='status'] {
+  transition: opacity 0.12s ease;
+}
+
+.arming[data-aside],
+.room-outline-banner[role='status'][data-aside] {
+  opacity: 0.18;
+}
+
 .room-outline-banner > svg {
   flex: none;
   color: var(--accent);

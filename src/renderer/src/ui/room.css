@@ -1412,7 +1412,7 @@
 
 /* A dialog holds the focus until something in it is picked: no ring round the whole of it. */
 :is(.app, :root)[data-theme]:not(#vd) [role='dialog'][tabindex='-1']:focus-visible {
-  outline: none;
+  outline: none !important;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) :is(.recovered-plan-banner, .dimension-warning-banner) {
@@ -1946,6 +1946,11 @@
 :is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs > button {
   padding: 0 12px;
   border-radius: var(--rm-r);
+}
+
+/* Four tabs: "Room details" ran past the edge beside a long step name. */
+:is(.app, :root)[data-theme]:not(#vd) .inspector .inspector-tabs:has(> button:nth-of-type(4)) > button {
+  padding: 0 8px;
 }
 
 :is(.app, :root)[data-theme]:not(#vd) .rs-actions {
