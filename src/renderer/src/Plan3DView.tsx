@@ -987,7 +987,8 @@ export function buildScene(
         const kit = new Kit();
         // Local x runs along the symbol's own x (the climb angle), local z across it.
         buildElevator(kit, run, width, stops.map((f) => f.elevation * M - y0), top, carAt);
-        place(kit, cx, y0, cz, facing, [it.id]);
+        // The shaft is built with its doors on local −z, away from the facing.
+        place(kit, cx, y0, cz, facing + Math.PI, [it.id]);
         for (const f of stops) if (f.id !== from.id) (holesFor.get(f.id) ?? holesFor.set(f.id, []).get(f.id)!).push(footprintCorners(cx, cz, run + 0.1, width + 0.1, facing));
         walk.elevators.push({ id: it.id, x: cx, z: cz, w: run, d: width, facing, stops: stops.map((f) => ({ id: f.id, name: f.name, y: f.elevation * M })) });
         topY = Math.max(topY, y0 + top);
