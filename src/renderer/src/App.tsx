@@ -15291,6 +15291,7 @@ export function App() {
                     <p className="hint">
                       {selection.ledWall.columns} × {selection.ledWall.rows} panels
                       {selection.ledWall.curveDeg ? ` · curved ${selection.ledWall.curveDeg}°` : ''}
+                      {selection.ledWall.wings ? ` · 2 wings of ${selection.ledWall.wings.columns} × ${selection.ledWall.wings.rows}` : ''}
                     </p>
                     <div className="text-action-row">
                       <button type="button" className="text-action" disabled={!doc.editable} onClick={editLedWall}>

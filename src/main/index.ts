@@ -11,7 +11,7 @@ import { isBrokenPipe } from './ignore-epipe.js';
 import { isFlownPipe } from '../inventory/flown-pipe.js';
 import type { CableKind } from '../format/cable.js';
 import type { BuiltLedWall, LedWallRequest } from '../format/led.js';
-import type { InstanceOverride } from '../format/definition.js';
+import type { InstanceOverride, ItemSpec } from '../format/definition.js';
 import {
   deleteVersion,
   listVersions,
@@ -459,6 +459,8 @@ import {
   overrideKeysById,
   overridesById,
   carryOverrides,
+  addSpecs,
+  specsOf,
   rekeyOverrides,
   planPatchList,
   planPatchReport,
@@ -1751,6 +1753,8 @@ interface PlanObjectClipboard {
   sourceName: string;
   /** Heights, layers and aims of the copied items, by item id in `source`. */
   saved: Map<number, InstanceOverride>;
+  /** What the source plan knows of the copied items by name (weight, power, size). */
+  specs: ItemSpec[];
   /** Centre of the copied items in the source plan, for dropping at a point. */
   centre: { x: number; y: number } | null;
   /** Consecutive pastes into one plan staircase instead of landing on top of each other. */
@@ -1786,6 +1790,7 @@ function copyPlanObjects(ids: number[], withChairs = true) {
     sourcePath: s.path,
     sourceName: planTitle(s.loaded.name),
     saved: overridesById(source),
+    specs: specsOf(s, new Set(ids)),
     centre: selectionCentre(s, ids),
     pasteCount: 0,
   };
@@ -7164,6 +7169,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
         const { sets: _sets, ...anywhere } = saved;
         copies.push({ from: s.path === clipboard.sourcePath ? saved : anywhere, to: imported.created[0] });
       }
+      if (created.length) addSpecs(s, clipboard.specs, unitSystem());
       return {
         ok: true,
         created,

@@ -19,9 +19,11 @@ import type { Session } from '../main/session.js';
 import {
   addFloorLink,
   addStage,
+  builtLedWalls,
   createRectangularRoom,
   currentStageBuild,
   editFloors,
+  elevationOverrides,
   floorItemIds,
   floorsInfo,
   placedIdsForFloors,
@@ -34,6 +36,8 @@ import {
   recordKit,
   removePieces,
   noteKeys,
+  placeSavedLedWall,
+  setElevations,
   rekeyOverrides,
   resolvePlanRoom,
   stagesHere,
@@ -57,7 +61,7 @@ import {
   type LayoutRecipeFloor,
   type LayoutRecipeGear,
 } from './layout-recipe.js';
-import { exportLayoutRecipe } from './export-layout-recipe.js';
+import { exportLayoutRecipe, type GearExtras } from './export-layout-recipe.js';
 
 export interface ApplyFullLayoutOptions {
   /** When the plan already has chairs, refuse unless true — and clear seating first. */
@@ -391,14 +395,15 @@ export function layoutOfPlan(session: Session): LayoutRecipe {
   const items = placedItems(doc);
   const build = currentStageBuild();
   const floors = planFloors();
-  if (floors.length < 2) return exportLayoutRecipe(doc, items, build);
+  const extras = gearExtras(session, items);
+  if (floors.length < 2) return exportLayoutRecipe(doc, items, build, extras);
   const at = new Map(floorsInfo(session).items.map((item) => [item.id, item]));
   const link = (item: { nodeId: number; name: string }) => {
     const row = at.get(item.nodeId);
     return row?.link && row.toFloor && /^(Staircase|Elevator) /.test(item.name) ? row : null;
   };
   const place = (id: string) => Math.max(0, floors.findIndex((f) => f.id === id));
-  const parts = floors.map((f) => exportLayoutRecipe(doc, items.filter((item) => !link(item) && (at.get(item.nodeId)?.floor ?? floors[0]!.id) === f.id), build));
+  const parts = floors.map((f) => exportLayoutRecipe(doc, items.filter((item) => !link(item) && (at.get(item.nodeId)?.floor ?? floors[0]!.id) === f.id), build, extras));
   const main = parts[0]!;
   const chairs = parts.reduce((n, part) => n + part.expectations.chairs, 0);
   const bounds = roomBounds(deriveRoom(doc).room);
@@ -435,6 +440,25 @@ export function layoutOfPlan(session: Session): LayoutRecipe {
     gear: parts.flatMap((part, i) => tag(part.gear, i)).slice(0, 2000),
     expectations: { chairs },
   };
+}
+
+/** The panels of the LED walls built here, and the heights set by hand, for a layout to keep. */
+function gearExtras(session: Session, items: ReturnType<typeof placedItems>): Map<number, GearExtras> {
+  const out = new Map<number, GearExtras>();
+  const heights = new Map(elevationOverrides(session).map((row) => [row.id, row.elevation]));
+  const walls = new Map(builtLedWalls(session).map((wall) => [wall.nodeId, wall]));
+  for (const item of items) {
+    const wall = walls.get(item.nodeId);
+    const height = heights.get(item.nodeId);
+    if (!wall && height == null) continue;
+    out.set(item.nodeId, {
+      ...(wall
+        ? { led: { panel: wall.panel, columns: wall.columns, rows: wall.rows, ...(wall.curveDeg ? { curveDeg: wall.curveDeg } : {}), ...(wall.rotationDeg ? { rotationDeg: wall.rotationDeg } : {}) } }
+        : {}),
+      ...(height != null ? { elevationFt: Math.round((height / UNITS_PER_FOOT) * 1000) / 1000 } : {}),
+    });
+  }
+  return out;
 }
 
 /** The recipe sized and moved to the room it goes in. */
@@ -683,7 +707,8 @@ function applyOneFloor(
   if (includeGear) {
     const rest = notHereYet(session, working);
     already = rest.already;
-    working = { ...working, gear: rest.gear };
+    const walls = rest.gear.filter((g) => g.led);
+    working = { ...working, gear: rest.gear.filter((g) => !g.led) };
     const geared = applyLayoutRecipeGear(
       session.loaded.document,
       indexDocument(session.loaded.document),
@@ -704,6 +729,17 @@ function applyOneFloor(
     placed.gear.push(...geared.created);
     missingGear.push(...geared.missing);
     session.refresh();
+    const heights = geared.heights;
+    for (const g of walls) {
+      const wall = placeSavedLedWall(session, g.xFt * UNITS_PER_FOOT, g.yFt * UNITS_PER_FOOT, g.name, g.led!);
+      const id = wall.created?.[0];
+      if (!wall.ok || id == null) return { ...empty, reason: wall.reason, chairsPlaced: seated.chairsPlaced, gearPlaced, created, seating: seated.seating };
+      gearPlaced++;
+      placed.gear.push(id);
+      if (g.elevationFt != null) heights.push({ id, elevation: g.elevationFt * UNITS_PER_FOOT });
+    }
+    // One too high for this room stays where it lands.
+    for (const { id, elevation } of heights) setElevations(session, [id], elevation, units);
   }
 
   let labelsPlaced = 0;

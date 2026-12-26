@@ -92,7 +92,13 @@ export default function BuildLedWallDialog({
     setRowsText(String(rebuild.rows));
     setPicture('');
     setCurveText(String(rebuild.curveDeg));
-    setWingsOn(false);
+    const wings = rebuild.wings;
+    setWingsOn(!!wings);
+    if (!wings) return;
+    setWingColumnsText(String(wings.columns));
+    setWingCurveText(String(wings.curveDeg ?? 0));
+    setOverlapText(String(wings.overlapFt ?? 1));
+    setGapText(String(wings.walkGapFt ?? 3));
   }, [open, rebuild]);
 
   const columns = count(columnsText);
@@ -103,10 +109,12 @@ export default function BuildLedWallDialog({
     () => (columns && rows ? solveWall({ panel, columns, rows }) : null),
     [panel, columns, rows],
   );
+  // Wings built taller or lower than their wall stay so; the rest follow its rows.
+  const wingRows = rebuild?.wings?.rows && rebuild.wings.rows !== rebuild.rows ? rebuild.wings.rows : rows;
   const wingSolved = useMemo(
     () =>
-      wingsOn && wingColumns && rows ? solveWall({ panel, columns: wingColumns, rows }) : null,
-    [wingsOn, panel, wingColumns, rows],
+      wingsOn && wingColumns && wingRows ? solveWall({ panel, columns: wingColumns, rows: wingRows }) : null,
+    [wingsOn, panel, wingColumns, wingRows],
   );
 
   if (!open) return null;
@@ -167,7 +175,14 @@ export default function BuildLedWallDialog({
         onError('Enter wing columns, curve, overlap and gap');
         return;
       }
-      request.wings = { columns: wingColumns, curveDeg: wingCurve, overlapFt, walkGapFt };
+      request.wings = {
+        columns: wingColumns,
+        ...(wingRows ? { rows: wingRows } : {}),
+        curveDeg: wingCurve,
+        overlapFt,
+        walkGapFt,
+        ...(rebuild?.wings ? { angleDeg: rebuild.wings.angleDeg, names: rebuild.wings.names } : {}),
+      };
     }
     setBusy(true);
     try {
@@ -212,7 +227,7 @@ export default function BuildLedWallDialog({
         <SheetHeader
           eyebrow="Video"
           title={rebuild ? 'Edit LED wall' : 'Build LED wall'}
-          subtitle={rebuild ? 'Replaces this wall where it stands.' : 'Pick a panel and a count.'}
+          subtitle={rebuild ? (rebuild.wings ? 'Replaces this wall and its wings where they stand.' : 'Replaces this wall where it stands.') : 'Pick a panel and a count.'}
           mark={<IconLedWall />}
           onClose={onClose}
           closeDisabled={busy}
@@ -316,7 +331,7 @@ export default function BuildLedWallDialog({
             </div>
           </div>
 
-          {!rebuild && <details className="ds-more led-wall-more">
+          <details className="ds-more led-wall-more" open={rebuild?.wings ? true : undefined}>
             <summary>Wings{wingsOn ? ' · on' : ''}</summary>
             <label className="check-row">
               <input
@@ -390,7 +405,7 @@ export default function BuildLedWallDialog({
               Wings sit in front of the center wall&apos;s edges, with a gap behind to walk onto the
               stage.
             </p>
-          </details>}
+          </details>
 
           <div className="stage-summary led-wall-summary" role="status">
             {solved && totals ? (

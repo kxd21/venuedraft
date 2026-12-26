@@ -133,7 +133,10 @@ function setupOf(blocks: LayoutRecipeSeatingBlock[]): string | undefined {
   return new Set(seated.chairsAt!.map(([, , turn]) => Math.round(turn / 45) % 8)).size > 1 ? 'Boardroom' : 'Classroom';
 }
 
-export function exportLayoutRecipe(doc: RVDocument, items: PlacedItem[], build?: StageBuild | null): LayoutRecipe {
+/** What is kept beside a piece of gear on the plan and goes along with a layout. */
+export type GearExtras = Pick<LayoutRecipeGear, 'led' | 'elevationFt'>;
+
+export function exportLayoutRecipe(doc: RVDocument, items: PlacedItem[], build?: StageBuild | null, extras?: Map<number, GearExtras>): LayoutRecipe {
   const identity = planIdentity(doc) ?? { event: '', venue: '', date: '', contact: '' };
   const derived = deriveRoom(doc);
   const bounds = derived.source !== 'none' ? roomBounds(derived.room) : null;
@@ -150,6 +153,7 @@ export function exportLayoutRecipe(doc: RVDocument, items: PlacedItem[], build?:
       ...(item.rotation ? { angleDeg: turnOf(item) } : {}),
       // Sized as it lies unturned, for a library that does not have the item.
       ...(item.width > 0 && item.depth > 0 ? { widthFt: ft(turned ? item.depth : item.width), depthFt: ft(turned ? item.width : item.depth) } : {}),
+      ...extras?.get(item.nodeId),
     };
   });
 

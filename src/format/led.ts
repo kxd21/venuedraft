@@ -491,6 +491,8 @@ export interface LedWingRequest {
   walkGapFt?: number;
   /** Each wing toes in toward the audience by this many degrees (default 0). */
   angleDeg?: number;
+  /** What to call the stage-left and stage-right wings (default "SL LED Wing", "SR LED Wing"). */
+  names?: [string, string];
 }
 
 /** What the LED wall tool (dialog and AI) asks for. */
@@ -503,7 +505,10 @@ export interface LedWallRequest {
   rotationDeg?: number;
   /** Bend end to end, degrees: one continuous curved piece. */
   curveDeg?: number;
-  /** The wall this one takes the place of: it goes, and the new one stands at the height it stood at. */
+  /**
+   * The wall this one takes the place of, or any part of a wall with wings: the
+   * whole set goes, and the new one stands at the height it stood at.
+   */
   replace?: number;
   /** Stage-left and stage-right wings that overlap this wall's edges in front, with a walk-on gap behind. */
   wings?: LedWingRequest;
@@ -521,6 +526,87 @@ export interface BuiltLedWall {
   y: number;
   /** Clockwise on screen, degrees. */
   rotationDeg: number;
+  /** Its wings as they stand, when it has a matching pair in front of its edges. */
+  wings?: LedWingRequest;
+}
+
+/** Where a wing stands against a center wall, read back into the numbers it was asked for with; null when it is not beside it. */
+function wingAgainst(center: BuiltLedWall, wing: BuiltLedWall): { side: -1 | 1; overlap: number; gap: number; toe: number } | null {
+  const centerPanel = panelSpec(center.panel);
+  const wingPanel = panelSpec(wing.panel);
+  if (!centerPanel || !wingPanel) return null;
+  const rad = (deg: number) => (deg * Math.PI) / 180;
+  const centerWidth = center.columns * centerPanel.widthMm * UNITS_PER_MM;
+  const wingWidth = wing.columns * wingPanel.widthMm * UNITS_PER_MM;
+  const half = arcChord(centerWidth, rad(center.curveDeg)) / 2;
+  const wingHalf = arcChord(wingWidth, rad(wing.curveDeg)) / 2;
+  // Into the center wall's own frame, the audience at +y.
+  const turn = rad(center.rotationDeg);
+  const dx = wing.x - center.x;
+  const dy = wing.y - center.y;
+  const px = dx * Math.cos(turn) - dy * Math.sin(turn);
+  const py = dx * Math.sin(turn) + dy * Math.cos(turn);
+  const side = px < 0 ? -1 : 1;
+  let angle = center.rotationDeg - wing.rotationDeg;
+  while (angle > 180) angle -= 360;
+  while (angle <= -180) angle += 360;
+  if (Math.abs(angle) > 90) return null;
+  const inner = { x: px - side * wingHalf * Math.cos(rad(angle)), y: py - side * wingHalf * Math.sin(rad(angle)) };
+  const overlap = half - side * inner.x;
+  const gap =
+    inner.y - LED_DEPTH - (center.curveDeg < 0 ? arcSag(centerWidth, rad(center.curveDeg)) : 0) - (wing.curveDeg < 0 ? arcSag(wingWidth, rad(wing.curveDeg)) : 0);
+  if (overlap < -10 * UNITS_PER_FOOT || overlap > half || gap < -UNITS_PER_FOOT / 4 || gap > 20 * UNITS_PER_FOOT) return null;
+  return { side, overlap, gap, toe: side * angle };
+}
+
+/**
+ * The whole wall `id` is part of: the center wall with its two wings, when a
+ * matching pair stands in front of its edges the way the LED wall tool sets
+ * them. Read from where they stand, so it holds for a copy, a saved layout and
+ * a plan drawn before; a wing moved by hand is a wall of its own again.
+ */
+export function ledWallSet<T extends BuiltLedWall & { nodeId: number }>(
+  walls: T[],
+  id: number,
+): { center: T; wings: LedWingRequest; left: T; right: T } | null {
+  const close = 3 * 10;
+  let best: { center: T; wings: LedWingRequest; left: T; right: T } | null = null;
+  let bestOff = Infinity;
+  for (const center of walls) {
+    const beside = walls.flatMap((wall) => {
+      const at = wall === center ? null : wingAgainst(center, wall);
+      return at ? [{ wall, at }] : [];
+    });
+    for (const l of beside) {
+      if (l.at.side !== -1) continue;
+      for (const r of beside) {
+        if (r.at.side !== 1 || ![center.nodeId, l.wall.nodeId, r.wall.nodeId].includes(id)) continue;
+        const [a, b] = [l.wall, r.wall];
+        if (a.panel !== b.panel || a.panel !== center.panel || a.columns !== b.columns || a.rows !== b.rows) continue;
+        if (Math.abs(a.curveDeg - b.curveDeg) > 0.3 || Math.abs(l.at.toe - r.at.toe) > 0.5) continue;
+        const off = Math.max(Math.abs(l.at.overlap - r.at.overlap), Math.abs(l.at.gap - r.at.gap));
+        if (off > close || off >= bestOff) continue;
+        bestOff = off;
+        const feet = (n: number) => Math.round((n / UNITS_PER_FOOT) * 20) / 20;
+        const toe = Math.round((l.at.toe + r.at.toe) * 5) / 10;
+        best = {
+          center,
+          left: a,
+          right: b,
+          wings: {
+            columns: a.columns,
+            rows: a.rows,
+            curveDeg: a.curveDeg,
+            overlapFt: feet((l.at.overlap + r.at.overlap) / 2),
+            walkGapFt: Math.max(0, feet((l.at.gap + r.at.gap) / 2)),
+            ...(toe ? { angleDeg: toe } : {}),
+            names: [a.name, b.name],
+          },
+        };
+      }
+    }
+  }
+  return best;
 }
 
 /**

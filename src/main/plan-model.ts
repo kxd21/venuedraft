@@ -37,7 +37,7 @@ import {
 import type { CompanionDocument, CompanionKit, CompanionSeating, PlanBackground } from '../format/companion.js';
 import { createCompanion, parsePlanBackground } from '../format/companion.js';
 import { parsePins, parseSavedViews, type SavedPin, type SavedView } from '../format/saved-views.js';
-import { drawnShapes, instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type PlacedItem } from '../format/definition.js';
+import { drawnShapes, instanceKey, resolveInstances, SpecLibrary, type InstanceOverride, type ItemSpec, type PlacedItem } from '../format/definition.js';
 import {
   angleDimension,
   arcDimension,
@@ -48,7 +48,7 @@ import {
 } from '../format/dimension.js';
 import { renderDimensions } from '../format/dimension-render.js';
 import { buildLegend, defaultLayers, suggestLayer, summariseLoad, titleBlockFor } from '../format/layers.js';
-import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
+import { ledBaseName, LED_DEPTH, LED_WALL, PANEL_TYPES, arcCentreLine, arcChord, arcSag, ledWallSet, solveWall, wallBuildList, wholeLedWalls, type BuiltLedWall, type LedWallRequest } from '../format/led.js';
 import { planIdentity, setPlanIdentity } from '../format/plan-skeleton.js';
 import {
   briefFromIdentity,
@@ -140,7 +140,7 @@ import {
 import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
 import { UNITS_PER_FOOT, walk, type Point, type RVDocument, type RVNode, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, deleteNode, indexDocument, nodeCentre, relabelNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
+import { addRoot, appendChild, deleteNode, indexDocument, moveNode, nodeCentre, relabelNode, renameNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
 import {
@@ -2728,6 +2728,20 @@ export function carryOverrides(session: Session, copies: ReadonlyMap<number, Ins
   return carried;
 }
 
+/** What the plan itself knows of these items by name: weight, power and size of an LED wall, say. */
+export function specsOf(session: Session, ids: Set<number>): ItemSpec[] {
+  const names = new Set(placedItems(session.loaded.document).filter((item) => ids.has(item.nodeId)).map((item) => item.name.toLowerCase()));
+  return structuredClone((state.companion?.library ?? []).filter((spec) => names.has(spec.name.toLowerCase())));
+}
+
+/** Tells this plan what another one knew of the items that came from it. Its own word on a name stands. */
+export function addSpecs(session: Session, specs: ItemSpec[], units: UnitSystem): void {
+  if (!specs.length) return;
+  if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+  const known = new Set(state.companion.library.map((spec) => spec.name.toLowerCase()));
+  state.companion.library.push(...structuredClone(specs.filter((spec) => !known.has(spec.name.toLowerCase()))));
+}
+
 /** Where lights are pointed, by item id (plan units; z is height above the floor). */
 export function aimOverrides(session: Session): Array<{ id: number; x: number; y: number; z: number }> {
   const byKey = new Map<string, { x: number; y: number; z: number }>();
@@ -3291,14 +3305,36 @@ export function planCableSchedule(session: Session): ReturnType<typeof cableSche
  * is on the truck and what the crew counts on site. The outline is the wall;
  * the divisions are the panels.
  */
-/** Reads a wall this app built back into what it was built from; null for anything else. */
+/**
+ * Reads a wall this app built back into what it was built from; null for
+ * anything else. A part of a wall with wings gives the whole of it: the center
+ * wall, with its wings.
+ */
 export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | null {
-  const item = placedItems(session.loaded.document).find((one) => one.nodeId === nodeId);
-  const screen = item && state.companion?.overrides.find((o) => o.key === item.key)?.screen;
-  if (!item || !screen?.panel || !screen.columns || !screen.rows) return null;
+  const walls = builtLedWalls(session);
+  const own = walls.find((wall) => wall.nodeId === nodeId);
+  if (!own) return null;
+  const set = ledWallSet(walls, nodeId);
+  const { nodeId: _id, ...wall } = set?.center ?? own;
+  return set ? { ...wall, wings: set.wings } : wall;
+}
+
+/** Every LED wall and wing on the plan that was built from panels. */
+export function builtLedWalls(session: Session): Array<BuiltLedWall & { nodeId: number }> {
+  const screens = new Map((state.companion?.overrides ?? []).flatMap((o) => (o.screen?.panel && o.screen.columns && o.screen.rows ? [[o.key, o.screen] as const] : [])));
+  if (!screens.size) return [];
+  return placedItems(session.loaded.document).flatMap((item) => {
+    const screen = screens.get(item.key);
+    const wall = screen && readLedWall(session, item, screen.panel!, screen.columns!, screen.rows!);
+    return wall ? [{ ...wall, nodeId: item.nodeId }] : [];
+  });
+}
+
+/** One wall's panels, bend, spot and turn, from the band it is drawn as. */
+function readLedWall(session: Session, item: { nodeId: number; name: string }, panel: string, columns: number, rows: number): BuiltLedWall | null {
   // Its outline, as addLedWall draws it: the front from left to right, then the back from right to left.
-  const n = screen.columns;
-  const band = session.scene.primitives.find((p) => p.selectId === nodeId && p.pts.length / 2 === 2 * (n + 1) + 1)?.pts;
+  const n = columns;
+  const band = session.scene.primitives.find((p) => p.selectId === item.nodeId && p.pts.length / 2 === 2 * (n + 1) + 1)?.pts;
   if (!band) return null;
   const at = (i: number) => ({ x: band[i * 2]!, y: band[i * 2 + 1]! });
   const face = (i: number) => {
@@ -3317,9 +3353,9 @@ export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | n
   const degrees = (rad: number) => Math.round((rad * 1800) / Math.PI) / 10;
   return {
     name: ledBaseName(item.name),
-    panel: screen.panel,
+    panel,
     columns: n,
-    rows: screen.rows,
+    rows,
     curveDeg: degrees(mirrored ? -bend : bend),
     x: (first.x + last.x) / 2,
     y: (first.y + last.y) / 2,
@@ -3327,17 +3363,49 @@ export function builtLedWall(session: Session, nodeId: number): BuiltLedWall | n
   };
 }
 
-/** Builds a wall in place of one that stands: same spot, same height off the floor. One edit. */
+/** Builds a wall in place of one that stands, wings and all: same spot, same height off the floor. One edit. */
 export function replaceLedWall(session: Session, request: LedWallRequest): ReturnType<typeof addLedWall> {
-  const old = builtLedWall(session, Number(request.replace));
+  const id = Number(request.replace);
+  const old = builtLedWall(session, id);
   if (!old) return { ok: false, reason: 'that wall was not built here, so it cannot be rebuilt' };
-  const height = elevationOverrides(session).find((row) => row.id === request.replace)?.elevation;
-  if (!removePieces(session, [Number(request.replace)])) return { ok: false, reason: 'the old wall could not be taken away' };
+  const set = ledWallSet(builtLedWalls(session), id);
+  const parts = set ? [set.center.nodeId, set.left.nodeId, set.right.nodeId] : [id];
+  const heights = new Map(elevationOverrides(session).map((row) => [row.id, row.elevation]));
+  const stood = parts.map((part) => heights.get(part) ?? null);
+  if (!removePieces(session, parts)) return { ok: false, reason: 'the old wall could not be taken away' };
   const built = addLedWall(session, old.x, old.y, { ...request, rotationDeg: old.rotationDeg });
-  if (built.ok && height != null && built.created?.length) {
+  if (built.ok && built.created?.length) {
     session.refresh();
-    setElevations(session, built.created, height, 'imperial');
+    built.created.forEach((made, i) => {
+      // Wings it did not have stand as high as the wall they are added to.
+      const height = stood[i] ?? (i >= stood.length ? stood[0] : null);
+      if (height != null) setElevations(session, [made], height, 'imperial');
+    });
   }
+  return built;
+}
+
+/** An LED wall of a saved layout: built from its panels again, under its own name, its middle at `x`, `y`. */
+export function placeSavedLedWall(
+  session: Session,
+  x: number,
+  y: number,
+  name: string,
+  wall: { panel: string; columns: number; rows: number; curveDeg?: number; rotationDeg?: number },
+): ModelEdit {
+  const built = addLedWall(session, x, y, { ...wall, name });
+  const id = built.created?.[0];
+  if (!built.ok || id == null) return built;
+  session.refresh();
+  const item = placedItems(session.loaded.document).find((one) => one.nodeId === id);
+  const node = session.index.byId.get(id);
+  if (!item || !node) return built;
+  const keyed = noteKeys(session);
+  // A curved wall is placed by the line between its ends, a layout keeps the middle of the box.
+  moveNode(session.loaded.document, node, x - item.x, y - item.y);
+  if (item.name !== name) renameNode(session.loaded.document, node, name);
+  session.refresh();
+  if (keyed) rekeyOverrides(session, keyed);
   return built;
 }
 
@@ -3427,7 +3495,7 @@ export function addLedWall(
       const along = rotate(side * wingHalf, 0, angle);
       pieces.push({
         solved: wing,
-        label: labelFor(wing, side < 0 ? 'SL LED Wing' : 'SR LED Wing', wingCurve),
+        label: labelFor(wing, ledBaseName(wingReq.names?.[side < 0 ? 0 : 1] ?? '') || (side < 0 ? 'SL LED Wing' : 'SR LED Wing'), wingCurve),
         curveDeg: wingCurve,
         at: { x: inner.x + along.x, y: inner.y + along.y },
         angle,
