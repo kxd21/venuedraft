@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { companionPathFor } from '../src/format/companion.js';
 import {
-  captureModelForUndo, heightsHeld, holdHeights, openPlanModel, restoreModelFromUndo, savePlanModel, setInstanceElevation, companionSnapshot,
+  captureModelForUndo, heightsHeld, holdHeights, openPlanModel, restoreModelFromUndo, savePlanModel, setInstanceElevation, companionSnapshot, persistSavedViews, setPatchList,
 } from '../src/main/plan-model.js';
 import { Session } from '../src/main/session.js';
 import { fixturePlanBuffer } from './test-fixture.js';
@@ -62,6 +62,27 @@ check('clearing waits as well', heightsHeld());
 await savePlanModel(path, body);
 await openPlanModel(path, session.loaded.document, 'imperial');
 check('cleared height stays cleared', height() == null);
+
+// The patch list waits for Save the same way.
+const cable = { id: 'c1', type: 'SDI', from: { item: 'Cam 1' }, to: { item: 'Switcher' } };
+const cables = () => companionSnapshot()?.patches?.cables.length ?? 0;
+const noCables = captureModelForUndo();
+setPatchList(session, { cables: [cable] }, 'imperial');
+holdHeights();
+await persistSavedViews(session);
+check('a patch cable waits for Save, also when something else is written', heightsHeld() && cables() === 1 && !onDisk().includes('Switcher'));
+const withCable = captureModelForUndo();
+restoreModelFromUndo(noCables, session.loaded.document);
+check('undo takes the cable back, nothing waits', !heightsHeld() && cables() === 0);
+restoreModelFromUndo(withCable, session.loaded.document);
+check('redo brings the cable back', heightsHeld() && cables() === 1);
+await openPlanModel(path, session.loaded.document, 'imperial');
+check('Discard drops the cable', cables() === 0 && !heightsHeld());
+setPatchList(session, { cables: [cable] }, 'imperial');
+holdHeights();
+await savePlanModel(path, body);
+await openPlanModel(path, session.loaded.document, 'imperial');
+check('Save keeps the cable', cables() === 1);
 
 rmSync(dir, { recursive: true, force: true });
 console.log(failures ? `heights-unsaved-test: ${failures} failed` : 'heights-unsaved-test: all passed');

@@ -9300,7 +9300,7 @@ if (!MCP_MODE) app.whenReady().then(async () => {
       { sidecarOnly: true },
     );
     if (!reply.ok) return { ok: false as const, reason: reply.reason ?? 'could not change the patch list' };
-    await persistSavedViews(session);
+    heightsChanged(session);
     return { ok: true as const, text, doc: reply.doc, report: planPatchReport(session, cableStock()) };
   };
 
@@ -9691,7 +9691,11 @@ function seedSeatingTemplate(
           const had = new Set(current.cables.map((c) => c.id));
           const merged = mergeCablePackage(current, layout.cables ?? { cables: [] });
           cablesAdded = merged.added;
-          if (merged.added || merged.devicesChanged || current !== list) setPatchList(s, merged.list, unitSystem());
+          if (merged.added || merged.devicesChanged || current !== list) {
+            setPatchList(s, merged.list, unitSystem());
+            holdHeights();
+            planSidecarPending = true;
+          }
           recordKitCables(merged.list.cables.filter((c) => !had.has(c.id)).map((c) => c.id), layout.identity?.event);
         } else recordKitCables([...retired], layout.identity?.event);
         return {

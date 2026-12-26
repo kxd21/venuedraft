@@ -222,7 +222,7 @@ interface PlanModelState {
   stageIds: number[];
   /** Multi-floor plans: the floor being edited (new items go on it). */
   activeFloor?: string | null;
-  /** Hand-set heights, aims, floors and stage sets as they are in the file beside the plan. */
+  /** Hand-set heights, aims, floors, stage sets and the patch list as they are in the file beside the plan. */
   diskHeights?: string;
   /** Any of them were changed since: they wait for Save, and Discard drops them. */
   heightsHeld?: boolean;
@@ -244,7 +244,7 @@ function heightsOf(companion: CompanionDocument | null): string {
   const rows = (companion?.overrides ?? [])
     .filter((o) => o.elevation != null || o.aim || o.floor || o.toFloor || o.link || o.sets?.length)
     .map((o) => JSON.stringify([o.key, o.elevation ?? null, o.aim ?? null, o.floor ?? null, o.toFloor ?? null, o.link ?? null, o.sets ?? null]));
-  return [...rows.sort(), JSON.stringify(companion?.floors ?? [])].join('\n');
+  return [...rows.sort(), JSON.stringify(companion?.floors ?? []), JSON.stringify(companion?.patches ?? null)].join('\n');
 }
 
 /** The whole model is on disk now. */
@@ -253,12 +253,12 @@ function heightsSaved(): void {
   state.heightsHeld = false;
 }
 
-/** A height, an aim, a floor or a stage set was changed: part of the plan, so it is saved and discarded with it. */
+/** A height, an aim, a floor, a stage set or the patch list was changed: part of the plan, so it is saved and discarded with it. */
 export function holdHeights(): void {
   state.heightsHeld = heightsOf(state.companion) !== (state.diskHeights ?? heightsOf(null));
 }
 
-/** Whether heights, aims, floors or stage sets wait for the next Save. */
+/** Whether heights, aims, floors, stage sets or patch list edits wait for the next Save. */
 export function heightsHeld(): boolean {
   return !!state.heightsHeld;
 }
@@ -3588,7 +3588,7 @@ export async function persistSavedViews(session: Session): Promise<void> {
 }
 
 /** Sidecar details that do not depend on where anything stands on the plan. */
-const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPins', 'world3d', 'patches', 'showId'] as const;
+const SIDECAR_ONLY = ['units', 'background', 'showBrief', 'savedViews', 'seatPins', 'world3d', 'showId'] as const;
 
 /**
  * Writes the sidecar between plan saves.
