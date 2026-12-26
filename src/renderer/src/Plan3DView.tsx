@@ -1681,6 +1681,8 @@ export function Plan3DView(props: Props) {
       // From the back of the house, raised, looking towards the stage.
       const from = st.built.viewFrom;
       const dir = new THREE.Vector3(from.x, 0.72, from.y).normalize();
+      // Any farther and the plan is a speck, then nothing at all.
+      controls.maxDistance = dist * 5;
       controls.target.set(c.x, 0.6, c.z);
       camera.position.copy(controls.target).addScaledVector(dir, dist);
       camera.near = Math.max(0.05, dist / 400);
