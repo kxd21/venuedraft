@@ -5257,7 +5257,8 @@ export function App() {
       const height = Math.max(120, maxY - minY);
       byOwner.set(id, {
         id,
-        name: existing?.name ?? (prim.owner || itemKind(prim.cls, prim)),
+        name: existing?.name ?? (scene.looks?.[id] || prim.owner || itemKind(prim.cls, prim)),
+        ...(scene.looks?.[id] ? { called: prim.owner } : {}),
         x: (minX + maxX) / 2,
         y: (minY + maxY) / 2,
         width,

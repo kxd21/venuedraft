@@ -43,6 +43,8 @@ const FONT = '-apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-ser
 export interface ElevationItem {
   id: number;
   name: string;
+  /** What people call it, when its look is read from another name. */
+  called?: string;
   x: number;
   y: number;
   width: number;
@@ -304,7 +306,7 @@ export function placeItems(
     const flownAt = given > 0 && !linkProfile && !held ? lowestPoint(profile) : 0;
     return {
       id: item.id,
-      name: item.name,
+      name: item.called ?? item.name,
       left: along - span / 2,
       bottom: (linkProfile ? 0 : elev - flownAt) + (item.floorBase ?? 0),
       // Front: the viewer stands at the bottom of the plan, so the top of the

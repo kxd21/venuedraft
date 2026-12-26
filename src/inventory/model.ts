@@ -12,6 +12,7 @@
  * placement of that item is right.
  */
 
+import { lookKept } from '../renderer/src/keep-look.js';
 import { splitCsvLine } from '../format/patch.js';
 import { parseLength } from '../format/units.js';
 import {
@@ -136,6 +137,8 @@ export interface InventoryItem {
    * calls the shape "LCD Projector". Placement has to look up the latter.
    */
   symbolName?: string;
+  /** Renamed since: the name its look and height are still read from (keep-look.ts). */
+  looksLike?: string;
   /** Whether the shape was harvested, matched automatically, or set by hand. */
   mappedBy?: 'auto' | 'user';
   /** Why the automatic match chose this shape, so a wrong call is checkable. */
@@ -587,11 +590,14 @@ export function updateInventoryItem(
     if (item.symbolPath && !item.symbolName) {
       item.symbolName = item.name;
     }
+    const looksLike = lookKept(item.looksLike ?? item.name, wantedName);
+    if (looksLike) item.looksLike = looksLike;
+    else delete item.looksLike;
     item.name = wantedName;
     // A category someone chose by hand must survive rename — only auto rows
     // reclassify from the new name.
     if (item.categoryBy !== 'user') {
-      const verdict = classify(wantedName);
+      const verdict = classify(looksLike ?? wantedName);
       item.category = verdict.category;
       item.view = verdict.view;
     }

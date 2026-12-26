@@ -206,6 +206,8 @@ export interface InstanceOverride {
   aspect?: AspectRatio;
   seats?: number;
   label?: string;
+  /** Renamed since: the name its look and height are still read from (keep-look.ts). */
+  looksLike?: string;
   layer?: string;
   /** Where a light is pointed: plan point (tenths of an inch) and height above the floor. */
   aim?: { x: number; y: number; z: number };
@@ -529,9 +531,9 @@ export function resolveInstances(
 
     const geometry = node.children.find((c) => c.cls === 'RVGeometry') ?? node;
     const measured = measureNode(geometry);
-    const spec = library.resolve(name);
     const key = unique(instanceKey(name, at.x, at.y));
     const override = byKey.get(key);
+    const spec = library.has(name) ? library.resolve(name) : library.resolve(override?.looksLike ?? name);
 
     const elevation = override?.elevation ?? spec.elevation ?? 0;
     const height = override?.height ?? spec.height ?? 0;
@@ -554,7 +556,7 @@ export function resolveInstances(
       aspect: override?.aspect ?? spec.aspect,
       ...(override?.sets?.length ? { sets: override.sets } : {}),
       // Being in a set, or having an export id, says nothing about its size.
-      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets' && k !== 'screen')),
+      estimated: spec.inferred === true && !(override && Object.keys(override).some((k) => k !== 'key' && k !== 'sets' && k !== 'screen' && k !== 'looksLike')),
     });
   }
 

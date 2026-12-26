@@ -25,6 +25,8 @@ interface Icon {
 interface Props {
   id: string;
   name: string;
+  /** The name its look is read from, when that is not `name`. */
+  look: string;
   /** Footprint across, logical units. */
   width?: number;
   /** Footprint front to back, logical units. */
@@ -142,7 +144,7 @@ function ProfileView({ profile, name, units, label }: { profile: Profile; name: 
   );
 }
 
-export function ItemViews({ id, name, width, depth, tracedIcon, hasSymbol, units, dark }: Props) {
+export function ItemViews({ id, name, look, width, depth, tracedIcon, hasSymbol, units, dark }: Props) {
   const [thumb, setThumb] = useState<Thumb>(null);
   const [focus, setFocus] = useState<ItemViewId | null>(null);
 
@@ -161,8 +163,8 @@ export function ItemViews({ id, name, width, depth, tracedIcon, hasSymbol, units
   // Items with no size still get a picture, at a nominal 2 ft square.
   const w = width && width > 0 ? width : 240;
   const d = depth && depth > 0 ? depth : 240;
-  const front = useMemo(() => elevationProfile({ name, span: w, across: d, facing: 'front' }), [name, w, d]);
-  const side = useMemo(() => elevationProfile({ name, span: d, across: w, facing: 'side' }), [name, w, d]);
+  const front = useMemo(() => elevationProfile({ name: look, span: w, across: d, facing: 'front' }), [look, w, d]);
+  const side = useMemo(() => elevationProfile({ name: look, span: d, across: w, facing: 'side' }), [look, w, d]);
   const outline = useMemo(() => {
     const path = tracedIcon?.paths.find((p) => p.closed) ?? tracedIcon?.paths[0];
     if (!path) return undefined;
@@ -184,7 +186,7 @@ export function ItemViews({ id, name, width, depth, tracedIcon, hasSymbol, units
       label: '3D',
       body: (
         <Suspense fallback={<p className="hint item-view-empty">Loading 3D…</p>}>
-          <ItemPreview3D name={name} width={w} depth={d} outline={outline} dark={dark} />
+          <ItemPreview3D name={look} width={w} depth={d} outline={outline} dark={dark} />
         </Suspense>
       ),
     },

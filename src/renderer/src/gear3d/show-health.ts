@@ -439,5 +439,8 @@ export function showHealth(
   ];
   const counted = checks.filter((c) => c.total > 0);
   const score = counted.length ? Math.floor((100 * counted.reduce((n, c) => n + c.ok / c.total, 0)) / counted.length) : 100;
+  // Issues name things as the plan calls them.
+  const called = new Map(room.items.flatMap((it) => (it.called ? [[it.id, it.called] as const] : [])));
+  for (const issue of issues) issue.name = called.get(issue.ids[0]!) ?? issue.name;
   return { score: issues.length ? Math.min(score, 99) : 100, checks, issues };
 }

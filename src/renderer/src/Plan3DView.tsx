@@ -693,7 +693,7 @@ export function buildScene(
     })),
   ];
   const fixtures = new Set(visible.filter((it) => FIXTURE.has(it.kind)).map((it) => it.id));
-  const names = new Map(visible.map((it) => [it.id, it.name] as const));
+  const names = new Map(visible.map((it) => [it.id, it.called ?? it.name] as const));
   const noClash = new Set(visible.filter((it) => it.kind === 'door' || it.kind === 'drape' || it.kind === 'drape-upright').map((it) => it.id));
   // Keep 3 ft clear all round a door and its swing, so exit paths stay open.
   const clear = 2 * 36 * UNITS_PER_INCH;
@@ -1121,7 +1121,8 @@ function sightlineCheck(
   // some other reason (a head in front) is not this move's fault.
   const names = room.items
     .filter((it) => moving.has(it.id) && it.kind !== 'chair')
-    .map((it) => (it.name.trim().length > 28 ? `${it.name.trim().slice(0, 27)}…` : it.name.trim()))
+    .map((it) => (it.called ?? it.name).trim())
+    .map((name) => (name.length > 28 ? `${name.slice(0, 27)}…` : name))
     .filter(Boolean);
   const seats: number[] = [];
   let blocker: string | undefined;

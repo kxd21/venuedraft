@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { formatLength, parseLength, type UnitSystem } from '../../format/units.js';
 import { isListOnly } from '../../inventory/classify.js';
+import { lookKept } from './keep-look.js';
 import {
   IconPlus,
   IconTrash,
@@ -49,6 +50,7 @@ interface InventoryItem {
   sizeSource: 'parsed' | 'user' | 'unknown' | 'symbol';
   symbolPath?: string;
   symbolName?: string;
+  looksLike?: string;
   mappedBy?: 'auto' | 'user';
   mapReason?: string;
   tracedIcon?: { paths: Array<{ points: number[]; closed: boolean }>; width: number; height: number };
@@ -771,6 +773,7 @@ export function InventoryView({
             <ItemViews
               id={detailItem.id}
               name={draft.name}
+              look={lookKept(detailItem.looksLike ?? detailItem.name, draft.name) ?? draft.name}
               width={draft.width}
               depth={draft.height}
               tracedIcon={draft.tracedIcon}

@@ -454,6 +454,9 @@ import {
   tagNewItemsWithFloor,
   cableRises,
   setAim,
+  renameItem,
+  giveLooks,
+  itemLooks,
   overrideKeysById,
   overridesById,
   carryOverrides,
@@ -469,6 +472,7 @@ import {
   type ReportOptions,
   type SeatingRequestView,
 } from './plan-model.js';
+import { lookKept } from '../renderer/src/keep-look.js';
 import { shapeWord } from '../format/shape-word.js';
 import { columnsView, outsideNote } from './columns-view.js';
 import {
@@ -2538,6 +2542,7 @@ function describe(s: Session): OpenResult {
     }
   }
 
+  s.scene.looks = s === session ? itemLooks(s) : undefined;
   return {
     path: s.path,
     name: s.loaded.name,
@@ -3721,6 +3726,8 @@ function applyEdit(
     const keyed = options?.sidecarOnly ? null : overrideKeysById(s);
     // On a multi-floor plan, what this edit creates goes on the floor being edited.
     const beforeFloors = options?.sidecarOnly ? null : placedIdsForFloors(s);
+    const looks = options?.sidecarOnly ? new Map<string, string>() : new Map(inventory.items.flatMap((item) => (item.looksLike ? [[normaliseName(item.name), item.looksLike] as const] : [])));
+    const beforeLooks = looks.size ? new Set(placedItems(s.loaded.document).map((item) => item.nodeId)) : null;
     result = run(s);
     if (result.ok && keyed) rekeyOverrides(s, keyed);
     if (result.ok && result.copies?.length) {
@@ -3735,6 +3742,7 @@ function applyEdit(
         planSidecarPending = true;
       }
     }
+    if (result.ok && beforeLooks && giveLooks(s, beforeLooks, (name) => looks.get(normaliseName(name)), unitSystem())) holdHeights();
     if (result.ok && beforeFloors) tagNewItemsWithFloor(s, beforeFloors);
     if (!result.ok) {
       // Nothing changed; drop both halves of the transaction. The rollback
@@ -7421,7 +7429,9 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     applyEdit((s) => {
       const node = s.index.byId.get(nodeId);
       if (!node) return { ok: false, reason: 'object no longer exists' };
-      return renameNode(s.loaded.document, node, text);
+      const renamed = renameItem(s, node, text, unitSystem());
+      if (renamed.ok) holdHeights();
+      return renamed;
     }, { skipUnchanged: true }),
   );
 
@@ -7923,6 +7933,8 @@ if (!MCP_MODE) app.whenReady().then(async () => {
     copy.provenanceIds = [];
     copy.peakQuantity = 0;
     copy.category = item.category;
+    const looksLike = lookKept(item.looksLike ?? item.name, copy.name);
+    if (looksLike) copy.looksLike = looksLike;
 
     await persistInventory();
     return inventoryMutateOk({ id: copy.id });

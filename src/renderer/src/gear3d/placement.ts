@@ -23,7 +23,9 @@ import { chairFrontFromTurn, convexHull, frontFromTurn, minAreaRect, type Rect }
 
 export interface Item3D {
   id: number;
+  /** What its look is read from; what people call it is `called`, when that is another name. */
   name: string;
+  called?: string;
   kind: GearKind;
   /** Footprint centre. */
   x: number;
@@ -365,7 +367,7 @@ function readItems(scene: Scene): RawItem[] {
     if (!prim.owner || /^(power|signal) run\b/i.test(prim.owner)) continue;
     const id = prim.selectId || prim.nodeId;
     if (!id) continue;
-    const entry = byId.get(id) ?? { id, name: prim.owner, pts: [], curves: [] };
+    const entry = byId.get(id) ?? { id, name: scene.looks?.[id] ?? prim.owner, called: prim.owner, pts: [], curves: [] };
     const pts = pointsOf(prim);
     entry.pts.push(...pts);
     if (prim.type === 'bezier') entry.curves.push(pts);
@@ -376,7 +378,9 @@ function readItems(scene: Scene): RawItem[] {
 
 interface RawItem {
   id: number;
+  /** What its look is read from: the name, or the one it had before a rename. */
   name: string;
+  called: string;
   pts: P[];
   /** Bezier pieces; a small circle (a drape upright's base) is two of them. */
   curves: P[][];
@@ -628,6 +632,7 @@ export function readRoom(scene: Scene): Room3D {
     return {
       id: s.id,
       name: s.name,
+      ...(s.called !== s.name ? { called: s.called } : {}),
       kind: s.kind,
       x: rect.cx,
       y: rect.cy,

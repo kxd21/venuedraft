@@ -140,7 +140,7 @@ import {
 import { formatArea, formatLength, type UnitSystem } from '../format/units.js';
 import { loadBuffer } from '../format/index.js';
 import { UNITS_PER_FOOT, walk, type Point, type RVDocument, type RVNode, UNITS_PER_INCH } from '../format/rv.js';
-import { addRoot, appendChild, deleteNode, indexDocument, nodeCentre, relabelNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex } from '../format/edit.js';
+import { addRoot, appendChild, deleteNode, indexDocument, nodeCentre, relabelNode, renameNode, rotateNode, clockwiseToPlanRadians, type DocumentIndex, type EditResult } from '../format/edit.js';
 import { planBody, planName } from '../format/plan-skeleton.js';
 import { createSegment, createShape } from '../format/synthesize.js';
 import {
@@ -166,6 +166,7 @@ import {
 } from '../format/floors.js';
 import { parseScreenRecord, type ScreenFacts, type ScreenRecord } from '../format/room-show.js';
 import { sheetPlanName } from '../format/print-sheet.js';
+import { lookKept } from '../renderer/src/keep-look.js';
 import { companionPathFor, loadCompanion, readCompanionFile, saveCompanion } from './companion-store.js';
 import type { Session } from './session.js';
 import { routeKey, routePatchLines, type RouteBounds, type RouteLine, type RoutePath } from '../format/patch-routes.js';
@@ -242,8 +243,8 @@ let state: PlanModelState = { ...EMPTY };
 
 function heightsOf(companion: CompanionDocument | null): string {
   const rows = (companion?.overrides ?? [])
-    .filter((o) => o.elevation != null || o.aim || o.floor || o.toFloor || o.link || o.sets?.length)
-    .map((o) => JSON.stringify([o.key, o.elevation ?? null, o.aim ?? null, o.floor ?? null, o.toFloor ?? null, o.link ?? null, o.sets ?? null]));
+    .filter((o) => o.elevation != null || o.aim || o.floor || o.toFloor || o.link || o.sets?.length || o.looksLike)
+    .map((o) => JSON.stringify([o.key, o.looksLike ?? null, o.elevation ?? null, o.aim ?? null, o.floor ?? null, o.toFloor ?? null, o.link ?? null, o.sets ?? null]));
   return [...rows.sort(), JSON.stringify(companion?.floors ?? []), JSON.stringify(companion?.patches ?? null)].join('\n');
 }
 
@@ -4106,6 +4107,45 @@ function mergeOverride(key: string, patch: Partial<InstanceOverride>): void {
   for (const k of Object.keys(merged) as Array<keyof InstanceOverride>) if (merged[k] == null) delete merged[k];
   if (Object.keys(merged).some((k) => k !== 'key')) rest.push(merged);
   companion.overrides = rest;
+}
+
+/** Renames an item, keeping the look and the height it had unless the new name says another (keep-look.ts). */
+export function renameItem(session: Session, node: RVNode, text: string, units: UnitSystem): EditResult {
+  const was = placedItems(session.loaded.document).find((item) => item.nodeId === node.id);
+  const doc = session.loaded.document;
+  if (!was) return renameNode(doc, node, text);
+  const before = state.companion?.overrides.find((o) => o.key === was.key)?.looksLike;
+  const looksLike = lookKept(before ?? was.name, text) ?? undefined;
+  if (looksLike === before) return renameNode(doc, node, text);
+  if (!state.companion) state.companion = createCompanion(doc, units);
+  mergeOverride(was.key, { looksLike });
+  // Noted after the look is on it, so it moves to the new name's key with everything else saved for the item.
+  const keys = noteKeys(session);
+  const result = renameNode(doc, node, text);
+  if (keys) rekeyOverrides(session, keys);
+  return result;
+}
+
+/** New items of a renamed library item look as it did. */
+export function giveLooks(session: Session, before: ReadonlySet<number>, looksOf: (name: string) => string | undefined, units: UnitSystem): boolean {
+  let given = false;
+  for (const item of placedItems(session.loaded.document)) {
+    if (before.has(item.nodeId)) continue;
+    const looksLike = looksOf(item.name);
+    if (!looksLike) continue;
+    if (!state.companion) state.companion = createCompanion(session.loaded.document, units);
+    if (state.companion.overrides.some((o) => o.key === item.key && o.looksLike)) continue;
+    mergeOverride(item.key, { looksLike });
+    given = true;
+  }
+  return given;
+}
+
+/** Renamed items and the name each is still drawn as, by item id. */
+export function itemLooks(session: Session): Record<number, string> | undefined {
+  const byKey = new Map((state.companion?.overrides ?? []).flatMap((o) => (o.looksLike ? [[o.key, o.looksLike] as const] : [])));
+  if (!byKey.size) return undefined;
+  return Object.fromEntries(placedItems(session.loaded.document).flatMap((item) => (byKey.has(item.key) ? [[item.nodeId, byKey.get(item.key)!]] : [])));
 }
 
 /** Switches the floor being edited. Not an undo step: it is a view choice. */

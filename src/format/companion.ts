@@ -611,6 +611,7 @@ function parseOverride(value: unknown): InstanceOverride | null {
   override.aspect = parseAspectRatio(value.aspect);
   override.seats = nonNegative(value.seats);
   if (typeof value.label === 'string' && value.label) override.label = value.label;
+  if (typeof value.looksLike === 'string' && value.looksLike) override.looksLike = value.looksLike;
   if (typeof value.layer === 'string' && value.layer) override.layer = value.layer;
   if (typeof value.floor === 'string' && value.floor) override.floor = value.floor;
   if (typeof value.toFloor === 'string' && value.toFloor) override.toFloor = value.toFloor;

@@ -111,6 +111,8 @@ export interface Scene {
    * Front/Side views read a chair's front from it instead of guessing.
    */
   turns?: Record<number, number>;
+  /** Renamed items: the name their look and height are still read from, by item id. */
+  looks?: Record<number, string>;
   title?: string;
 }
 

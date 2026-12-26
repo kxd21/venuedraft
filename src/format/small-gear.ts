@@ -28,7 +28,7 @@ export function drapeHungAt(name: string): number | null {
   return m && Number(m[1]) > 0 ? Number(m[1]) : null;
 }
 
-const CASE = /\b(road|flight|ata|work|tile)\s*-?\s*(case|box|trunk)s?\b|\bcases?\s*(\([^)]*\)|x\s*\d+)?\s*$/i;
+const CASE = /\b(road|flight|ata|work|tile)\s*-?\s*(case|box|trunk)s?\b|\bcases?\s*(\([^)]*\)|x\s*\d+)?\s*(#?\d+|[a-z])?\s*$/i;
 const NOT_A_CASE = /\b(book|display|show|brief|suit|pillow|stair|glass|back)\s*-?\s*cases?\b/i;
 const CABLE_RAMP = /\bcable\s*-?\s*(ramp|protector|crossover|bridge)s?\b|\byellow\s*jackets?\b/i;
 /** The hard panels round a monitor or stage front, not the stage itself. */
