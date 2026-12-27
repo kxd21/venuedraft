@@ -2,10 +2,10 @@
   "format": "groundplan-layout-recipe",
   "version": 1,
   "identity": {
-    "event": "Card Party South Florida",
-    "venue": "South Florida",
+    "event": "Lantern Party Maple Bay",
+    "venue": "Maple Bay",
     "roomLabel": "245' × 130'-7\"",
-    "date": "2026-08-03",
+    "date": "2030-01-15",
     "capacityGuests": 2400
   },
   "room": {

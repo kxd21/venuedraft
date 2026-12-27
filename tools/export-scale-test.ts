@@ -92,7 +92,7 @@ console.log('\nfit scale is derived, not assumed');
     `${frame.width} x ${frame.height}`,
   );
 
-  // Card Party South Florida is 245 x 130ft. Two feet of margin each side.
+  // Lantern Party Maple Bay is 245 x 130ft. Two feet of margin each side.
   const ipf = fitInchesPerFoot({ width: 249 * F, height: 134 * F }, frame);
   check(
     'a 245ft ballroom fitted to Letter lands near 1/25in per foot',

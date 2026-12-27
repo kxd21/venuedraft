@@ -222,7 +222,7 @@ console.log('\n-- 2. Apply a layout --');
 await openDock();
 await sleep(1200);
 const before = await counts();
-await setSelect('#show-kit-select', `[...el.options].find((o) => /Card Party/i.test(o.text))`);
+await setSelect('#show-kit-select', `[...el.options].find((o) => /Lantern Party/i.test(o.text))`);
 await sleep(400);
 // Double-click Apply: a second apply must not double the room.
 await ev(`(() => { const b=[...document.querySelectorAll('.show-setup-kit-hero button')].find((e)=>/Apply complete layout/i.test(e.textContent||'')); if(b&&!b.disabled){b.click();b.click();} return true; })()`);

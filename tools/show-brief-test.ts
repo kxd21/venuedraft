@@ -501,7 +501,7 @@ console.log('\nkit recommendation reads the brief, not the kit name');
       seatingKinds: ['schoolroom'], hasStage: false, extentFt: { width: 20, depth: 14 } },
     { id: 'bundled:banquet-200', name: 'Gala Dinner', source: 'bundled', chairs: 200,
       seatingKinds: ['round'], hasStage: false, extentFt: { width: 70, depth: 50 } },
-    { id: 'bundled:session-220', name: 'Card Party South Florida', source: 'bundled', chairs: 220,
+    { id: 'bundled:session-220', name: 'Lantern Party Maple Bay', source: 'bundled', chairs: 220,
       seatingKinds: ['theatre'], hasStage: true, extentFt: { width: 70, depth: 55 } },
     { id: 'bundled:arena', name: 'Arena', source: 'bundled', chairs: 2200,
       seatingKinds: ['theatre'], hasStage: true, extentFt: { width: 240, depth: 128 } },
@@ -531,7 +531,7 @@ console.log('\nkit recommendation reads the brief, not the kit name');
   check('and says it includes a stage', /stage/.test(session?.reason ?? ''), session?.reason);
 
   // The name-matching the old picker relied on must not decide anything: the
-  // 220-seat kit is literally called "Card Party" and is a theatre bank.
+  // 220-seat kit is literally called "Lantern Party" and is a theatre bank.
   const rounds = suggestKit(
     kits,
     { ...emptyShowBrief('Dinner'), targetAttendance: 200, layoutType: 'banquet' },

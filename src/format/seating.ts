@@ -40,7 +40,7 @@ export interface SeatingRequest {
    * still centred on (x, y); width uses the longest row. `rows` / `perRow` are
    * ignored for seat placement when this is present (perRow may still seed
    * the UI). Enables recreating houses whose centre banks are not rectangles
-   * (e.g. Card Party South Florida's 147-seat back banks).
+   * (e.g. Lantern Party Maple Bay's 147-seat back banks).
    */
   rowLengths?: number[];
   /** Overrides for spacing, in logical units. */

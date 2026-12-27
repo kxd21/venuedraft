@@ -8,7 +8,7 @@ Every claim below is marked:
 - **ASSUMED** — a reasonable inference that has *not* been proven, and which the
   implementation must confirm before relying on it.
 
-Test subject: `Card Party 2 Tiered Stage Layout.rv4` (the plan in the reference
+Test subject: `Lantern Party 2 Tiered Stage Layout.rv4` (the plan in the reference
 image), plus the 1,955-file corpus at `/Volumes/Prince/Roomviewer`.
 
 ---
@@ -29,7 +29,7 @@ reported.
 
 And the correction to the brief's framing:
 
-> **The Card Party stage decks are not losing their fill. Seven of them are not
+> **The Lantern Party stage decks are not losing their fill. Seven of them are not
 > being drawn at all.**
 >
 > The plan places 7 × `Riser 6'x8'`. They produce **zero** drawing primitives.
@@ -43,7 +43,7 @@ And the correction to the brief's framing:
 
 Rendered from the *same file*, so differences are ours, not the data's.
 
-Current VenueDraft export: [`card-party-current.svg`](card-party-current.svg)
+Current VenueDraft export: [`lantern-party-current.svg`](lantern-party-current.svg)
 (rasterised alongside it as `.png`).
 
 | Aspect | Room Viewer | VenueDraft today | Status |
@@ -150,7 +150,7 @@ of unit, not a change of value.
 
 ---
 
-## 4. VERIFIED cause — the Card Party stage decks
+## 4. VERIFIED cause — the Lantern Party stage decks
 
 Two independent defects were found. The second is the one that matters.
 
@@ -323,7 +323,7 @@ Rules:
 | Platform skirt | Fine 0.40 pt | 45° hatch | |
 | Height callout | — | — | Text at 3/32" printed height |
 
-Tiering is what the Card Party plan is *about* — "24″ Height" and "32″ Height" are
+Tiering is what the Lantern Party plan is *about* — "24″ Height" and "32″ Height" are
 two tiers. Keying fill density to deck height is the single change that makes that
 plan read correctly, and it generalises: it is a rule about risers, not about this
 client.
@@ -429,7 +429,7 @@ Each phase ends green — nothing is left half-migrated.
 | **1. Decode** | Decode pen/brush at +26..+54 across the full 1,955-file corpus. Validate against known-appearance files. *No rendering change.* | Decoded values are self-consistent corpus-wide; round-trip still 1954/1955 |
 | **2. Model** | Add `PenStyle`/`BrushStyle` to `RVNode`, `DrawingStyle` to `ScenePrimitive`, build `style.ts` with the grade table and resolver. *Renderers untouched.* | Unit tests on resolution order; corpus parses unchanged |
 | **3. Unify** | Both renderers consume `resolveStyle`. Delete every hardcoded weight, dash and colour constant. Introduce pt→unit and pt→px conversion. | Canvas and export agree; the §7 floor holds at every scale |
-| **4. Fill** | Emit fills in both renderers. Apply §8 stage/deck styles including height-keyed tiering. | Card Party decks fill on canvas, print, PDF and SVG |
+| **4. Fill** | Emit fills in both renderers. Apply §8 stage/deck styles including height-keyed tiering. | Lantern Party decks fill on canvas, print, PDF and SVG |
 | **5. Dimensions** | Solid default, extension lines, terminators, text gap, style options. | §9 satisfied; dashed still reachable as a choice |
 | **6. Catalogue** | Decode the `.stk`/`.add`/`.lib` name index; resolve shape names to geometry and style. | The 7 `Riser 6'x8'` objects draw |
 | **7. Overrides** | Companion persistence + UI for per-object style. | Override survives save/reopen |
@@ -468,7 +468,7 @@ the fixtures):
 5. Every drawable object produces ≥1 primitive — **this is the test that would
    have caught the missing risers**, and its absence is why they went unnoticed.
 
-**Fixtures:** Card Party (tiered stage), a banquet round-table plan, a theatre
+**Fixtures:** Lantern Party (tiered stage), a banquet round-table plan, a theatre
 plan with curved walls, a plan with imported non-default pens, and a
 newly-created blank plan.
 
@@ -477,7 +477,7 @@ newly-created blank plan.
 ## 16. Before-and-after comparison renders
 
 **Before** is captured and committed now, as part of this analysis:
-[`docs/audit/card-party-current.svg`](card-party-current.svg) + `.png`.
+[`docs/audit/lantern-party-current.svg`](lantern-party-current.svg) + `.png`.
 
 Reading it against the reference image, the visible defects are: hollow decks,
 uniform hairlines, overlapping labels, a dimension line printed through its own

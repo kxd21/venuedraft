@@ -1,5 +1,5 @@
 /**
- * Full layout apply orchestrator — Card Party kit must land 2234 chairs.
+ * Full layout apply orchestrator — Lantern Party kit must land 2234 chairs.
  *
  *   npx tsx tools/apply-layout-orchestrator-test.ts
  */
@@ -23,7 +23,7 @@ import { listLayoutKits, loadLayoutKit } from '../src/inventory/layout-kits.js';
 import { exportLayoutRecipe } from '../src/inventory/export-layout-recipe.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RECIPE_PATH = join(ROOT, 'tools/fixtures/card-party-layout-recipe.json');
+const RECIPE_PATH = join(ROOT, 'tools/fixtures/lantern-party-layout-recipe.json');
 
 const checks: Array<[string, boolean, string?]> = [];
 const check = (name: string, ok: boolean, detail?: string) => checks.push([name, ok, detail]);
@@ -33,8 +33,8 @@ async function main(): Promise<void> {
   check('fixture is recipe', isLayoutRecipe(raw));
 
   const kits = listLayoutKits(join(ROOT, 'tmp-nonexistent-user-data'));
-  check('bundled kit listed', kits.some((k) => k.id === 'bundled:card-party'), String(kits.length));
-  const bundled = loadLayoutKit(join(ROOT, 'tmp-nonexistent-user-data'), 'bundled:card-party');
+  check('bundled kit listed', kits.some((k) => k.id === 'bundled:lantern-party'), String(kits.length));
+  const bundled = loadLayoutKit(join(ROOT, 'tmp-nonexistent-user-data'), 'bundled:lantern-party');
   check('bundled kit loads', Boolean(bundled && isLayoutRecipe(bundled)));
 
   const inv = emptyInventory();
@@ -43,7 +43,7 @@ async function main(): Promise<void> {
   check('recipe validates', validated.ok, validated.ok ? undefined : validated.reason);
 
   const dir = mkdtempSync(join(tmpdir(), 'gp-layout-'));
-  const out = join(dir, 'card-party.rv4');
+  const out = join(dir, 'lantern-party.rv4');
   try {
     const blank = createBlankPlan(recipeBlankPlanArgs(raw));
     check('blank ok', Boolean(blank.ok && blank.file), blank.reason);
@@ -83,7 +83,7 @@ async function main(): Promise<void> {
      * names it. The check is a sanity check on the recipe. It reports; it does
      * not destroy.
      */
-    const out2 = join(dir, 'card-party-missing-gear.rv4');
+    const out2 = join(dir, 'lantern-party-missing-gear.rv4');
     const blank2 = createBlankPlan(recipeBlankPlanArgs(raw));
     writeFileSync(out2, blank2.file!);
     resetPlanModel();

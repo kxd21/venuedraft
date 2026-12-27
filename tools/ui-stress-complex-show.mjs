@@ -1,12 +1,12 @@
 /**
  * Complex-show UI/UX stress test — CDP click-through of every control needed
- * to author a Card Party–scale plan from Welcome → blank → stage/seating/gear.
+ * to author a Lantern Party–scale plan from Welcome → blank → stage/seating/gear.
  *
  * Prefer the launcher (starts app + E2E save bypass):
  *   npm run test:ui-stress
  *
  * Or against an already-running CDP session:
- *   GROUNDPLAN_E2E_SAVE_PATH=~/Downloads/CardParty-UI-stress.rv4 \\
+ *   GROUNDPLAN_E2E_SAVE_PATH=~/Downloads/LanternParty-UI-stress.rv4 \\
  *     npm run dev -- -- --remote-debugging-port=9222
  *   node tools/ui-stress-complex-show.mjs
  *
@@ -118,7 +118,7 @@ if (hasNew) {
   // dialog also lost its "Continue to room" step when it stopped being a
   // wizard.
   for (const [sel, val, label] of [
-    ['#new-plan-name', 'Card Party South Florida', 'create:name'],
+    ['#new-plan-name', 'Lantern Party Maple Bay', 'create:name'],
   ]) {
     const focused = await ev(`!!document.querySelector(${JSON.stringify(sel)})`);
     if (!focused) {
@@ -146,7 +146,7 @@ if (hasNew) {
     if (
       !state.dialog &&
       state.chairs === 0 &&
-      (/CardParty|Card Party/i.test(state.title) || fs.existsSync(SAVE_PATH))
+      (/LanternParty|Lantern Party/i.test(state.title) || fs.existsSync(SAVE_PATH))
     ) {
       opened = true;
       break;
@@ -536,7 +536,7 @@ for (const [value, label] of [
 console.log('\n-- H. Save / history / inspector --');
 await click({ text: 'Save' }, 'file:Save');
 await sleep(500);
-record('file:exists on disk', fs.existsSync(SAVE_PATH) || /CardParty|Card Party/i.test(await title()), SAVE_PATH);
+record('file:exists on disk', fs.existsSync(SAVE_PATH) || /LanternParty|Lantern Party/i.test(await title()), SAVE_PATH);
 await click({ aria: 'Undo plan edit' }, 'history:Undo');
 await sleep(150);
 await click({ aria: 'Redo plan edit' }, 'history:Redo');

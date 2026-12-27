@@ -24,7 +24,7 @@ export const QUICK_START_SIZES: readonly QuickStartSuggestion[] = [
   { width: 60, depth: 40, ceilingFt: 18, kitId: 'bundled:banquet-120', label: 'Ballroom', seats: 120 },
   { width: 90, depth: 70, ceilingFt: 20, kitId: 'bundled:general-session-300', label: 'General session', seats: 300 },
   { width: 200, depth: 120, ceilingFt: 40, kitId: 'bundled:arena-floor', label: 'Concert floor', seats: 664 },
-  { width: 245, depth: 131, ceilingFt: 30, kitId: 'bundled:card-party', label: 'Large house', seats: 2234 },
+  { width: 245, depth: 131, ceilingFt: 30, kitId: 'bundled:lantern-party', label: 'Large house', seats: 2234 },
 ];
 
 /** Map a guest target to a room and the ready-made layout that fills it. */

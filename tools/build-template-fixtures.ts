@@ -27,9 +27,9 @@ const cable = (type: string, from: string, out: string, to: string, inp: string)
 const zones = (map: Record<string, string[]>) =>
   Object.entries(map).flatMap(([zone, names]) => names.map((name) => ({ name, zone })));
 
-/* ── Card Party: the patch list from Scott's H2R drawing ─────────────────── */
+/* ── Lantern Party: the patch list from Scott's H2R drawing ─────────────────── */
 {
-  const path = join(FIXTURES, 'card-party-layout-recipe.json');
+  const path = join(FIXTURES, 'lantern-party-layout-recipe.json');
   const recipe = JSON.parse(readFileSync(path, 'utf8')) as LayoutRecipe;
   const parsed = parsePatchCsv(readFileSync(join(FIXTURES, 'patch-list-sample.csv'), 'utf8'));
   const ids = parsed.cables.map((c, i) => ({ ...c, id: `cp${String(i + 1).padStart(3, '0')}` }));

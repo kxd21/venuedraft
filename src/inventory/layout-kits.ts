@@ -27,7 +27,7 @@ export interface LayoutKitInfo {
   /**
    * What the kit's seating actually is, so a recommendation can match a
    * requested layout instead of pattern-matching the kit's NAME. A kit called
-   * "Card Party" is a banquet whatever it is called.
+   * "Lantern Party" is a banquet whatever it is called.
    */
   seatingKinds?: Array<'theatre' | 'schoolroom' | 'round'>;
   /** True when the kit builds a stage, so a brief that needs one can prefer it. */
