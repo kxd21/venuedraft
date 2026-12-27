@@ -4,7 +4,7 @@
  * A recipe pins catalogue names (never fuzzy search), seating rowLengths,
  * measured gear spots, labels, dimensions, and expected counts. Applying one
  * fails closed if seat totals or required gear names cannot be resolved
- * exactly — the failure mode that Card Party needed.
+ * exactly — the failure mode that Lantern Party needed.
  *
  * This is the architecture that cures print-recreation drift:
  *   measure once → recipe JSON → apply through the same edit path as the UI.
@@ -101,7 +101,7 @@ export interface LayoutRecipe {
     date?: string;
     /** Guest/capacity label for variant kits (e.g. 1200). */
     capacityGuests?: number;
-    /** Kit id this recipe is a capacity/variant of (e.g. bundled:card-party). */
+    /** Kit id this recipe is a capacity/variant of (e.g. bundled:lantern-party). */
     variantOf?: string;
   };
   room?: { widthFt: number; depthFt: number };

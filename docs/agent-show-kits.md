@@ -9,7 +9,7 @@ VenueDraft uses one **layout recipe** JSON format (`groundplan-layout-recipe` / 
 | ~20 people | New Plan → **Boardroom**, or kit **Boardroom for 20** |
 | Meetings / classrooms | Meeting preset; Classroom stamps; seating planner for U / conference / hollow square |
 | Banquets | Banquet stamps (rounds); kit **Banquet for 120** |
-| Theatre houses | Theatre stamps + bank presets; kit **Card Party South Florida** |
+| Theatre houses | Theatre stamps + bank presets; kit **Lantern Party Maple Bay** |
 | Concert / arena | New Plan → **Concert floor**; kit **Arena / concert floor sketch** |
 
 Room size presets also include exhibit and arena floors up to 300′ × 200′. Format limit is ~2000′ per side.
@@ -18,7 +18,7 @@ Room size presets also include exhibit and arena floors up to 300′ × 200′. 
 
 1. Open or create a plan with a room.
 2. **Create → Show setup → Show kits**.
-3. Pick a kit (bundled boardroom / banquet / arena / Card Party, or a user kit) → **Apply kit**.
+3. Pick a kit (bundled boardroom / banquet / arena / Lantern Party, or a user kit) → **Apply kit**.
 4. Tweak on the plan with select / stamp / equipment as usual.
 5. Under **Add seating**, use scale chips (~20 / Banquet / Theatre / Arena), then save theatre fields as **bank presets** for one-click reload before stamping.
 
@@ -55,7 +55,7 @@ U-shape / conference / hollow-square fills are built in the **seating planner** 
 npx tsx tools/apply-layout-recipe.ts tools/fixtures/boardroom-20-layout-recipe.json ~/Downloads/show.rv4
 npx tsx tools/apply-layout-recipe.ts tools/fixtures/banquet-120-layout-recipe.json ~/Downloads/banquet.rv4
 npx tsx tools/apply-layout-recipe.ts tools/fixtures/arena-floor-layout-recipe.json ~/Downloads/arena.rv4
-npx tsx tools/apply-layout-recipe.ts tools/fixtures/card-party-layout-recipe.json ~/Downloads/card-party.rv4
+npx tsx tools/apply-layout-recipe.ts tools/fixtures/lantern-party-layout-recipe.json ~/Downloads/lantern-party.rv4
 ```
 
 ## MCP (Cursor / Claude Desktop)

@@ -1,8 +1,8 @@
 /**
- * Stress-test: recreate the defining Card Party hall, seating fan, and
+ * Stress-test: recreate the defining Lantern Party hall, seating fan, and
  * two-tier house-riser layout from scratch.
  *
- *   npx tsx tools/card-party-recreate-test.ts
+ *   npx tsx tools/lantern-party-recreate-test.ts
  */
 
 import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
@@ -45,7 +45,7 @@ const F = UNITS_PER_FOOT;
 const IN = UNITS_PER_INCH;
 
 async function main(): Promise<void> {
-  console.log('Card Party recreate — from-scratch stress test\n');
+  console.log('Lantern Party recreate — from-scratch stress test\n');
 
   {
     const build = tieredStage(
@@ -70,8 +70,8 @@ async function main(): Promise<void> {
     check('no tiling shortfall notes', solved.notes.length === 0, solved.notes.join(' '));
   }
 
-  const dir = mkdtempSync(join(tmpdir(), 'groundplan-card-party-'));
-  const planPath = join(dir, 'Card Party recreate.rv4');
+  const dir = mkdtempSync(join(tmpdir(), 'groundplan-lantern-party-'));
+  const planPath = join(dir, 'Lantern Party recreate.rv4');
 
   try {
     resetPlanModel();
@@ -127,7 +127,7 @@ async function main(): Promise<void> {
       maxSeats: 2234,
     };
     const seatingPreview = previewSeating(session, seatingRequest);
-    check('full Card Party seat count fits', seatingPreview.seats === 2234, `${seatingPreview.seats}`);
+    check('full Lantern Party seat count fits', seatingPreview.seats === 2234, `${seatingPreview.seats}`);
     const seating = commit(() => applySeating(session, seatingRequest, 'Stacking Chair'));
     check('2,234-seat fan placed', seating.ok, seating.reason);
 

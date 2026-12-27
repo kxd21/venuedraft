@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAVE =
   process.env.GROUNDPLAN_E2E_SAVE_PATH ||
-  path.join(process.env.HOME || '', 'Downloads', 'CardParty-UI-stress.rv4');
+  path.join(process.env.HOME || '', 'Downloads', 'LanternParty-UI-stress.rv4');
 
 console.log('E2E save →', SAVE);
 const child = spawn('npx', ['electron-vite', 'dev', '--', '--remote-debugging-port=9222'], {

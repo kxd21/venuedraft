@@ -1,5 +1,5 @@
 /**
- * Stress every major feature from the Card Party / inventory / Item / stage arc.
+ * Stress every major feature from the Lantern Party / inventory / Item / stage arc.
  *
  *   npx tsx tools/feature-stress-test.ts
  */
@@ -59,7 +59,7 @@ function stripPhotosForList(inventory: Inventory) {
 }
 
 async function main(): Promise<void> {
-  console.log('Feature stress — Card Party / inventory / stage / Insert arc\n');
+  console.log('Feature stress — Lantern Party / inventory / stage / Insert arc\n');
 
   // --- 1. Tiered stage + stairs naming --------------------------------------
   {

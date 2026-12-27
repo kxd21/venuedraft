@@ -222,8 +222,8 @@ async function handle(msg: JsonRpc): Promise<void> {
   }
 }
 
-if (!existsSync(join(ROOT, 'tools', 'fixtures', 'card-party-layout-recipe.json'))) {
-  process.stderr.write('warning: card-party fixture not found next to repo root\n');
+if (!existsSync(join(ROOT, 'tools', 'fixtures', 'lantern-party-layout-recipe.json'))) {
+  process.stderr.write('warning: lantern-party fixture not found next to repo root\n');
 }
 
 const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });

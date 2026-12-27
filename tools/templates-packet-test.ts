@@ -37,14 +37,14 @@ const starter = JSON.parse(readFileSync(join(ROOT, 'resources/starter-inventory/
 async function main(): Promise<void> {
   console.log('\ntemplate library\n');
   const kits = listLayoutKits(NO_USER);
-  for (const id of ['bundled:general-session-300', 'bundled:classroom-96', 'bundled:card-party']) {
+  for (const id of ['bundled:general-session-300', 'bundled:classroom-96', 'bundled:lantern-party']) {
     const kit = kits.find((k) => k.id === id);
     check(`${id} is listed`, !!kit);
     check(`${id} has a cable package`, (kit?.cables ?? 0) > 0, String(kit?.cables));
     check(`${id} has a setup`, !!kit?.setup, String(kit?.setup));
     const recipe = loadLayoutKit(NO_USER, id);
     check(`${id} loads`, !!recipe && isLayoutRecipe(recipe));
-    if (recipe && id !== 'bundled:card-party') {
+    if (recipe && id !== 'bundled:lantern-party') {
       const v = validateLayoutRecipe(recipe, starter);
       check(`${id} validates against the starter inventory`, v.ok, v.ok ? '' : v.reason);
     }
@@ -102,8 +102,8 @@ async function main(): Promise<void> {
   check('a plan\'s own area wins', own.list.devices!.find((d) => d.name === 'Projector L')?.zone === 'Balcony');
 
   console.log('\nsignal flow\n');
-  const cp = loadLayoutKit(NO_USER, 'bundled:card-party') as LayoutRecipe;
-  const flow = signalFlowSvg(cp.cables!, { title: 'Card Party' });
+  const cp = loadLayoutKit(NO_USER, 'bundled:lantern-party') as LayoutRecipe;
+  const flow = signalFlowSvg(cp.cables!, { title: 'Lantern Party' });
   check('one block per device', flow.devices > 20, String(flow.devices));
   check('areas drawn', flow.zones.includes('Video World') && flow.zones.includes('Cameras'), flow.zones.join(', '));
   check('svg is well formed', flow.svg.startsWith('<svg') && flow.svg.endsWith('</svg>') && !/NaN|undefined/.test(flow.svg));

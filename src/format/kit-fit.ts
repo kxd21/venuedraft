@@ -3,8 +3,8 @@
  *
  * The old answer was `suggestKitForRoom`: bucket the room's area, then find a
  * kit whose NAME matched a regular expression — `/banquet/i`, `/arena|concert/i`,
- * and a fallback of `/card.?party/i`. That is guessing from a filename. A kit
- * called "Card Party South Florida" is a 2,234-seat theatre bank whatever its
+ * and a fallback of `/lantern.?party/i`. That is guessing from a filename. A kit
+ * called "Lantern Party Maple Bay" is a 2,234-seat theatre bank whatever its
  * name suggests, a user's own kit called "Tuesday" matches nothing at all, and
  * a room's area says nothing about whether the show wanted rounds or rows.
  *

@@ -22,11 +22,11 @@ import { applyFullLayoutRecipe, recipeBlankPlanArgs } from '../src/inventory/app
 import { emptyInventory, mergeItems } from '../src/inventory/model.js';
 
 const RECIPE_PATH = resolve(
-  process.argv[2] ?? join('tools', 'fixtures', 'card-party-layout-recipe.json'),
+  process.argv[2] ?? join('tools', 'fixtures', 'lantern-party-layout-recipe.json'),
 );
 const OUT = resolve(
   process.argv[3] ??
-    join(process.env.HOME ?? '.', 'Downloads', 'Card Party South Florida — recipe.rv4'),
+    join(process.env.HOME ?? '.', 'Downloads', 'Lantern Party Maple Bay — recipe.rv4'),
 );
 
 function must(label: string, ok: boolean, detail?: string): void {
@@ -94,7 +94,7 @@ async function main(): Promise<void> {
   console.log(`Schedule non-chair: ${nonChair}`);
   must('chair expectation', chairs === recipe.expectations.chairs);
 
-  const audit = join('docs', 'audit', 'Card Party South Florida — recipe.rv4');
+  const audit = join('docs', 'audit', 'Lantern Party Maple Bay — recipe.rv4');
   mkdirSync(dirname(audit), { recursive: true });
   copyFileSync(OUT, audit);
   console.log(`Also copied to ${audit}`);

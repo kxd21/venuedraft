@@ -1,7 +1,7 @@
 /**
  * Placement fidelity — resolve catalogue names without silent wrong stamps.
  *
- * Card Party recreations failed when "Mixer" armed "Bottle - Mixer" and
+ * Lantern Party recreations failed when "Mixer" armed "Bottle - Mixer" and
  * "Fastfold" armed the smallest Fastfold: search ranked by timesSeen and
  * scripts took the first DOM match. This module is the single policy:
  *

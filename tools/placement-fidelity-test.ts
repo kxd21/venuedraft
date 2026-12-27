@@ -1,5 +1,5 @@
 /**
- * Placement fidelity contract — locks the Card Party class of bugs out.
+ * Placement fidelity contract — locks the Lantern Party class of bugs out.
  *
  *   npx tsx tools/placement-fidelity-test.ts
  */
@@ -27,7 +27,7 @@ import { buildScene } from '../src/format/scene.js';
 import { UNITS_PER_FOOT as F, UNITS_PER_INCH } from '../src/format/constants.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const RECIPE_PATH = join(ROOT, 'tools/fixtures/card-party-layout-recipe.json');
+const RECIPE_PATH = join(ROOT, 'tools/fixtures/lantern-party-layout-recipe.json');
 
 const checks: Array<[string, boolean, string?]> = [];
 const check = (name: string, ok: boolean, detail?: string) => checks.push([name, ok, detail]);
@@ -115,18 +115,18 @@ check('expectedSeatCount sums rowLengths', expectedSeatCount({
 }
 
 const recipe = JSON.parse(readFileSync(RECIPE_PATH, 'utf8'));
-check('Card Party recipe parses', isLayoutRecipe(recipe));
+check('Lantern Party recipe parses', isLayoutRecipe(recipe));
 const inv2 = emptyInventory();
 mergeItems(inv2, recipeCatalogueStub(recipe));
 const validated = validateLayoutRecipe(recipe, inv2);
-check('Card Party recipe validates', validated.ok, validated.ok ? undefined : validated.reason);
+check('Lantern Party recipe validates', validated.ok, validated.ok ? undefined : validated.reason);
 
 {
   const room = recipe.room!;
   const blank = createBlankPlan({
     room: { width: room.widthFt * F, depth: room.depthFt * F },
   });
-  const doc = loadBuffer(blank.file!, 'card-party.rv4').document;
+  const doc = loadBuffer(blank.file!, 'lantern-party.rv4').document;
   // Seed size so chairs synthesize
   const applied = applyLayoutRecipeSeating(doc, indexDocument(doc), {
     ...recipe,
@@ -166,7 +166,7 @@ check('Card Party recipe validates', validated.ok, validated.ok ? undefined : va
     chairs += result.placed ?? 0;
     live = indexDocument(doc);
   }
-  check('Card Party recipe places 2234 chairs', ok && chairs === 2234, ok ? String(chairs) : reason);
+  check('Lantern Party recipe places 2234 chairs', ok && chairs === 2234, ok ? String(chairs) : reason);
 }
 
 check(

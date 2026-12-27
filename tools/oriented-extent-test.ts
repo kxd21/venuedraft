@@ -52,7 +52,7 @@ ok('an unrotated riser measures 8ft x 4ft', !!flat && near(ft(flat.width), 8) &&
   flat ? `${ft(flat.width).toFixed(2)} x ${ft(flat.height).toFixed(2)}` : 'not recovered');
 ok('and reads as 0 degrees', !!flat && near((flat.angleRadians * 180) / Math.PI, 0));
 
-// Turn it the way a chair in the Card Party plan is turned.
+// Turn it the way a chair in the Lantern Party plan is turned.
 const turn = (-120 * Math.PI) / 180;
 ok('it rotates', rotateNode(doc, node, turn).ok);
 

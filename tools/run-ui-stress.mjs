@@ -17,7 +17,7 @@ import { DEFAULT_CDP, sleep, waitForCdpPage } from './ui-cdp.mjs';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SAVE =
   process.env.GROUNDPLAN_E2E_SAVE_PATH ||
-  path.join(process.env.HOME || '', 'Downloads', 'CardParty-UI-stress.rv4');
+  path.join(process.env.HOME || '', 'Downloads', 'LanternParty-UI-stress.rv4');
 const CDP = process.env.GROUNDPLAN_CDP || DEFAULT_CDP;
 const PORT = Number(new URL(CDP).port || 9222);
 const SAVE_DIR = path.dirname(SAVE);

@@ -56,7 +56,7 @@ const leftPrims = buildScene(doc).primitives.filter((p) => /Left Swing/i.test(p.
 check('left swing has jamb+leaf+arc', leftPrims.length >= 3, `prims=${leftPrims.length}`);
 
 const source = loadBuffer(
-  readFileSync('resources/starter-inventory/inventory-assets/card-party-symbols-5e44eafd4da0a4c2.rv4'),
+  readFileSync('resources/starter-inventory/inventory-assets/0444c4bee051dc294029a30e024d55016ad7af3031ade75671e0b0bd12324e0c.rv4'),
   'sym',
 ).document;
 const blank2 = createBlankPlan();

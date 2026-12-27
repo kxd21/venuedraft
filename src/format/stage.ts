@@ -555,7 +555,7 @@ export function simpleStage(
 }
 
 /**
- * Two house-riser tiers stacked front-to-back — the Card Party / banquet
+ * Two house-riser tiers stacked front-to-back — the Lantern Party / banquet
  * house-riser pattern (e.g. 8'×42' at 32" in front of 8'×42' at 24").
  */
 export function tieredStage(

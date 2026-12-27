@@ -12,7 +12,7 @@ export const DEFAULT_CDP = process.env.GROUNDPLAN_CDP || 'http://127.0.0.1:9222'
 export const DEFAULT_SAVE = path.join(
   process.env.HOME || '',
   'Downloads',
-  'CardParty-UI-stress.rv4',
+  'LanternParty-UI-stress.rv4',
 );
 
 /** Wait until a Chromium page target is listed on the CDP endpoint. */
